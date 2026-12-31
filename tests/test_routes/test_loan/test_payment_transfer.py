@@ -207,8 +207,10 @@ class TestTransferPrompt:
         (``loan_recurrence_sync.loan_cadence_start``; this mortgage
         originated 2023-06-01, due the 1st, so 2023-07-01), and writes every
         installment from there that the saved schedule (2026-01-02 ..
-        2026-05-21) holds: 02-01, 03-01, 04-01 and 05-01.  01-01 falls before
-        the first payday and 06-01 after the last period.  The read is the
+        2026-05-21) holds: 01-01, 02-01, 03-01, 04-01 and 05-01.  01-01 is New
+        Year's Day, and the bank takes it on 01-02, the first payday, a day after
+        the savings account opens (step#1253's Decisions); 06-01 falls after the
+        last period.  The read is the
         sorted LIST of each payment's due date and period, not their number
         or their set: a count could not see a start moved inside the
         schedule, and a set could not see two payments in one slot.
@@ -217,7 +219,7 @@ class TestTransferPrompt:
         ``tests/test_services/test_loan_recurrence_start_bound/``; its
         EARLIER side is not graded here: the first contractual installment
         (2023-07-01) falls long before the schedule opens (2026-01-02), so a
-        cadence started earlier than it writes these same four payments
+        cadence started earlier than it writes these same five payments
         here.  Within this file, only this case pins each payment's placement
         in the period holding its due date.
         """
@@ -243,6 +245,7 @@ class TestTransferPrompt:
         )
         # Each installment, and the seeded period holding its due date.
         installments = [
+            (date(2026, 1, 1), seed_periods[0].id),  # 01-02 .. 01-15, taken 01-02
             (date(2026, 2, 1), seed_periods[2].id),  # 01-30 .. 02-12
             (date(2026, 3, 1), seed_periods[4].id),  # 02-27 .. 03-12
             (date(2026, 4, 1), seed_periods[6].id),  # 03-27 .. 04-09

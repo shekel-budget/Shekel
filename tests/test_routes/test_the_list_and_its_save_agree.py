@@ -653,36 +653,36 @@ class TestADateNoSaveWritesABillFor:
             ]
 
     def test_one_on_the_day_the_books_opened(self, auth_client, seed_user, kind):
-        """Due Feb 16, the day the account's books open: "Feb 25" is Mar 16's, a month early.
+        """Due Feb 17, the day the account's books open: "Feb 25" is Mar 17's, a month early.
 
         What the account held that day has the day's payments in it already, so February's has
         passed as it has the next day (a Decision on step#5216, task#6738).  Feb 25 was listed
         as a new one until then.
         """
-        opened = date(2026, 2, 16)
+        opened = date(2026, 2, 17)
         paying = _paid_from_books_opened_on(seed_user, kind, opened, opened)
         with signed_in_on(auth_client, opened):
             listed = _agree(auth_client, paying, starts_on="2026-02-25", repeats_on="")
 
-            assert _pairs(listed, 2) == [("Mar 16", "Feb 25"), ("Apr 16", "Mar 25")]
+            assert _pairs(listed, 2) == [("Mar 17", "Feb 25"), ("Apr 17", "Mar 25")]
 
     def test_one_typed_for_the_day_the_books_opened(self, auth_client, seed_user, kind):
-        """Feb 16 typed on the day the books open, with every 2 months: nothing can be due then.
+        """Feb 17 typed on the day the books open, with every 2 months: nothing can be due then.
 
-        The list took Feb 18's away and began on Apr 16, and the save did the same with no
+        The list took Feb 18's away and began on Apr 17, and the save did the same with no
         word.  Both refuse it now (a Decision on step#5216, task#6738).
         """
-        opened = date(2026, 2, 16)
+        opened = date(2026, 2, 17)
         paying = _paid_from_books_opened_on(seed_user, kind, opened, date(2026, 2, 18))
         with signed_in_on(auth_client, opened):
             listed = listed_by(
-                auth_client, paying, starts_on="2026-02-16", repeats_on="",
+                auth_client, paying, starts_on="2026-02-17", repeats_on="",
                 **_repeats(_MONTH, 2),
             )
 
             assert listed.refusal == (
-                "This can't be due Feb 16, 2026. That day is already counted in an opening "
-                "balance: Opened later's books open Feb 16, 2026. Choose a later date."
+                "This can't be due Feb 17, 2026. That day is already counted in an opening "
+                "balance: Opened later's books open Feb 17, 2026. Choose a later date."
             )
             assert not listed.dates
 

@@ -45,7 +45,6 @@ from app.services.recurrence._occurrence import (
 )
 from app.services.recurrence._resolution import ResolvedRecurrence
 from app.services.recurrence._row_day import placing_day
-from app.utils.books_boundary import books_hold
 from app.utils.business_days import last_closed_day_after
 from app.utils.dates import CALENDAR_DATE_MAX
 
@@ -604,9 +603,9 @@ def _lands_inside_the_books(
     ``pay_calendar:C18-a``, rulings **R-PC85** and **R-PC86**).  A rule says
     when it fires; the ACCOUNT says where the app keeps books, and money on
     or before an account's opening day is already inside its opening equity
-    (ruling **R-HG**).  So an occurrence whose row would land on or before
-    :meth:`~._resolution.ResolvedRecurrence.books_floor` -- the latest
-    opening across every account the definition moves money in -- is not a
+    (ruling **R-HG**).  So an occurrence whose row
+    :meth:`~._resolution.ResolvedRecurrence.held_by_the_books` answers for -- it
+    lands on or before the start of an account the definition moves money in -- is not a
     ROW the app models, and neither walk keeps it: generation cannot write
     it, the loan estimate cannot price it, and a screen cannot list it.  The
     rule's CLOSING still counts it (ruling **R-PC94**, :class:`BooksWalk`):
@@ -617,16 +616,17 @@ def _lands_inside_the_books(
 
     **The day compared is a ROW's, not the occurrence's**, and which of the
     row's days is :meth:`~._resolution.ResolvedRecurrence.books_day`'s one
-    answer (:func:`~app.utils.books_boundary.row_books_day`): for a bill its
-    cash day (R-PC86), :meth:`~._resolution.ResolvedRecurrence.row_date`, the
-    day ``compute_due_date`` gives the occurrence, or the day the row came onto
-    its card where that is later (ruling#4836 and ruling#4837) -- so a bill
-    scheduled before the books but due after them is kept, and one due ON the
-    opening day is not; for an ENVELOPE its paycheck's last day (ruling
+    answer (:func:`~app.utils.books_boundary.row_books_day`): for a bill the
+    day its money moves (R-PC86, step#1253), which is the day
+    ``compute_due_date`` gives the occurrence unless its bank is closed then, or
+    the day the row came onto its card where that is later (ruling#4836 and
+    ruling#4837) -- so a bill scheduled before the books but taken after them is
+    kept, and one taken ON the opening day is not; for an ENVELOPE its paycheck's last day (ruling
     **R-PC89**),
     because its money is spent across the paycheck, so the envelope of the
-    paycheck the books open inside is kept.  Compared through the one strict
-    :func:`~app.utils.books_boundary.books_hold`.  The doors that refuse to
+    paycheck the books open inside is kept.  A LOAN's start is asked of the day a
+    payment is due too.  Compared through the one
+    :meth:`~app.utils.books_boundary.BooksFloor.holding`.  The doors that refuse to
     strand a still-projected row below the books
     (``app.services.planned_rows_books``) read the other half of the same
     split, :func:`occurrence_walk`'s ``below_the_books``
@@ -650,14 +650,7 @@ def _lands_inside_the_books(
     Returns:
         ``True`` when the placement stays in the walk.
     """
-    if placement.period is None:
-        return True
-    floor = resolved.books_floor(placement)
-    if floor is None:
-        return True
-    return books_hold(
-        floor, resolved.books_day(placement).day,
-    )
+    return placement.period is None or resolved.held_by_the_books(placement) is None
 
 
 def placements_below_the_books(

@@ -6,12 +6,13 @@ day's money in it already, so nothing can be due that day (rulings R-PC85 and R-
 a date is refused where it is typed, whatever else the save changes, and the page's list says
 so before the save does.  A date the app works out for itself is never one of these.
 
-**The failing controls**, each measured through the real page before this: "Feb 16" typed
+**The failing controls**, each measured through the real page before this: that day typed
 beside a change of how often the bill repeats was saved, and February's $100.00 was gone with
 no word; made yearly, nothing at all was left due in the saved paychecks.
 
 Paydays are every second Friday from Jan 2 to May 8, whose paycheck ends May 21.  Today is
-Feb 16, inside Feb 13's paycheck, and is the day the account opens.  Every save posts what the
+Tuesday, Feb 17, inside Feb 13's paycheck, and is the day the account opens.  Monday the 16th
+is Presidents' Day, when the bank is closed (step#1253).  Every save posts what the
 edit page rendered with the one box typed over, over a $100.00 bill on that account and over a
 transfer into it.
 """
@@ -38,20 +39,23 @@ from tests.test_routes.test_a_line_re_dated import (
 _FEB_16 = date(2026, 2, 16)
 _FEB_17 = date(2026, 2, 17)
 _FEB_18 = date(2026, 2, 18)
+_FEB_19 = date(2026, 2, 19)
 _FEB_26 = date(2026, 2, 26)
 _FEB_27 = date(2026, 2, 27)
 _MAR_16 = date(2026, 3, 16)
 _MAR_17 = date(2026, 3, 17)
+_MAR_18 = date(2026, 3, 18)
 _APR_16 = date(2026, 4, 16)
 _APR_17 = date(2026, 4, 17)
+_APR_18 = date(2026, 4, 18)
 _MAY_16 = date(2026, 5, 16)
 _MAY_17 = date(2026, 5, 17)
 _MAY_18 = date(2026, 5, 18)
 _MAY_25 = date(2026, 5, 25)
 
 _COUNTED = (
-    "This can't be due Feb 16, 2026. That day is already counted in an opening balance: "
-    "Opened later's books open Feb 16, 2026. Choose a later date."
+    "This can't be due Feb 17, 2026. That day is already counted in an opening balance: "
+    "Opened later's books open Feb 17, 2026. Choose a later date."
 )
 
 _REPEATS = {
@@ -63,10 +67,10 @@ _REPEATS = {
 }
 
 
-@pytest.fixture(name="on_feb_16", autouse=True)
-def _on_feb_16():
-    """Today is Feb 16, inside Feb 13's paycheck."""
-    with held_at(_FEB_16):
+@pytest.fixture(name="on_feb_17", autouse=True)
+def _on_feb_17():
+    """Today is Feb 17, inside Feb 13's paycheck."""
+    with held_at(_FEB_17):
         yield
 
 
@@ -80,7 +84,7 @@ def _kind(request):
 def _opened_today(request, seed_user, kind):
     """Make the $100.00 *kind* every month from a date, on an account opened today."""
     request.getfixturevalue("seed_periods")
-    return lambda first: _paid_from_books_opened_on(seed_user, kind, _FEB_16, first)
+    return lambda first: _paid_from_books_opened_on(seed_user, kind, _FEB_17, first)
 
 
 def _said_and_saved(client, definition, **typed):
@@ -100,19 +104,19 @@ def _said_and_saved(client, definition, **typed):
 
 
 @pytest.mark.parametrize("repeats", _REPEATS.values(), ids=_REPEATS)
-@pytest.mark.parametrize("first", [_FEB_16, _FEB_18, date(2026, 3, 18)], ids=str)
+@pytest.mark.parametrize("first", [_FEB_17, _FEB_18, _MAR_18], ids=str)
 def test_today_is_refused_and_says_why(
     auth_client, seed_periods, opened_today, first, repeats,
 ):
-    """ "Feb 16" typed, whatever the repeat: the list and the save refuse it alike.
+    """ "Feb 17" typed, whatever the repeat: the list and the save refuse it alike.
 
     Nothing is saved.  Before this the save went ahead beside every change of how often:
-    every 2 months left $100.00 on Apr 16 and none in February, every year none at all.
+    every 2 months left $100.00 on Apr 17 and none in February, every year none at all.
     """
     definition = opened_today(first)
     before = _line(definition, seed_periods)
 
-    typed = {"starts_on": "2026-02-16", **repeats()}
+    typed = {"starts_on": "2026-02-17", **repeats()}
     assert listed_by(auth_client, definition, **typed).refusal == _COUNTED
     assert _COUNTED in html.unescape(post_edit(auth_client, definition, **typed).data.decode())
 
@@ -124,34 +128,48 @@ def test_today_is_refused_and_says_why(
 
 
 @pytest.mark.parametrize(("repeats", "due"), [
-    ("as it did", [_FEB_17, _MAR_17, _APR_17, _MAY_17]),
-    ("every 2 months", [_FEB_17, _APR_17]),
-    ("every year", [_FEB_17]),
+    ("as it did", [_FEB_18, _MAR_18, _APR_18, _MAY_18]),
+    ("every 2 months", [_FEB_18, _APR_18]),
+    ("every year", [_FEB_18]),
 ])
 def test_the_day_after_is_taken(auth_client, opened_today, repeats, due):
-    """ "Feb 17" typed for Feb 18's: it is due then, and the rest follow it."""
+    """ "Feb 18" typed for Feb 19's: it is due then, and the rest follow it."""
     assert _said_and_saved(
-        auth_client, opened_today(_FEB_18), starts_on="2026-02-17", **_REPEATS[repeats](),
+        auth_client, opened_today(_FEB_19), starts_on="2026-02-18", **_REPEATS[repeats](),
     ) == due
 
 
-@pytest.mark.parametrize("today", [_FEB_16, _FEB_17], ids=str)
+@pytest.mark.usefixtures("seed_periods")
+def test_today_is_taken_where_the_bank_is_closed(auth_client, seed_user, kind):
+    """Opened on Presidents' Day, "Feb 16" typed that day for Feb 18's: it is due then.
+
+    The bank takes it on Tuesday the 17th, after the opening balance (step#1253's Decision).
+    """
+    with signed_in_on(auth_client, _FEB_16):
+        definition = _paid_from_books_opened_on(seed_user, kind, _FEB_16, _FEB_18)
+
+        assert _said_and_saved(auth_client, definition, starts_on="2026-02-16") == [
+            _FEB_16, _MAR_16, _APR_16, _MAY_16,
+        ]
+
+
+@pytest.mark.parametrize("today", [_FEB_17, _FEB_18], ids=str)
 def test_a_date_gone_by_leaves_the_bill_whose_new_day_is_the_opening_day(
     auth_client, opened_today, today,
 ):
-    """ "Jan 16" says the 16th: Feb 18's stays, and the rest are due the 16th.
+    """ "Jan 17" says the 17th: Feb 19's stays, and the rest are due the 17th.
 
-    Feb 16 is in the opening balance, so it has passed for February's as it has the next
+    Feb 17 is in the opening balance, so it has passed for February's as it has the next
     day, and the two days read alike.  The save was refused on the first of them.
     """
-    february = opened_today(_FEB_18)
-    row_id = row_answering(february, _FEB_18).id
+    february = opened_today(_FEB_19)
+    row_id = row_answering(february, _FEB_19).id
 
     with signed_in_on(auth_client, today):
-        assert _said_and_saved(auth_client, february, starts_on="2026-01-16") == [
-            _FEB_18, _MAR_16, _APR_16, _MAY_16,
+        assert _said_and_saved(auth_client, february, starts_on="2026-01-17") == [
+            _FEB_19, _MAR_17, _APR_17, _MAY_17,
         ]
-    assert row_answering(february, _FEB_18).id == row_id
+    assert row_answering(february, _FEB_19).id == row_id
 
 
 @pytest.mark.usefixtures("seed_periods")
@@ -176,49 +194,49 @@ def test_a_bill_not_planned_yet_is_not_lost_to_the_opening_day(
         assert _starts(definition) == (date(2026, 6, 18), 2)
 
 
-@pytest.mark.parametrize("today", [_FEB_16, _FEB_17], ids=str)
+@pytest.mark.parametrize("today", [_FEB_17, _FEB_18], ids=str)
 def test_a_date_gone_by_with_nothing_due_after_it_changes_nothing(
     auth_client, seed_periods, opened_today, today,
 ):
-    """Feb 18's is the last, by "ends Feb 28": "Jan 16" leaves it, and says nothing is left.
+    """Feb 19's is the last, by "ends Feb 28": "Jan 17" leaves it, and says nothing is left.
 
-    On the 16th only February's could move, and Feb 16 is in the opening balance.
+    On the 17th only February's could move, and Feb 17 is in the opening balance.
     """
-    definition = opened_today(_FEB_18)
+    definition = opened_today(_FEB_19)
     post_edit(
         auth_client, definition,
         recurrence_end_mode="on_date", end_date="2026-02-28",
     )
     before = _line(definition, seed_periods)
-    assert [due for _place, _answers, due, _payday in before] == [_FEB_18]
+    assert [due for _place, _answers, due, _payday in before] == [_FEB_19]
 
     with signed_in_on(auth_client, today):
-        page = post_edit(auth_client, definition, starts_on="2026-01-16").data.decode()
+        page = post_edit(auth_client, definition, starts_on="2026-01-17").data.decode()
 
     assert (
-        "The next due date was not changed: Jan 16, 2026 has already passed, and nothing is "
+        "The next due date was not changed: Jan 17, 2026 has already passed, and nothing is "
         "due after it."
     ) in page
     assert _line(definition, seed_periods) == before
-    assert _starts(definition) == (_FEB_18, 1)
+    assert _starts(definition) == (_FEB_19, 1)
 
 
 def test_one_first_due_that_day_is_due_next_a_month_later(auth_client, opened_today):
-    """Due the 16th from Feb 16: the box opens on Mar 16, and a new day moves March's.
+    """Due the 17th from Feb 17: the box opens on Mar 17, and a new day moves March's.
 
-    February's is in the opening balance.  The box opened on Feb 16, so "Feb 17" added a
+    February's is in the opening balance.  The box opened on Feb 17, so "Feb 18" added a
     February bill, $100.00 the opening balance had already paid.
     """
-    definition = opened_today(_FEB_16)
-    march = row_answering(definition, _MAR_16).id
+    definition = opened_today(_FEB_17)
+    march = row_answering(definition, _MAR_17).id
     url = edit_door(definition)
     page = auth_client.get(f"{url}/edit").data.decode()
-    assert dict(form_fields(page, url))["starts_on"] == "2026-03-16"
+    assert dict(form_fields(page, url))["starts_on"] == "2026-03-17"
 
-    assert _said_and_saved(auth_client, definition, starts_on="2026-02-17") == [
-        _FEB_17, _MAR_17, _APR_17, _MAY_17,
+    assert _said_and_saved(auth_client, definition, starts_on="2026-02-18") == [
+        _FEB_18, _MAR_18, _APR_18, _MAY_18,
     ]
-    assert row_answering(definition, _FEB_17).id == march
+    assert row_answering(definition, _FEB_18).id == march
 
 
 @pytest.mark.usefixtures("seed_periods")
@@ -252,7 +270,7 @@ def test_an_envelope_is_the_next_paydays(auth_client, seed_user, opened):
     the middle of that paycheck or on its last day.  So no day of it is refused.
     """
     with signed_in_on(auth_client, opened):
-        bill = _paid_from_books_opened_on(seed_user, "bill", opened, date(2026, 3, 18))
+        bill = _paid_from_books_opened_on(seed_user, "bill", opened, _MAR_18)
 
         assert _said_and_saved(
             auth_client, bill, starts_on=opened.isoformat(),
@@ -274,7 +292,7 @@ def test_another_owners_account_is_never_named(
     theirs.name = "Somebody else's"
     db.session.commit()
     typed = {
-        "starts_on": "2026-02-16",
+        "starts_on": "2026-02-17",
         "account_id" if kind == "bill" else "to_account_id": str(theirs.id),
     }
 

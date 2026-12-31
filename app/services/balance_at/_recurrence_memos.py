@@ -36,7 +36,7 @@ from app.services.recurrence import (
 from ._definition_books import (
     DefinitionFacts,
     definition_books,
-    read_books_opened_on,
+    read_books_floors,
     resolved_with_books,
 )
 from ._definition_card_days import definition_card_days
@@ -47,7 +47,7 @@ class RecurrenceMemosMixin:
     """A rule's resolution and a resolved recurrence's walk, memoized per pass.
 
     Methods only: the state they fill is the host dataclass's --
-    ``_recurrences``, ``_placements``, ``_books_opened_on``,
+    ``_recurrences``, ``_placements``, ``_books_floors``,
     ``_card_due_dates`` and ``_card_rows`` -- and they
     derive from its :meth:`~app.services.balance_at._context.BalanceContext
     .calendar`.  Each field's contract is in ``BalanceContext``'s Attributes.
@@ -200,7 +200,7 @@ class RecurrenceMemosMixin:
                 occurrence by the day a row nobody wrote would have had.
 
         Returns:
-            The resolved value with ``books_opened``, ``envelopes``,
+            The resolved value with ``books_opened``, ``loans_began``, ``envelopes``,
             ``due_dates``, ``card_days`` and ``closed_days`` set, or ``None`` when the owner
             has no pay periods.
 
@@ -211,7 +211,7 @@ class RecurrenceMemosMixin:
                 configured card (:func:`~._definition_due_dates
                 .definition_due_dates`).
         """
-        books = definition_books(definition, self._books_opened_on)
+        books = definition_books(definition, self._books_floors)
         facts = DefinitionFacts(
             books=books,
             due_dates=definition_due_dates(line, definition, self._card_due_dates),
@@ -234,7 +234,7 @@ class RecurrenceMemosMixin:
         definitions one after another read their accounts one after another,
         and a page's cost grew with how many accounts the owner has.  The
         batch is read through the body that fills the memo for one
-        definition (:func:`~._definition_books.read_books_opened_on`), so it
+        definition (:func:`~._definition_books.read_books_floors`), so it
         changes when the days are read and never what they are; an account
         the pass already holds is not read again.
 
@@ -242,14 +242,14 @@ class RecurrenceMemosMixin:
             definitions: What moves the money, each as :meth:`resolved_for`
                 takes it.
         """
-        read_books_opened_on(
+        read_books_floors(
             (
                 account_id
                 for definition in definitions
                 for accounts in accounts_of(definition).answers
                 for account_id in accounts.ids
             ),
-            self._books_opened_on,
+            self._books_floors,
         )
 
     def placements_of(self, resolved: ResolvedRecurrence) -> BooksWalk:

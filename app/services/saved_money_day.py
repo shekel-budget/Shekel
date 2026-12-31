@@ -20,6 +20,7 @@ schedule; the second question reads the definition's accounts, by id, for a day 
 closed.
 """
 
+from collections.abc import Iterable
 from datetime import date
 
 from app.extensions import db
@@ -79,6 +80,34 @@ def money_day_going(row: Transaction | Transfer, *, before: bool) -> date:
         on_a_card=is_on_a_card(row),
         is_envelope=isinstance(row, Transaction) and row.tracks_purchases,
         dated_by_a_payday=_dated_by_a_payday(row),
+    )
+
+
+def money_day_once_written(
+    row: Transaction | Transfer, due: date, account_ids: Iterable[int],
+) -> date:
+    """Return the day *row*'s money moves once a save has written *due* and its accounts on it.
+
+    :func:`money_day_of` for a door that asks before its pass has run, the edit applied to
+    the row's definition.  **Its schedule dates it from then on**, so whether a payday does is
+    asked of that alone.
+
+    Args:
+        row: A row of a definition, no envelope as the save leaves it.
+        due: The day the pass makes it due.
+        account_ids: The accounts it moves money in then.
+
+    Raises:
+        app.services.recurrence.RecurrenceResolutionError: See :func:`money_day_of`.
+    """
+    return money_day(
+        due,
+        before=row.template.business_day_before,
+        on_a_card=any(
+            is_revolving(db.session.get(Account, account_id)) for account_id in account_ids
+        ),
+        is_envelope=False,
+        dated_by_a_payday=_repeats_on_paydays(row),
     )
 
 
@@ -166,6 +195,7 @@ __all__ = [
     "is_on_a_card",
     "money_day_going",
     "money_day_of",
+    "money_day_once_written",
     "scheduled_day_of",
     "scheduled_paycheck_of",
 ]

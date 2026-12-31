@@ -215,6 +215,7 @@ class TestATransactionDefinitionsEditIsRefused:
         payday, after the opening, so it was generated (R-PC86, R-R95).
         Funding it from the paycheck CONTAINING its date instead moves its
         cash day back onto its scheduled day -- ON the opening, inside it --
+        and the bank, closed that Sunday, takes it the business day before --
         so the walk stops naming it, and its row is in the CURRENT paycheck,
         which the save's own regeneration reaches (review M1).  The row's
         STORED due day still reads outside the books, which is exactly what
@@ -244,14 +245,15 @@ class TestATransactionDefinitionsEditIsRefused:
                 data=_transaction_update_payload(
                     template, unit=RecurrenceUnitEnum.MONTH,
                     placement=PeriodPlacementEnum.CONTAINING_DATE,
+                    business_day_before="true",
                 ),
                 follow_redirects=True,
             )
 
             assert b"This change cannot be saved" in resp.data
-            assert f"still projected and due {scheduled.isoformat()}".encode() in (
-                resp.data
-            )
+            assert (
+                f"still projected and due {scheduled.isoformat()} (its money moves "
+            ).encode() in resp.data
             assert f"open {scheduled.isoformat()}".encode() in resp.data
             saved = _reload(TransactionTemplate, template.id)
             assert saved.newest_account_id == account.id

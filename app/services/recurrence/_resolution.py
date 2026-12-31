@@ -122,7 +122,7 @@ from app.services.recurrence._offer import (
 from app.services.recurrence._card_days import CardDays
 from app.services.recurrence._spec import AuthoredLine, DueOn, RecurrenceSpec
 from app.services.recurrence._stretch import ResolvedStretch, terms_in_force
-from app.utils.books_boundary import BooksDay, row_books_day
+from app.utils.books_boundary import BooksDay, BooksFloor, HeldByBooks, row_books_day
 from app.utils.by_day import ByDay
 from app.utils.dates import CALENDAR_DATE_MAX, CALENDAR_DATE_MIN
 from app.utils.due_days import day_on_a_card
@@ -229,6 +229,10 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
             and must not become one**: an opening is restated (the owner's
             Van Loan moved 05-21 -> 04-22 on the data this was measured on),
             and a stored copy would need a reconciler (``CLAUDE.md`` rule 14).
+        loans_began: The latest day a LOAN among those accounts began, or ``None`` for no
+            loan, by the same day: a payment due by then is none of its installments, whenever
+            the bank takes it (:class:`~app.utils.books_boundary.BooksFloor`, step#1253).
+            Attached with :attr:`books_opened`, and for its reasons.
         envelopes: For each paycheck, whether the row there is an ENVELOPE -- a
             spending budget whose row takes purchases -- by what the definition
             says happens to money left over
@@ -286,6 +290,7 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
     stretches: tuple[ResolvedStretch, ...]
     closing: Closing
     books_opened: ByDay[date | None] = ByDay(None)
+    loans_began: ByDay[date | None] = ByDay(None)
     envelopes: EnvelopePaychecks = EnvelopePaychecks()
     due_dates: ByDay[DueDateSchedule | None] = ByDay(None)
     card_days: ByDay[CardDays | None] = ByDay(None)
@@ -462,8 +467,19 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
         Returns:
             The due day.
         """
-        day = self.day_off_a_card(placement)
-        card_days = self.card_days.on(day)
+        return self._once_on_its_card(placement, self.day_off_a_card(placement))
+
+    def _once_on_its_card(self, placement: OccurrencePlacement, day: date) -> date:
+        """Return *day*, or the later day the row for *placement* came onto its card.
+
+        Args:
+            placement: As :meth:`books_day` takes it.
+            day: A day of the row, before any card dates it later.
+
+        Returns:
+            *day* itself off a card.
+        """
+        card_days = self.card_days.on(self.day_off_a_card(placement))
         return day_on_a_card(
             day, None if card_days is None else card_days.since(placement),
         )
@@ -489,27 +505,35 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
         """Whether the books of any account bound this at all."""
         return any(day is not None for day in self.books_opened.answers)
 
-    def books_floor(self, placement: OccurrencePlacement) -> date | None:
-        """Return the day the books *placement*'s money moves in open, or ``None`` for none.
+    def held_by_the_books(self, placement: OccurrencePlacement) -> HeldByBooks | None:
+        """Return the day and the start of an account's books that hold *placement*'s row.
 
         Args:
             placement: As :meth:`books_day` takes it.
 
         Returns:
-            :attr:`books_opened`'s answer for the day its row is due off a card.
+            :meth:`~app.utils.books_boundary.BooksFloor.holding`'s answer over the accounts
+            it moves money in on the day its row is due off a card, or ``None`` where it
+            falls after they all start.
         """
-        if not self.books_opened.ended:
-            return self.books_opened.newest
-        return self.books_opened.on(self.day_off_a_card(placement))
+        if not self.has_a_books_floor:
+            return None
+        due = self.day_off_a_card(placement)
+        return BooksFloor(
+            self.books_opened.on(due), self.loans_began.on(due),
+        ).holding(self.books_day(placement))
 
     def books_day(self, placement: OccurrencePlacement) -> BooksDay:
         """Return the day of the row for *placement* that the books are compared with.
 
         :func:`~app.utils.books_boundary.row_books_day` over this value's own
-        row date and its paycheck's last day (plan step ``pay_calendar:C18-a``):
-        the due day for a bill (ruling **R-PC86**), the paycheck's last day
-        for an envelope (ruling **R-PC89**).  The picker lives in that pure
-        leaf beside :func:`~app.utils.books_boundary.books_hold`, the one
+        row date, the day its money moves and its paycheck's last day (plan step
+        ``pay_calendar:C18-a``): the money's day for a bill (ruling **R-PC86**,
+        step#1253), the paycheck's last day for an envelope (ruling **R-PC89**).
+        **Whether it is on a card is asked of the day its terms give it**
+        (:meth:`money_day`), as every reader of its account asks, and never of the
+        later day a card dates it.  The picker lives in that pure
+        leaf beside :class:`~app.utils.books_boundary.BooksFloor`, the one
         comparison it feeds; the doors refusing to strand a planned row
         (``app.services.planned_rows_books``) reach both only through the
         walk that asks this.
@@ -519,11 +543,13 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
                 or projected, never one with no period.
 
         Returns:
-            The :class:`~app.utils.books_boundary.BooksDay` whose day the walk
-            hands :func:`~app.utils.books_boundary.books_hold`.
+            The :class:`~app.utils.books_boundary.BooksDay` :meth:`held_by_the_books`
+            compares.
         """
         return row_books_day(
-            self.row_date(placement), placement.period.end_date,
+            self.row_date(placement),
+            self._once_on_its_card(placement, self.money_day(placement)),
+            placement.period.end_date,
             is_envelope=self.envelopes.on(placement.period.start_date),
         )
 

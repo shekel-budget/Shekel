@@ -155,6 +155,7 @@ _CONVERTER_ROWS = {
     ("card", "row_id"): "card_terms",
     ("companion", "period_id"): "period",
     ("entries", "txn_id"): "transaction",
+    ("pay_periods", "period_id"): "period",
     ("retirement", "pension_id"): "pension",
     ("salary", "period_id"): "period",
     ("salary", "profile_id"): "salary_profile",

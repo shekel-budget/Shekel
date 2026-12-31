@@ -802,6 +802,9 @@ paycheck and a transfer. It is what step#6239 is building for bills now.
 
 ### Left to whoever builds it
 
+- **How fast an untouched month is worked out was not measured.** The balance code already does it
+  for the months past the last saved paycheck. The step that stops saving them (step#5221) has to
+  measure it.
 - **Does a repeating item's paid past move when he files it elsewhere?** Today a one-time item's
   does and a repeating item's does not. With the category on the item alone it would. He has only
   ever re-filed one-time items. If past reports must stand still, the category is kept by date, as

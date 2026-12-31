@@ -11,7 +11,7 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.services.balance_at import assertion_corrections
 from app.services.balance_at._fold import sample_cumulative
-from app.services.cash_ledger import account_opening_fact, dated_deltas, walk_cash_ledger
+from app.services.cash_ledger import account_opening_fact, walk_cash_ledger
 from tests._settle_days import display_instant
 from tests._test_helpers import (
     append_balance_assertion,
@@ -20,6 +20,7 @@ from tests._test_helpers import (
     freeze_today,
     make_its_typed_balance_set_it,
 )
+from tests._walked_money import moved_by_day
 
 from ._helpers import _LATE_AS_OF, _fold, _BOOKS_OPEN_ON, _opened_at
 
@@ -27,8 +28,8 @@ from ._helpers import _LATE_AS_OF, _fold, _BOOKS_OPEN_ON, _opened_at
 def _recorded_steps(account, scenario):
     """Return the ACTUAL tier's whole step list, independently reassembled.
 
-    ``dated_deltas`` (the SOURCE facts) plus the assertion RESETS -- which is
-    now exactly what ``_cash_steps._actual_steps`` merges, with nothing added
+    ``moved_by_day`` (the SOURCE facts) plus the assertion RESETS -- which is
+    now exactly what ``_cash_steps.running_steps`` merges, with nothing added
     and nothing held back.  The two pieces travel separately since plan step
     X-f3c-1: applying an assertion to a running total is a policy an account's
     KIND decides (ruling R-FO for the modelled kinds, plan step X-f3c for the
@@ -42,7 +43,7 @@ def _recorded_steps(account, scenario):
     """
     walk = walk_cash_ledger(account, scenario.id)
     return sorted(
-        dated_deltas(walk) + [
+        moved_by_day(walk) + [
             (correction.observed_on.civil, correction.delta)
             for correction in assertion_corrections(walk, None)
         ],
@@ -121,7 +122,7 @@ class TestTheOpeningEquityIsTheSeed:
         trigger makes it unstorable from any client.
 
         **What did NOT change is the fold.**  There is no filter in
-        ``dated_deltas`` and none here: a fold that screened its own inputs
+        ``moved_by_day`` and none here: a fold that screened its own inputs
         would be a second statement of a rule the database holds.
         """
         account = seed_user["account"]
@@ -317,7 +318,7 @@ class TestTheOpeningEquityIsTheSeed:
         :func:`app.services.cash_ledger.account_opening_fact`, so a wrong
         stored equity shifts them together and this comparison survives it.
         What it does catch, which is the property it is named for, is a term
-        added to ``_actual_steps`` and not to :func:`_recorded_steps` -- a
+        added to ``running_steps`` and not to :func:`_recorded_steps` -- a
         compensator growing back, a re-key, a second seed.  The figures below
         are what pin the seed, and only the two BEFORE the opening can.
 

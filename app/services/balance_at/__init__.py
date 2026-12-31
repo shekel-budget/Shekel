@@ -289,11 +289,12 @@ that view became, reads ``_positions`` and names ``_context`` as a type only,
 and nothing in the seam imports it.  ``_resolution`` also holds the
 loan-payment IDENTITY and ruling R-R56's arm since R16-b-2 (``_plan`` reads
 them and ``_loan_figures`` sits above ``_plan``).  ``_memoize`` sits at the
-floor, with ``_assertions``, ``_asset_return``, ``_checked``,
+floor, with ``_asset_return``, ``_balance_steps``, ``_checked``,
 ``_definition_books``, ``_definition_card_days``, ``_definition_due_dates``,
-``_definition_walk``, ``_fold``, ``_least_payment``, ``_recorded_transfers`` and
-``_statements_due`` -- the twelve modules that import no sibling at runtime (an
-AST census of 2026-12-25, on step#1226's branch, which added ``_checked``).
+``_definition_walk``, ``_fold``, ``_least_payment``, ``_plan_records``,
+``_statements_due`` and ``_unpaid`` -- the thirteen modules that import no sibling at
+runtime (an AST census of 2026-12-31, on step#7101's branch, which added
+``_balance_steps``).
 ``_context`` sits at the TOP since task#4520
 (its class docstring says why): it imports ``_card_payment_doors`` (the card
 rule's door its amount basis binds), ``_asset_contributions``, ``_asset_fold``,
@@ -344,6 +345,7 @@ from ._card_cycle_doors import (
     payments_raised_on,
 )
 from ._card_interest import InterestRecorded, StatementNotKnown
+from ._balance_steps import BalanceStep, ItemizedSteps
 from ._cash_day_facts import CashDayFacts, CashDaySeries
 from ._cash_estimate import EstimatedFlow, cash_if_planned
 from ._cash_flow import (
@@ -359,6 +361,7 @@ from ._cash_flow import (
     cash_daily_facts_series,
     cash_estimated_flows,
     cash_last_record_on,
+    itemized_steps,
 )
 from ._cash_plan import (
     OwnDatedItem,
@@ -526,6 +529,7 @@ __all__ = [
     "Unpaid",
     "ZERO",
     "BalanceContext",
+    "BalanceStep",
     "BooksLine",
     "BooksSpan",
     "CardBooks",
@@ -551,6 +555,7 @@ __all__ = [
     "InterestAtClose",
     "InterestCharge",
     "InterestRecorded",
+    "ItemizedSteps",
     "LoanFigures",
     "LoanPaymentPeriod",
     "LoanTerms",
@@ -603,6 +608,7 @@ __all__ = [
     "interest_projection_for_account",
     "investment_growth_since_anchor",
     "is_standing_loan_payment",
+    "itemized_steps",
     "loan_closing_date",
     "loan_confirmed_rows",
     "loan_contract_installments",

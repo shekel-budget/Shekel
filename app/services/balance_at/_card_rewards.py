@@ -99,7 +99,7 @@ from functools import cached_property
 from itertools import chain, groupby
 from typing import NamedTuple
 
-from app.enums import CardItemKindEnum
+from app.enums import CardItemKindEnum, ItemlessMoneyEnum
 from app.models.credit_card_params import CreditCardParams
 from app.models.transaction_template import TransactionTemplate
 from app.services.card_statement import terms_in_effect
@@ -197,6 +197,7 @@ class AutomaticRedemption:
         return CardLine(
             day=self.on, net=self.amount, counts_on_top=False,
             movement_id=None, name=AUTOMATIC_REDEMPTION_NAME,
+            of=ItemlessMoneyEnum.CASH_BACK,
         )
 
 

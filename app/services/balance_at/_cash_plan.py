@@ -2,7 +2,7 @@
 
 The still-Projected rows of one account, loaded once and keyed onto the day each
 lands on and priced once (:func:`_cash_plan`), and what each landing day is
-worth (:func:`_planned_day_nets`).  :mod:`._cash_fold` merges those nets into
+worth (:func:`planned_steps`).  :mod:`._cash_fold` merges those steps into
 its one running total and :mod:`._cash_periods` regroups the same rows by the
 period each was budgeted to, so both read one load and one price per item.
 
@@ -64,10 +64,10 @@ from app.services.transfer_legs import PlanItem, PlanParent, TransferLeg, parent
 from app.services.tried_purchase import TriedPurchase
 from app.services.unpaid_item import UnpaidSide
 from app.utils.books_boundary import books_hold, first_movement_day
-from app.utils.money import ZERO
 from app.utils.plan_landing import landing_day
 
 from ._assertions import CardLine
+from ._balance_steps import BalanceStep
 from ._unpaid import unpaid
 
 if TYPE_CHECKING:
@@ -186,7 +186,7 @@ class OwnDatedItem:
         return CardLine(
             day=self.day, net=self.net, counts_on_top=self.counts_on_top,
             movement_id=self.item.side.id if isinstance(self.item, Share) else None,
-            name=self.item.name,
+            name=self.item.name, of=self.item,
         )
 
 
@@ -240,8 +240,8 @@ class _CashPlan:
         on_their_dates: A card's rows that count from their own dates, keyed by
             that date (ruling#2926; :func:`own_day_on_a_card`).  Apart
             from :attr:`by_day` because they are what the books hold rather than
-            what is still to happen: they join the recorded steps
-            (:func:`~._cash_steps.recorded_steps`), and a true-up includes them
+            what is still to happen: they are lines of the card's books
+            (:func:`~._cash_steps.card_lines`), and a true-up includes them
             (:func:`~._assertions.assertion_corrections`), all but a purchase
             nobody has seen post (:attr:`OwnDatedItem.counts_on_top`).  Empty on
             every other account.
@@ -254,7 +254,7 @@ class _CashPlan:
             amount model's answer for the whole plan
             (:func:`~app.services.cash_ledger.planned_deltas`), asked ONCE
             here so each item is priced once and every grouping -- by landing
-            day (:func:`_planned_day_nets`), by own date
+            day (:func:`planned_steps`), by own date
             (:attr:`priced_on_their_dates`), by pay period
             (:func:`~._item_cash.item_moves`) and the card's credits
             (:func:`~._card_credits._planned_credits`) -- adds up the same
@@ -319,6 +319,15 @@ class _CashPlan:
         )
 
     @cached_property
+    def landing(self) -> "tuple[HeldItem, ...]":
+        """Every item of :attr:`by_day`, priced, on the day it lands."""
+        return tuple(
+            HeldItem(item=item, held_from=lands_on, net=self.deltas[item])
+            for lands_on, items in self.by_day.items()
+            for item in items
+        )
+
+    @cached_property
     def held(self) -> "tuple[HeldItem, ...]":
         """Every priced item and the day the running total takes it in, listed once per plan.
 
@@ -333,16 +342,11 @@ class _CashPlan:
         sign.  A card's worked-out payments are not here, as they are not in
         :attr:`by_day`.
         """
-        landing = (
-            HeldItem(item=item, held_from=lands_on, net=self.deltas[item])
-            for lands_on, items in self.by_day.items()
-            for item in items
-        )
         own_dated = (
             HeldItem(item=priced.item, held_from=priced.day, net=priced.net)
             for priced in self.priced_on_their_dates
         )
-        return (*landing, *own_dated)
+        return (*self.landing, *own_dated)
 
     @cached_property
     def worked_out_deltas(self) -> "dict[_PlanItem, Decimal]":
@@ -880,23 +884,23 @@ def _is_worked_out(item: _PlanItem) -> bool:
     )
 
 
-def _planned_day_nets(plan: _CashPlan) -> "dict[date, Decimal]":
-    """Return ``{day: net}`` for the plan -- what each landing day is WORTH.
+def planned_steps(plan: _CashPlan) -> "list[BalanceStep]":
+    """Return the plan as steps of the running total, each item on the day it LANDS.
 
-    The PLANNED tier's reduction, split from its load (:func:`_cash_plan`) so the
-    two readers share one valuation.
+    The PLANNED tier, split from its load (:func:`_cash_plan`) so its readers share one
+    valuation.
 
-    **What a planned item is WORTH is not re-implemented here.**  Each day adds
-    up :attr:`_CashPlan.deltas`, the amount model's one answer for the whole
-    plan (:func:`~app.services.cash_ledger.planned_deltas`), which carries
-    the entries-aware reservation for an envelope expense.  The same figures
-    are what :func:`~._item_cash.item_moves` adds up by pay period, so the two
-    groupings reconcile to the cent by construction: each item is priced once
-    (ruling#4568), where ``sum_projected`` priced every group apart, once
-    per day here and again per period there, until task#4541.
+    **What a planned item is WORTH is not re-implemented here.**  Each step is the amount
+    model's one answer for the item (:attr:`_CashPlan.deltas`,
+    :func:`~app.services.cash_ledger.planned_deltas`), which carries the entries-aware
+    reservation for an envelope expense.  The same figures are what
+    :func:`~._item_cash.item_moves` adds up by pay period, so the two groupings reconcile to
+    the cent by construction: each item is priced once (ruling#4568), where
+    ``sum_projected`` priced every group apart, once per day here and again per period
+    there, until task#4541.
 
     **The reservation reads no clock, and that is the whole of finding N-39's
-    resolution.**  This reduction once passed *as_of* as the reservation's
+    resolution.**  This tier once passed *as_of* as the reservation's
     entry-date window, so an entry dated after the reader's now could not reduce
     the reservation early -- a deliberate pick between the two answers the three
     shipping producers gave (the scalar windowed, the grid and the daily ramp did
@@ -905,20 +909,19 @@ def _planned_day_nets(plan: _CashPlan) -> "dict[date, Decimal]":
     after which the window could drop nothing, and plan step X-c2c1 deleted it.
     So a planned row's WORTH is now a function of the row alone and *as_of*
     survives in this tier for exactly one job -- ruling R-G's clamp, which
-    :func:`_cash_plan` applied when it keyed these groups by day.
+    :func:`_cash_plan` applied when it keyed the items by day.
 
     Args:
         plan: The account's :class:`_CashPlan`, already keyed onto the day each
             row lands on (ruling R-G's clamp, applied at load).
 
     Returns:
-        ``{day: net}`` -- one entry per day carrying at least one planned row
-        in :attr:`_CashPlan.by_day`, valued as signed income-minus-expense.
-        ``{}`` for an account with no plan.  A card's rows on their own dates are
-        not in them (:attr:`_CashPlan.priced_on_their_dates`), and its worked-out
-        payments join afterwards (:func:`~._cash_fold._assemble`).
+        One step per item of :attr:`_CashPlan.by_day`, valued as signed
+        income-minus-expense, a :attr:`~_CashPlan.deltas` figure of ``$0.00`` among them.
+        ``[]`` for an account with no plan.  A card's rows on their own dates are
+        not in them (:attr:`_CashPlan.priced_on_their_dates`), nor are its worked-out
+        payments (:meth:`~._card_payment.CardPayments.steps`).
     """
-    return {
-        day: sum((plan.deltas[item] for item in items), ZERO)
-        for day, items in plan.by_day.items()
-    }
+    return [
+        BalanceStep(held.held_from, held.net, held.item) for held in plan.landing
+    ]

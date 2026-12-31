@@ -7,7 +7,7 @@ import pytest
 
 from app.extensions import db
 from app.services.balance_at import assertion_corrections
-from app.services.cash_ledger import cash_anchor_facts, dated_deltas, walk_cash_ledger
+from app.services.cash_ledger import cash_anchor_facts, walk_cash_ledger
 from tests._empty import EMPTY_LIST
 from tests._settle_days import display_instant
 from tests._test_helpers import (
@@ -16,6 +16,7 @@ from tests._test_helpers import (
     freeze_today,
     make_its_typed_balance_set_it,
 )
+from tests._walked_money import moved_by_day
 
 from ._helpers import (
     _opened_at, _assert_balance, _money_steps, _corrections, _running_balance, _fold_at,
@@ -45,9 +46,9 @@ class TestTheWalkReadsNoClock:
         db.session.commit()
 
         freeze_today(monkeypatch, date(2026, 2, 15))
-        early = dated_deltas(walk_cash_ledger(account, scenario.id))
+        early = moved_by_day(walk_cash_ledger(account, scenario.id))
         freeze_today(monkeypatch, date(2030, 12, 31))
-        late = dated_deltas(walk_cash_ledger(account, scenario.id))
+        late = moved_by_day(walk_cash_ledger(account, scenario.id))
         assert early == late
 
 
@@ -75,7 +76,7 @@ class TestDegenerateShapes:
         walk = walk_cash_ledger(account, scenario.id)
         assert walk.moved == EMPTY_LIST
         assert walk.anchor_facts == EMPTY_LIST
-        assert dated_deltas(walk) == EMPTY_LIST
+        assert moved_by_day(walk) == EMPTY_LIST
 
     @pytest.mark.usefixtures("seed_periods")
     def test_an_opening_that_agrees_with_the_books_corrects_nothing(self, seed_user):
@@ -110,7 +111,7 @@ class TestDegenerateShapes:
 
 
 class TestTheStepsReconstructTheReplay:
-    """``dated_deltas`` plus the corrections preserve the replay's own total.
+    """``moved_by_day`` plus the corrections preserve the replay's own total.
 
     Named for what it grades since plan step X-f3c-1: the two tiers travel in
     separate lists now, so what is pinned is that MERGING them reproduces the
@@ -185,7 +186,7 @@ class TestTheStepsReconstructTheReplay:
         """The two tiers key on the same civil DAY, so the assertion closes it.
 
         The source and the assertion travel in different lists since plan step
-        X-f3c-1 -- ``dated_deltas`` carries the movement and
+        X-f3c-1 -- ``moved_by_day`` carries the movement and
         ``assertion_corrections`` carries the reset -- so what has to be pinned
         is that both land on the day the fold samples, which is ruling R-DH (a):
         an assertion is the CLOSING balance for its civil day, whatever order

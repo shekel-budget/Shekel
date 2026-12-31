@@ -56,6 +56,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 
+from app.enums import ItemlessMoneyEnum
 from app.services.cash_ledger import CashLedgerWalk
 from app.services.liability_sign import owed
 from app.services.unpaid_item import ItemKey
@@ -152,7 +153,7 @@ def _interest_line(on: date, amount: Decimal) -> CardLine:
     """
     return CardLine(
         day=on, net=-amount, counts_on_top=False, movement_id=None,
-        name=WORKED_OUT_INTEREST_NAME,
+        name=WORKED_OUT_INTEREST_NAME, of=ItemlessMoneyEnum.CARD_INTEREST,
     )
 
 

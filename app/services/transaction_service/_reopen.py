@@ -8,14 +8,17 @@ reopens one.
 
 **The rule is one sentence: a row closed the way their own press closes one.**
 Who closed a row is not stored, and need not be, because what a close leaves on
-the row says which act it was.  Their close links the row to no other,
-books on the row's own account the figure the app prices, and books nothing
-beside purchases.  A row that says anything else was closed by an act they do not
-have, and closed again by them it would not come out as it was.  Worked, for the
+the row says which act it was.  Their close links the row to no other.  It closes an
+envelope on its purchases, and books one with none at the figure the app prices, on the
+row's own account.  A row that says anything else was closed by an act they do not
+have, and their closing it again would not put it back.  Worked, for the
 leftover the owner carried: $100.00 planned, $40.00 spent, $60.00 carried into a
 next envelope planned at $100.00.  Reopened and marked paid again by a companion,
 that next one stays at $100.00 where it was $160.00, since only Carry Forward
 carries.
+
+**A purchase added since the close changes none of it** (step#6239): what they take
+back is the payment, and the purchase stays.
 
 **One rule, read twice**: the card draws its Undo, or says why there is none,
 from :func:`companion_reopen_refusals`, and the door asks

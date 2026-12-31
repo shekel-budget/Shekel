@@ -640,10 +640,10 @@ class OutstandingGroup:
         """Return which section this block belongs in (ruling **R-FC**).
 
         **Read off the offers, which their arms tag.**  A block carrying its
-        parent's own tick takes that offer's tag, and a block of purchases alone
-        takes theirs, which are one: a settled row's own payment and purchases in
-        it are refused beside each other from both sides (ruling **R-BAL78**;
-        ``entry_service._refusals``).
+        parent's own tick takes that offer's tag, and a block of what was
+        recorded for it alone takes theirs, which are one: a row's own payment
+        waits for a tick only where Credit put it on a card, and Credit takes no
+        envelope (``transaction_service.mark_as_credit``).
 
         **A purchase's ``ENVELOPE`` tag says it was filed in one WHEN IT WAS
         WRITTEN** (``entry_service.create_entry`` checks ``tracks_purchases``),

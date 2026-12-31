@@ -529,5 +529,6 @@ tables and forward again, with every row compared. The migration's own docstring
 measured on.
 
 **One question was settled as it was built.** An envelope closed with no purchases can hold a
-payment of its own, and production has one. It never holds one beside purchases, and it says itself
-that it is a payment, as any other does (section 2).
+payment of its own, and production has one. It says itself that it is a payment, as any other does
+(section 2), so a purchase recorded beside it is told from it by what each says, and the two add up
+(step#6239).

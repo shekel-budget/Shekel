@@ -250,10 +250,6 @@ def _counted_on(item: PlanItem) -> Account:
         The account: a leg's own side; a row's card where it is Paid on one
         (:func:`~app.services.status_seam.card_paid_on`), else the account it
         is filed on.
-
-    Raises:
-        ValueError: From ``status_seam.card_paid_on``, on a row holding two
-            payments.
     """
     if isinstance(item, TransferLeg):
         return item.account

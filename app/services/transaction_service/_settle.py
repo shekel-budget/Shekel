@@ -375,13 +375,12 @@ def settle_transaction(
        that prices it -- so there is no cache to reconcile, no ordering between
        the refresh and the seam, and no way for the plan and the record to
        state one number twice.
-       **The ``txn.purchases`` test is load-bearing** (and since plan step
-       ``balance:X-bi-4a`` it is the whole predicate, ruling **R-BAL78**),
-       and production says so: ``Kayla's Spending Money`` carries no
-       purchases at all, so settling it from purchases unconditionally
-       would book ``$0.00`` against its ``$100.00`` estimate.  **Why the
-       rule is HERE and not at each door**: it decides money, three doors
-       settle a row, and a door that picks its own
+       **That an envelope holds a purchase is load-bearing**
+       (:func:`~._row_rules.settles_from_entries`), and production says so:
+       ``Kayla's Spending Money`` carries no purchases at all, so settling it
+       from purchases unconditionally would book ``$0.00`` against its
+       ``$100.00`` estimate.  **Why the rule is HERE and not at each door**: it
+       decides money, three doors settle a row, and a door that picks its own
        figure is how one row comes to book two amounts depending on which
        control the user pressed.
     2. **The status**, through the single seam, so the transition is verified

@@ -550,7 +550,7 @@ def apply_status_change(
 
         settlement: WHAT moved, when this change RECORDS a settle
             (:class:`Settlement`).  Written as the row's PAYMENT
-            (``status_seam._payment.sync_payment``) in the same act
+            (``status_seam._payment.write_payment``) in the same act
             as the day above, so one call states everything a settle knows,
             the row a carried envelope rolled into among it
             (:attr:`Settlement.rolled_into`, written as the row's link).

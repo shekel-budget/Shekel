@@ -257,7 +257,7 @@ def reject_settlement_on_a_deleted_row(
     Plan step ``credit_card:CC-5-4a-4``, ruling **R-CC89** (developer
     2026-09-23: *"The two code paths that write money under a row refuse first,
     with a readable sentence."*).  A record is what the seam's payment writer
-    (:func:`._payment.sync_payment`) turns into a payment
+    (:func:`._payment.write_payment`) turns into a payment
     under the row, so refusing the record here is refusing that write, ahead of
     any mutation.  The other path is ``entry_service.create_entry``'s refusal of
     a purchase.  Measured by the step's third review: the popover's Actual

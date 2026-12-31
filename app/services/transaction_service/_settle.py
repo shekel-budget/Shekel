@@ -35,7 +35,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 
-from app.exceptions import ValidationError
+from app.exceptions import PageOutOfDate, ValidationError
 from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
@@ -59,7 +59,8 @@ from app.services.status_seam import (
 from app.services.transaction_service._envelope_close import settle_from_entries
 from app.services.transaction_service._status_rules import settled_status_id
 from app.services.transfer_legs import PlanItem, PlanParent, cell_key, parent_of
-from app.utils.balance_predicates import is_identity_move, settled_status_ids
+from app.utils.balance_predicates import is_identity_move, is_projected, settled_status_ids
+from app.utils.money import money_text
 
 from ._card_day import settle_day_on_a_card
 from ._row_rules import reject_unsettleable, settles_from_entries
@@ -75,12 +76,12 @@ def fixed_settle_amount(parent: PlanParent) -> "Decimal | None":
     for.  ``None`` means it does not apply and the parent's amount must be
     RESOLVED, which is what :func:`settle_amounts_by_key` goes on to do.
 
-    One arm: a row whose figure comes from its PURCHASES books their sum
-    (:func:`settles_from_entries`, ruling **R-FF**), and honours no correction
-    at all.  A transfer holds no purchase (``Transfer.purchases``), so it never
-    takes it.  A second arm booked the corrected figure an earlier settle had
-    recorded and a revert had kept (plan step X-au-c3), until step#6229 made a
-    revert take the payment away: a parent a settle prices holds none.
+    One arm: a row that closes on its PURCHASES closes at what it holds
+    (:func:`settles_from_entries`, ruling **R-FF**), a payment recorded for it before it was an
+    envelope among them, and takes no figure.  A transfer holds no purchase
+    (``Transfer.purchases``), so it never takes it.  A second arm booked the
+    corrected figure an earlier settle had recorded and a revert had kept (plan step
+    X-au-c3), until step#6229 made a revert take the payment away.
 
     Pure and cheap: a status test and a read of the row's purchases.  No
     producer runs, so a whole grid costs no paycheck engine, and every batch
@@ -94,8 +95,6 @@ def fixed_settle_amount(parent: PlanParent) -> "Decimal | None":
         not.
     """
     if settles_from_entries(parent):
-        # Its purchases alone: a parent holding one holds no payment (ruling
-        # R-BAL78).
         return spent_on(parent)
     return None
 
@@ -264,15 +263,12 @@ def _settle_figures(
     }
 
 
-def is_correction(
-    parent: PlanParent, submitted: Decimal | None, booked: Decimal,
-) -> bool:
+def is_correction(submitted: Decimal | None, booked: Decimal) -> bool:
     """Return whether *submitted* is a STATED figure this settle would BOOK.
 
     **The settle verbs' own act-1b decision, and it is finding N-231's fix.**
     Several doors may hand a settle a figure and only some of them are
-    corrections: a row whose amount is DERIVED from its entries ignores one
-    outright (:func:`settles_from_entries`), and a figure equal to what the
+    corrections: a figure equal to what the
     parent would book anyway is the panel's own prefill coming back untouched.
 
     **The two settle verbs ask it, each inside its own act, and nothing asks
@@ -311,9 +307,6 @@ def is_correction(
     one figure and one moment.
 
     Args:
-        parent: The row or transfer about to settle, still in its pre-settle
-            status.  A transfer holds no purchase, so for one this is the echo
-            rule alone.
         submitted: The figure a caller stated, or ``None``
             when nobody stated one.
         booked: What this settle would book absent a correction, resolved once
@@ -323,11 +316,7 @@ def is_correction(
     Returns:
         True when the verb will RECORD *submitted*.
     """
-    return (
-        submitted is not None
-        and not settles_from_entries(parent)
-        and submitted != booked
-    )
+    return submitted is not None and submitted != booked
 
 
 @dataclass(frozen=True)
@@ -353,6 +342,7 @@ def settle_transaction(
     submitted: Decimal | None = None,
     settle_day: SettleDay | None = None,
     tender_account_id: int | None = None,
+    shown: Decimal | None = None,
 ) -> Settled:
     """Settle one regular transaction -- what "the money moved" MEANS for a row.
 
@@ -442,10 +432,9 @@ def settle_transaction(
             ``None`` does NOT mean "keep the stored amount": it means "nobody
             stated one", and the settle then RECORDS what it resolved.  Ruling **R-FB** is
             what gives the parameter its real callers: a BILL's tick may
-            correct its amount, prefilled, and an envelope's close may not --
-            the envelope branch ignores a stated figure outright, and the
-            full-edit door refuses one on such a row rather than dropping it
-            silently.
+            correct its amount, prefilled, and an envelope's close may not: a
+            figure for a row that closes on its purchases is refused
+            (:func:`_reject_a_figure_for_an_envelope`).
         settle_day: The civil day the money moved and HOW that day is known
             (:class:`app.services.settle_day.SettleDay`), when the CALLER knows
             it -- the reconcile tick's statement date on the ``asserted``
@@ -486,10 +475,14 @@ def settle_transaction(
             nobody named one, and the seam books on its one default, the
             row's own account: an undo takes the payment away with where it
             moved (step#6229; ruling **R-CC42** kept that account until
-            then).  **The entries branch ignores it**, exactly as it
-            ignores *submitted*: an envelope's purchases are its record and
+            then).  **The entries branch ignores it**:
+            an envelope's purchases are its record and
             each carries its own account; the popover renders no picker on
             such a row and the PATCH door refuses one.
+
+        shown: What the page said this press would book, for the one door whose page says no
+            version of the row: the balance check (:func:`shown_another_amount`, step#6239).
+            ``None`` for every other.
 
     Returns:
         What it did (:class:`Settled`).  **Answered by the act itself since
@@ -499,19 +492,19 @@ def settle_transaction(
         the row's amount to make its comparison, so one ticked row paid for the
         paycheck engine twice and the count could in principle disagree with
         the write.  Asked by the verb, the two cannot differ and the figure is
-        resolved once.  The envelope branch corrects nothing: it books its own
-        entries and honours no submitted figure at all.
+        resolved once.  The envelope branch corrects nothing.
 
     Raises:
         ValidationError: On a row naming a transfer (one the database refuses
-            to store) or a soft-deleted row, from the
-            envelope branch's remaining preconditions, from an illegal
+            to store) or a soft-deleted row, on a figure for a row that closes on
+            its purchases, from the envelope branch's remaining preconditions, from an illegal
             transition, from the seam's settle-day refusals, or from the
             tender gate (an archived account, a credit card other than the
             row's own, or one that holds no cash), or on a row already paid
             from an account other than the one named
             (:func:`_reject_another_tender_on_a_paid_row`).  All are 400s at
             the route.
+        PageOutOfDate: When it would book another figure than *shown*.
         NotFoundError: When *tender_account_id* names no account of the ROW's
             owner (the security response rule: one answer for "not found"
             and "not yours").  A 404 at the route.
@@ -570,7 +563,7 @@ def settle_transaction(
         tender = admitted_payment_account_id(txn, tender)
         _reject_another_tender_on_a_paid_row(txn, tender)
     return _settle(
-        txn, submitted=submitted, settle_day=settle_day, tender=tender,
+        txn, submitted=submitted, settle_day=settle_day, tender=tender, shown=shown,
     )
 
 
@@ -609,6 +602,100 @@ def _reject_another_tender_on_a_paid_row(txn: Transaction, tender: int) -> None:
     raise ValidationError(
         f"{txn.name} is already {was} {recorded}. If it was {was} {named}, "
         f'change "{box}" on it.'
+    )
+
+
+def _reject_another_figure(txn: Transaction, shown: Decimal | None, now: Decimal) -> None:
+    """Refuse a press that would book *now* where its page said *shown* (step#6239).
+
+    Args:
+        txn: The row pressed.
+        shown: What the page said, or ``None`` where the door did not ask.
+        now: What the press would book, before any figure typed over it.
+
+    Raises:
+        PageOutOfDate: When they differ.
+    """
+    if shown is not None and shown != now:
+        raise shown_another_amount(txn, now)
+
+
+def _reject_a_figure_for_an_envelope(txn: Transaction, submitted: Decimal | None) -> None:
+    """Refuse a figure typed for a row that closes on its purchases (step#6239).
+
+    Closing one records no payment, so a figure would be dropped and nobody told.  A page draws
+    no box for it, and one drawn before the first purchase was added is refused as out of date,
+    so this is met by a press that no page sends.
+
+    Args:
+        txn: The row pressed (:func:`~._row_rules.settles_from_entries`).
+        submitted: The figure, or ``None``.
+
+    Raises:
+        ValidationError: When there is one.  A 400 at the route.
+    """
+    if submitted is None:
+        return
+    raise ValidationError(
+        f"{txn.name} closes at what was bought under it, so no amount can be typed for it. "
+        "Add or correct a purchase instead."
+    )
+
+
+def pay_in_part(
+    txn: Transaction,
+    *,
+    amount: Decimal,
+    settle_day: SettleDay | None = None,
+    tender_account_id: int | None = None,
+) -> Recorded:
+    """Record *amount* as a payment of *txn*, and leave the rest of it to come (step#6239).
+
+    The act beside :func:`settle_transaction`, which records what is left and finishes the row.
+    Electric, `$120.00`: `$70.00` paid in part leaves `$50.00` in the forecast, and Paid then
+    records the `$50.00`.  **Nothing recorded finishes a row by itself** (a Decision on
+    step#6239), so `$120.00` paid in part leaves it open with `$0.00` to come.
+
+    **An envelope takes none.**  What was spent on it is a purchase, and is added as one.
+
+    Args:
+        txn: The bill or deposit, still unpaid.
+        amount: What was paid.
+        settle_day: The day the money moved and how that is known; ``None`` for the day
+            :func:`settle_transaction` would give it.
+        tender_account_id: The account it moved through, as :func:`settle_transaction` takes
+            it; ``None`` for the row's own.
+
+    Returns:
+        The payment.
+
+    Raises:
+        ValidationError: Where *txn* is deleted, paid or cancelled, or takes purchases; where
+            *amount* is `$0.00`; and as :func:`settle_transaction` refuses the day and the
+            account.
+        NotFoundError: As :func:`settle_transaction` raises it.
+    """
+    reject_unsettleable(txn)
+    done = "received" if txn.is_income else "paid"
+    if not is_projected(txn):
+        raise ValidationError(
+            f"{txn.name} is not waiting to be {done}, so no payment can be added to it. "
+            "Open it to see what it is now."
+        )
+    if txn.tracks_purchases:
+        raise ValidationError(
+            f"{txn.name} takes purchases, so what was spent on it is added as one."
+        )
+    if not amount:
+        raise ValidationError(f"Type how much of {txn.name} was {done}.")
+    tender = (
+        None if tender_account_id is None
+        else admitted_payment_account_id(txn, tender_account_id)
+    )
+    return apply_status_change(
+        txn, txn.status_id,
+        settle_day=settle_day or settle_day_on_a_card(txn, tender),
+        settlement=Settlement(amount, stated=True, account_id=tender),
     )
 
 
@@ -653,9 +740,23 @@ def settle_onto_card(
     ).payment
 
 
+def shown_another_amount(txn: Transaction, now: Decimal | None = None) -> PageOutOfDate:
+    """Return the refusal of a press on *txn* whose page showed another amount than it books.
+
+    Args:
+        txn: The row pressed.
+        now: What the press would book, where that was worked out.
+    """
+    if now is None:
+        return PageOutOfDate(f"The page did not say what {txn.name} came to.")
+    return PageOutOfDate(
+        f"{txn.name} comes to {money_text(now)} now, which is not what the page showed."
+    )
+
+
 def _settle(
     txn: Transaction, *, submitted: Decimal | None,
-    settle_day: SettleDay | None, tender: int | None,
+    settle_day: SettleDay | None, tender: int | None, shown: Decimal | None = None,
 ) -> Settled:
     """Settle *txn* on a tender its entry has read and gated: the verb's two acts.
 
@@ -699,6 +800,8 @@ def _settle(
         return Settled()
 
     if settles_from_entries(txn):
+        _reject_another_figure(txn, shown, spent_on(txn))
+        _reject_a_figure_for_an_envelope(txn, submitted)
         settle_from_entries(txn, settle_day=settle_day)
         return Settled()
     # The correction DECISION.  The echo rule -- a figure equal to what the row
@@ -743,7 +846,8 @@ def _settle(
     # Asked of the row as a set of one (step#4093, ruling#4123:
     # callers price a set).
     booked = settle_amounts_by_key([txn], basis)[txn.id]
-    correction = submitted if is_correction(txn, submitted, booked) else None
+    _reject_another_figure(txn, shown, booked)
+    correction = submitted if is_correction(submitted, booked) else None
     # Acts 1 and 2 in ONE call: what moved and the day.
     # The record is written by the seam rather than here so that what moved
     # and its day have ONE writer (finding **N-185**) -- two writers of one

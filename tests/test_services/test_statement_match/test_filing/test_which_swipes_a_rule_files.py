@@ -12,8 +12,8 @@ from app.models.merchant_rule import MerchantRule
 from app.models.transaction import Transaction
 from app.services import transaction_service
 
-from tests._empty import EMPTY_LIST
-from tests._events import BankDay, HowKnown, matches
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
+from tests._events import BankDay, HowKnown, matches, payment_of, purchases_of
 from tests._ledger_rows import a_purchase, a_transaction
 from tests._statement_rows import a_rule, an_import
 from tests._test_helpers import last_covered_day, resolved_amount, is_an_envelope, a_later_period
@@ -210,6 +210,29 @@ class TestARuleFilesANewSwipeByItself:
             assert sorted(p.amount for p in _purchases_in(envelope)) == [
                 Decimal("10.89"), Decimal("130.11"),
             ]
+
+    def test_it_leaves_one_paid_at_a_single_amount_to_its_owner(self, app, seed_user):
+        """Groceries paid at $500.00, and a $10.89 swipe the $500.00 may already include.
+
+        Nobody presses anything at an import, so nothing is filed: the line waits (a Decision
+        on step#6239).  Its owner may still pick that envelope for it
+        (``test_create/test_what_the_screen_offers.py``).
+        """
+        with app.app_context():
+            envelope = _groceries(seed_user)
+            transaction_service.settle_transaction(envelope)
+            db.session.flush()
+            assert payment_of(envelope).amount == Decimal("500.00")
+            a_rule(seed_user, MERCHANT, template_id=envelope.template_id)
+            statement = an_import(seed_user)
+            _swipe(seed_user, statement, amount="-10.89")
+            db.session.flush()
+
+            assert _story(_file(seed_user, statement)) == {
+                "filed": 0, "withheld": [], "refused": [],
+            }
+            assert purchases_of(envelope) == EMPTY_TUPLE
+            assert payment_of(envelope).amount == Decimal("500.00")
 
     def test_an_envelope_holding_a_purchase_no_line_explains_withholds(self, app, seed_user):
         """Ruling **bank_import:R-BI19**, plan step ``bank_import:X-f6b-2``.

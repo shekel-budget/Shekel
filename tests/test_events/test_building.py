@@ -169,14 +169,23 @@ class TestPaid:
         assert envelope.status.is_settled
         assert events_of(envelope) == (made,)
 
-    @pytest.mark.parametrize("what", ["amount", "account"])
-    def test_what_an_envelope_with_purchases_drops_is_refused(self, seed_user, what):
-        """Its purchases are the amount and name their accounts, and its door does not say so."""
+    @pytest.mark.parametrize("what, refused, says", [
+        ("amount", ValidationError, "Add or correct a purchase instead"),
+        ("account", AssertionError, "did not close as asked: account "),
+    ])
+    def test_what_an_envelope_with_purchases_drops_is_refused(
+        self, seed_user, what, refused, says,
+    ):
+        """Its purchases are the amount and name their accounts.
+
+        The app refuses an amount itself (a Decision on step#6239), and says nothing of an
+        account.
+        """
         savings = savings_of(seed_user)
         envelope = a_plan(seed_user, "Groceries", "200.00", is_envelope=True)
         bought(envelope, Decimal("40.25"), day_of(seed_user, 2))
 
-        with pytest.raises(AssertionError, match=f"did not close as asked: {what} "):
+        with pytest.raises(refused, match=says):
             paid(envelope, **{what: {"amount": Decimal("55.00"), "account": savings}[what]})
 
     def test_the_account_of_a_bill_closed_for_nothing_is_refused(self, seed_user):

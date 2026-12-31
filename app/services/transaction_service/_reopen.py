@@ -29,7 +29,7 @@ from collections.abc import Iterable, Mapping
 
 from app.exceptions import ValidationError
 from app.models.transaction import Transaction
-from app.services.money_moved import explained, payments_of
+from app.services.money_moved import explained, movement_figure_for, payments_of
 from app.services.planned_and_spent import PlannedAndSpent
 from app.services.status_seam import (
     reject_an_undo_of_nothing,
@@ -124,7 +124,8 @@ def _payment_refusal(txn: Transaction, money: PlannedAndSpent) -> str | None:
     (payment,) = payments
     if payment.side.account_id != txn.account_id:
         return "was paid from another account"
-    if money.spent != money.planned:
+    # The payment's own figure: a purchase added since stays when it is undone (step#6239).
+    if movement_figure_for(txn, payment.amount) != money.planned:
         return "was closed at an amount somebody entered"
     if payment.side.balance_id is not None:
         return "is counted in a bank balance the account owner typed"

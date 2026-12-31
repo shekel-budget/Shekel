@@ -33,10 +33,10 @@ rule for what this holds:
 
 **What is deliberately NOT here is what the pass DOES change**: which records a
 line already explains.  Every act asks that for itself
-(:func:`~._claims.unexplained`), reads again each plan it names
-(:func:`~._valuation.repriced`), and re-asks the destinations' own rows
-(:func:`~._destinations.current_destinations`), so an item cannot be handed a
-row the item before it has just matched or settled.
+(:func:`~._claims.unexplained`), and reads again each plan it names
+(:func:`~._valuation.repriced`), so an item cannot be handed a
+row the item before it has just matched or settled.  Which envelopes take a
+purchase no act of a pass changes (:func:`~._destinations.destinations_for`).
 
 **One thing here DOES go stale as the pass runs, and it is read again where it
 is used.**  A bill a match has paid is no longer an offer, and its payment is one
@@ -267,8 +267,7 @@ class ReviewScope:
             (:func:`~._candidates.candidates_for`), those a line already
             explains among them.
         destinations: Every budget line a bank line could become a purchase
-            against (:func:`~._destinations.destinations_for`), before any that
-            has closed since is narrowed out.  **On any account whose envelopes
+            against (:func:`~._destinations.destinations_for`).  **On any account whose envelopes
             its lines may go in**, where :attr:`candidates` are the statement's
             own: a card's swipe goes in an envelope on Checking and matches a
             movement on the card.
@@ -364,9 +363,8 @@ class ReviewScope:
         are worked out again with them, so a carried-in amount or a card's payment a match
         has just moved is judged at what the next page would show.
 
-        :attr:`destinations` need no second reading: each reader of them asks the
-        rows themselves again (:func:`~._destinations.current_destinations`), and
-        a match makes no envelope.
+        :attr:`destinations` need no second reading: a match makes no envelope, and
+        one it pays still takes a purchase.
 
         Returns:
             A :class:`ReviewScope` with its own :attr:`other_accounts`, read again

@@ -28,7 +28,6 @@ from app.services import (
     transaction_service,
 )
 from app.services.balance_at import BalanceContext, cash_balance_at
-from app.services.cash_ledger import remaining_by_key
 from app.services.grid_view_service import drawn_status
 from app.services.leftover_setting_service import AnswerSave, save_answer
 from tests._card_terms import a_visa
@@ -39,9 +38,15 @@ from tests._electric_in_parts import (
     JAN_16,
     JAN_17,
     JAN_20,
+    JAN_29,
     SEVENTY,
     electric_planned,
+    held,
+    left_of,
+    paychecks_end,
+    read_pass,
     seventy_paid,
+    stands_at,
 )
 from tests._events import (
     bought,
@@ -67,7 +72,6 @@ from tests._test_helpers import (
 )
 
 _JAN_19 = date(2026, 1, 19)
-_JAN_29 = date(2026, 1, 29)
 
 _NOTHING = Decimal("0.00")
 
@@ -87,31 +91,6 @@ def _in_two(part_paid):
     return part_paid
 
 
-def _pass(row):
-    """A fresh read pass for *row*'s owner."""
-    return BalanceContext.build(row.user_id)
-
-
-def _held(row):
-    """What *row* holds, as ``[(day, amount)]`` in the order it was recorded."""
-    return [(one.happened_on, abs(one.amount)) for one in payments_of(row)]
-
-
-def _left(row):
-    """What is still to come of *row*."""
-    return remaining_by_key([row], _pass(row).amounts())[row.id]
-
-
-def _is(row, status):
-    """Whether *row* stands at *status*."""
-    return row.status_id == ref_cache.status_id(status)
-
-
-def _paychecks_end(row):
-    """What checking is forecast to hold on Jan 29, the paycheck's last day."""
-    return cash_balance_at(row.account, _pass(row), _JAN_29)
-
-
 def _save(row, day=None, **stated):
     """Save paid *row*'s popup, stating *day* and what else the record is to say."""
     transaction_service.apply_requested_status(
@@ -126,9 +105,9 @@ class TestPaid:
 
     def test_it_adds_the_fifty_that_was_left(self, in_two):
         """$70.00 on Jan 17 stays, $50.00 joins it on Jan 20: 1000 - 70 - 50 = $880.00."""
-        assert _held(in_two) == [(JAN_17, SEVENTY), (JAN_20, FIFTY)]
-        assert _is(in_two, StatusEnum.DONE)
-        assert (_left(in_two), _paychecks_end(in_two)) == (_NOTHING, Decimal("880.00"))
+        assert held(in_two) == [(JAN_17, SEVENTY), (JAN_20, FIFTY)]
+        assert stands_at(in_two, StatusEnum.DONE)
+        assert (left_of(in_two), paychecks_end(in_two)) == (_NOTHING, Decimal("880.00"))
         assert in_two.closed_on is None
         assert status_seam.day_on_record(in_two).day == JAN_20, "the day it was paid in full"
 
@@ -137,8 +116,8 @@ class TestPaid:
         paid(part_paid, on=JAN_20, amount=Decimal("64.10"))
         db.session.commit()
 
-        assert _held(part_paid) == [(JAN_17, SEVENTY), (JAN_20, Decimal("64.10"))]
-        assert _paychecks_end(part_paid) == Decimal("865.90")
+        assert held(part_paid) == [(JAN_17, SEVENTY), (JAN_20, Decimal("64.10"))]
+        assert paychecks_end(part_paid) == Decimal("865.90")
 
     def test_with_nothing_left_it_records_nothing_and_says_the_day(self, part_paid):
         """$120.00 paid by Jan 19, marked Paid on Jan 20: closed that day, on what it holds.
@@ -152,16 +131,16 @@ class TestPaid:
         assert paid(part_paid, on=JAN_20) is None
         db.session.commit()
 
-        assert (_held(part_paid), part_paid.closed_on) == (both, JAN_20)
+        assert (held(part_paid), part_paid.closed_on) == (both, JAN_20)
         assert status_seam.day_on_record(part_paid).day == JAN_20
-        assert _paychecks_end(part_paid) == Decimal("880.00")
+        assert paychecks_end(part_paid) == Decimal("880.00")
 
         reopened(part_paid)
         db.session.commit()
 
-        assert (_held(part_paid), part_paid.closed_on) == (both, None)
-        assert _is(part_paid, StatusEnum.PROJECTED)
-        assert (_left(part_paid), _paychecks_end(part_paid)) == (_NOTHING, Decimal("880.00"))
+        assert (held(part_paid), part_paid.closed_on) == (both, None)
+        assert stands_at(part_paid, StatusEnum.PROJECTED)
+        assert (left_of(part_paid), paychecks_end(part_paid)) == (_NOTHING, Decimal("880.00"))
 
 
 class TestOnACard:
@@ -177,7 +156,7 @@ class TestOnACard:
             (one.side.account_id, abs(one.amount)) for one in payments_of(part_paid)
         ] == [(seed_user["account"].id, SEVENTY), (card.id, FIFTY)]
         assert drawn_status(part_paid) == DRAWN_PAID
-        ctx = _pass(part_paid)
+        ctx = read_pass(part_paid)
         assert cash_balance_at(seed_user["account"], ctx, JAN_20) == Decimal("930.00")
         assert cash_balance_at(card, ctx, JAN_20) == -FIFTY
 
@@ -193,7 +172,7 @@ class TestOnACard:
         db.session.commit()
 
         assert drawn_status(row) == DRAWN_CREDIT
-        assert _paychecks_end(row) == Decimal("1000.00")
+        assert paychecks_end(row) == Decimal("1000.00")
 
 
 class TestCorrectingOne:
@@ -205,9 +184,9 @@ class TestCorrectingOne:
 
         _save(in_two, JAN_16, figure=Decimal("65.00"), payment_id=first.ref)
 
-        assert _held(in_two) == [(JAN_16, Decimal("65.00")), (JAN_20, FIFTY)]
-        assert _is(in_two, StatusEnum.DONE)
-        assert _paychecks_end(in_two) == Decimal("885.00")
+        assert held(in_two) == [(JAN_16, Decimal("65.00")), (JAN_20, FIFTY)]
+        assert stands_at(in_two, StatusEnum.DONE)
+        assert paychecks_end(in_two) == Decimal("885.00")
 
     @pytest.mark.parametrize(("day", "figure"), [
         (_JAN_19, None), (None, Decimal("65.00")),
@@ -218,7 +197,7 @@ class TestCorrectingOne:
             _save(in_two, day, figure=figure)
         db.session.rollback()
 
-        assert _held(in_two) == [(JAN_17, SEVENTY), (JAN_20, FIFTY)]
+        assert held(in_two) == [(JAN_17, SEVENTY), (JAN_20, FIFTY)]
 
     def test_a_save_that_states_nothing_of_the_money_changes_none(self, in_two):
         """Its name saved again, say: both days stand and its version does not move."""
@@ -226,7 +205,7 @@ class TestCorrectingOne:
 
         _save(in_two)
 
-        assert _held(in_two) == [(JAN_17, SEVENTY), (JAN_20, FIFTY)]
+        assert held(in_two) == [(JAN_17, SEVENTY), (JAN_20, FIFTY)]
         assert in_two.version_id == before
 
     def test_one_of_several_cannot_be_nothing(self, in_two):
@@ -239,7 +218,7 @@ class TestCorrectingOne:
             "Electric holds another payment, so its amount cannot be $0.00. If no money moved, "
             "undo the payment; if it did, type what it was."
         )
-        assert _held(in_two) == [(JAN_17, SEVENTY), (JAN_20, FIFTY)]
+        assert held(in_two) == [(JAN_17, SEVENTY), (JAN_20, FIFTY)]
 
     def test_one_already_gone_is_said_to_be(self, in_two):
         """A page that names a payment another tab took back."""
@@ -265,9 +244,9 @@ class TestTakingOneBack:
         taken_back(gone)
         db.session.commit()
 
-        assert _held(in_two) == [stays]
-        assert _is(in_two, StatusEnum.PROJECTED)
-        assert (_left(in_two), _paychecks_end(in_two)) == (
+        assert held(in_two) == [stays]
+        assert stands_at(in_two, StatusEnum.PROJECTED)
+        assert (left_of(in_two), paychecks_end(in_two)) == (
             abs(gone.amount), Decimal("880.00"),
         )
 
@@ -278,8 +257,8 @@ class TestTakingOneBack:
         taken_back(payments_of(part_paid)[0])
         db.session.commit()
 
-        assert not _held(part_paid)
-        assert _left(part_paid) == Decimal("120.00")
+        assert not held(part_paid)
+        assert left_of(part_paid) == Decimal("120.00")
         assert part_paid.version_id > before
 
     def test_with_none_named_of_two_it_is_refused(self, in_two):
@@ -288,7 +267,7 @@ class TestTakingOneBack:
             reopened(in_two)
         db.session.rollback()
 
-        assert _held(in_two) == [(JAN_17, SEVENTY), (JAN_20, FIFTY)]
+        assert held(in_two) == [(JAN_17, SEVENTY), (JAN_20, FIFTY)]
 
     def test_with_none_named_of_an_open_bill_it_is_refused(self, part_paid):
         """It is not paid, so there is no paying to undo."""
@@ -296,7 +275,7 @@ class TestTakingOneBack:
             reopened(part_paid)
         db.session.rollback()
 
-        assert _held(part_paid) == [(JAN_17, SEVENTY)]
+        assert held(part_paid) == [(JAN_17, SEVENTY)]
 
 
 def test_a_tick_in_a_balance_is_of_the_payment_it_makes(seed_user, part_paid):
@@ -332,15 +311,15 @@ class TestAMatch:
         db.session.commit()
         assert [abs(one.amount) for one in payments_of(part_paid)] == [SEVENTY, FIFTY]
         assert match.event_refs == {payments_of(part_paid)[1].ref}
-        assert _is(part_paid, StatusEnum.DONE)
+        assert stands_at(part_paid, StatusEnum.DONE)
 
         unmatched(match)
         db.session.commit()
 
         assert match_on(line.id) is None
-        assert _held(part_paid) == [(JAN_17, SEVENTY)]
-        assert _is(part_paid, StatusEnum.PROJECTED)
-        assert (_left(part_paid), _paychecks_end(part_paid)) == (FIFTY, Decimal("880.00"))
+        assert held(part_paid) == [(JAN_17, SEVENTY)]
+        assert stands_at(part_paid, StatusEnum.PROJECTED)
+        assert (left_of(part_paid), paychecks_end(part_paid)) == (FIFTY, Decimal("880.00"))
 
     @pytest.mark.parametrize("finished", [False, True], ids=["open", "paid"])
     def test_undoing_one_of_a_payment_he_typed_leaves_it_and_the_bill(
@@ -349,7 +328,7 @@ class TestAMatch:
         """The $70.00 is his own word with or without the line, so nothing becomes unpaid."""
         if finished:
             paid(part_paid, on=JAN_20)
-        before = (_held(part_paid), part_paid.status_id)
+        before = (held(part_paid), part_paid.status_id)
         match = matched(self._line(seed_user, "-70.00", _JAN_19), payments_of(part_paid)[0])
         db.session.commit()
         assert part_paid.status_id == before[1]
@@ -357,8 +336,8 @@ class TestAMatch:
         unmatched(match)
         db.session.commit()
 
-        assert (_held(part_paid), part_paid.status_id) == before
-        assert _paychecks_end(part_paid) == Decimal("880.00")
+        assert (held(part_paid), part_paid.status_id) == before
+        assert paychecks_end(part_paid) == Decimal("880.00")
 
 
 class TestOnTime:
@@ -392,7 +371,7 @@ class TestWhatWouldLoseThePayment:
             "happen, take it back, then cancel. If it did and nothing more is to come, change "
             "its amount to $70.00 and mark it paid."
         )
-        assert _is(part_paid, StatusEnum.PROJECTED)
+        assert stands_at(part_paid, StatusEnum.PROJECTED)
 
     def test_nor_is_a_deposit(self, seed_user, seed_periods, monkeypatch):
         """The same of $70.00 received of $120.00, in a deposit's words."""
@@ -414,7 +393,7 @@ class TestWhatWouldLoseThePayment:
             "happen, take it back, then cancel. If it did and nothing more is to come, change "
             "its amount to $70.00 and mark it received."
         )
-        assert _is(refund, StatusEnum.PROJECTED)
+        assert stands_at(refund, StatusEnum.PROJECTED)
 
     def test_a_delete_names_it(self, part_paid):
         """Refused where the page named nothing; gone with its $70.00 where it named it."""
@@ -434,7 +413,7 @@ class TestWhatWouldLoseThePayment:
 
         assert db.session.get(Transaction, row_id) is None
         assert cash_balance_at(
-            checking, BalanceContext.build(checking.user_id), _JAN_29,
+            checking, BalanceContext.build(checking.user_id), JAN_29,
         ) == Decimal("1000.00")
 
     def test_its_paycheck_is_not_rebuilt(self, seed_user, seed_periods, part_paid):
@@ -449,7 +428,7 @@ class TestWhatWouldLoseThePayment:
             "The 2026-01-16 paycheck holds 1 payment you entered (Electric's payment, $70.00). "
             "Remove or move it first."
         )
-        assert _held(part_paid) == [(JAN_17, SEVENTY)]
+        assert held(part_paid) == [(JAN_17, SEVENTY)]
 
     def test_nor_is_one_with_a_purchase_beside_it(self, seed_user, seed_periods, part_paid):
         """Both kinds in one paycheck are "payments or purchases", the ruling's own words."""
@@ -469,7 +448,7 @@ class TestWhatWouldLoseThePayment:
             "The 2026-01-16 paycheck holds 2 payments or purchases you entered (Electric's "
             "payment, $70.00; Kroger, $87.43, in Groceries). Remove or move them first."
         )
-        assert _held(part_paid) == [(JAN_17, SEVENTY)]
+        assert held(part_paid) == [(JAN_17, SEVENTY)]
 
 
 class TestARepeatingBill:
@@ -540,13 +519,13 @@ class TestARepeatingBill:
         """
         paid(monthly, on=JAN_20)
         db.session.commit()
-        assert cash_balance_at(monthly.account, _pass(monthly), _JAN_29) == Decimal("880.00")
+        assert cash_balance_at(monthly.account, read_pass(monthly), JAN_29) == Decimal("880.00")
 
         self._becomes(monthly.template, TxnTypeEnum.INCOME, LeftoverAnswerEnum.UNPAID_UNTIL_PAID)
 
         assert monthly.template.transaction_type_id == ref_cache.txn_type_id(TxnTypeEnum.INCOME)
         assert monthly.is_expense
-        assert cash_balance_at(monthly.account, _pass(monthly), _JAN_29) == Decimal("880.00")
+        assert cash_balance_at(monthly.account, read_pass(monthly), JAN_29) == Decimal("880.00")
 
     def test_carried_forward_it_goes_with_what_is_left(self, seed_user, seed_periods, monthly):
         """$50.00 moves to the Jan 30 paycheck; the $70.00 stays spent on Jan 17.
@@ -557,8 +536,8 @@ class TestARepeatingBill:
         assert press_carry_forward(seed_user, seed_periods[1], seed_periods[2]) == 1
 
         assert monthly.pay_period_id == seed_periods[2].id
-        assert (_held(monthly), _left(monthly)) == ([(JAN_17, SEVENTY)], FIFTY)
-        ctx = _pass(monthly)
+        assert (held(monthly), left_of(monthly)) == ([(JAN_17, SEVENTY)], FIFTY)
+        ctx = read_pass(monthly)
         assert [
-            cash_balance_at(monthly.account, ctx, day) for day in (_JAN_29, date(2026, 2, 12))
+            cash_balance_at(monthly.account, ctx, day) for day in (JAN_29, date(2026, 2, 12))
         ] == [Decimal("930.00"), Decimal("880.00")]

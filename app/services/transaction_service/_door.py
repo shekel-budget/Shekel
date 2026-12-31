@@ -38,12 +38,17 @@ from app.services.status_seam import (
     tender_account_id_of,
     tender_for_status,
 )
-from app.services.transaction_service._row_rules import settles_from_entries
+from app.services.transaction_service._row_rules import states_no_amount
 from app.services.transaction_service._settle import settle_transaction
 from app.services.transaction_service._status_rules import (
     reject_mismatched_settled_status,
+    settled_status_id,
 )
-from app.utils.balance_predicates import enters_settled_band
+from app.utils.balance_predicates import (
+    enters_settled_band,
+    is_identity_move,
+    is_projected,
+)
 
 
 @dataclass(frozen=True)
@@ -270,9 +275,9 @@ def _correction_for_status(
         ValidationError: When the status settles nothing (propagated from
             :func:`~app.services.status_seam.reject_figure_without_settled_status`
             / :func:`~app.services.status_seam.reject_tender_without_settled_status`),
-            when the row takes its
-            figure from its own purchases, when a tender arrives for a row
-            recording no payment, when the row holds several payments and none is named
+            when an envelope closed on its purchases holds no payment, when a
+            tender arrives for a row recording no payment, when the row holds
+            several payments and none is named
             (:func:`~app.services.status_seam.payment_corrected`), or from the tender gate.
         NotFoundError: When *tender_account_id* names no account of the row's
             owner (the gate's 404).
@@ -295,26 +300,28 @@ def _correction_for_status(
         (settled_figure(txn), tender_account_id_of(txn)) if payment is None
         else (movement_figure_for(txn, payment.amount), payment.side.account_id)
     )
-    figure = figure_for_status(txn, new_status_id, stated.figure, recorded)
-    tender = tender_for_status(
-        txn, new_status_id, stated.tender_account_id, paid_from,
+    # **One payment named on a row that is open and stays so is corrected as it stands**
+    # (step#6239): no status is stated with it, so nothing contradicts the figure.
+    reads_as = (
+        settled_status_id(txn)
+        if payment is not None and is_projected(txn)
+        and is_identity_move(txn, new_status_id) else new_status_id
     )
+    figure = figure_for_status(txn, reads_as, stated.figure, recorded)
+    tender = tender_for_status(txn, reads_as, stated.tender_account_id, paid_from)
     if figure is None and tender is None:
         return None
     # **The door owns its own precondition**, which is the rule
     # :func:`._row_rules.reject_unsettleable` states for the settle verbs: an
-    # envelope's figure IS the sum of its purchases (ruling **R-FF**), so a
-    # typed one would be written and then contradicted by the row's own
-    # children -- and its purchases each carry their own account, so there is
-    # no ONE tender to re-point either.  The PATCH handler refuses both first
+    # envelope closed on its purchases holds no payment to correct (ruling **R-FF**),
+    # and each purchase names its own account.  The PATCH handler refuses both first
     # (the figure with a message naming the purchase list, the account with
     # one naming the purchase's own account); this is the service-tier
-    # backstop, so a caller that skips the route cannot write a stated
-    # record onto a row whose figure is derived.
-    if settles_from_entries(txn):
+    # backstop, so a caller that skips the route is told the same.
+    if payment is None and states_no_amount(txn):
         raise ValidationError(
-            f"Transaction {txn.id} takes its figure from the purchases "
-            "recorded against it, so it has no separate actual to correct "
+            f"Transaction {txn.id} closed on the purchases recorded under it, "
+            "so it has no payment to correct "
             "and no single account its money moved through. Record the "
             "purchase, or correct one that is already there.",
         )

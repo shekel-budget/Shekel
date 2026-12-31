@@ -184,6 +184,7 @@ class TestTheRowASpentEnvelopeLeaves:
                 corrections={offer.key: offer.amount for offer in offers.values()},
                 transfer_ids=set(),
                 transfer_corrections={},
+                shown={offer.key: offer.amount for offer in offers.values()},
             ),
         ) == 1
         db.session.commit()

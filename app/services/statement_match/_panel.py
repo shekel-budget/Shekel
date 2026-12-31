@@ -154,7 +154,7 @@ class AddTab:
         act: Which act ADD performs here (:class:`AddAct`).
         destinations: The budget lines this could become a purchase against,
             in the line's own pay period.  **Empty is a real answer** -- a
-            period whose every envelope has closed at a fixed figure offers
+            period with no envelope offers
             none, and a NEW envelope is then the only arm -- and it is always
             empty for the two acts of the income door, whose row is filed
             against no container.

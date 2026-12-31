@@ -30,6 +30,7 @@ from tests._ledger_rows import a_transaction, an_assertion
 from tests._match_submission import a_submission
 from tests._reconcile_ticks import balance_typed_for
 from tests._review_pass import a_scope
+from tests._shown_amounts import shown_on
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import an_entered_day
 
@@ -368,6 +369,7 @@ class TestAPaymentElsewhereTakesNoLinkOfTheRowsAccount:
                     entry_ids=set(),
                     transaction_ids={txn.id}, corrections={},
                     transfer_ids=set(), transfer_corrections={},
+                    shown=shown_on(statement),
                 ),
             )
             db.session.commit()

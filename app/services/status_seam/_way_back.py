@@ -6,8 +6,7 @@ paycheck and due date it was planned at -- stays locked until the payment is
 undone (step#6229).  So a page that meets the lock tells the owner to undo
 first, and it may say so only where the undo would be accepted.  This module is
 the one answer to that, read by the two save doors' refusal
-(:func:`locked_edit_refusal`), by the purchase list's
-(``entry_service.closed_purchases_refusal``) and by the paid item's own page,
+(:func:`locked_edit_refusal`) and by the paid item's own page,
 which draws its Undo button only there (``routes._paid_panel``), so no page
 sends the owner to an act another door then refuses.
 
@@ -42,7 +41,7 @@ from app.services.status_seam._refusals import (
     StatusBearingRow,
     spent_carry_refusal,
 )
-from app.utils.balance_predicates import settled_status_ids
+from app.utils.balance_predicates import is_projected, settled_status_ids
 from app.utils.money import ZERO
 
 
@@ -214,6 +213,7 @@ def _why_not_zero(row: Transaction, payment: Share) -> Optional[tuple[str, str, 
     """Return why *payment* cannot be corrected to $0.00, or ``None`` where it can.
 
     Three facts are the payment's alone, and $0.00 books no payment, so they would go with it.
+    The fourth is that the row is open.
 
     **It is on a card from another account** (task#5095): with it gone the
     row's money is its own account's again.  Worked, checking at $1,000.00: an $80.00 row
@@ -231,6 +231,9 @@ def _why_not_zero(row: Transaction, payment: Share) -> Optional[tuple[str, str, 
     **The bill holds another payment** (step#6239): the money would come back and the bill
     stay paid, where taking a payment back opens it.  Worked, a $120.00 bill paid $70.00 and
     $50.00, the $50.00 corrected to $0.00: paid, and $50.00 of it owed to nobody.
+
+    **The bill is not paid yet** (step#6239): $0.00 closes a paid one at nothing, and would
+    leave an open one as if it had never been paid toward, which is what the undo says.
 
     step#1041 refuses $0.00 for every payment, and ends this.
 
@@ -250,6 +253,8 @@ def _why_not_zero(row: Transaction, payment: Share) -> Optional[tuple[str, str, 
         return ("is ticked in a balance you typed", *moved)
     if len(row.payments) > 1:
         return (f"holds another {'deposit' if row.is_income else 'payment'}", *moved)
+    if is_projected(row):
+        return (f"is not {'received' if row.is_income else 'paid'} yet", *moved)
     return None
 
 
@@ -280,7 +285,8 @@ def reject_nothing_moved(
     if why is None:
         return
     where, nothing, something = why
-    closed = undo_refusal(row)
+    # What may keep a paid row from being opened keeps nothing from an open one.
+    closed = None if is_projected(row) else undo_refusal(row)
     way = _undo_one(row) if closed is None else "delete the item"
     said = (
         f"{row.name} {where}, so its amount cannot be $0.00. "

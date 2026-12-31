@@ -273,8 +273,13 @@ class TestPurchaseAgainstMarkPaid:
             assert _movements(row_id) == [("12.34", False)]
 
     def test_mark_paid_first_the_purchase_is_refused_in_words(self, app, seed_user):
-        """Mark Paid lands first: the purchase waits, then meets the settled-row refusal, naming
-        the row.
+        """Mark Paid lands first: the purchase waits, then is refused for the $300.00 its page
+        did not show.
+
+        A paid envelope takes a purchase beside the amount it was closed at (a Decision on
+        step#6239), but from a page that says so: another of its Decisions keeps this answer
+        of R-CC99's, in words of its own.  They were "has settled and records a fixed
+        figure" while no purchase could stand beside a payment.
         """
         with app.app_context():
             _template, row_id = _groceries(seed_user)
@@ -286,9 +291,9 @@ class TestPurchaseAgainstMarkPaid:
             assert paid.response.status_code == 200
             assert purchase.waited
             assert purchase.response.status_code == 400
-            assert "Groceries has settled and records a fixed figure" in (
-                _body(purchase)
-            )
+            assert (
+                "$300.00 has been recorded as paid for Groceries since this page was drawn"
+            ) in _body(purchase)
             assert _status_name(row_id) == "Paid"
             assert _movements(row_id) == [("300.00", True)]
 

@@ -317,7 +317,7 @@ class Placement:
             return "card_item"
         if self.kind is not PlacementKind.RECORD_IN:
             return None
-        return "into_closed" if self.destination.is_settled else "into_open"
+        return "into_closed" if self.destination.standing.is_settled else "into_open"
 
     @property
     def select_value(self) -> "str | None":
@@ -415,19 +415,20 @@ def _template_placement(
       across paychecks means.  **Only where it is an envelope** in that
       paycheck (step#6530), and **no row at all, not no offerable row**
       (:meth:`~._offerable.Placeable.takes_a_new_row_in`; found by 7b-3's
-      adversarial reviews): a cancelled, credited, match-claimed or fixed-figure-closed
-      row is still the paycheck's one row of the definition, and placing a
+      adversarial reviews): a cancelled row, or one closed at one amount,
+      is still the paycheck's one row of the definition, and placing a
       second beside it met the occurrence index as a bare ``IntegrityError``
       that failed the whole press.  A definition with a rule takes the next
       arm instead: its rows are the ENGINE's, and placing one beside them
       would be a second writer of what its cadence says;
     * none offerable otherwise -- the template made no row here, or the one
-      it made cannot take a purchase (closed at a stored figure, already
-      matched, cancelled), or it is on an account this statement's lines may
-      not go in: moved off an HSA whose statement this is, or on one since
-      archived (step#5116).  Measured: template 5 (``Gas``) is offerable in 9
-      of the 11 periods the developer's creatable lines fall in, and
-      template 38 (``Groceries``) in 10;
+      it made is not this answer's to file into (cancelled, or holding a
+      payment that may already include the line,
+      :attr:`~._creations.Standing.holds_payment`), or it is on an account
+      this statement's lines may not go in: moved off an HSA whose statement
+      this is, or on one since archived (step#5116).  Measured: template 5
+      (``Gas``) is offerable in 9 of the 11 periods the developer's creatable
+      lines fall in, and template 38 (``Groceries``) in 10;
     * more than one -- which of them the owner meant is a guess, and this
       module does not make guesses.
 
@@ -451,6 +452,7 @@ def _template_placement(
     matches = [
         destination for destination in offered
         if destination.template_id == rule.template_id
+        and not destination.standing.holds_payment
     ]
     placeable = view.placeable.get(rule.template_id)
     named = NamedDefinition(
@@ -483,10 +485,10 @@ def _template_placement(
             definition=named,
             unresolved_reason=(
                 f"You file {merchant} in {named.name}, "
-                f"and this pay period has none that can take a purchase -- it "
-                f"may not have been generated here, it may have closed at a "
-                f"fixed figure, or it may be on an account this statement's "
-                f"lines cannot go in."
+                f"and this pay period has none it can go in without asking you "
+                f"-- it may not have been generated here, you may have paid it "
+                f"at one amount that already includes this, or it may be on an "
+                f"account this statement's lines cannot go in."
             ),
         )
     return Placement(
@@ -541,6 +543,10 @@ def _new_envelope_placement(
     alone is none.  The FLIP is keyed on both of these too
     (:func:`~._naming.name_the_filed_definition`).
 
+    **Where the only one here is paid at one amount, the line waits**
+    (:attr:`~._creations.Standing.holds_payment`): that amount may already
+    include it, and a second envelope of the name would count it twice.
+
     Args:
         rule: The stated answer, whose ``answer`` is ``NEW_ENVELOPE``.  It
             carries the merchant's NAME too, for the reason
@@ -565,10 +571,24 @@ def _new_envelope_placement(
                 f"it until you answer for {merchant} again."
             ),
         )
-    named = [
+    here = [
         destination for destination in offered
         if destination.is_the_envelope(wanted, accounts)
     ]
+    named = [
+        destination for destination in here
+        if not destination.standing.holds_payment
+    ]
+    if here and not named:
+        return Placement(
+            merchant=merchant, kind=PlacementKind.UNRESOLVED,
+            unresolved_reason=(
+                f"You give {merchant} an envelope called "
+                f"{wanted.name}, and you paid the one in this pay period at "
+                f"one amount that may already include this -- pick it if it "
+                f"does not."
+            ),
+        )
     if len(named) == 1:
         return Placement(
             merchant=merchant, kind=PlacementKind.RECORD_IN,

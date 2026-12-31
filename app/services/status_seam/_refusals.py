@@ -16,9 +16,8 @@ Most are this project's answer to a rule that cannot be a CHECK
 constraint, and each says so in its own docstring: the settled-status
 questions need ``ref.statuses.is_settled``, which a constraint on
 ``budget.transactions`` cannot see, and the ref convention keeps status ids out
-of a schema; the stated-figure-over-purchases question is a count over
-another table (:func:`reject_stated_figure_over_purchases`), and the spent
-carry's is ANOTHER row's status (:func:`reject_revert_of_a_spent_carry`).
+of a schema; the spent carry's is ANOTHER row's status
+(:func:`reject_revert_of_a_spent_carry`).
 **One stands for no invariant**: :func:`reject_cancelling_held_money` helps
 the owner, and the balance is right without it.
 One is the WORDS of a key: :func:`reject_settlement_on_a_deleted_row` says what
@@ -28,8 +27,8 @@ One is the WORDS of a key: :func:`reject_settlement_on_a_deleted_row` says what
 that CHECK and the row's figure columns at plan step ``balance:X-bi-4b-2``.)
 
 Each reads columns and the settled-status predicate, then raises or returns.
-No mutation and no Flask.  Some read the session as well: the two that ask
-for the row's purchases load what moved for it, where the caller has not; the
+No mutation and no Flask.  Some read the session as well: the cancel's
+loads what moved for the row, where the caller has not; the
 deleted-row refusal's words ask whether the row's recurring item is archived
 (:meth:`app.utils.hidden_row.HiddenRow.of`, ruling **R-CC107**), only of a row
 it is refusing; and :func:`reject_revert_of_a_spent_carry` reads the row a
@@ -223,10 +222,9 @@ def reject_settlement_without_settled_status(
     """Refuse a settlement record offered for a status that is not settled.
 
     The settlement twin of :func:`reject_settle_day_without_settled_status`, and
-    it exists for the same reason on the same rule: a row records what moved if
-    and only if it is in a settled status, so a record handed in beside a
-    Projected / Cancelled status is not a value to store -- it is a
-    request to book money that has not moved.
+    it exists for the same reason: a record handed in beside a status that settles
+    nothing is a request to book money that has not moved.  **The seam asks neither of a
+    payment of a row that is open and stays so** (``_seam._pays_an_open_row``, step#6239).
 
     ``None`` is always accepted here and means "no record was offered", which is
     legal for either kind of status; :func:`apply_status_change` is what refuses
@@ -246,54 +244,8 @@ def reject_settlement_without_settled_status(
         return
     raise ValidationError(
         f"A settlement record was supplied for status {status_id}, which is "
-        "not a settled status.  A row records what moved only while it is "
-        "settled (Paid or Received); mark it settled to record a "
-        "figure, or leave it projected, which records nothing."
-    )
-
-
-def reject_stated_figure_over_purchases(
-    row: Transaction, settlement: Optional[Settlement],
-) -> None:
-    """Refuse a STATED figure on a row whose purchases already state one.
-
-    **The purchases ARE the figure** (plan step ``balance:X-bi-4a``, ruling
-    **R-BAL78**).  A row holding purchases records its money AS those
-    purchases -- each an event of its own, dated or in flight -- and a
-    figure typed over them would be a second statement of overlapping money:
-    the seam would record it as a payment beside the purchases,
-    and the fold, which reads what moved alone (ruling **R-BAL80**), would
-    count the typed payment AND the purchases.  Worked: `$389.75` of dated
-    purchases under a `$500.00` typed close would read `-$889.75` where the
-    row-leg fold of ``X-bi-3e`` netted the pair to `-$500.00`.  So the state
-    is refused at the seam, where every door that hands over a record
-    arrives, rather than admitted and reconciled: to change what such a row
-    cost, correct or add a purchase.  The one door that could reach it --
-    a settled envelope's expense made a bill, then the
-    Actual box -- now meets this sentence; 0 such rows existed on production
-    when the refusal went in (measured 2026-09-18 on the 12:34 restore).
-
-    A record that states a figure is one with an ``amount``, the app's own or one somebody
-    stated; the record such a row settles on has none.
-
-    Args:
-        row: The row being written.
-        settlement: The record this call writes, or ``None``.
-
-    Raises:
-        ValidationError: When *settlement* states a figure and *row* holds
-            purchases (:attr:`~app.models.transaction.Transaction.purchases`).
-            A 400: reachable
-            from the Actual box, and the message is the remedy.
-    """
-    if settlement is None or settlement.amount is None:
-        return
-    if not row.purchases:
-        return
-    raise ValidationError(
-        f"Transaction {row.id} records its money as purchases, so a figure "
-        "cannot be stated over them: what it cost is what its purchases say. "
-        "To change the total, correct or add a purchase."
+        "not a settled status.  Taking a row out of paid says that no money "
+        "moved, so no figure goes with it: do one or the other."
     )
 
 

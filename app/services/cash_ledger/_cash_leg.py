@@ -241,12 +241,8 @@ def cash_leg_of(txn, gross: Decimal) -> Decimal:
     does not settle from its purchases (``transaction_service.
     settles_from_entries``, the verb's own predicate): such a row's purchases
     are the candidates and the row is worth ``0`` to the offer (ruling
-    **R-BAL81**).  A row that reaches here therefore holds no purchase, so
-    the two off-statement terms :func:`off_statement_sum` states are ``0``
-    for it by construction; this subtracted them anyway through ``X-bi-4a``'s
-    first cut, a term no caller could observe, and was
-    ``settled_cash_leg`` with its first term supplied until that function
-    lost its last reader.
+    **R-BAL81**).  *gross* is what the settle would record now, so what a bill
+    already holds is in none of it (step#6239).
 
     Args:
         txn: The row being valued.

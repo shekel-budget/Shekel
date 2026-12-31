@@ -15,11 +15,11 @@ structural answer is a package with one private leaf per verb"*.  A first
 attempt at this step trimmed docstrings to 999 lines before taking that
 sentence at its word.
 
-TWO of the three are consumed by ROUTES, which is why they are published on
-the package: a screen decides whether to render an Actual box from
-:func:`settles_from_entries` and whether to render a delete control from
+TWO are consumed by ROUTES, which is why they are published on
+the package: a screen decides whether to render an amount box from
+:func:`states_no_amount` and whether to render a delete control from
 :func:`deletion_refusal`, and the door behind each re-asks the same question
-anyway.  The third, :func:`reject_unsettleable`, is the settle doors' shared
+anyway.  :func:`reject_unsettleable` is the settle doors' shared
 guard -- the one refusal here that RAISES rather than returning its sentence,
 because no screen asks it.  It and :func:`settles_from_entries` are asked of a
 PARENT, a row or a transfer, since **ruling#1983**'s settle fold: what a
@@ -49,11 +49,12 @@ from app.services.definition_delete import is_last_row_of_its_definition
 from app.services.status_seam import deleted_row_payment_refusal
 from app.services.transfer_legs import PlanParent
 from app.utils.archive_helpers import template_has_standing_rule
+from app.utils.balance_predicates import settled_status_ids
 from app.utils.hidden_row import HiddenRow
 
 
 def settles_from_entries(parent: PlanParent) -> bool:
-    """Return whether a settle DERIVES this row's amount from its entries.
+    """Return whether closing *parent* records no payment: its purchases are what it cost.
 
     **The verb's own branch predicate, published** -- because three things ask
     it and NONE of them is this module (they were two of three until plan step
@@ -69,33 +70,23 @@ def settles_from_entries(parent: PlanParent) -> bool:
     that offers a box the verb ignores takes a user's typed figure and drops
     it, silently, on the screen whose whole job is entering the true one.
 
-    **A row holding purchases derives its figure from them, whatever its
-    definition's flag says** (plan step ``balance:X-bi-4a``, ruling
-    **R-BAL78**: the purchases ARE the figure, and a figure stated over them
-    is refused at the seam).  Through ``X-bi-3e`` this read
-    ``tracks_purchases AND purchases``, and the first half admitted the state
-    the ruling makes unrepresentable: *Track individual purchases* unticked
-    on a row that already held purchases sent it down the MANUAL branch, a
-    stated figure beside real purchases, which a fold reading movements
-    alone would count twice.  The flag's remaining job here -- production's
-    ``Kayla's Spending Money``, envelope-tracked, `$100.00` budgeted, ZERO
-    entries, must not derive its amount from entries that do not exist --
-    is what the ``purchases`` half already answers, so the flag's half is
-    gone from this predicate; the flag itself stays on the definition as the
-    plan item's KIND (ruling **R-BAL85**), read where no purchase exists yet.
+    **An envelope something was bought from** (step#6239): marking it paid says that nothing
+    more will be, so what is left of its budget goes back.  Groceries at `$500.00` with
+    `$462.34` bought closes at `$462.34`.
 
-    **The row's own payment record is not a purchase** (plan step **X-bi-3a**,
-    ruling **R-BAL39**).  ``Kayla's Spending Money`` closed EMPTY at the door
-    settles on the MANUAL branch, and the status seam then records that
-    settlement as one payment.  Counting it here would
-    flip the row onto the entries branch while it stands settled: the popover
-    would hide the correction box the case above exists to keep, and the PATCH
-    door would refuse a typed figure as one the verb ignores.  So what this
-    predicate counts is the row's PURCHASES
-    (:attr:`~app.models.transaction.Transaction.purchases`, ruling
-    **R-BAL68**: the one reading, shared with every other purchase-meaning
-    reader rather than hand-rolled here).  ``tracks_purchases`` is the ONE
-    accessor for a ROW's kind (rulings **R-JQ**, **R-BAL85**).
+    **A bill holding purchases is not one, and what is left of it is owed.**  Marked paid, a
+    `$300.00` bill with `$100.00` bought under it records the `$200.00` that was left.  From
+    plan step ``balance:X-bi-4a`` (ruling **R-BAL78**) any row holding a purchase closed on
+    them, because a figure stated beside them meant the total and would have counted them
+    twice.  No act takes a total since step#6239 (its Decision departing from ruling#837): a
+    figure is one payment's own, and stands beside whatever else the row holds.
+
+    **An envelope holding nothing is not one either**: production's ``Kayla's Spending
+    Money``, `$100.00` budgeted and no purchase, is marked paid at its `$100.00`.
+
+    **What it asks of a row that is open.**  Whether a PAID one has a payment to correct is
+    :func:`states_no_amount`'s question: that envelope, closed at `$100.00` and given a
+    purchase since, holds both.
 
     **The money set aside for one-time expenses derives it too, holding a
     purchase or none** (step#6129).  What came out of it is on those expenses,
@@ -118,7 +109,26 @@ def settles_from_entries(parent: PlanParent) -> bool:
     Returns:
         True when a settle takes the ``sum(purchases)`` branch.
     """
-    return bool(parent.purchases) or parent.takes_one_time_expenses
+    if parent.purchases:
+        return parent.tracks_purchases or parent.takes_one_time_expenses
+    return parent.takes_one_time_expenses
+
+
+def states_no_amount(txn: Transaction) -> bool:
+    """Return whether *txn* has no payment an amount could be typed for.
+
+    What a page asks before it draws the amount and the account a payment moved through, and a
+    save before it takes either (ruling **R-FF**).  An open row's are the payment its next
+    press records, so an envelope that closes on its purchases has none
+    (:func:`settles_from_entries`).  A paid row's are the payment it holds, and one closed on
+    its purchases holds none: to change what it cost, correct or add a purchase.
+
+    Args:
+        txn: The row, what moved for it and its definition loaded or loadable.
+    """
+    return settles_from_entries(txn) and not (
+        txn.status_id in settled_status_ids() and txn.payments
+    )
 
 
 def deletion_refusal(
@@ -127,7 +137,7 @@ def deletion_refusal(
     """Return why *txn* may not be deleted, or ``None``.
 
     **A REFUSAL that returns its own sentence**, the shape
-    ``entry_service.closed_purchases_refusal`` has one table over and for the
+    ``entry_service.hand_purchase_refusal`` has one table over and for the
     same reason: two readers ask it and one of them is a SCREEN.  The full-edit
     card renders the delete control exactly when this is ``None`` and prints
     this sentence when it is not, and the route re-asks it as the

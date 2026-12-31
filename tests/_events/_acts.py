@@ -50,6 +50,7 @@ from tests._settle_days import (
     press_paid_on_transfer,
     press_undo,
 )
+from tests._shown_amounts import shown_on
 from tests._statement_rows import a_bank_line, an_import
 
 from ._read import event, events_of, match_on, undone_by
@@ -125,24 +126,28 @@ def paid(
 def paid_in_part(
     plan: Transaction, amount: Decimal, *, on: date, account: Account | None = None,
 ) -> Event:
-    """Record *amount* as a payment of *plan*, which stays as it was.
-
-    By the writer, since no page takes a part payment yet (task#7738 gives it a door).
+    """Record *amount* as a payment of an open *plan*, which stays open.
 
     Args:
         plan: The bill or deposit.
         amount: What was paid.
         on: The day the owner says the bank took it.
-        account: The account it was paid from, a card among them; the plan's own by default.
+        account: The account it was paid from; the plan's own by default.  No page puts a part
+            on a card, since Credit puts the whole bill there: one is staged by the writer.
 
     Returns:
         The payment.
     """
-    paid_from = plan.account_id if account is None else account.id
-    recorded = money_writer.record(
-        plan, (money_writer.NewSide(paid_from, an_entered_day(on)),),
-        money_writer.NewEvent(amount, plan.user_id, is_purchase=False, name=plan.name),
-    )
+    if account is not None and is_revolving(account):
+        recorded = money_writer.record(
+            plan, (money_writer.NewSide(account.id, an_entered_day(on)),),
+            money_writer.NewEvent(amount, plan.user_id, is_purchase=False, name=plan.name),
+        )
+    else:
+        recorded = transaction_service.pay_in_part(
+            plan, amount=amount, settle_day=an_entered_day(on),
+            tender_account_id=None if account is None else account.id,
+        )
     db.session.flush()
     return event(recorded.side_ids[0])
 
@@ -321,13 +326,14 @@ def in_balance(
     else:
         ticks["transaction_ids"].add(what.id)
     owner_id = db.session.get(Account, balance.account_id).user_id
-    landed = record_reconciliation(
-        Statement(
-            calendar_for(owner_id), balance.account_id, latest,
-            require_baseline_scenario(owner_id).id,
-        ),
-        Ticks(corrections={}, transfer_corrections={}, **ticks),
+    statement = Statement(
+        calendar_for(owner_id), balance.account_id, latest,
+        require_baseline_scenario(owner_id).id,
     )
+    landed = record_reconciliation(statement, Ticks(
+        corrections={}, transfer_corrections={},
+        shown=shown_on(statement) if ticks["transaction_ids"] else {}, **ticks,
+    ))
     assert landed == 1, f"the list for balance {balance.id} does not offer {what}"
     return event(what.ref) if isinstance(what, Event) else _what_closed(what)
 

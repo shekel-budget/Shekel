@@ -54,8 +54,9 @@ Matched to the bank's {{ line_figures(match, signed=false) }}{% if match.others 
      verb would honour them (``correctable``): an envelope closed from its
      purchases records their sum, and each names its own account.
 
-     The amount is prefilled from what the row RECORDS, so an untouched Save
-     posts the same figure back and writes nothing
+     The amount is prefilled from the PAYMENT, which is all the row records but
+     where an envelope closed at one amount was given a purchase since
+     (step#6239), so an untouched Save posts the same figure back and writes nothing
      (``status_seam.correction_record``'s echo rule); a different one is a
      person's correction.  ``min`` / ``max`` mirror the schema's
      ``_NON_NEGATIVE_MONETARY``.
@@ -71,7 +72,7 @@ Matched to the bank's {{ line_figures(match, signed=false) }}{% if match.others 
       </label>
       <input type="number" step="0.01" inputmode="decimal"
              name="settled_amount" id="settled-amount-{{ txn.id }}"
-             value="{{ settled[txn.id] }}"
+             value="{{ undo.payment.amount if undo.payment else settled[txn.id] }}"
              min="0" max="10000000"
              {%- if match %}
              class="form-control form-control-sm bank-locked" disabled

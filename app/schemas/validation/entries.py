@@ -78,6 +78,10 @@ class EntryCreateSchema(BaseSchema):
     purchase on the card as the ruling says, rather than having the field
     dropped as unknown and the purchase filed on checking unasked (the
     review of task#2930, M3: grid pages stay open across a deploy).
+
+    **``already_paid`` is what the page said was recorded as paid for the row**
+    (step#6239), sent back by a list that said an amount and absent from one that said
+    none: ``entry_service.unseen_payment_refusal`` compares it with what is recorded now.
     """
 
     @pre_load
@@ -99,6 +103,7 @@ class EntryCreateSchema(BaseSchema):
     on_card = fields.Boolean(load_default=False, data_key="is_credit")
     card_account_id = RowId()
     account_id = RowId()
+    already_paid = fields.Decimal(load_default=None, places=2)
 
 
 class EntryUpdateSchema(BaseSchema):

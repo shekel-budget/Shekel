@@ -252,7 +252,7 @@ def tick_the_purchases(card: Account) -> None:
         statement,
         reconcile_service.Ticks(
             entry_ids=offered, transaction_ids=set(),
-            corrections={}, transfer_ids=set(), transfer_corrections={},
+            corrections={}, transfer_ids=set(), transfer_corrections={}, shown={},
         ),
     )
     assert landed == len(offered)

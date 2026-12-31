@@ -835,7 +835,9 @@ class TestACardsMerchantNamesAnEnvelopeElsewhere:
         """An HSA's lines go in its own envelopes alone, and Groceries is on Checking now.
 
         A recorded Decision of 2026-12-29: the move is let through and the line gives the
-        reason.  The line named two reasons until then, and neither was so.
+        reason.  The line named two reasons until then, and neither was so.  Its second
+        reason is step#6239's: an envelope paid at one amount takes a purchase from its owner's
+        own pick, and a rule leaves it to them.
         """
         hsa = create_account_of_type(seed_user, db.session, "HSA", "Health Savings")
         moved_away = _groceries(seed_user, account=hsa)
@@ -856,9 +858,10 @@ class TestACardsMerchantNamesAnEnvelopeElsewhere:
 
         assert not drawn.offers_ok
         assert drawn.panel.notes == (
-            "You file Corner Market in Groceries, and this pay period has none that can take "
-            "a purchase -- it may not have been generated here, it may have closed at a fixed "
-            "figure, or it may be on an account this statement's lines cannot go in.",
+            "You file Corner Market in Groceries, and this pay period has none it can go in "
+            "without asking you -- it may not have been generated here, you may have paid it at "
+            "one amount that already includes this, or it may be on an account this statement's "
+            "lines cannot go in.",
         )
 
     def test_a_new_envelope_answer_comes_to_name_a_definition_on_checking(self, seed_user, card):

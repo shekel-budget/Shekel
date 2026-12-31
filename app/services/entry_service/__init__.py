@@ -62,10 +62,9 @@ from ._lines import (
     entry_list_view,
 )
 from ._refusals import (
-    closed_purchases_refusal,
     deleted_row_purchase_refusal,
     hand_purchase_refusal,
-    purchases_are_closed,
+    unseen_payment_refusal,
 )
 from ._sums import (
     build_entry_sums_dict,
@@ -80,8 +79,6 @@ __all__ = [
     "EntryDetails",
     "build_entry_lists_dict",
     "build_entry_sums_dict",
-    "closed_purchases_refusal",
-    "purchases_are_closed",
     "CHARGE",
     "REFUND",
     "create_entry",
@@ -97,5 +94,6 @@ __all__ = [
     "purchase_controls",
     "resolve_owner_id",
     "spent_on_a_card",
+    "unseen_payment_refusal",
     "update_entry",
 ]

@@ -155,11 +155,8 @@ class CreatableLine:  # pylint: disable=too-many-instance-attributes
             on the next period's first belongs to the budget it was made under.
         destinations: The budget lines it could become a purchase against, in
             that period.  EMPTY is a real answer and the screen must say so
-            rather than rendering a chooser with nothing in it: on the
-            developer's own data the 2026-03-26 period holds three envelopes and
-            all three closed at a fixed figure, so 8 lines worth `$662.13` have
-            no existing destination and a NEW envelope is the only arm open to
-            them.
+            rather than rendering a chooser with nothing in it: where the period
+            holds no envelope, a NEW one is the only arm open to the line.
         placement: What the owner's stated MERCHANT RULE comes to for this
             line (:class:`~._placement.Placement`), or ``None`` when they have not
             said where this merchant goes -- which is a different answer from
@@ -403,8 +400,7 @@ def _creatable_lines(
             says whether anything can be added at all.
         unmatched: The bank lines inside the calendar no proposal explains.
         destinations: Every offerable budget line
-            (:func:`~._destinations.destinations_for`, narrowed by
-            :func:`~._destinations.current_destinations`), read ONCE for the
+            (:func:`~._destinations.destinations_for`), read ONCE for the
             whole pass and grouped here rather than
             re-queried per line -- a redundant producer call inside one request
             is this project's DRY violation rather than a cost.

@@ -115,7 +115,6 @@ from app.services.status_seam._refusals import (
     reject_future_settle_day,
     reject_settle_day_without_settled_status,
     reject_settlement_without_settled_status,
-    reject_stated_figure_over_purchases,
     reject_tender_without_settled_status,
 )
 from app.services.status_seam._payment import record_clearing
@@ -170,6 +169,5 @@ __all__ = [
     "reject_future_settle_day",
     "reject_settle_day_without_settled_status",
     "reject_settlement_without_settled_status",
-    "reject_stated_figure_over_purchases",
     "settle_day_for_status",
 ]

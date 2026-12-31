@@ -13,6 +13,7 @@ Architecture:
 """
 
 from dataclasses import dataclass
+from decimal import Decimal
 
 from app.models.transaction import Transaction
 from app.services.card_item import (
@@ -21,6 +22,7 @@ from app.services.card_item import (
     item_kinds_of_rows,
 )
 from app.services.entry_service._refusals import hand_purchase_refusal
+from app.services.entry_service._sums import already_paid
 from app.services.money_moved import NamedMatch, matches_of, purchases_of
 
 
@@ -45,6 +47,10 @@ class PurchaseControls:
             the add door's own answer): the list prints it where the add form
             would stand, so the screen offers exactly what the doors admit
             (**ruling#4901**).
+        already_paid: What was recorded for the row as payments, in its own direction,
+            or ``None`` where it holds none (:func:`~._sums.already_paid`).  A purchase
+            counts on top of it, so the list says so above the add form, and the form
+            sends it back for the add route to compare (two Decisions on step#6239).
         card_item: The words of the card's own item the row is of (its Cash
             back, Interest or Fees; step#1038, step#1247), or ``None`` for any
             other row.  An item budgets nothing, so the list draws no Remaining
@@ -54,6 +60,7 @@ class PurchaseControls:
     matches: "dict[int, NamedMatch]"
     owner_viewing: bool
     closed: "str | None"
+    already_paid: "Decimal | None"
     card_item: "CardItemWords | None"
 
 
@@ -86,6 +93,7 @@ def purchase_controls(
         row.id: PurchaseControls(
             matches=matches, owner_viewing=row.user_id == viewer_id,
             closed=hand_purchase_refusal(row, item=items.get(row.id)),
+            already_paid=already_paid(row),
             card_item=CARD_ITEM_WORDS.get(items.get(row.id)),
         )
         for row in rows

@@ -10,12 +10,13 @@ from app.models.transaction import Transaction
 from app.models.user import User, UserSettings
 from app.services import entry_service
 from app.services.auth_service import hash_password
+from app.services.row_valuation import settled_figure
 from app.exceptions import NotFoundError, ValidationError
 from app import ref_cache
 from app.enums import RoleEnum
 from app.extensions import db
 from tests._cards import add_card
-from tests._events import event, events_of, paid, purchases_of
+from tests._events import event, events_of, paid, payment_of, purchases_of
 from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
@@ -214,24 +215,23 @@ class TestCreateEntry:
                     ),
                 )
 
-    def test_create_entry_on_done_transaction_is_refused(
+    def test_create_entry_on_done_transaction_counts_beside_its_payment(
         self, app, seed_user, seed_entry_template,
     ):
-        """A Paid (DONE) transaction refuses a late-posting purchase.
+        """A Paid (DONE) envelope takes a late purchase beside the payment that closed it.
 
-        The row closed holding no purchase, so it records its estimate as one
-        fixed figure, which a purchase would not move (**ruling#4901**).
+        The row closed holding no purchase, so its $500.00 is one payment.  `$42.50` added
+        makes what it cost ``500.00 + 42.50 = $542.50``, and the payment is still $500.00: a
+        Decision on step#6239, where **ruling#4901** left it refused.
 
-        **This asserted the opposite until plan step X-au-c3**, on scope doc
+        **The amount follows the purchase by adding to it, never by becoming it**, which is
+        what this asserted until plan step X-au-c3, on scope doc
         section 4.2: *"If entries are added to a transaction already in Paid
         status, the actual amount should update to reflect the new sum."*  That
-        rule is withdrawn (developer ruling, 2026-08-17).  It re-priced a
+        rule stays withdrawn (developer ruling, 2026-08-17).  It re-priced a
         settled row from a PARTIAL record of its purchases -- a single
         back-filled ``$42.50`` against a row closed at its estimate -- which
-        moves money in the optimistic direction with no human act, and
-        double-counts against the leftover carry-forward has already rolled into
-        the next period.  A forgotten purchase belongs in the period that now
-        holds the money, or in this row once it is put back to Projected.
+        moves money in the optimistic direction with no human act.
         """
         with app.app_context():
             txn_id = seed_entry_template["transaction"].id
@@ -241,19 +241,19 @@ class TestCreateEntry:
             txn = db.session.get(Transaction, txn_id)
             paid(txn)
 
-            with pytest.raises(ValidationError, match="has settled"):
-                entry_service.create_entry(
-                    transaction_id=txn_id,
-                    user_id=user_id,
-                    details=entry_service.EntryDetails(
-                        figure=Decimal("42.50"),
-                        description="Late posting purchase",
-                        purchased_on=date(2026, 1, 10),
-                    ),
-                )
+            entry_service.create_entry(
+                transaction_id=txn_id,
+                user_id=user_id,
+                details=entry_service.EntryDetails(
+                    figure=Decimal("42.50"),
+                    description="Late posting purchase",
+                    purchased_on=date(2026, 1, 10),
+                ),
+            )
 
-            # No PURCHASE was recorded; the row keeps only the seam's covering movement (X-bi-3a).
-            assert not purchases_of(txn)
+            assert settled_figure(txn) == Decimal("542.50")
+            assert payment_of(txn).amount == Decimal("500.00")
+            assert [one.amount for one in purchases_of(txn)] == [Decimal("42.50")]
 
     def test_create_entry_boundary_minimum_amount(self, app, seed_user, seed_entry_template):
         """Minimum valid amount (Decimal('0.01')) succeeds."""

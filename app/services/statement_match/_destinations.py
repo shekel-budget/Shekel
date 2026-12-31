@@ -30,13 +30,12 @@ from sqlalchemy.orm import joinedload
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import entry_service
 from app.services.balance_at import unpaid
 from app.services.card_item import not_a_card_item
 from app.services.money_moved import recorded_load
-from app.utils.balance_predicates import balance_contributing_clause, settled_status_ids
+from app.utils.balance_predicates import settled_status_ids
 
-from ._creations import PurchaseDestination
+from ._creations import PurchaseDestination, Standing
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from collections.abc import Sequence
@@ -96,19 +95,10 @@ def destinations_for(
       (:func:`~app.services.balance_at.unpaid`, step#5219), or paid; never
       deleted, and never Cancelled: ``create_entry`` refuses a purchase under a
       Cancelled plan, which expects no more spending;
-    * if it has SETTLED, it holds NO payment: its recorded figure
-      IS its purchases (or nothing, ruling **R-BAL82**).  **This is the money
-      clause**, asked of the purchase doors' own rule
-      (:func:`~app.services.entry_service.purchases_are_closed`): with no
-      payment a new purchase raises what the row cost by exactly its own
-      amount and is money of its own, so it is recorded; beside a
-      payment it would count on top of the one
-      that already carries the close (ruling **R-BAL80**) -- measured on a
-      production clone through ``X-bi-3e``, when the row's own leg subtracted
-      it from a gross that never held it: `-163.95` became `+203.67` while the
-      anchor true-up moved `$0.00`.  What was recorded for each row travels
-      with the scan for it (``money_moved.recorded_load``): a predicate in
-      the comprehension must not cost a query per row.
+
+    **It admits what the purchase doors admit**, a paid envelope closed at one amount among
+    them (step#6239): each payment and purchase is money of its own, so a line filed there
+    raises what the row cost by its own amount.  A clause left such a row out until then.
 
     **A SIXTH clause stood here until plan step balance:X-am** (ruling
     **balance:R-HA**): the row must not be ARCHIVED, because an archived row's
@@ -117,38 +107,21 @@ def destinations_for(
     ``Settled`` status is deleted, so both arms dropped the clause in one
     commit and still agree on what they offer.
 
-    **What a pass's own acts change is re-asked, not baked in** (plan step
-    ``bank_import:X-f6a-3c-2``): :func:`current_destinations` asks the same
-    clauses of each row as it stands NOW, for the screen and for
-    :func:`~._container._existing_envelope`.  Measured on the developer's own
-    statement, 4 envelopes (2225, 2228, 2389, 2581) are both named by a
-    proposal and offered as a destination, so **15 of the 91 creatable lines
-    aim at an envelope an earlier item in the same pass settles** -- and a
-    match settling an empty envelope writes a COVERING MOVEMENT, which the
-    money clause then refuses, with the sentence about the envelope being
-    gone rather than one from a tier deeper.  **Whether a match NAMES the row
-    is not a clause, and was until plan step ``credit_card:CC-5-4a-5``** (leaf
-    5c-2b, finding **CC-385**, ruling **R-CC141**, developer 2026-10-04: *"The
-    user should be allowed to add purchases from various sources to an
-    envelope. The envelope is typically the sum of the purchases."*).  An act
-    names an envelope only through its payment, which only a SETTLED one holds
-    (step#6229), and that is the money clause's.
+    **It is read ONCE for a pass, since no act of a pass moves a row out of it**
+    (step#6239).  A match pays an envelope, and a paid envelope takes a purchase as an
+    unpaid one does; no act of a pass deletes a row, cancels one or makes an envelope a
+    bill.  Until then a match closed an empty envelope at one amount, which took no
+    purchase, so every reader asked each row again.
 
-    **The clause that hid an already-matched envelope is DELETED, and two
-    rulings amend the one that kept it.**  Finding **N-317** said it was
-    wider than the money needs, and ruling **bank_import:R-FY** (developer
-    2026-08-19) kept it WHOLE -- a money guard is not narrowed for a `$0.00`
-    benefit -- and retired N-317 the next day as a decision rather than work
-    owed.  Its one remaining reach was an envelope set back to Projected whose
-    matched payment was then kept, which rulings **R-CC141** (filing into it
-    is allowed) and **R-CC143** (developer 2026-10-05, "Allow it, change
-    test") amend R-FY's "stays whole" for, and leaf 5c-2c-1's
-    ruling **R-CC144** amends the clause of R-FY that kept the accept door's
-    twin guard.  What the deleted clause once guarded beside that -- a
-    Projected envelope holding no entries, matched -- was already
-    unreachable through it: a match SETTLES the envelope it names, and a
-    zero-entry settle at the bank's figure writes a COVERING MOVEMENT, which
-    the money clause above refuses.
+    **Whether a match NAMES the row is no clause** (finding **CC-385**, ruling
+    **R-CC141**, developer 2026-10-04: *"The user should be allowed to add purchases
+    from various sources to an envelope. The envelope is typically the sum of the
+    purchases."*), which amends the ruling that had kept one (**bank_import:R-FY**, on
+    finding **N-317**).
+
+    **What a merchant's RULE may file into is narrower**: never an envelope holding a
+    payment, whose amount may already include the line
+    (:attr:`~._creations.Standing.holds_payment`).
 
     Args:
         account_ids: The accounts whose envelopes the statement's lines may go in.
@@ -180,8 +153,7 @@ def destinations_for(
             # pay-calendar plan step C4-a-4: the relationship was here to read
             # the period's stored span, and the span now comes off ``spans``.
             joinedload(Transaction.template),
-            # The money clause asks what was recorded for every settled row
-            # (plan step balance:X-bi-4b-1), for the same reason.
+            # Whether each holds a payment is asked of every row, for the same reason.
             recorded_load(),
         )
         .filter(
@@ -204,7 +176,10 @@ def destinations_for(
             # Indexed rather than searched: every row above is in one of these
             # paychecks, a paid one by the filter and an unpaid one by ``unpaid``.
             period=spans[txn.pay_period_id],
-            is_settled=txn.status.is_settled,
+            standing=Standing(
+                is_settled=txn.status.is_settled,
+                holds_payment=bool(txn.payments),
+            ),
             # The row's identity ACROSS periods, which is what a merchant
             # rule names (plan step X-f6a-3d) -- for a placed row of a
             # rule-less definition as much as for a generated one since leaf
@@ -216,71 +191,5 @@ def destinations_for(
             placed_on=txn.account_id if txn.is_placed else None,
         )
         for txn in rows
-        if takes_a_purchase(txn)
-    ]
-
-
-def takes_a_purchase(txn: Transaction) -> bool:
-    """Return whether a bank line may become a purchase under *txn* as it stands.
-
-    The Python clauses of :func:`destinations_for`'s scope -- it tracks
-    purchases, it is not income, and a settled row holds no payment
-    (the money clause) -- in ONE place, for the producer and for
-    :func:`current_destinations`' re-ask.
-
-    Args:
-        txn: The row, with ``shares`` and ``template`` loaded.
-
-    Returns:
-        ``True`` when a purchase may be filed under it.
-    """
-    return (
-        txn.tracks_purchases
-        and not txn.is_income
-        and not entry_service.purchases_are_closed(txn)
-    )
-
-
-def current_destinations(
-    destinations: "Sequence[PurchaseDestination]",
-) -> "list[PurchaseDestination]":
-    """Return the *destinations* whose row, as it stands NOW, still takes a purchase.
-
-    A pass derives :func:`destinations_for` once, and its own acts move rows
-    under it: a match settling an empty envelope records a payment,
-    which the money clause refuses.  So the screen and the write door
-    (:func:`~._container._existing_envelope`) narrow the pass's set by
-    re-asking, in one statement and flushed state included, every clause of
-    the scope that the row's own state decides -- the shape
-    :func:`~._valuation.repriced` gives a row's price, which is total where
-    an enumeration of the acts that move a row would not be.
-
-    Args:
-        destinations: The pass's derived destination set.  A SEQUENCE, because
-            :class:`~._scope.ReviewScope` holds a tuple.
-
-    Returns:
-        The destinations still offerable, in *destinations*' own order.  No
-        query when there are none.
-    """
-    if not destinations:
-        return []
-    rows = (
-        db.session.query(Transaction)
-        .options(
-            joinedload(Transaction.template),
-            recorded_load(),
-        )
-        .filter(
-            Transaction.id.in_(
-                {destination.transaction_id for destination in destinations},
-            ),
-            balance_contributing_clause(),
-        )
-        .all()
-    )
-    taking = {txn.id for txn in rows if takes_a_purchase(txn)}
-    return [
-        destination for destination in destinations
-        if destination.transaction_id in taking
+        if txn.tracks_purchases and not txn.is_income
     ]

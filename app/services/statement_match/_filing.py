@@ -51,10 +51,10 @@ it", and each is a measured hazard rather than caution.**
   is a set defined by subtraction, and under a human tick the person reading
   the screen is the check.  There is no person here.
 * **A destination this pass PROPOSES as a whole-row match is not open to a
-  rule.**  Ruling **R-FZ(d)** ruled that where two TICKED items collide over
-  one envelope the PROPOSAL wins, because it explains money the records already
-  hold; auto-apply inverts the order -- it files at import and the proposal is
-  ticked afterwards -- so the same rule has to be applied from the other side.
+  rule.**  A rule files at import and the proposal is ticked afterwards, and an
+  envelope holding a purchase is no longer the line the proposal explains
+  (:mod:`._verdict` works it out), so the rule would spoil the match.  In one
+  press the match runs first and both are recorded (a Decision on step#6239).
   Measured on the developer's own 378 recorded lines: **0** of the 80 lines a
   rule would file aim at an envelope a proposal names directly, and 33 aim at
   one holding a purchase a proposal names, which is the safe shape (two acts,
@@ -64,7 +64,7 @@ it", and each is a measured hazard rather than caution.**
 (2026-08-26).**  A rule files into an envelope that has already CLOSED -- 33 of
 those 80 lines, `$911.10`, against **0** into an envelope still open, because
 the owner settles ahead of the bank -- which ruling **R-FX** already admits on
-exactly the terms :func:`~._destinations.destinations_for` enforces: the row's
+exactly the terms :func:`~._placement.placements_for` enforces: the row's
 recorded figure IS its purchases, so a new one raises that cost by exactly the
 figure the bank showed and carries the bank's own posting day.  And a *new
 envelope* answer files too, minting the container, because the alternative

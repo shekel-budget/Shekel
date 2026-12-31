@@ -250,7 +250,7 @@ def settle(
     ]
     correction = (
         submitted
-        if transaction_service.is_correction(transfer, submitted, booked)
+        if transaction_service.is_correction(submitted, booked)
         else None
     )
 

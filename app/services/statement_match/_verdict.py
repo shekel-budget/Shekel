@@ -33,12 +33,11 @@ wrong*.  Found by adversarial design review 2026-08-27.
   threw the only candidate away*.  Under a human tick the person reading the
   screen is the check; ruling **R-GH**'s door has no person, so it withholds.
 * **A proposal on this pass explains the rule's destination on its own**
-  (ruling **R-FZ(d)**, inverted).  That ruling settled that where two TICKED
-  items collide over one envelope the PROPOSAL wins; auto-apply files at import
-  and the proposal is ticked afterwards, so the same rule is applied from the
-  other side.
+  (plan step ``bank_import:X-ge``).  Auto-apply files at import and the proposal
+  is ticked afterwards, on an envelope that would no longer be the line it
+  explains.
 
-**What that second collision actually costs, measured rather than asserted.**
+**What that second case actually costs, measured rather than asserted.**
 It does NOT double-count, in either order, and a first version of this header
 said it did -- inheriting the wording ``X-ge`` gave the receipt.  A purchase
 created from a bank line is born carrying the bank's posting day, so it is a
@@ -186,13 +185,10 @@ def _proposed_destinations(
 ) -> "frozenset[int]":
     """Return the transaction ids this pass proposes as WHOLE-row matches.
 
-    Ruling **R-FZ(d)** from the other side (plan step ``bank_import:X-ge``).
-    That ruling settles a collision between two TICKED items -- an envelope a
-    proposal names is also a destination a recorded line was aimed at -- in the
-    proposal's favour, because a proposal explains money the records already
-    hold against a line the bank showed, which can be re-aimed next pass.
-    Auto-apply files BEFORE the proposal is ticked, so the same answer has to be
-    reached by withholding rather than by ordering.
+    Plan step ``bank_import:X-ge``.  In one press the matches run first, so an
+    envelope a match pays and an added line then goes in keeps both (a Decision on
+    step#6239).  Auto-apply files BEFORE the proposal is ticked, and the module's
+    header says what that costs the match, so the rule is withheld.
 
     **Only rows the proposal names WHOLE** -- a TRANSACTION, or a
     SETTLEMENT, which is a row's payment and so a claim on the row it pays

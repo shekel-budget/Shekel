@@ -40,7 +40,6 @@ from app.services.entry_service._details import (
     tick_edit,
 )
 from app.services.entry_service._refusals import (
-    _reject_closed_purchases,
     _reject_future_posting_day,
     _reject_future_purchase_date,
     _reject_zero_amount,
@@ -147,9 +146,7 @@ def create_entry(
             user; or ``details.account_id`` or the picked card names no
             account of the ROW's owner (:func:`~._details.purchase_account_id`).
         ValidationError: Transaction deleted, not entry-capable, is a
-            transfer, is income, or has a blocked status (Cancelled, the archive, or
-            a settled row whose figure is not its purchases -- see
-            :func:`~._refusals.closed_purchases_refusal`); the account is archived or a
+            transfer, is income, or is cancelled; the account is archived or a
             loan, the tick names no card or sits beside an account other than
             the row's (:func:`~._details.purchase_account_id`); or a purchase day in the
             future, a posting day in the future, or a posting day before the
@@ -228,10 +225,6 @@ def create_entry(
     # leave before it was spent whoever says when it left.
     settle_day = charged_on(txn, details)
     posting_day = settle_day.day if settle_day is not None else None
-
-    # A settled row that records one fixed figure takes no purchase; a paid
-    # envelope whose purchases are its figure does (**ruling#4901**).
-    _reject_closed_purchases(txn)
 
     # WHICH ACCOUNT the money moved through, gated against the ROW's owner
     # (plan step ``credit_card:CC-5-2``; the CC tick's card since

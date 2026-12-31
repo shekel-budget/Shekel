@@ -88,6 +88,9 @@
    The offer derives all of them from its key (``TickForm``) and the route
    parses with the same members, so no name is written here.
 
+   **A row's also posts what it was shown to book** (step#6239), and a save that would now
+   book another figure is refused: a payment or a purchase was recorded since.
+
    **Another amount typed over a card's payoff asks whether the balance typed for
    the card already includes it** (ruling#5127), on its own line under the row.
 
@@ -100,6 +103,9 @@
     <input class="form-check-input mt-0 flex-shrink-0" type="checkbox"
            name="{{ group.settle.tick_form.ids_field }}" value="{{ group.settle.tick_id }}"
            id="{{ control }}">
+    {% if group.settle.shown_field %}
+    <input type="hidden" name="{{ group.settle.shown_field }}" value="{{ group.settle.amount }}">
+    {% endif %}
     <label class="form-check-label flex-grow-1 text-truncate"
            for="{{ control }}">
       <span class="text-body-secondary fs-xs me-1">

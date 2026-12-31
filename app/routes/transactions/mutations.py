@@ -328,7 +328,7 @@ def _apply_regular_update(txn, data, *, target_period, asked: Asked):
             # handler keeps one exit per concern rather than one per rule.
             #
             # **INSIDE the net, because it FLUSHES.**  Its derived-amount guard asks
-            # ``settles_from_entries``, which lazy-loads ``template`` (or
+            # ``states_no_amount``, which lazy-loads ``template`` (or
             # the purchases) and so autoflushes the ``setattr`` loop's staged
             # mutations as the version-pinned UPDATE.  Left above the ``try`` that
             # was the request's FIRST flush sitting outside its own exception net: a

@@ -9,12 +9,11 @@ import pytest
 
 from app.models.transaction import Transaction
 from app.services import entry_service
-from app.exceptions import ValidationError
 from app.extensions import db
 from app.services.row_valuation import settled_figure
 from app.utils.dates import display_today
-from tests._empty import EMPTY_LIST
-from tests._events import event, paid, purchases_of
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
+from tests._events import event, paid, payment_of, purchases_of
 from tests._test_helpers import (
     account_never_asserted,
     an_entered_day,
@@ -150,9 +149,8 @@ class TestASettledRowsPurchasesFollowItsFigure:
       moved, and what it carried to the next paycheck follows
       (``test_carry_forward_service/test_a_carry_follows_its_source.py``).  All
       three are admitted.
-    * Closed at one FIXED figure, the figure would not move with them, so all
-      three are refused with one sentence
-      (:func:`~app.services.entry_service.closed_purchases_refusal`).
+    * Closed at one amount, it holds that payment, and a purchase counts beside
+      it: all three are admitted too, since a Decision on step#6239.
 
     Finding **N-229** refused every re-price under a settled row, and ruling
     **R-GE** then let a bank statement alone make one, because a carry was
@@ -200,9 +198,7 @@ class TestASettledRowsPurchasesFollowItsFigure:
         the row recorded as costing on a past day, because the row's own leg
         booked it on the close day.  A plan row books nothing of its own
         now, so the removal removes a movement in flight and nothing else --
-        the ordinary direction of every other removal.  The STORED-figure
-        refusal beside it stands
-        (``test_a_row_closed_at_a_fixed_figure_refuses_a_late_purchase``).
+        the ordinary direction of every other removal.
         """
         with app.app_context():
             txn = db.session.get(
@@ -215,35 +211,44 @@ class TestASettledRowsPurchasesFollowItsFigure:
             db.session.flush()
             assert event(entry.ref) is None
 
-    def test_a_row_closed_at_a_fixed_figure_refuses_a_late_purchase(
+    def test_a_row_closed_at_one_amount_follows_a_late_purchase(
         self, app, seed_user, seed_entry_template,
     ):
-        """Closed holding no purchase, the row records its `$500.00` estimate.
+        """Closed at its `$500.00`, a `$50.00` purchase is added, corrected and removed.
 
-        A late `$50.00` purchase would be counted beside that figure, so the
-        row is left exactly as the close left it, with no purchase recorded.
+        `$550.00`, then `$555.00` with the purchase put to `$55.00`, then the `$500.00` the
+        close left: the payment is `$500.00` throughout.  All three were refused until a
+        Decision on step#6239, while the `$500.00` could mean the row's whole cost.
         """
         with app.app_context():
             txn = db.session.get(
                 Transaction, seed_entry_template["transaction"].id,
             )
             self._close(txn)
-            recorded_before = settled_figure(txn)
+            owner_id = seed_user["user"].id
 
-            with pytest.raises(ValidationError, match="has settled"):
-                entry_service.create_entry(
-                    transaction_id=txn.id,
-                    user_id=seed_user["user"].id,
-                    details=entry_service.EntryDetails(
-                        figure=Decimal("50.00"),
-                        description="Late purchase",
-                        purchased_on=display_today(),
-                    ),
-                )
+            late = entry_service.create_entry(
+                transaction_id=txn.id,
+                user_id=owner_id,
+                details=entry_service.EntryDetails(
+                    figure=Decimal("50.00"),
+                    description="Late purchase",
+                    purchased_on=display_today(),
+                ),
+            )
+            db.session.flush()
+            assert settled_figure(txn) == Decimal("550.00")
 
-            assert settled_figure(txn) == recorded_before
-            # No purchase landed; the covering movement is not one (X-bi-3a).
-            assert not purchases_of(txn)
+            entry_service.update_entry(late.side.id, owner_id, figure=Decimal("55.00"))
+            db.session.flush()
+            assert settled_figure(txn) == Decimal("555.00")
+            assert payment_of(txn).amount == Decimal("500.00")
+
+            entry_service.delete_entry(late.side.id, owner_id)
+            db.session.flush()
+            assert settled_figure(txn) == Decimal("500.00")
+            assert purchases_of(txn) == EMPTY_TUPLE
+            assert payment_of(txn).amount == Decimal("500.00")
 
     def test_the_bank_posting_day_is_still_recordable(self, app, seed_user, seed_entry_template):
         """The day the BANK took a purchase changes nothing about what the row COST.

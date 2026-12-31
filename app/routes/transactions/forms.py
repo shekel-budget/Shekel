@@ -330,15 +330,13 @@ def render_full_edit(txn, *, page_refusal):
         # ``transaction_type_id``, and exactly one of them is what an income or
         # an expense row settles as (plan step X-ap).
         allowed_status_ids=transaction_service.offerable_status_ids(txn),
-        # Ruling **R-FF**, the same sentence the reconcile panel obeys: an
-        # amount is correctable exactly when the settle verb takes its MANUAL
-        # branch.  An envelope carrying purchases settles at ``sum(entries)``,
-        # so an Actual box beside it would take a figure the settle discards.
+        # Ruling **R-FF**: an amount is drawn where there is a payment to state one of.
+        # An envelope closed on its purchases holds none, and closing one records none.
         # A row of a card's own item is its entries even once it holds none
         # (step#1038), so it offers no box either.
         amount_correctable=not (
             item_controls.card_item is not None
-            or transaction_service.settles_from_entries(txn)
+            or transaction_service.states_no_amount(txn)
         ),
         # **Why this row may NOT be deleted, or ``None``** (plan step
         # ``bank_import:X-gb``).  The card renders the delete control exactly

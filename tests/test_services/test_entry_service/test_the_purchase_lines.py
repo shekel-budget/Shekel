@@ -13,7 +13,7 @@ import pytest
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import entry_service
+from app.services import entry_service, transaction_service
 from app.services.entry_service import build_entry_lists_dict, build_entry_sums_dict
 from app.services.money_moved import recorded_load
 from app.services.movement_account import owner_accounts
@@ -21,7 +21,12 @@ from app.services.pay_calendar import calendar_for
 from tests._cards import add_card
 from tests._events import bought, shown, undone_by
 from tests._plans import a_plan, day_of, savings_of
-from tests._test_helpers import capture_sql_statements, money_of, parts_of
+from tests._test_helpers import (
+    capture_sql_statements,
+    leftover_answer_for,
+    money_of,
+    parts_of,
+)
 
 
 def _lists(envelopes):
@@ -130,6 +135,37 @@ class TestALine:
         (line,) = _list_of(groceries).lines
 
         assert (line.id, line.name, line.version) == (before.id, "Milk and eggs", 2)
+
+
+class TestAPaymentBesideThem:
+    """An envelope closed at one amount and given a purchase since (step#6239)."""
+
+    def test_the_cell_counts_both_on_the_card(self, seed_user):
+        """$500.00 put on the Visa by Credit, a bill then, and $20.00 bought on it since.
+
+        Turned into an envelope between the two, it has $520.00 on CC.
+
+        The list holds the $20.00 alone, says $500.00 is already paid, and is $20.00 over.
+        """
+        visa = add_card(seed_user)
+        groceries = a_plan(seed_user, "Groceries", "500.00")
+        transaction_service.mark_as_credit(groceries)
+        groceries.template.leftover_answer_id = leftover_answer_for(is_envelope=True)
+        db.session.flush()
+        bought(groceries, Decimal("20.00"), day_of(seed_user), account=visa)
+
+        drawn = _list_of(groceries)
+
+        assert _on_cc(groceries) == Decimal("520.00")
+        assert [line.amount for line in drawn.lines] == [Decimal("20.00")]
+        assert drawn.controls.already_paid == Decimal("500.00")
+        assert drawn.remaining == Decimal("-20.00")
+
+    def test_an_open_envelope_says_nothing_is_paid(self, groceries, seed_user):
+        """$20.00 bought is no payment."""
+        bought(groceries, Decimal("20.00"), day_of(seed_user))
+
+        assert _list_of(groceries).controls.already_paid is None
 
 
 class TestItsAccount:

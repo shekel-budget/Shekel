@@ -99,7 +99,8 @@ tracker's to say (`quill show step#N`), not this table's.
 | part of A-62 | Paid on income, Received on an expense (1) | too high | step#1206 |
 | part of A-62 | a payment of $0.00 (2) | too high | step#1041, then step#1178 for an item that is not a transfer |
 | part of A-62 | a deleted item marked paid (2) | too high | step#1178, and step#1041 for a transfer: the database refuses the payment and not the status, and un-archiving never brings such an item back |
-| part of A-62 | a bill's payment record, and a figure beside purchases (3) | too high | step#6239 for a figure beside purchases (2), step#6240 for a bill's payment record |
+| part of A-62 | a bill's payment record (1) | too high | step#6240 |
+| part of A-62 | a figure beside purchases (2) | gone | step#6239: a payment and purchases on one plan are different money, and both count |
 | part of A-62 | the old card shape (2) | too high | step#1034 |
 | part of A-62 | purchase tracking on an income item (1) | too high | step#5902 |
 | part of A-62 | a plain item on a loan (1) | too high | step#5903 |

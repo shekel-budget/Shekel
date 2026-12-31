@@ -4,14 +4,16 @@ basis (plan step X-au-j).
 """
 
 from datetime import timedelta
+from decimal import Decimal
 
 from app.enums import StatusEnum
 from app.extensions import db
 from app.services import statement_match
 from app.services.balance_at import BalanceContext
+from app.services.row_valuation import settled_figure
 from app.services.statement_match import MatchSubmission, Consent, ReviewedBatch
 
-from tests._events import event, matches, purchases_of
+from tests._events import event, match_on, matches, payment_of, purchases_of
 from tests._ledger_rows import a_purchase, a_transaction
 from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, an_import
@@ -62,18 +64,13 @@ class TestOneDerivationStAYSCorrectAcrossThePass:
             assert "no longer available" in outcome.refused[0].reason
             assert len(matches()) == 1
 
-    def test_a_creation_cannot_target_an_envelope_a_match_claimed(self, app, seed_user):
-        """The collision the developer ruled on, in the order they ruled.
+    def test_a_creation_joins_an_envelope_a_match_paid(self, app, seed_user):
+        """One press pays Groceries at the bank's $500.00 and files $57.96 in it: both stand.
 
-        4 envelopes on the developer's own statement are both named by a
-        proposal and offered as a destination for a creatable line, so 15 of
-        the 91 lines land here.  Matches run first and the CREATION is refused:
-        the proposal explains money the records already hold against a line the
-        bank showed, where the line can be re-aimed next pass.
-
-        It also has to be refused for a money reason.  An envelope's cash leg
-        already covers its own outstanding purchases, so a match on the
-        envelope AND a new purchase inside it would count that purchase twice.
+        ``500.00 + 57.96 = $557.96`` is spent, each a bank line of its own, so neither is
+        counted twice.  The creation was refused until a Decision on step#6239, which
+        departs from ruling#143's part (d): while a payment could mean all the envelope
+        cost, a purchase inside it would have been counted twice.
         """
         with app.app_context():
             statement = an_import(seed_user)
@@ -100,16 +97,13 @@ class TestOneDerivationStAYSCorrectAcrossThePass:
             )
             db.session.flush()
 
-            assert outcome.applied_count == 1
-            assert outcome.refused_count == 1
-            assert "not one this purchase can go into" in (
-                outcome.refused[0].reason
-            )
-            assert outcome.refused[0].line_ids == (swipe.id,)
-            # No PURCHASE was created; the envelope the match closed holds
-            # only the covering movement the seam wrote for its close (plan
-            # step X-bi-3a).
-            assert not purchases_of(envelope)
+            assert outcome.applied_count == 2
+            assert outcome.refused_count == 0
+            assert payment_of(envelope).amount == Decimal("500.00")
+            assert [one.amount for one in purchases_of(envelope)] == [Decimal("57.96")]
+            assert settled_figure(envelope) == Decimal("557.96")
+            assert match_on(matched_line.id) is not None
+            assert match_on(swipe.id) is not None
 
     def test_a_matched_purchase_blocks_a_later_match_on_its_parent(self, app, seed_user):
         """The interaction that makes a shared PRICE safe at all.

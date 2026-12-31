@@ -22,7 +22,7 @@
 #}
 {% set own = purchase_list.accounts[0] %}
 {% set cards = purchase_list.tick_cards %}
-{% set others = purchase_list.accounts[1:] if purchase_list.owner_viewing else () %}
+{% set others = purchase_list.accounts[1:] if purchase_list.controls.owner_viewing else () %}
 {% set one_card = cards|length == 1 and not purchase_list.own_is_card %}
 
 {% macro pay_button(account, label, icon, picked=false) %}
@@ -39,6 +39,11 @@
       hx-target="#{{ entry_list_host_id }}"
       hx-swap="outerHTML"
       hx-disabled-elt="find button[type=submit]">
+  {#- What the note above says was already recorded as paid, which the purchase counts on
+      top of: the door refuses one from a page that did not say it (step#6239). -#}
+  {%- if purchase_list.controls.already_paid is not none %}
+  <input type="hidden" name="already_paid" value="{{ purchase_list.controls.already_paid }}">
+  {%- endif %}
   <label class="form-label small text-muted mb-1" for="amount-{{ entry_list_host_id }}">Amount</label>
   <div class="input-group input-group-lg mb-3">
     <span class="input-group-text">$</span>

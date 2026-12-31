@@ -1,10 +1,9 @@
-"""step#6229: an envelope is paid from its purchases or by one payment, never both.
+"""An envelope's payment beside its purchases: what each order of the two does (step#6239).
 
-A payment recorded beside purchases would count the envelope's money twice.
-The step's Decision gives the database no check for it, because no act of the
-app reaches it, and has these cases hold the two orders it could be reached
-in: purchases first, then a figure typed over them; and a payment first, then
-a purchase added beside it.
+step#6229 refused both, since a figure could mean the envelope's whole cost and would have
+counted its purchases twice.  No act takes a whole cost now: a figure is one payment's own.
+So purchases first, and a figure typed over them is refused still; a payment first, and a
+purchase is added beside it, from a page that says it counts on top.
 
 One `$100.00` Groceries envelope, placed once, on Checking.  Each case presses
 the app's own doors and then reads what the envelope holds.
@@ -21,6 +20,7 @@ from app.extensions import db
 from app.services import entry_service, transaction_service
 from app.services.row_valuation import settled_figure
 from app.utils.dates import day_with_year_if_not_this
+from tests._empty import EMPTY_TUPLE
 from tests._events import Kind, event_of, payment_of, purchases_of
 from tests._test_helpers import one_off_row_of, leftover_answer_for
 
@@ -104,10 +104,15 @@ def test_a_figure_typed_over_purchases_is_refused_and_so_is_tracking_off(
         assert [bought.amount for bought in purchases_of(row)] == [Decimal("40.00")]
 
 
-def test_a_purchase_beside_a_payment_is_refused(
+def test_a_purchase_beside_a_payment_is_added_once_the_page_has_said_so(
     app, auth_client, seed_user, seed_periods,
 ):
-    """Empty, Paid as one `$100.00` payment, then a `$40.00` purchase: refused, still `$100.00`."""
+    """Empty, Paid as one `$100.00` payment, then `$40.00` bought: `$140.00`, `$40.00` over.
+
+    From a page that did not say `$100.00` was recorded it is refused, and nothing is
+    written.  The payment put down to `$60.00`, as the note has him do where the `$40.00`
+    was inside it, brings the envelope back to the `$100.00` it cost.
+    """
     with app.app_context():
         row = _groceries(seed_user, seed_periods[0])
         transaction_service.settle_transaction(row)
@@ -115,18 +120,33 @@ def test_a_purchase_beside_a_payment_is_refused(
         assert event_of(row).kind is Kind.PAYMENT, "precondition: paid as one payment"
         assert event_of(row).amount == Decimal("100.00")
 
-        refused = auth_client.post(f"/transactions/{row.id}/entries", data={
+        bought = {
             "amount": "40.00", "direction": entry_service.CHARGE,
             "description": "Kroger",
             "purchased_on": seed_periods[0].start_date.isoformat(),
-        })
-
+        }
+        refused = auth_client.post(f"/transactions/{row.id}/entries", data=bought)
         assert refused.status_code == 400
         assert (
-            "Groceries has settled and records a fixed figure, so no purchase "
-            "can be added to it, changed or removed"
+            "$100.00 has been recorded as paid for Groceries since this page was drawn, and "
+            "a purchase counts on top of it. Nothing was added."
         ) in _said(refused)
         db.session.expire_all()
         assert settled_figure(row) == Decimal("100.00")
-        assert not purchases_of(row)
+        assert purchases_of(row) == EMPTY_TUPLE
+
+        added = auth_client.post(
+            f"/transactions/{row.id}/entries", data=bought | {"already_paid": "100.00"},
+        )
+        assert added.status_code == 200
+        db.session.expire_all()
+        assert settled_figure(row) == Decimal("140.00")
+        assert [one.amount for one in purchases_of(row)] == [Decimal("40.00")]
         assert payment_of(row).amount == Decimal("100.00")
+        assert ">-$40.00" in "".join(_said(added).split()), "$40.00 over what was planned"
+
+        corrected = _save(auth_client, row, settled_amount="60.00")
+        assert corrected.status_code == 200, _said(corrected)
+        db.session.expire_all()
+        assert payment_of(row).amount == Decimal("60.00")
+        assert settled_figure(row) == Decimal("100.00")

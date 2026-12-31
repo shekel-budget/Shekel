@@ -259,14 +259,14 @@ def payment_meant(row: Transaction, named: Optional[int] = None) -> Optional[Sha
 
 
 def payment_corrected(row: Transaction, named: Optional[int] = None) -> Optional[Share]:
-    """Return which payment of paid *row* a figure or an account is stated for.
+    """Return which payment of *row* a figure or an account is stated for.
 
     :func:`payment_meant`, but that a figure is always one payment's.  So on a row that says the
     day it was closed and holds payments beside it, one that names none is refused, where a day
     would be the closing's.
 
     Args:
-        row: As :func:`payment_meant` takes it, paid.
+        row: As :func:`payment_meant` takes it.
         named: As :func:`payment_meant` takes it.
 
     Returns:
@@ -383,7 +383,7 @@ def tender_account_id_of(row: Transaction) -> int:
     """Return the account a settle of *row* books on when no tender is named.
 
     **The ONE default for the tender**, read by the seam's writer
-    (``_payment._pay``, for a :class:`Settlement` whose ``account_id`` is
+    (``_payment._record``, for a :class:`Settlement` whose ``account_id`` is
     ``None``) and by the full-edit popover to preselect its "Paid from"
     picker -- so what the screen shows selected and what an untouched Save
     books cannot differ, and an untouched picker posts an ECHO the door
@@ -411,7 +411,7 @@ def booked_tender_id(row: Transaction, named: Optional[int]) -> int:
     """Return the account a settle of *row* books its payment on: the one named, else the default.
 
     **The one spelling of "where does this settle's money land"** (
-    task#3234), asked by the seam's writer (``_payment._pay``, with
+    task#3234), asked by the seam's writer (``_payment._record``, with
     its :class:`Settlement`'s ``account_id``) and by the settle verb's card
     day (``transaction_service._card_day.settle_day_on_a_card``, with the
     tender its door named), so the day a payment is dated by and the account

@@ -24,10 +24,16 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.utils.dates import display_today
-from tests._events import bought, payment_of, purchases_of
+from tests._events import bought, paid, payment_of, purchases_of
 from tests._unplanned import bought_once, set_aside
 
 from ._helpers import checking_after, foot_of, gas_with, press_yes
+
+
+def _the_note(page):
+    """What stands above the add form of an envelope closed at one amount, as it is read."""
+    said = re.search(r"<div[^>]*>([^<]*already recorded as paid[^<]*)</div>", page)
+    return " ".join(unescape(said[1]).split())
 
 
 def _question(foot):
@@ -207,28 +213,60 @@ class TestAnAnswerThatCameTooLate:
 
 
 class TestWhatTheClosedCardSays:
-    """A closed envelope with nothing listed takes no purchase until it is opened again."""
+    """A purchase added to an envelope closed at one amount counts on top of it, so it says so.
+
+    It took none until it was opened again, until a Decision on step#6239 let one in beside
+    the amount.  Another of that step's has the card say it, above the form.
+    """
 
     def test_the_companion_is_pointed_to_the_undo(self, companion_client, seed_user, now):
-        """In the words of their own button, not "undo the payment ... mark it paid again"."""
+        """What to do about it is their own button's: they have no amount to change."""
         row = gas_with(seed_user, period=now)
 
         card = press_yes(companion_client, foot_of(companion_client, row)).get_data(as_text=True)
 
-        assert "To add a purchase, press Undo first." in card
+        assert _the_note(card) == (
+            "$80.00 is already recorded as paid for Gas, and a purchase added here counts on "
+            "top of it. If it was part of that $80.00, press Undo first."
+        )
         assert "Undo, open it again" in card
-        assert "mark it paid again" not in card
+        assert "Add a purchase to it" in card
 
-    def test_the_owner_reads_the_doors_own_words(self, auth_client, seed_user, now):
-        """His page has "Undo the payment" and Mark Paid, so it names them as it did."""
+    def test_the_owner_is_told_to_change_the_amount(self, auth_client, seed_user, now):
+        """His page has the amount to change, on its popup."""
         row = gas_with(seed_user, period=now)
 
         card = auth_client.post(f"/transactions/{row.id}/mark-done", data={
             "render": "mobile_card", "card_prefix": "tp", "can_edit": "1",
         }).get_data(as_text=True)
 
-        assert "mark it paid again" in card
-        assert "press Undo first" not in card
+        assert _the_note(card) == (
+            "$80.00 is already recorded as paid for Gas, and a purchase added here counts on "
+            "top of it. If it was part of that $80.00, change that amount first."
+        )
+        assert "Add a purchase to it" in card
+
+    def test_a_companion_who_cannot_open_it_is_told_no_more(
+        self, companion_client, seed_user, now,
+    ):
+        """Closed by its owner at $75.00: it says so, and names no button they lack."""
+        row = gas_with(seed_user, period=now)
+        paid(row, amount=Decimal("75.00"))
+        db.session.commit()
+
+        assert _the_note(companion_client.get("/companion/").get_data(as_text=True)) == (
+            "$75.00 is already recorded as paid for Gas, and a purchase added here counts on "
+            "top of it."
+        )
+
+    def test_one_closed_on_its_purchases_says_nothing(self, companion_client, seed_user, now):
+        """$57.75 bought is no payment: a purchase added counts as each of them did."""
+        row = gas_with(seed_user, ("57.75",), period=now)
+
+        card = press_yes(companion_client, foot_of(companion_client, row)).get_data(as_text=True)
+
+        assert "already recorded as paid" not in card
+        assert "Add a purchase to it" in card
 
 
 class TestWhoIsAsked:

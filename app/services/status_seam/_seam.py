@@ -52,7 +52,6 @@ from app.services.status_seam._refusals import (
     reject_settle_day_without_settled_status,
     reject_settlement_on_a_deleted_row,
     reject_settlement_without_settled_status,
-    reject_stated_figure_over_purchases,
     reject_tender_without_settled_status,
 )
 from app.services.status_seam._way_back import (
@@ -61,6 +60,8 @@ from app.services.status_seam._way_back import (
 )
 from app.utils.balance_predicates import (
     enters_settled_band,
+    is_identity_move,
+    is_projected,
     settled_status_ids,
 )
 from app.utils.dates import display_today
@@ -355,6 +356,39 @@ def _day_of(
     )
 
 
+def _pays_an_open_row(
+    row: StatusBearingRow, new_status_id: int, settle_day: Optional[SettleDay],
+    settlement: Optional[Settlement], payment_id: Optional[int],
+) -> bool:
+    """Return whether an act is about money of a row that is open and stays so (step#6239).
+
+    Recording a payment is one act and finishing is another, so an unpaid bill is given one, or
+    has one it holds corrected, beside the status it is in.  The status the act names is what
+    says whether it finishes the row, and every act names one.
+
+    **Everywhere else a figure or a day beside a status that settles nothing is refused**: on
+    the way out of paid it says both that the money moved and that it did not.
+
+    Args:
+        row: The row, its status not yet changed.
+        new_status_id: The status the act names.
+        settle_day: The day it states, or ``None``.
+        settlement: The record it states, or ``None``.
+        payment_id: The payment it names, or ``None``.
+
+    Returns:
+        ``True`` for a new payment of an open transaction, and for a figure or a day of one it
+        names.  A day alone, of no payment, is of nothing.
+    """
+    if not (isinstance(row, Transaction) and is_projected(row)):
+        return False
+    if not is_identity_move(row, new_status_id):
+        return False
+    if settlement is not None:
+        return settlement.amount is not None
+    return payment_id is not None and settle_day is not None
+
+
 def _payment_of_the_act(
     row: Transaction, settlement: Optional[Settlement], payment_id: Optional[int],
 ) -> Optional[Share]:
@@ -479,9 +513,8 @@ def apply_status_change(
 
             **A day supplied for a NON-settled status is REFUSED**
             (:func:`reject_settle_day_without_settled_status`, finding
-            **N-183**), which is what makes "a row is settled if and only if it
-            carries a settle day" a property of this function rather than a
-            convention its callers keep.
+            **N-183**), but a payment's own on a row that stays open
+            (:func:`_pays_an_open_row`, step#6239).
 
             **The day is the USER's, not the server's** (ruling R-DH (b)).
             ``display_today()`` reads the display timezone, where
@@ -534,6 +567,10 @@ def apply_status_change(
             could not move a figure the bank had already taken.  A mandatory
             record is what leaves nothing to freeze.
 
+            **Beside the status of a row that is open and stays so, it is one payment of it**
+            (:func:`_pays_an_open_row`, step#6239): a new one, or the one *payment_id* names,
+            and the rest is still to come.
+
             ``None`` on a row staying in the band leaves what it records
             untouched, which is what an identity re-submit and a settle-day
             correction mean.  A row LEAVING the band says no day it was closed, and the
@@ -543,7 +580,8 @@ def apply_status_change(
             its id (``money_moved.Side.id``), for a bill paid in several (step#6239).
             ``None`` means its only one, and is refused where it holds several.  A row
             settling now takes none: it records a new one.  **Named beside a status that
-            settles nothing it is taken back**, from an open bill as from a paid one.
+            settles nothing, with no figure and no day, it is taken back**, from an open bill
+            as from a paid one.
 
     Returns:
         The payment this act recorded, ids after a flush; ``None`` where it recorded none: a
@@ -555,7 +593,8 @@ def apply_status_change(
             supplied for a *new_status_id* that is not settled (propagated from
             :func:`reject_settle_day_without_settled_status`), if
             *settlement* is (propagated from
-            :func:`reject_settlement_without_settled_status`), if *row* is a
+            :func:`reject_settlement_without_settled_status`), each but for a payment of a
+            row that stays open, if *row* is a
             deleted ``Transaction`` and *settlement* would record money under
             it (:func:`reject_settlement_on_a_deleted_row`, ruling
             **R-CC89**), if the payment *payment_id* names is gone, or *row* holds several
@@ -605,7 +644,9 @@ def apply_status_change(
     # invariant then held only because no caller happened to do it.  Ordered
     # before ``verify_transition`` because a rejected call must not have mutated
     # the row.
-    reject_settle_day_without_settled_status(new_status_id, settle_day)
+    pays_open = _pays_an_open_row(row, new_status_id, settle_day, settlement, payment_id)
+    if not pays_open:
+        reject_settle_day_without_settled_status(new_status_id, settle_day)
 
     # A day that has not happened yet is refused (ruling **R-EJ**), ordered with
     # the refusals around it for the same reason: a rejected call must leave the
@@ -614,9 +655,10 @@ def apply_status_change(
     reject_future_settle_day(settle_day)
 
     # The settlement record's own half of the same invariant (plan step
-    # X-au-c3): a row records what moved only while it is settled.  Ordered with
+    # X-au-c3), with the same exception.  Ordered with
     # the refusals above, and for the identical reason.
-    reject_settlement_without_settled_status(new_status_id, settlement)
+    if not pays_open:
+        reject_settlement_without_settled_status(new_status_id, settlement)
 
     # A deleted row takes no money (ruling **R-CC89**): the record is what the
     # payment writer below turns into a payment under the row, so it is
@@ -638,15 +680,6 @@ def apply_status_change(
     # said in words, for the legacy row that recorded nothing; a settled row
     # IS its record since ``X-bi-4b-2``, so the state it refused has no
     # spelling, and both went with the row's figure columns.)
-    if isinstance(row, Transaction):
-        # The purchases ARE the figure (ruling **R-BAL78**, plan step
-        # ``balance:X-bi-4a``): a stated figure beside real purchases would be
-        # recorded as a second payment of the same money.  Refused here,
-        # ahead of any mutation like the four above it, so every door that
-        # hands over a record inherits it; only a ``Transaction`` can hold
-        # purchases.
-        reject_stated_figure_over_purchases(row, settlement)
-
     # Read BEFORE the assignment below, because it is a question about the
     # status the row is LEAVING.  A row entering the settled band owes a record
     # of what moved; a row already in it keeps the one it has, which is what
@@ -699,9 +732,9 @@ def apply_status_change(
         reject_cancelling_held_money(row, new_status_id)
     day = None
     if isinstance(row, Transaction):
-        if settles:
+        if settles or pays_open:
             day = _day_of(row, settle_day, payment)
-        else:
+        if not settles:
             # **What only a settled row may say goes BEFORE its status does**
             # (``fk_transactions_closed_is_settled``, which is not deferrable): the day it
             # was closed, and its CARRY (plan step ``balance:X-ax``, **ruling#3977**), which

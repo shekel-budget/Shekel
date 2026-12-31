@@ -27,13 +27,17 @@ from app.services import carry_forward_service, transaction_service
 from app.services.balance_at import BalanceContext
 from app.utils.dates import display_today
 from tests._cards import add_savings
+from tests._empty import EMPTY_TUPLE
 from tests._events import (
     in_balance, matched, matches, paid, paid_in_part, payment_of, payments_of, purchases_of, shown,
 )
 from tests._ledger_rows import an_assertion
 from tests._popup_presses import dialog_delete_values
+from tests._statement_forms import ReconcileFormReader
 from tests._statement_rows import a_bank_line, an_import
-from tests._test_helpers import current_pay_period, generate_row_of, resolved_amount
+from tests._test_helpers import (
+    current_pay_period, generate_row_of, leftover_answer_for, resolved_amount,
+)
 
 from ._helpers import _make_template, checking_after, foot_of, gas_with, press_yes
 
@@ -63,6 +67,24 @@ def _is(row, status):
     """Whether *row* is stored at *status*."""
     db.session.expire_all()
     return db.session.get(Transaction, row.id).status_id == ref_cache.status_id(status)
+
+
+def _page_of(browser):
+    """The companion's page as it is drawn now."""
+    return browser.get("/companion/").get_data(as_text=True)
+
+
+def _add(browser, row, page):
+    """Add $12.50 at Shell to *row*, by the add form *page* drew for it."""
+    start = page.index(f'hx-post="/transactions/{row.id}/entries')
+    reader = ReconcileFormReader()
+    reader.feed(page[page.rindex("<form", 0, start):page.index("</form>", start)])
+    answer = browser.post(
+        f"/transactions/{row.id}/entries?host=tp",
+        data=dict(reader.fields) | {"amount": "12.50", "description": "Shell"},
+    )
+    db.session.expire_all()
+    return answer
 
 
 class TestACloseOfTheirOwn:
@@ -97,19 +119,44 @@ class TestACloseOfTheirOwn:
         assert payment_of(gas) is None
 
     def test_a_purchase_can_be_added_after(self, companion_client, seed_user, now):
-        """The accident that asked for this: she closes it while adding a purchase."""
+        """The accident that asked for this: closed while adding a purchase, and undone.
+
+        The $80.00 the close recorded is taken back, so the purchase is all there is.
+        """
         gas = gas_with(seed_user, period=now)
         _close(companion_client, gas)
-        posted = {
-            "amount": "12.50", "description": "Shell",
-            "purchased_on": display_today().isoformat(),
-        }
-        adds = f"/transactions/{gas.id}/entries"
-        assert companion_client.post(adds, data=posted).status_code == 400
 
         _press(companion_client, gas)
-        assert companion_client.post(adds, data=posted).status_code == 200
+        assert _add(companion_client, gas, _page_of(companion_client)).status_code == 200
         assert [one.amount for one in purchases_of(gas)] == [Decimal("12.50")]
+        assert payment_of(gas) is None
+
+    def test_a_purchase_from_a_page_drawn_before_the_close_is_asked_again(
+        self, companion_client, seed_user, now,
+    ):
+        """The accident met the other way: the add form was drawn while Gas was open.
+
+        It said nothing of the $80.00 the close recorded since, which the $12.50 would
+        count on top of, so nothing is added and the card says the amount.  Sent again from
+        that card, both are recorded (two Decisions on step#6239): it was refused for good
+        until then, as **ruling#775** has the first press refused still.
+        """
+        gas = gas_with(seed_user, period=now)
+        drawn_open = _page_of(companion_client)
+        _close(companion_client, gas)
+
+        refused = _add(companion_client, gas, drawn_open)
+        assert refused.status_code == 400
+        card = refused.get_data(as_text=True)
+        assert (
+            "$80.00 has been recorded as paid for Gas since this page was drawn, and a "
+            "purchase counts on top of it. Nothing was added."
+        ) in card
+        assert purchases_of(gas) == EMPTY_TUPLE
+
+        assert _add(companion_client, gas, card).status_code == 200
+        assert [one.amount for one in purchases_of(gas)] == [Decimal("12.50")]
+        assert payment_of(gas).amount == PLANNED
 
     def test_a_matched_purchase_keeps_its_match(self, companion_client, seed_user, now):
         """A purchase the bank has is no payment: the undo leaves it matched."""
@@ -197,8 +244,10 @@ def _at_nothing(seed_user, now):
 
 def _in_two_payments(seed_user, now):
     """Gas paid in two, $30.00 and then the $50.00 left: a bill once, paid in part, then turned."""
-    gas = gas_with(seed_user, period=now)
+    gas = gas_with(seed_user, period=now, track=False)
     paid_in_part(gas, Decimal("30.00"), on=display_today())
+    gas.template.leftover_answer_id = leftover_answer_for(is_envelope=True)
+    db.session.commit()
     paid(gas)
     assert [one.amount for one in payments_of(gas)] == [Decimal("30.00"), Decimal("50.00")]
     return gas

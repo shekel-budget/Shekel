@@ -303,8 +303,21 @@ money moved, so "Paid" no longer means two things.
 
 **What remains** is what was planned less the plan's shares, never below $0.00, and $0.00 once the
 plan is closed. A bill and an envelope follow this one rule (R-BAL374). Electric at
-$120.00, paid $70.00 on Oct 5, has $50.00 remaining in the forecast until it is paid or closed. A
-refund raises what remains. Paying more than planned is allowed and shows as over.
+$120.00, paid $70.00 on Oct 5, has $50.00 remaining in the forecast until it is paid or closed.
+Paying more than planned is allowed and shows as over. A refund gives money back to an envelope, so
+it raises what remains of one. It is left out of what an unpaid bill or deposit still owes (Decision
+6 of step#1101); no page records one there yet, and step#6240 builds that with the page that does.
+
+**Recording a payment is one act and finishing the plan is another** (step#6239). The act that
+records a payment says which it is, with no default: a part payment leaves the plan open, and Paid
+records what remains and closes it. A plan never closes because its payments came to what was
+planned, since the real bill may be higher. Taking any payment back opens the plan.
+
+**No act takes a total.** A figure he gives is what one payment came to, so a payment and purchases
+on one plan are always different money and all of them count. An envelope closed at
+$100.00 and then given a $20.00 purchase has cost $120.00; if the $20.00 was inside the
+$100.00, he corrects the payment to $80.00. An envelope takes no part payment, since what is spent
+on it is added as a purchase, and one that holds purchases closes on them and takes no figure.
 
 A plan closed for nothing is a closed plan with no event. There is no $0.00 share.
 
@@ -441,14 +454,14 @@ stays on the plan, as its due date.
 | act | what it writes | what it does not touch |
 |---|---|---|
 | record a purchase, a payment, a deposit or a transfer | an event, its sides and its shares | the plan's state |
-| Paid on a bill | an event for what remains, and the plan closed | the bank's day: the side waits (R-BAL375) |
-| part payment | an event | the plan stays open |
+| Paid | an event for what remains, and the plan closed; the day it was closed instead, where nothing remains or an envelope closes on its purchases | the bank's day: the side waits (R-BAL375) |
+| part payment of a bill or a deposit | an event | the plan stays open |
 | match to a bank line | the line's match, and each side's link to it; where only the line says how much, the share drops its amount and names the match | what he said: his days, his amount and his ticks |
 | undo a match | the match goes, and its sides' links to it; a payment only the line said was made goes; what a match created and nobody changed goes with the last line that shows it (step#7253) | what he said |
 | say a balance had it, or had not | the side's link to that balance | every day |
 | state the bank's day, or take it back | the side's stated day; until step#6238 a bill's payment, and the day a transfer left, take it as the day it happened too | the amount |
 | edit a payment | the event, side or share that holds the fact, in place; the amount and the day a matched line gives are refused (step#7250) | the plan |
-| Undo payment | the event goes, with its sides and shares, and the plan reopens | |
+| Undo payment | that one event goes, with its sides and shares, and the plan reopens | the plan's other payments |
 | refund | a new event with a negative share | the event it refunds |
 | close or reopen an envelope | the plan's state | every event |
 | cancel a plan | the plan's state, refused while a share names it | |
@@ -471,9 +484,7 @@ Migration `e4a91c6d7f38` (step#7254) carried every row here and dropped what hel
 - `budget.statement_match_members`. A match names its line, and a side names its match.
 - `ref.settled_day_bases` and `ref.movement_figure_sources`.
 - The unique index that held a plan to one payment. A bill paid in two parts is two events for one
-  plan, so nothing in the database may refuse it. No page records the second part yet, and until the
-  step that does, the reader of a plan's one payment raises where it finds two
-  (`app/services/money_moved/_plan.py`).
+  plan, so nothing in the database may refuse it, and an act on one of them names it (step#6239).
 - The six triggers that kept "settled" agreeing across three places, and the four that kept money
   off a deleted plan.
 

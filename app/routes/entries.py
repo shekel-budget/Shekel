@@ -592,12 +592,14 @@ def create_entry(txn_id):
         data.pop("amount"),
         records_a_refund=data.pop("direction") == entry_service.REFUND,
     )
+    shown = data.pop("already_paid")
     try:
-        # The list draws this sentence where its Add form would stand, so only
-        # a stale page or a crafted post reaches it (step#1038).
+        # The list draws the first sentence where its Add form would stand, so only a
+        # stale page or a crafted post reaches it (step#1038).  The second is a stale
+        # page's alone: the payment it would count on top of came since it was drawn.
         refused = entry_service.hand_purchase_refusal(
             txn, item=item_kind_of_row(txn),
-        )
+        ) or entry_service.unseen_payment_refusal(txn, shown=shown)
         if refused is not None:
             raise ValidationError(refused)
         entry_service.create_entry(

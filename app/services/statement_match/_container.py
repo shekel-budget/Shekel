@@ -17,9 +17,7 @@ Nothing changed on the way across.
 
 **The offer set is the SCREEN's, and that is the property everything here
 rests on.**  A destination this module will accept is one
-:func:`~._destinations.destinations_for` returns, narrowed to the rows that
-still take a purchase as the acting pass has left them
-(:func:`~._destinations.current_destinations`) -- so a row the screen may not
+:func:`~._destinations.destinations_for` returns -- so a row the screen may not
 offer cannot be reached by crafting a request, and a row it does offer cannot
 be refused a tier deeper.
 
@@ -67,7 +65,6 @@ from ._creations import (
     PurchaseCreation,
     envelope_answer_key,
 )
-from ._destinations import current_destinations
 from ._scope import ReviewScope
 
 
@@ -275,23 +272,9 @@ def _existing_envelope(
     directly**, so the set this door may write into is exactly the set the
     screen may offer -- the same one-scope-for-reader-and-writer property
     :func:`~._resolve.resolve_rows` rests on.  An envelope belonging to another
-    user, one on an account this statement's lines may not reach, a cancelled or
-    archived row, or a settled row whose figure is a stored number is not a
-    destination and cannot be reached by crafting a request.
-
-    **What the pass has moved is asked of the rows as they stand NOW, not of
-    the scope** (plan step ``bank_import:X-f6a-3c-2``;
-    :func:`~._destinations.current_destinations`), and on the developer's own
-    data that is 15 lines rather than a hypothetical: 4 envelopes are both
-    named by a proposal and offered as a destination, so a pass that accepts
-    the proposals first leaves 15 creatable lines aimed at an envelope a match
-    has just settled at the bank's figure.  Asking here is what gives those
-    15 the sentence about the envelope being gone rather than a refusal from
-    a tier deeper.  **A match that merely NAMES the envelope refuses nothing
-    since plan step ``credit_card:CC-5-4a-5``** (leaf 5c-2b, finding
-    **CC-385**, ruling **R-CC141**), and none can name a Projected envelope's
-    payment since step#6229: undoing the payment removes it, and with it the
-    match.
+    user, one on an account this statement's lines may not reach, or a cancelled
+    or deleted row is not a destination and cannot be reached by crafting a
+    request.
 
     **The PERIOD is part of that set and a first version left it out**, so the
     screen offered the line's own period and the door accepted any of them --
@@ -317,16 +300,14 @@ def _existing_envelope(
     """
     offered = {
         destination.transaction_id
-        for destination in current_destinations(scope.destinations)
+        for destination in scope.destinations
         if destination.period.period_id == pay_period_id
     }
     if creation.transaction_id not in offered:
         raise ValidationError(
             "That envelope is not one this purchase can go into -- it may "
-            "have been deleted or cancelled, it may already be matched to a "
-            "statement line, or it may have closed at a fixed figure that a "
-            "new purchase cannot change.  Reload the page and pick another.  "
-            "Nothing was changed."
+            "have been deleted or cancelled, or it may be for another pay "
+            "period.  Reload the page and pick another.  Nothing was changed."
         )
     return db.session.get(Transaction, creation.transaction_id)
 
@@ -528,9 +509,9 @@ def _placed_or_held(
     row of it is due on the paycheck's start** (``one_off.holds_a_row_in``,
     ``one_off.another_row_answers``: R-BAL24's one row per paycheck and the
     occurrence index's own predicate, asked at the door as the placement
-    asks them at the screen).  A cancelled, credited, match-claimed or
-    fixed-figure-closed row is the paycheck's row of the definition though
-    it is not offerable, and a first build placed a second beside it and
+    asks them at the screen).  A cancelled row, or one on an account
+    this statement's lines may not go in, is the paycheck's row of the definition
+    though it is not offerable, and a first build placed a second beside it and
     met the index as a bare ``IntegrityError`` that failed the whole press
     (found by both of 7b-3's adversarial reviews).  A stale page is the
     reachable case now; the refusal is a designed 400 and costs one item.

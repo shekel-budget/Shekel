@@ -21,6 +21,9 @@ written by the act that knows whether it paid (:func:`_close`).
 and touches none of the others; a correction and an undo are each about one of them
 (:func:`~._record.payment_meant`), and the others stay as they were.
 
+**A payment can be recorded without finishing the bill** (:func:`_record`, step#6239): the act
+says which by the status it names, and the rest stays to come.
+
 **Taking a payment back opens the row** (a Decision on step#6239, under
 ruling#2030: "Undo payment" removes that payment and its figure and reopens the bill): the money
 did not move, so the bill is not paid, and what it owes is to come again.  A purchase is not a
@@ -55,6 +58,7 @@ from app.services.status_seam._record import (
     booked_tender_id,
     card_put_on,
 )
+from app.utils.balance_predicates import is_projected
 from app.utils.log_events import BUSINESS, EVT_CREDIT_UNMARKED, log_event
 
 logger = logging.getLogger(__name__)
@@ -66,24 +70,24 @@ def write_payment(
 ) -> Optional[money_writer.Recorded]:
     """Write what an act says of *row*'s money, once the row says what it is after it.
 
-    Three cases, total over what the seam calls it for:
+    Four cases, total over what the seam calls it for:
 
-    * **out of paid, or a payment of an open row named** -- that payment is taken back
+    * **no day** -- the money did not move: the payment the act is about is taken back
       (:func:`_take_back`), or none where the row was closed with none to take;
-    * **paid, and about none it holds** -- the row is settling, or was closed with none
-      (:func:`_close`);
-    * **paid, and about one** -- that one is corrected (:func:`_correct`).
+    * **about one the row holds** -- that one is corrected (:func:`_correct`), the row paid or
+      open;
+    * **about none, the row paid** -- it is settling, or was closed with none (:func:`_close`);
+    * **about none, the row open** -- a payment of part of it (:func:`_record`, step#6239).
 
-    The seam refuses a record beside a non-settled status before it gets here
-    (``reject_settlement_without_settled_status``), so *settlement* is
-    ``None`` whenever *day* is.
+    The seam gives a day to every act that states a record, so *settlement* is ``None``
+    whenever *day* is.
 
     Args:
         row: The transaction, its status already written.
         payment: The one the act is about (:func:`~._record.payment_meant`), or ``None``.
         settlement: The record the act states, or ``None``.
-        day: The day the act leaves the money, or the closing, on; ``None`` where it leaves
-            the row unpaid.
+        day: The day the act leaves the money, or the closing, on; ``None`` where it says no
+            money moved.
 
     Returns:
         The payment recorded, or ``None``.
@@ -93,13 +97,14 @@ def write_payment(
             what the line says of it.
         ValidationError: When *day* is on or before the opening of the account it moved on.
     """
-    if day is not None and payment is None:
-        return _close(row, settlement, day)
-    if day is not None:
+    if day is None:
+        if payment is not None:
+            _take_back(row, payment)
+        return None
+    if payment is not None:
         _correct(row, payment, settlement, day)
-    elif payment is not None:
-        _take_back(row, payment)
-    return None
+        return None
+    return (_record if is_projected(row) else _close)(row, settlement, day)
 
 
 def _close(
@@ -146,6 +151,23 @@ def _close(
         row.closed_on = day.day
         return None
     row.closed_on = None
+    return _record(row, settlement, day)
+
+
+def _record(row: Transaction, settlement: Settlement, day: SettleDay) -> money_writer.Recorded:
+    """Record one payment of *row*, whether or not it is the one that finishes it.
+
+    Args:
+        row: The row, its status already written.
+        settlement: What moved and where, its figure not ``$0.00``.
+        day: The day it moved, and how that is known.
+
+    Returns:
+        The payment recorded.
+
+    Raises:
+        ValidationError: When *day* is on or before the opening of the account it moved on.
+    """
     return money_writer.record(
         row, [money_writer.NewSide(booked_tender_id(row, settlement.account_id), day)],
         # By the owner, whose row it is: the seam records it on their behalf.
@@ -158,7 +180,7 @@ def _close(
 def _correct(
     row: Transaction, payment: Share, settlement: Optional[Settlement], day: SettleDay,
 ) -> None:
-    """Correct one payment paid *row* holds: its day, its figure, its account.
+    """Correct one payment *row* holds, paid or open: its day, its figure, its account.
 
     The id survives, so a match or a log line that named it still names it, and the plan's name
     is written as it reads now.

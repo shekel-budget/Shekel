@@ -18,13 +18,12 @@ from app.models.ref import TransactionType
 from app.models.transaction import Transaction
 from app import ref_cache
 from app.enums import StatusEnum
-from app.exceptions import ValidationError
 
 from app.services import entry_service, status_seam
 from app.services.row_valuation import settled_figure
 from tests._cards import add_card
 from tests._empty import EMPTY_LIST
-from tests._events import bought, event, events_of, purchases_of
+from tests._events import bought, event, events_of, payment_of, purchases_of
 from tests._test_helpers import (
     an_entered_day,
     freeze_today,
@@ -211,13 +210,13 @@ class TestMarkPaidRecordsThePurchases:
             # planned; its own column is None, so the plan is named here.
             assert settled_figure(txn) == Decimal("500.00")
 
-    def test_mark_done_entries_override_form_actual(
+    def test_a_figure_posted_for_an_envelope_with_entries_is_refused(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """Entry sum overrides manual actual_amount from the form.
+        """$400.00 is bought and $999.00 is posted: refused, and it stays open.
 
-        Setup: Entries sum to $400, form submits settled_amount=999.
-        Expected: actual_amount = $400 (entries win).
+        The $999.00 was dropped with nothing said, and the row closed at its $400.00, until a
+        Decision on step#6239.  Without a figure it closes at the $400.00 as it did.
         """
         with app.app_context():
             txn = _create_tracked_txn(seed_user, seed_periods)
@@ -231,11 +230,17 @@ class TestMarkPaidRecordsThePurchases:
                 f"/transactions/{txn_id}/mark-done",
                 data={"settled_amount": "999.00"},
             )
-            assert resp.status_code == 200
-
+            assert resp.status_code == 400
+            assert b"Add or correct a purchase instead." in resp.data
+            db.session.expire_all()
             txn = db.session.get(Transaction, txn_id)
-            # Entry sum (200 + 200 = 400) overrides form value (999).
-            assert settled_figure(txn) == Decimal("400.00")
+            assert txn.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
+            assert txn.payments == EMPTY_LIST
+
+            assert auth_client.post(f"/transactions/{txn_id}/mark-done").status_code == 200
+            db.session.expire_all()
+            # 200 + 200 = 400
+            assert settled_figure(db.session.get(Transaction, txn_id)) == Decimal("400.00")
 
     def test_non_tracked_mark_done_unchanged(
         self, app, auth_client, seed_user, seed_periods,
@@ -350,19 +355,13 @@ class TestPostPaidEntryMutation:
             assert settled_figure(txn) == Decimal("350.00")
             assert len(events_of(txn)) == 3
 
-    def test_entry_added_to_a_stored_figure_close_is_still_refused(
+    def test_entry_added_to_a_stored_figure_close_counts_beside_it(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """The arm the narrowing did NOT open, graded at the route tier.
+        """An envelope closed with no entries records its $500.00, and $600.00 more is bought.
 
-        An envelope closed with NO entries takes ``mark-done``'s ``derived``
-        branch and stores its figure, so nothing a new purchase does can raise
-        it -- and the purchase's own movement would be counted beside the
-        covering movement that already carries the close (ruling
-        **R-BAL80**).  Measured on a production clone under the row-leg fold
-        of the time: `-163.95` became `+203.67`, an expense row publishing an inflow,
-        while the anchor true-up moved `$0.00` so the spending was never
-        recorded at all.
+        Both are recorded and each is counted once: $1,100.00.  It was refused until a
+        Decision on step#6239, while the row's whole cost could be read as the $500.00.
         """
         with app.app_context():
             txn = _create_tracked_txn(seed_user, seed_periods)
@@ -372,22 +371,23 @@ class TestPostPaidEntryMutation:
             txn = db.session.get(Transaction, txn_id)
             assert settled_figure(txn) == Decimal("500.00")
 
-            with pytest.raises(ValidationError, match="records a fixed figure"):
-                entry_service.create_entry(
-                    transaction_id=txn_id,
-                    user_id=seed_user["user"].id,
-                    details=entry_service.EntryDetails(
-                        figure=Decimal("600.00"),
-                        description="Late purchase",
-                        purchased_on=date(2026, 1, 10),
-                        settle_day=an_entered_day(date(2026, 1, 12)),
-                    ),
-                )
+            entry_service.create_entry(
+                transaction_id=txn_id,
+                user_id=seed_user["user"].id,
+                details=entry_service.EntryDetails(
+                    figure=Decimal("600.00"),
+                    description="Late purchase",
+                    purchased_on=date(2026, 1, 10),
+                    settle_day=an_entered_day(date(2026, 1, 12)),
+                ),
+            )
+            db.session.commit()
 
             txn = db.session.get(Transaction, txn_id)
-            assert settled_figure(txn) == Decimal("500.00")
-            # No purchase landed; the covering movement is not one (X-bi-3a).
-            assert not purchases_of(txn)
+            # 500 + 600
+            assert settled_figure(txn) == Decimal("1100.00")
+            assert [one.amount for one in purchases_of(txn)] == [Decimal("600.00")]
+            assert payment_of(txn).amount == Decimal("500.00")
 
     def test_entry_deleted_after_paid_is_admitted_and_re_prices_the_record(
         self, app, auth_client, seed_user, seed_periods,

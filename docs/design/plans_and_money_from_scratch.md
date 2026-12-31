@@ -240,6 +240,192 @@ The tables are the same whether each unpaid month is stored ahead of time, as to
 somebody has said something of it: paid it, moved it, priced it by hand, noted it, cancelled it.
 Section 8 answers which.
 
+## 5. The same ten examples through every design
+
+Checking opens at 2,000.00, Savings at 500.00, the card at 0.00, and the mortgage at 100,000.00
+owed. Ten things happen in January 2027. Every design gives these balances, each worked by hand
+first and then read from its tables:
+
+| At the end of | Checking | Savings | Card | Mortgage |
+|---|---|---|---|---|
+| the start | 2,000.00 | 500.00 | 0.00 | -100,000.00 |
+| Jan 9 | 3,750.30 | 500.00 | 0.00 | -100,000.00 |
+| Jan 13 | 3,494.60 | 500.00 | -75.00 | -100,000.00 |
+| Jan 16 | 1,806.90 | 500.00 | -75.00 | -99,400.00 |
+| Jan 22 | 2,576.90 | 750.00 | -75.00 | -99,400.00 |
+| Jan 29 | 2,501.90 | 750.00 | 0.00 | -99,400.00 |
+
+- **By Jan 9:** 1,812.40 of pay came and 62.10 of groceries went.
+- **By Jan 13:** 118.25, 50.00 and 87.45 left Checking, and 75.00 went on the card.
+- **By Jan 16:** 12.30 came back. 250.00 has left for Savings and is not there yet. 1,450.00 went to
+  the mortgage, of which 500.00 was interest (6% a year on 100,000.00, for a month) and 350.00 was
+  escrow, so 600.00 comes off what is owed.
+- **By Jan 22:** the 250.00 is in Savings. 40.00 and 140.00 left Checking and 950.00 came in.
+- **By Jan 29:** the card's 75.00 is paid.
+
+Every design also gives the same totals by purpose: pay 1,812.40, side job 950.00, electric 118.25,
+water 90.00, groceries 292.25, household 45.00, gifts 15.00. So no design is wrong about money when
+it is used rightly. They part on what they let in (section 6).
+
+**The mortgage's interest and escrow are worked out in every design,** as they are today. Each
+stores the one figure that moved, 1,450.00. Storing the split would go wrong the day an earlier
+payment is entered late, since every later month's interest changes.
+
+The items are the same in all of them, but for how they say where money goes. B says Electric is
+from Checking, to nowhere, under Electric; H says it is from Checking to the Electric account. The
+mortgage is from Checking to Mortgage, under Home, in both, and Home needs a column of its own in H.
+**The design named (section 11) stores B's rows, and a transfer's also say which account it is to
+reach.** The rows each design stores for each example, as its tables gave them back:
+
+### 5.1 A paycheck
+
+1,800.00 planned, 1,812.40 came on Jan 8.
+
+| Option | Rows stored |
+|---|---|
+| A | bill Paycheck 1,800.00, Pay, Checking; event 1; side Checking Jan 8; share Paycheck 1,812.40 |
+| B, H | plan Paycheck 1,800.00; event 1; side to Checking Jan 8; share Paycheck 1,812.40 |
+| C | plan Paycheck 1,800.00; event 1; side Checking Jan 8; payment Pay account to Checking 1,812.40, for Paycheck |
+| D | plan Paycheck 1,800.00; event 1; line Checking +1,812.40 Jan 8; line Pay account -1,812.40 |
+| E | plan Paycheck 1,800.00; event 1; side Checking Jan 8; share Paycheck 1,812.40 |
+| F | expected Pay 1,800.00; event 1; move 1,812.40, outside to Checking (free) |
+| G | row 1 Paycheck, planned 1,800.00, paid 1,812.40 Checking Jan 8 |
+| I | plan Paycheck 1,800.00; event 1, to Checking Jan 8; share Paycheck 1,812.40 |
+
+### 5.2 A bill
+
+Electric, 120.00 planned, 118.25 paid on Jan 10.
+
+| Option | Rows stored |
+|---|---|
+| A | bill Electric 120.00, Electric, Checking; event 2; side Checking Jan 10; share Electric 118.25 |
+| B, H | plan Electric 120.00; event 2; side from Checking Jan 10; share Electric 118.25 |
+| C | plan Electric 120.00; event 2; side Checking Jan 10; payment Checking to Electric account 118.25, for Electric |
+| D | plan Electric 120.00; event 2; line Checking -118.25 Jan 10; line Electric account +118.25 |
+| E | plan Electric 120.00; event 2; side Checking Jan 10; share Electric 118.25 |
+| F | set aside 120.00, Checking (free) to Electric; set aside 1.75, Electric to Checking (free); event 2; move 118.25, Electric to outside |
+| G | row 2 Electric, planned 120.00, paid 118.25 Checking Jan 10 |
+| I | plan Electric 120.00; event 2, from Checking Jan 10; share Electric 118.25 |
+
+### 5.3 A bill paid in two parts
+
+Water, 90.00: 50.00 on Jan 11 and 40.00 on Jan 18.
+
+| Option | Rows stored |
+|---|---|
+| A | bill Water 90.00, Water, Checking; event 3; side Checking Jan 11; share Water 50.00; event 4; side Checking Jan 18; share Water 40.00 |
+| B, H | plan Water 90.00; event 3; side from Checking Jan 11; share Water 50.00; event 4; side from Checking Jan 18; share Water 40.00 |
+| C | plan Water 90.00; event 3; side Checking Jan 11; payment Checking to Water account 50.00, for Water; event 4; side Checking Jan 18; payment Checking to Water account 40.00, for Water |
+| D | plan Water 90.00; event 3; line Checking -50.00 Jan 11; line Water account +50.00; event 4; line Checking -40.00 Jan 18; line Water account +40.00 |
+| E | plan Water 90.00; event 3; side Checking Jan 11; share Water 50.00; event 4; side Checking Jan 18; share Water 40.00 |
+| F | set aside 90.00, Checking (free) to Water; event 3; move 50.00, Water to outside; event 4; move 40.00, Water to outside |
+| G | row 3 Water, planned 50.00, paid 50.00 Checking Jan 11; row 4 Water, planned 40.00, paid 40.00 Checking Jan 18 |
+| I | plan Water 90.00; event 3, from Checking Jan 11; share Water 50.00; event 4, from Checking Jan 18; share Water 40.00 |
+
+### 5.4 An envelope with purchases
+
+Groceries, 400.00: 62.10 on Jan 9 and 87.45 on Jan 12.
+
+| Option | Rows stored |
+|---|---|
+| A | bill Groceries 400.00, Groceries, Checking; event 5; side Checking Jan 9; share Groceries 62.10; event 6; side Checking Jan 12; share Groceries 87.45 |
+| B, H | plan Groceries 400.00; event 5; side from Checking Jan 9; share Groceries 62.10; event 6; side from Checking Jan 12; share Groceries 87.45 |
+| C | plan Groceries 400.00; event 5; side Checking Jan 9; payment Checking to Groceries account 62.10, for Groceries; event 6; side Checking Jan 12; payment Checking to Groceries account 87.45, for Groceries |
+| D | plan Groceries 400.00; event 5; line Checking -62.10 Jan 9; line Groceries account +62.10; event 6; line Checking -87.45 Jan 12; line Groceries account +87.45 |
+| E | plan Groceries 400.00; event 5; side Checking Jan 9; share Groceries 62.10; event 6; side Checking Jan 12; share Groceries 87.45 |
+| F | set aside 400.00, Checking (free) to Groceries; event 5; move 62.10, Groceries to outside; event 6; move 87.45, Groceries to outside |
+| G | row 5 Groceries, planned 400.00; row 6 Store, inside row 5, paid 62.10 Checking Jan 9; row 7 Store, inside row 5, paid 87.45 Checking Jan 12 |
+| I | plan Groceries 400.00; event 5, from Checking Jan 9; share Groceries 62.10; event 6, from Checking Jan 12; share Groceries 87.45 |
+
+### 5.5 A refund
+
+12.30 of groceries came back on Jan 14.
+
+| Option | Rows stored |
+|---|---|
+| A, E | event 7; side Checking Jan 14; share Groceries -12.30 |
+| B, H | event 7; side from Checking Jan 14; share Groceries -12.30 |
+| C | event 7; side Checking Jan 14; payment Groceries account to Checking 12.30, for Groceries |
+| D | event 7; line Checking +12.30 Jan 14; line Groceries account -12.30 |
+| F | event 7; move 12.30, outside to Groceries |
+| G | row 8 Store refund, inside row 5, paid -12.30 Checking Jan 14 |
+| I | event 7, from Checking Jan 14; share Groceries -12.30 |
+
+### 5.6 A transfer whose two banks post on different days
+
+250.00 left Checking on Jan 15 and reached Savings on Jan 17.
+
+| Option | Rows stored |
+|---|---|
+| A | transfer To Savings 250.00, Checking to Savings; event 8; side from Checking Jan 15; side to Savings Jan 17; share the event's transfer 250.00 |
+| B, E, H | plan To Savings 250.00; event 8; side from Checking Jan 15; side to Savings Jan 17; share To Savings 250.00 |
+| C | plan To Savings 250.00; event 8; side Savings Jan 17; side Checking Jan 15; payment Checking to Savings 250.00, for To Savings |
+| D | plan To Savings 250.00; event 8; line Checking -250.00 Jan 15; line Savings +250.00 Jan 17 |
+| F | set aside 250.00, Checking (free) to To Savings; event 8; move 250.00, To Savings to Savings (free) |
+| G | row 9 To Savings, planned 250.00, paid 250.00 Checking Jan 15 Savings Jan 17 |
+| I | plan To Savings 250.00; event 8, from Checking Jan 15, to Savings Jan 17; share To Savings 250.00 |
+
+### 5.7 One deposit for several paychecks
+
+950.00 on Jan 22, for 300.00, 325.00 and 325.00.
+
+| Option | Rows stored |
+|---|---|
+| A | bill Side job 300.00, Side job, Checking; bill Side job 325.00, Side job, Checking; bill Side job 325.00, Side job, Checking; event 9; side Checking Jan 22; share Side job 300.00; share Side job 325.00; share Side job 325.00 |
+| B, H | plan Side job 300.00; plan Side job 325.00; plan Side job 325.00; event 9; side to Checking Jan 22; share Side job 300.00; share Side job 325.00; share Side job 325.00 |
+| C | plan Side job 300.00; plan Side job 325.00; plan Side job 325.00; event 9; side Checking Jan 22; payment Side job account to Checking 300.00, for Side job; payment Side job account to Checking 325.00, for Side job; payment Side job account to Checking 325.00, for Side job |
+| D | plan Side job 300.00; plan Side job 325.00; plan Side job 325.00; event 9; line Checking +300.00 Jan 22; line Checking +325.00 Jan 22; line Checking +325.00 Jan 22; line Side job account -300.00; line Side job account -325.00; line Side job account -325.00 |
+| E | plan Side job 300.00; plan Side job 325.00; plan Side job 325.00; event 9; side Checking Jan 22; share Side job 300.00; share Side job 325.00; share Side job 325.00 |
+| F | expected Side job 300.00; expected Side job 325.00; expected Side job 325.00; event 9; move 300.00, outside to Checking (free); move 325.00, outside to Checking (free); move 325.00, outside to Checking (free) |
+| G | row 10 Side job, planned 300.00, paid 300.00 Checking Jan 22, trip 1; row 11 Side job, planned 325.00, paid 325.00 Checking Jan 22, trip 1; row 12 Side job, planned 325.00, paid 325.00 Checking Jan 22, trip 1 |
+| I | plan Side job 300.00; plan Side job 325.00; plan Side job 325.00; event 9, to Checking Jan 22; share Side job 300.00; share Side job 325.00; share Side job 325.00 |
+
+### 5.8 One store trip over several envelopes
+
+140.00 on Jan 20: 80.00 groceries, 45.00 household, 15.00 gifts.
+
+| Option | Rows stored |
+|---|---|
+| A | bill Household 60.00, Household, Checking; bill Gifts 20.00, Gifts, Checking; event 10; side Checking Jan 20; share Groceries 80.00; share Household 45.00; share Gifts 15.00 |
+| B, H | plan Household 60.00; plan Gifts 20.00; event 10; side from Checking Jan 20; share Groceries 80.00; share Household 45.00; share Gifts 15.00 |
+| C | plan Household 60.00; plan Gifts 20.00; event 10; side Checking Jan 20; payment Checking to Groceries account 80.00, for Groceries; payment Checking to Household account 45.00, for Household; payment Checking to Gifts account 15.00, for Gifts |
+| D | plan Household 60.00; plan Gifts 20.00; event 10; line Checking -80.00 Jan 20; line Checking -45.00 Jan 20; line Checking -15.00 Jan 20; line Groceries account +80.00; line Household account +45.00; line Gifts account +15.00 |
+| E | plan Household 60.00; plan Gifts 20.00; event 10; side Checking Jan 20; share Groceries 80.00; share Household 45.00; share Gifts 15.00 |
+| F | set aside 60.00, Checking (free) to Household; set aside 20.00, Checking (free) to Gifts; event 10; move 80.00, Groceries to outside; move 45.00, Household to outside; move 15.00, Gifts to outside |
+| G | row 13 Household, planned 60.00; row 14 Gifts, planned 20.00; row 15 Store, inside row 5, paid 80.00 Checking Jan 20, trip 2; row 16 Store, inside row 13, paid 45.00 Checking Jan 20, trip 2; row 17 Store, inside row 14, paid 15.00 Checking Jan 20, trip 2 |
+| I | plan Household 60.00; plan Gifts 20.00; event 10, from Checking Jan 20; share Groceries 80.00; share Household 45.00; share Gifts 15.00 |
+
+### 5.9 A loan payment
+
+1,450.00 to the mortgage on Jan 16.
+
+| Option | Rows stored |
+|---|---|
+| A | transfer Mortgage 1,450.00, Checking to Mortgage; event 11; side from Checking Jan 16; side to Mortgage Jan 16; share the event's transfer 1,450.00 |
+| B, E, H | plan Mortgage 1,450.00; event 11; side from Checking Jan 16; side to Mortgage Jan 16; share Mortgage 1,450.00 |
+| C | plan Mortgage 1,450.00; event 11; side Checking Jan 16; side Mortgage Jan 16; payment Checking to Mortgage 1,450.00, for Mortgage |
+| D | plan Mortgage 1,450.00; event 11; line Checking -1,450.00 Jan 16; line Mortgage +1,450.00 Jan 16 |
+| F | set aside 1,450.00, Checking (free) to Mortgage; event 11; move 1,450.00, Mortgage to Mortgage (free) |
+| G | row 18 Mortgage, planned 1,450.00, paid 1,450.00 Checking Jan 16 Mortgage Jan 16 |
+| I | plan Mortgage 1,450.00; event 11, from Checking Jan 16, to Mortgage Jan 16; share Mortgage 1,450.00 |
+
+### 5.10 A card purchase and the card's payment
+
+75.00 of groceries on the card on Jan 13, paid off from Checking on Jan 28, on the card on Jan 29.
+
+| Option | Rows stored |
+|---|---|
+| A | transfer Card payment 75.00, Checking to Card; event 12; side Card Jan 13; share Groceries 75.00; event 13; side from Checking Jan 28; side to Card Jan 29; share the event's transfer 75.00 |
+| B, H | plan Card payment 75.00; event 12; side from Card Jan 13; share Groceries 75.00; event 13; side from Checking Jan 28; side to Card Jan 29; share Card payment 75.00 |
+| C | plan Card payment 75.00; event 12; side Card Jan 13; payment Card to Groceries account 75.00, for Groceries; event 13; side Checking Jan 28; side Card Jan 29; payment Checking to Card 75.00, for Card payment |
+| D | plan Card payment 75.00; event 12; line Card -75.00 Jan 13; line Groceries account +75.00; event 13; line Checking -75.00 Jan 28; line Card +75.00 Jan 29 |
+| E | plan Card payment 75.00; event 12; side Card Jan 13; share Groceries 75.00; event 13; side from Checking Jan 28; side to Card Jan 29; share Card payment 75.00 |
+| F | set aside 75.00, Groceries to Card money; event 12; move 75.00, Card (free) to outside, for Groceries; event 13; move 75.00, Card money to Card (free) |
+| G | row 19 Store, inside row 5, paid 75.00 Card Jan 13; row 20 Card payment, planned 75.00, paid 75.00 Checking Jan 28 Card Jan 29 |
+| I | plan Card payment 75.00; event 12, from Card Jan 13; share Groceries 75.00; event 13, from Checking Jan 28, to Card Jan 29; share Card payment 75.00 |
+**Rows stored for all ten:** A 58, B 58, C 58, D 59, E 58, F 43, G 20, H 58, I 42. Fewer rows is not a
+better design: G gets to 20 by making one row be the plan, the payment and the purchase.
+
 ## 6. What each design lets in
 
 Fourteen tries on each, run in the database: twelve states that would be wrong, and two that ought

@@ -30,6 +30,12 @@ for all of them. A private copy of production was moved into the design with eve
 paycheck read back the same. Section 11 draws the design, section 15 gives the stages, and section
 16 the cost.
 
+**Josh chose to build it, on 2026-12-30** (ruling#7833): partway through "Know what needs doing",
+once unpaid items and leftover money move on by themselves, and before the four steps that would
+otherwise be written for two kinds. step#7834 is the build, and its four smaller steps are the
+stages. Two of his earlier rulings change with it, and he was told of each: ruling#7239, a table of
+its own for deleted months, and ruling#847, a transfer's payment held to its two accounts of today.
+
 ## 2. The question, and how it was kept fair
 
 If Shekel were designed today from nothing, how should it store what Josh plans (bills, envelopes,
@@ -781,7 +787,7 @@ paycheck and a transfer. It is what step#6239 is building for bills now.
 ### What it does away with
 
 - `budget.transfers`, `budget.transfer_templates`, `budget.transfer_ended_accounts`, and with
-  step#5221 `budget.deleted_occurrences`.
+  step#7837 `budget.deleted_occurrences`, which Josh is asked about once more before it goes.
 - The event's own key to a transfer, the two keys from a side to a transfer, and the columns that
   say which of the two kinds an event is (`is_transfer`, `transfer_deleted`). Two helper columns
   stay, now read from `way`: they are how a key demands both sides of a transfer.
@@ -922,7 +928,7 @@ What each option does to each. "One table" is any of B, C, D, H and I.
 | step#5903, no plain bill on a loan account | a trigger over bills, their items, accounts and account types | still a state to refuse: a plan with one end on a loan and the other outside. One rule on one table's ends |
 | step#5968, a one-time item goes with its last line | a trigger and its twin | one trigger |
 | step#5220, every page action names an occurrence with no row | 20 routes, 13 and 7, and two functions that make the row | one address and one function. Built after, it is written once |
-| step#5221, unpaid months are no longer saved | two changeovers | one, and the row's paycheck and the deleted months' table go with it |
+| step#5221, unpaid months are no longer saved | two changeovers | one. The row's paycheck and the deleted months' table go after it (step#7837) |
 | step#5222, the code that kept saved copies in step goes | two generators deleted | the same. Neither is folded first |
 | step#1172, the stored due date goes | on two tables | on one |
 | step#6239, a bill takes several payments | no change: it is being built now | its rule for what remains becomes every plan's |
@@ -937,7 +943,7 @@ What each option does to each. "One table" is any of B, C, D, H and I.
 | step#6534, step#6535 and step#6539, money left over moves on, and is let go | about bills and envelopes alone | no change: built before or after, it is written once |
 | step#6538, unpaid items move on by themselves | one rule (`unpaid_item.py`) that both kinds share already | no change |
 | step#6208, a form sent twice makes a second bill | a bill's half and a transfer's half | the transfer's half goes with the ad-hoc transfer (step#1188 and step#1189) |
-| step#6577 and step#4813, a month left behind on its old accounts | still needed | **the fault has nowhere to be**: a month stores no account. Two of step#4813's four findings are this; the two about cards stay |
+| step#6577 and step#4813, a month left behind on its old accounts | still needed | **the fault has nowhere to be**: a month stores no account. Two of step#4813's three findings are this; the one about a card stays |
 | step#6417, a change of "Funded from" moves no saved bill | what is saved goes with step#5221 | the same |
 | step#7567, a transfer to savings is counted as spending | still needed | still needed: which transfers are spending is a question of meaning, and the design does not answer it |
 | step#6728, no transfer out of a card or loan | each door | one rule on the from end |
@@ -953,12 +959,13 @@ Each stage is a release that can stand on its own. None should move a figure.
 | Stage | What is done | What proves it |
 |---|---|---|
 | 0. First | step#6239 and step#6240 land, which are changing how money names its plan now. step#6532, step#6534, step#6535, step#6538 and step#6539 go ahead of this work too: they are about bills and envelopes, or change one rule both kinds share, so nothing in them is written twice | their own release checks |
-| 1. One item table | the 27 transfer items join the 149 others, and the keys that come in pairs become one. The ad-hoc transfer goes, so that every plan has an item (step#1188 and step#1189) | the rows and the figures, below |
-| 2. One plan table | the 162 transfers not hidden join the 881 other rows. A share names every plan, and the event's own key to a transfer goes. A transfer's money is held to its item's accounts. The rule for what is still planned becomes every plan's | the same |
-| Then | step#7733, step#5220, step#5221 and step#5222, each written once. With step#5221 a plan's row comes to hold only what was said, and the deleted months join it | their own release checks |
-| 3. One set of code | what is still written twice is folded, a group at a time: the acts, the pages, the readers. The two generators are not among it, since step#5222 has deleted them. The two class names stand on the one table until the last group is done | the same after each group, and no change to the tables |
+| 1. One item table (step#7835) | the 27 transfer items join the 149 others, and the keys that come in pairs become one. The ad-hoc transfer has gone first (step#1188), and every plan has an item, which is step#1189's work | the rows and the figures, below |
+| 2. One plan table (step#7836) | the 162 transfers not hidden join the 881 other rows. A share names every plan, and the event's own key to a transfer goes. A transfer's money is held to its item's accounts. The rule for what is still planned becomes every plan's | the same |
+| Then | step#7733, step#5220, step#5221 and step#5222, each written once | their own release checks |
+| 3. Only what was said (step#7837) | once step#5221 has stopped saving months nobody touched, a plan's row comes to hold only what was said of it: its paycheck where he moved it, and a deleted month as a state of its plan | the rows and the figures, below |
+| 4. One set of code (step#7838) | what is still written twice is folded, a group at a time: the acts, the pages, the readers. The two generators are not among it, since step#5222 has deleted them. The two class names stand on the one table until the last group is done | the same after each group, and no change to the tables |
 
-Stage 3 can be done in pieces beside other work.
+Stage 4 can be done in pieces beside other work.
 
 ### Every stored row
 
@@ -1019,17 +1026,17 @@ In the tracker's older unit it is 12 to 18.
 
 **What it saves.** Only four open steps would be built for two kinds of plan and then folded:
 step#7733, step#5220, step#5221 and step#5222, sized 13 between them. Beside those, step#1186 has
-nothing left to build, step#1187 to step#1189 become part of stage 1, step#6577 and half of
-step#4813 have no fault left, and step#4559, step#5903 and step#5968 are each built once. How many
-sessions that is has not been measured. It may not be as many as the work costs. What it is for is
-every later rule about plans, which is then written once.
+nothing left to build, step#1188 goes just before stage 1 and step#1189 becomes part of it,
+step#6577 and two of step#4813's three findings have no fault left, and step#4559, step#5903 and
+step#5968 are each built once. How many sessions that is has not been measured. It may not be as
+many as the work costs. What it is for is every later rule about plans, which is then written once.
 
 **What going first costs.** Those four of the 41 open steps of "Know what needs doing" wait for
 stages 1 and 2. So do four behind them in "See the future as it will really be" (step#1083,
 step#1148, step#6416 and step#6417) and six in "A foundation that lasts". The rest go on. Nothing on
 the screen changes meanwhile.
 
-**What waiting costs.** The four are written for two kinds, and stage 3 has that much more to fold.
+**What waiting costs.** The four are written for two kinds, and stage 4 has that much more to fold.
 Five steps that were waiting for this answer (step#1186, step#1188 with step#1189, step#4559,
 step#5903 and step#5968) are built as they are written, for two kinds, or go on waiting.
 

@@ -149,8 +149,8 @@ class TestASettledRowsPurchasesFollowItsFigure:
       moved, and what it carried to the next paycheck follows
       (``test_carry_forward_service/test_a_carry_follows_its_source.py``).  All
       three are admitted.
-    * Closed at one amount, it holds that payment, and a purchase counts beside
-      it: all three are admitted too, since a Decision on step#6239.
+    * Closed at one amount, it holds that payment, which the first purchase
+      added takes the place of (**ruling#7829**): from then on it is the first kind.
 
     Finding **N-229** refused every re-price under a settled row, and ruling
     **R-GE** then let a bank statement alone make one, because a carry was
@@ -216,9 +216,8 @@ class TestASettledRowsPurchasesFollowItsFigure:
     ):
         """Closed at its `$500.00`, a `$50.00` purchase is added, corrected and removed.
 
-        `$550.00`, then `$555.00` with the purchase put to `$55.00`, then the `$500.00` the
-        close left: the payment is `$500.00` throughout.  All three were refused until a
-        Decision on step#6239, while the `$500.00` could mean the row's whole cost.
+        It costs `$50.00`, then `$55.00`, then nothing: the first purchase took the place of
+        the `$500.00`, which does not come back (**ruling#7829**).
         """
         with app.app_context():
             txn = db.session.get(
@@ -237,18 +236,18 @@ class TestASettledRowsPurchasesFollowItsFigure:
                 ),
             )
             db.session.flush()
-            assert settled_figure(txn) == Decimal("550.00")
+            assert settled_figure(txn) == Decimal("50.00")
 
             entry_service.update_entry(late.side.id, owner_id, figure=Decimal("55.00"))
             db.session.flush()
-            assert settled_figure(txn) == Decimal("555.00")
-            assert payment_of(txn).amount == Decimal("500.00")
+            assert settled_figure(txn) == Decimal("55.00")
+            assert payment_of(txn) is None
 
             entry_service.delete_entry(late.side.id, owner_id)
             db.session.flush()
-            assert settled_figure(txn) == Decimal("500.00")
+            assert settled_figure(txn) == Decimal("0.00")
             assert purchases_of(txn) == EMPTY_TUPLE
-            assert payment_of(txn).amount == Decimal("500.00")
+            assert payment_of(txn) is None
 
     def test_the_bank_posting_day_is_still_recordable(self, app, seed_user, seed_entry_template):
         """The day the BANK took a purchase changes nothing about what the row COST.

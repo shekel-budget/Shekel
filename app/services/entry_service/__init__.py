@@ -46,7 +46,7 @@ Architecture:
     database transaction boundary.
 """
 
-from ._controls import PurchaseControls, purchase_controls
+from ._controls import ListViewer, PurchaseControls, purchase_controls
 from ._details import EntryDetails
 from ._doors import (
     _resolve_owner_id,
@@ -64,7 +64,6 @@ from ._lines import (
 from ._refusals import (
     deleted_row_purchase_refusal,
     hand_purchase_refusal,
-    unseen_payment_refusal,
 )
 from ._sums import (
     build_entry_sums_dict,
@@ -77,6 +76,7 @@ from ._sums import (
 
 __all__ = [
     "EntryDetails",
+    "ListViewer",
     "build_entry_lists_dict",
     "build_entry_sums_dict",
     "CHARGE",
@@ -94,6 +94,5 @@ __all__ = [
     "purchase_controls",
     "resolve_owner_id",
     "spent_on_a_card",
-    "unseen_payment_refusal",
     "update_entry",
 ]

@@ -55,7 +55,7 @@ Matched to the bank's {{ line_figures(match, signed=false) }}{% if match.others 
      purchases records their sum, and each names its own account.
 
      The amount is prefilled from the PAYMENT, which is all the row records but
-     where an envelope closed at one amount was given a purchase since
+     where a bill paid in part and made an envelope since holds purchases as well
      (step#6239), so an untouched Save posts the same figure back and writes nothing
      (``status_seam.correction_record``'s echo rule); a different one is a
      person's correction.  ``min`` / ``max`` mirror the schema's

@@ -34,7 +34,6 @@ from app.services.statement_match import (
     ReviewSet,
     RowKind,
     RuleVerdict,
-    Standing,
     TransferEnds,
     MatchProposal,
 )
@@ -79,7 +78,7 @@ def _destination(transaction_id=ENVELOPE_ID):
             start_date=date(2026, 8, 6), end_date=date(2026, 8, 19),
             end_is_projected=False,
         ),
-        standing=Standing(is_settled=False, holds_payment=False),
+        is_settled=False,
         # Every destination names its DEFINITION (plan step balance:X-bi-7d-2).
         template_id=9,
     )

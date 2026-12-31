@@ -36,7 +36,7 @@ from app.services.pay_calendar import DerivedPeriod, FiledRow, PayCalendar
 from app.services.plan_parts import PartKey, PlanPart
 from app.services.planned_and_spent import PlannedAndSpent
 
-from ._controls import PurchaseControls, purchase_controls
+from ._controls import ListViewer, PurchaseControls, purchase_controls
 
 
 @dataclass(frozen=True)
@@ -104,8 +104,8 @@ class PurchaseList:
             a "Which card" pick beside it (ruling#2888).  A row of a card's own item
             (``controls.card_item``) offers none whatever cards the owner has: its entries
             are money that card itself moved, so no other card can have charged them.
-        controls: Who is looking, why the row takes no purchase added by hand, what is
-            already recorded as paid for it, and the words of a card's own item.
+        controls: Who is looking, why the row takes no purchase added by hand, and the words
+            of a card's own item.
     """
 
     lines: list[PurchaseLine]
@@ -128,7 +128,7 @@ def build_entry_lists_dict(
     money: dict[int | tuple[int, int], PlannedAndSpent],
     calendar: PayCalendar,
     owner: OwnerAccounts,
-    viewer_id: int,
+    viewer: ListViewer,
 ) -> dict[PartKey, PurchaseList]:
     """Return the :class:`PurchaseList` of every envelope a screen draws, by its part.
 
@@ -148,7 +148,7 @@ def build_entry_lists_dict(
             one :func:`~app.services.cash_ledger.money_by_key` call.
         calendar: The rows' owner's pay calendar.
         owner: The rows' OWNER's accounts, never a companion's own (ruling **R-CC11**).
-        viewer_id: The SESSION's user, so only the owner's lists name bank lines.
+        viewer: Who is looking, so only the owner's lists name bank lines.
 
     Returns:
         One list per envelope and paycheck; empty when there is none.
@@ -158,7 +158,7 @@ def build_entry_lists_dict(
             rows than it draws, and leaving the figure out would hide it.
     """
     envelopes = [part for part in parts if part.item.tracks_purchases]
-    controls = purchase_controls([part.item for part in envelopes], viewer_id)
+    controls = purchase_controls([part.item for part in envelopes], viewer)
     return {
         part.key: entry_list_view(
             part,

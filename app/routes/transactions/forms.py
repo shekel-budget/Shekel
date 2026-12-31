@@ -135,7 +135,7 @@ def get_full_edit(txn_id):
     return render_full_edit(txn, page_refusal=None)
 
 
-def render_full_edit(txn, *, page_refusal):
+def render_full_edit(txn, *, page_refusal, read_pass=None):
     """Render the full-edit popover for *txn* from its current state.
 
     **ONE render for the popover's GET and for its REDRAW** (plan step
@@ -152,6 +152,8 @@ def render_full_edit(txn, *, page_refusal):
             (:func:`~app.routes.transactions._helpers._get_owned_transaction`).
         page_refusal: :attr:`~app.exceptions.PageOutOfDate.facts` for a
             redraw, else ``None``.
+        read_pass: The owner's pass of an answer that draws more than this card, opened
+            after whatever the door wrote; ``None`` opens the card's own.
 
     Returns:
         The rendered ``grid/_transaction_full_edit.html``.
@@ -203,7 +205,7 @@ def render_full_edit(txn, *, page_refusal):
     # the row's amounts from that pass rather than deriving each a second
     # time beside it.  Still after the row: the pass derives nothing until
     # asked.
-    ctx = BalanceContext.build(current_user.id)
+    ctx = BalanceContext.build(current_user.id) if read_pass is None else read_pass
     calendar = ctx.calendar()
     periods = period_move_options(calendar, txn.pay_period_id)
     # The pass's one basis (memoized on it), two questions: what the row is

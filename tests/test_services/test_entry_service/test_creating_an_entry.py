@@ -215,23 +215,20 @@ class TestCreateEntry:
                     ),
                 )
 
-    def test_create_entry_on_done_transaction_counts_beside_its_payment(
+    def test_create_entry_on_done_transaction_takes_its_amounts_place(
         self, app, seed_user, seed_entry_template,
     ):
-        """A Paid (DONE) envelope takes a late purchase beside the payment that closed it.
+        """A Paid (DONE) envelope closed with nothing listed costs what is bought in it since.
 
-        The row closed holding no purchase, so its $500.00 is one payment.  `$42.50` added
-        makes what it cost ``500.00 + 42.50 = $542.50``, and the payment is still $500.00: a
-        Decision on step#6239, where **ruling#4901** left it refused.
+        The row closed at its $500.00, and `$42.50` added makes what it cost `$42.50`
+        (**ruling#7829**, asked for by the owner, whose real purchase replaces what was
+        planned).
 
-        **The amount follows the purchase by adding to it, never by becoming it**, which is
-        what this asserted until plan step X-au-c3, on scope doc
-        section 4.2: *"If entries are added to a transaction already in Paid
-        status, the actual amount should update to reflect the new sum."*  That
-        rule stays withdrawn (developer ruling, 2026-08-17).  It re-priced a
-        settled row from a PARTIAL record of its purchases -- a single
-        back-filled ``$42.50`` against a row closed at its estimate -- which
-        moves money in the optimistic direction with no human act.
+        **This is scope doc section 4.2's rule again**: *"If entries are added to a
+        transaction already in Paid status, the actual amount should update to reflect the
+        new sum."*  A developer ruling of 2026-08-17 had withdrawn it, for a payment that was
+        re-priced from a partial record of its purchases, and **ruling#4901** refused the
+        purchase.
         """
         with app.app_context():
             txn_id = seed_entry_template["transaction"].id
@@ -251,8 +248,8 @@ class TestCreateEntry:
                 ),
             )
 
-            assert settled_figure(txn) == Decimal("542.50")
-            assert payment_of(txn).amount == Decimal("500.00")
+            assert settled_figure(txn) == Decimal("42.50")
+            assert payment_of(txn) is None
             assert [one.amount for one in purchases_of(txn)] == [Decimal("42.50")]
 
     def test_create_entry_boundary_minimum_amount(self, app, seed_user, seed_entry_template):

@@ -13,14 +13,12 @@ from app.models.scenario import Scenario
 from app.models.transaction import Transaction
 from app.services import pay_calendar, statement_match, transaction_service
 from app.services.balance_at import BalanceContext
-from app.services.row_valuation import settled_figure
 from tests._empty import EMPTY_LIST
 from tests._events import payment_of, purchases_of
 from tests._ledger_rows import a_transaction
-from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import a_payday_on, eras_of, last_covered_day
 
-from ._helpers import _closed_from_purchases, _offerable, _record
+from ._helpers import _closed_from_purchases, _offerable
 
 
 class TestTheSpanADestinationCarriesIsDERIVED:
@@ -289,13 +287,11 @@ class TestWhatTheScreenMayOFFER:
             envelope = _closed_from_purchases(seed_user)
             assert envelope.id in self._offered(seed_user)
 
-    def test_an_envelope_closed_at_one_amount_is_offered_and_takes_the_line(
-        self, app, seed_user,
-    ):
-        """Paid at $132.69, then the bank shows $57.96 more: ``$190.65``, and each is listed.
+    def test_an_envelope_closed_at_a_fixed_figure_is_not(self, app, seed_user):
+        """THE money clause.  See the refusal test for why.
 
-        It was not offered until a Decision on step#6239, which departs from ruling#143's
-        part (d): the $132.69 is that payment's own now, so the purchase counts once.
+        That test is ``test_what_the_door_refuses.py``'s
+        ``test_an_envelope_the_screen_could_not_offer_is_refused``.
         """
         with app.app_context():
             envelope = a_transaction(
@@ -304,24 +300,14 @@ class TestWhatTheScreenMayOFFER:
                 settled_on=seed_user["bootstrap_period"].start_date,
             )
             assert payment_of(envelope).amount == Decimal("132.69")
-            assert envelope.id in self._offered(seed_user)
-
-            line = a_bank_line(
-                seed_user, an_import(seed_user), amount="-57.96",
-                posted_on=seed_user["bootstrap_period"].start_date,
-            )
-            _record(seed_user, line, transaction_id=envelope.id)
-            db.session.flush()
-
-            assert payment_of(envelope).amount == Decimal("132.69")
-            assert [one.amount for one in purchases_of(envelope)] == [Decimal("57.96")]
-            assert settled_figure(envelope) == Decimal("190.65")
+            assert envelope.id not in self._offered(seed_user)
 
     def test_an_envelope_closed_at_nothing_is_offered(self, app, seed_user):
         """A ``$0.00`` close holds no covering movement, so it is a destination.
 
-        Ruling **R-BAL82** (plan step ``balance:X-bi-4b-1``): a movement of nothing
-        is not one -- so a ``$0.00`` close is a close with no entries, and a later
+        Ruling **R-BAL82** (plan step ``balance:X-bi-4b-1``): the money
+        clause reads the payment, and a payment of nothing is not
+        one -- so a ``$0.00`` close is a close with no entries, and a later
         purchase under it is counted exactly once.
         """
         with app.app_context():

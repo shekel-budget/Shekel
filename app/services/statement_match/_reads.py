@@ -34,6 +34,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 
 from ._claims import unexplained
+from ._destinations import current_destinations
 from ._offers import (
     BankLine,
     CandidateRow,
@@ -800,7 +801,7 @@ def review_set(
     )
     parts = leftovers(
         scope, unmatched,
-        scope.destinations,
+        current_destinations(scope.destinations),
         answers,
     )
     bounds = ReviewBounds(

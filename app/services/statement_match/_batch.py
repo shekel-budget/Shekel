@@ -66,17 +66,25 @@ already hold WINS, and this is that ruling one verb over: a skip records that
 nothing explains the line, so it may not beat a match that does.  No browser
 can submit the pair -- :func:`~app.schemas.validation.statement_reconcile
 .reconcile_payload` keys one verb per line -- so this decides only what a
-crafted body gets.
-
-**A match and an ADD may name one envelope, and both are recorded** (a Decision
-on step#6239): the match pays it with the line it names, the ADD puts another
-line in it as a purchase, and both left the bank.  The match still runs first.
-Until then the paid envelope took no purchase, so the ADD was refused and the
-owner added the line on his next press (ruling **R-FZ(d)**).
+crafted body gets.  It is a real decision rather than an arbitrary one: two ticked items can
+collide, because an envelope a match names may also be the destination a
+recorded line was aimed at, and one of them has to be refused.  The matches
+run first, so the match closes the envelope at one amount, and no line is
+added to one closed so (a Decision on step#6239): the creation is refused by
+the destination re-ask (:func:`~._destinations.current_destinations`), which
+asks the envelope as the match left it
+(``test_batch/test_one_derivation_per_pass.py``'s
+``test_a_creation_cannot_target_an_envelope_a_match_claimed`` grades it).
+Measured on the developer's own statement, 4 envelopes are
+both named by a proposal and offered as a destination, and **15 of the 91
+recordable lines aim at one**.  The developer ruled 2026-08-19 that the
+PROPOSAL wins: it explains money the records already hold against a line the
+bank showed, where the recorded line can be re-aimed at another envelope on
+the next pass.
 
 **Each item FLUSHES before the next is validated**, and that is what makes one
-shared derivation safe rather than merely fast: every act reads the rows it
-names as the database holds them, and
+shared derivation safe rather than merely fast: the destination re-ask above
+reads the rows as the database holds them, and so does every act's read of
 what a line already explains (:func:`~._claims.unexplained`).
 
 **The matches run first for a second reason** (card step#4856): what an ADD

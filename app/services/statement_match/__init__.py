@@ -109,7 +109,8 @@ The public surface, and what each piece is for:
   (``filed_at_import``, **R-GT**) rather than flashed, so every filed line
   still carries :func:`release_match`'s one-click undo after a reload.
 * :func:`destinations_for` -- the budget lines that door may write into, which
-  is the SAME set the screen offers.
+  is the SAME set the screen offers, and :func:`current_destinations`, which
+  narrows it to the rows that still take a purchase as a pass has left them.
   **What this exports is what something outside the package imports.**  Whether a
   bank line already explains a record is not here: ``money_moved`` answers it
   (:func:`app.services.money_moved.explained`).
@@ -237,12 +238,11 @@ from ._creations import (
     PurchaseDestination,
     MadeTransfer,
     RecordedIncome,
-    Standing,
     TransferCreation,
     parse_place_token,
     place_token,
 )
-from ._destinations import destinations_for
+from ._destinations import current_destinations, destinations_for
 from ._income import record_income_from_line
 from ._loan_month import LoanMonthQuestion, loan_month_question
 from ._card_offers import transfer_waits
@@ -416,7 +416,6 @@ __all__ = [
     "TransferEnds",
     "TransferQuestion",
     "PurchaseDestination",
-    "Standing",
     "BooksBound",
     "ReviewBounds",
     "ReviewScope",
@@ -468,6 +467,7 @@ __all__ = [
     "transfer_waits",
     "listed",
     "loan_month_question",
+    "current_destinations",
     "destinations_for",
     "parse_item_token",
     "parse_place_token",

@@ -3,7 +3,7 @@
 """
 
 from app.services.pay_calendar import calendar_for
-from app.services.statement_match import PurchaseDestination, RuleView, Standing
+from app.services.statement_match import PurchaseDestination, RuleView
 
 
 #: A stand-in merchant ROW ID for the cases that build a
@@ -44,7 +44,7 @@ def _view(*rules, templates=None, categories=frozenset(), stale=None,
     )
 
 
-def _destination(txn, *, is_settled=False, holds_payment=False):
+def _destination(txn, *, is_settled=False):
     """Return *txn* as the offer value a placement resolves against.
 
     **The paycheck comes off the owner's CALENDAR, exactly as
@@ -59,7 +59,7 @@ def _destination(txn, *, is_settled=False, holds_payment=False):
         period=calendar_for(txn.pay_period.user_id).saved_by_id()[
             txn.pay_period_id
         ],
-        standing=Standing(is_settled=is_settled, holds_payment=holds_payment),
+        is_settled=is_settled,
         template_id=txn.template_id,
         # The account of a rule-less definition's row, as ``destinations_for``
         # reads it (plan step balance:X-bi-7b, leaf 7b-3; step#5116).

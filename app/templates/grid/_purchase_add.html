@@ -1,4 +1,3 @@
-{% from "_money_macros.html" import money %}
 {# The add form of a purchase list, or why it has none.
 
    Included once by `grid/_transaction_entries.html`, in its context: above the
@@ -6,21 +5,13 @@
    opened for, and below them in the popup.
 
    The sentence of a list that takes none is the doors' own (ruling#4901), and says what
-   its owner does instead, so it is said to him alone.  A paid envelope is as open as an
-   unpaid one.
+   its owner does instead, so it is said to him alone: a companion's card says at its foot
+   whose the envelope is to open (step#7082).
 
-   **One closed at a single amount says so first** (step#6239): a purchase counts on top
-   of that amount, and whoever closed it by mistake while adding a purchase has to know
-   (step#7082).  What to do instead is what the reader has: the owner's page changes the
-   amount, and a companion's card has its Undo, where the envelope is theirs to open.
+   A paid envelope is as open as an unpaid one.  A purchase added to one closed at a single
+   amount takes that amount's place (ruling#7829), and the form says nothing of it: the
+   figure it leaves is what was bought.
 #}
-{% if purchase_list.controls.already_paid is not none and not purchase_list.controls.closed %}
-{% set theirs_to_open = reopen_refusals and txn.id in reopen_refusals and not reopen_refusals[txn.id] %}
-<div class="txn-card-meta mt-2">
-  {{ money(purchase_list.controls.already_paid) }} is already recorded as paid for {{ txn.name }}, and a purchase added here counts on top of it.
-  {%- if owner_viewing or theirs_to_open %} If it was part of that {{ money(purchase_list.controls.already_paid) }}, {{ 'change that amount first' if owner_viewing else 'press Undo first' }}.{% endif %}
-</div>
-{% endif %}
 {% if purchase_list.controls.closed %}
 {% if owner_viewing %}
 <div class="txn-card-meta mt-2">

@@ -15,7 +15,7 @@ from app.models.category import Category
 from app.models.transaction import Transaction
 from app.services import statement_match
 from app.services.statement_match import NewEnvelope
-from tests._events import all_events, events_of, matches
+from tests._events import all_events, events_of, matches, payment_of
 from tests._ledger_rows import a_transaction
 from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, a_rule, an_import
@@ -248,14 +248,16 @@ class TestWhatTheCreateDoorRefuses:
     def test_an_envelope_the_screen_could_not_offer_is_refused(self, app, seed_user):
         """One scope for the reader and the writer.
 
-        A cancelled envelope expects no spending, so it takes no new purchase.  One closed
-        at a fixed figure was the case here until a Decision on step#6239 let a purchase in
-        beside it (``test_what_the_screen_offers.py``).
+        No line is filed in an envelope closed at one amount (a Decision on
+        step#6239).  A purchase added there by hand takes the amount's place, and
+        one a line made goes again when its match is undone: the envelope would
+        be left closed at $0.00, its $132.69 back in checking.
         """
         with app.app_context():
-            gone = a_transaction(
+            fixed = a_transaction(
                 seed_user, name="Mint Mobile", amount="132.69",
-                is_envelope=True, status=StatusEnum.CANCELLED,
+                is_envelope=True, status=StatusEnum.DONE,
+                settled_on=seed_user["bootstrap_period"].start_date,
             )
             statement = an_import(seed_user)
             line = a_bank_line(
@@ -263,14 +265,13 @@ class TestWhatTheCreateDoorRefuses:
                 posted_on=seed_user["bootstrap_period"].start_date,
             )
             offered = _offerable(seed_user)
-            assert gone.id not in {d.transaction_id for d in offered}
+            assert fixed.id not in {d.transaction_id for d in offered}
             before = all_events()
 
-            with pytest.raises(
-                ValidationError, match="it may have been deleted or cancelled",
-            ):
-                _record(seed_user, line, transaction_id=gone.id)
+            with pytest.raises(ValidationError, match="not one this purchase"):
+                _record(seed_user, line, transaction_id=fixed.id)
             assert all_events() == before
+            assert payment_of(fixed).amount == Decimal("132.69")
 
     def test_another_users_category_is_refused(self, app, seed_user, seed_second_user):
         """The IDOR probe every create door in this project performs.

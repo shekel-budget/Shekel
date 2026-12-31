@@ -27,8 +27,8 @@ what R-FZ removed, and a remembered default would be one.
 
 **A rule resolves against the pass's own offer set, so it can never widen
 it.**  :func:`~._placement.placements_for` picks from
-:func:`~._destinations.destinations_for` -- but an envelope holding a payment,
-which only the owner may add to -- rather than querying for a row of its own, which is the
+:func:`~._destinations.destinations_for` -- narrowed by what this pass has
+already matched -- rather than querying for a row of its own, which is the
 property :func:`~._resolve.resolve_rows` rests on: a destination the screen may
 not offer is one a rule cannot reach either.  Every way a rule can fail to
 resolve is REPORTED rather than substituted for, because substituting is how a

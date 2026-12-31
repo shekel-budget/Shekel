@@ -212,11 +212,10 @@ class TestARuleFilesANewSwipeByItself:
             ]
 
     def test_it_leaves_one_paid_at_a_single_amount_to_its_owner(self, app, seed_user):
-        """Groceries paid at $500.00, and a $10.89 swipe the $500.00 may already include.
+        """Groceries paid at $500.00, and a $10.89 swipe that would take its place.
 
-        Nobody presses anything at an import, so nothing is filed: the line waits (a Decision
-        on step#6239).  Its owner may still pick that envelope for it
-        (``test_create/test_what_the_screen_offers.py``).
+        Nobody presses anything at an import, so nothing is filed and the $500.00 stands: the
+        line waits (a Decision on step#6239).
         """
         with app.app_context():
             envelope = _groceries(seed_user)

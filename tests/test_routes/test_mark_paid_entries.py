@@ -355,13 +355,13 @@ class TestPostPaidEntryMutation:
             assert settled_figure(txn) == Decimal("350.00")
             assert len(events_of(txn)) == 3
 
-    def test_entry_added_to_a_stored_figure_close_counts_beside_it(
+    def test_entry_added_to_a_stored_figure_close_takes_its_place(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """An envelope closed with no entries records its $500.00, and $600.00 more is bought.
+        """An envelope closed with no entries records its $500.00, and then $600.00 is bought.
 
-        Both are recorded and each is counted once: $1,100.00.  It was refused until a
-        Decision on step#6239, while the row's whole cost could be read as the $500.00.
+        It cost the $600.00, which takes the place of the $500.00 (**ruling#7829**).  It was
+        refused until step#6239.
         """
         with app.app_context():
             txn = _create_tracked_txn(seed_user, seed_periods)
@@ -384,10 +384,9 @@ class TestPostPaidEntryMutation:
             db.session.commit()
 
             txn = db.session.get(Transaction, txn_id)
-            # 500 + 600
-            assert settled_figure(txn) == Decimal("1100.00")
+            assert settled_figure(txn) == Decimal("600.00")
             assert [one.amount for one in purchases_of(txn)] == [Decimal("600.00")]
-            assert payment_of(txn).amount == Decimal("500.00")
+            assert payment_of(txn) is None
 
     def test_entry_deleted_after_paid_is_admitted_and_re_prices_the_record(
         self, app, auth_client, seed_user, seed_periods,

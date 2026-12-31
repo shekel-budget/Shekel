@@ -17,6 +17,7 @@ Boundary discipline (``CLAUDE.md`` Architecture): ORM rows and plain data in, a
 raise or ``None`` out; no Flask import, no writes.
 """
 
+from collections.abc import Collection, Mapping
 from datetime import date
 from decimal import Decimal
 
@@ -26,13 +27,11 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
 from app.services import transfer_legs
-from app.services.money_moved import Share
+from app.services.money_moved import Share, payments_of
+from app.services.status_seam import closed_at_one_amount
 from app.utils.balance_predicates import is_cancelled
 from app.utils.dates import display_today
 from app.utils.hidden_row import HiddenRow
-from app.utils.money import money_text
-
-from ._sums import already_paid
 
 
 def cancelled_purchase_refusal(txn: Transaction) -> "str | None":
@@ -62,10 +61,10 @@ def hand_purchase_refusal(
     """Return why the owner may add no purchase to *txn* by hand, or ``None``.
 
     What the purchase list prints where its Add form would stand and the add
-    route refuses with.  A card's Cash back row (step#1038): its entries are the cash
-    back the card has redeemed, and the one door that records one by hand is
-    Redeem on the card's page, which dates it, files it under the row of its
-    own paycheck and makes that row where there is none.  A
+    route refuses with (:func:`~._controls.purchase_controls`).  A card's Cash back row
+    (step#1038): its entries are the cash back the card has redeemed, and the one door that
+    records one by hand is Redeem on the card's page, which dates it, files it under the row
+    of its own paycheck and makes that row where there is none.  A
     redemption already there is corrected or deleted like any purchase, so
     this is asked of an add alone, and of the owner's own: the writer of a
     redemption (``card_cash_back.place_redemption``) adds through the same
@@ -74,11 +73,8 @@ def hand_purchase_refusal(
     **A card's Interest or Fees row takes one** (step#1247's decision): no
     other door records by hand a charge no statement shows.
 
-    **A paid envelope takes one** (**ruling#4901**), one closed at a single amount too
-    (step#6239's Decision departing from ruling#837): `$100.00` recorded as it was marked
-    paid and a `$20.00` receipt added since are `$120.00` spent, `$20.00` over, and both are
-    there to see.  Whether the `$20.00` was inside the `$100.00` is not known here; where it
-    was, the payment is corrected to `$80.00`.
+    **A paid envelope takes one** (**ruling#4901**).  One closed at a single amount gives that
+    amount up for it, and where it cannot is :func:`amount_stays_refusal`'s to say.
 
     Then a cancelled row (:func:`cancelled_purchase_refusal`, step#6583),
     last, because its sentence sends the owner to undo the cancel, and a
@@ -101,31 +97,48 @@ def hand_purchase_refusal(
     return cancelled_purchase_refusal(txn)
 
 
-def unseen_payment_refusal(txn: Transaction, *, shown: "Decimal | None") -> "str | None":
-    """Return why a purchase is not added from a page that did not say what was paid, or ``None``.
+def amount_stays_refusal(
+    txn: Transaction, *,
+    matched: Collection[int], reopen_refusals: "Mapping[int, str | None] | None",
+) -> "str | None":
+    """Return why the amount *txn* was closed at does not give way to a purchase, or ``None``.
 
-    A purchase counts on top of an amount already recorded as paid, and the list says so
-    above its add form.  A page drawn before that amount was recorded said nothing, so its
-    purchase would be counted twice with nobody told: Groceries, `$300.00` planned and
-    nothing bought, marked paid by one person while the other's phone adds `$12.34`, would
-    read `$312.34` (**ruling#775**, which this keeps).  The list this answer redraws says
-    the amount, so the same purchase sent again is one its sender knows counts beside it.
+    The first purchase added to an envelope closed at one amount takes that amount's place
+    (``status_seam.give_way_to_purchases``, ruling#7829).  Two amounts stay, each by a Decision
+    on step#6239:
+
+    * **one a bank line is matched to**: the bank says that much moved, and the line would be
+      left explaining nothing.  The writer refuses it too (``money_writer.remove``), in words
+      that do not name the envelope;
+    * **for a companion, one they could not take back themselves**
+      (``transaction_service.companion_reopen_refusal``): Groceries, planned at ``$100.00``,
+      that the owner closed at the ``$95.12`` on his statement would drop to a forgotten
+      ``$12.34`` with nothing said to either of them.
 
     Args:
-        txn: The row a purchase would be added to, read under its owner's write lock.
-        shown: What the page said was already recorded, or ``None`` where it said nothing.
+        txn: The row a purchase would be added to, what moved for it loaded or loadable.
+        matched: The records a bank line is matched to (``money_moved.Side.id``), over at least
+            what *txn* holds.
+        reopen_refusals: For a companion, ``{row id: why they may not reopen it, or None}``
+            over at least a closed *txn*; ``None`` for the owner.
 
     Returns:
-        The refusal, naming the row and the amount, or ``None``.
+        The refusal, naming the row, or ``None``.
+
+    Raises:
+        KeyError: A companion's closed *txn* that *reopen_refusals* does not cover.
     """
-    paid = already_paid(txn)
-    if paid is None or paid == shown:
+    if not closed_at_one_amount(txn):
         return None
-    return (
-        f"{money_text(paid)} has been recorded as paid for {txn.name} since this page was drawn, "
-        "and a purchase counts on top of it. Nothing was added. If this purchase was not "
-        "part of that amount, add it again."
-    )
+    if reopen_refusals is not None:
+        # A matched amount is among what they may not reopen.
+        return reopen_refusals[txn.id]
+    if any(payment.side.id in matched for payment in payments_of(txn)):
+        return (
+            f"{txn.name} is matched to a line on the bank statement, so no purchase can be "
+            "added until that match is undone."
+        )
+    return None
 
 
 def deleted_row_purchase_refusal(gone: HiddenRow) -> str:

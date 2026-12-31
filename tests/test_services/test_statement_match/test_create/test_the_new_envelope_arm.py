@@ -21,7 +21,7 @@ class TestTheNewEnvelopeArm:
 
     Measured on the developer's own data: the 2026-03-26 period holds three
     envelopes and all three closed at a fixed figure, so 8 lines worth
-    `$662.13` had no destination a rule could choose -- and several merchants
+    `$662.13` have no existing destination at all -- and several merchants
     (Lowe's, a parks fee, two subscription services) have no envelope in any
     period.
     """

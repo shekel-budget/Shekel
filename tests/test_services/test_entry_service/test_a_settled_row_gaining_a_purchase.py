@@ -47,11 +47,9 @@ class TestASettledRowMayStillGAINAPurchase:
         nothing (ruling **R-BAL80**), so nothing else moves.  Adding `$18.64`
         to one 2026-05-21 close shrank that day's anchor true-up by exactly
         `$18.64`;
-      * one closed holding no purchase records a payment, and a purchase added is
-        money of its own beside it: a `$500.00` close with a `$600.00` purchase
-        added is `$1,100.00` spent.  It was refused until a Decision on step#6239,
-        while the `$500.00` could still mean the whole of what the row cost; it
-        means that one payment now.
+      * one closed holding no purchase records a payment, and the first purchase
+        added takes its place: a `$500.00` close with a `$600.00` purchase added
+        is `$600.00` spent.  It was refused until step#6239 (**ruling#7829**).
     """
 
     @staticmethod
@@ -158,14 +156,13 @@ class TestASettledRowMayStillGAINAPurchase:
             ] == dated_before + [(display_today(), Decimal("-30.00"))]
             assert cash_ledger.posted_purchase_sum(txn) == Decimal("30.00")
 
-    def test_a_close_at_one_amount_counts_a_new_purchase_beside_it(
+    def test_a_close_at_one_amount_gives_way_to_a_new_purchase(
         self, app, seed_user, seed_entry_template,
     ):
-        """Closed at `$500.00`, then `$600.00` bought: `$1,100.00`, and each moves once.
+        """Closed at `$500.00`, then `$600.00` bought: `$600.00`, and it moves once.
 
-        The payment stays `$500.00` on its own day, and the purchase is dated the day the
-        bank took it.  The two streams together moved ``-500.00`` before and
-        ``-500.00 - 600.00 = -1,100.00`` after.
+        The purchase is dated the day the bank took it.  The account's money moved
+        ``-500.00`` for the row before and ``-600.00`` after.
         """
         with app.app_context():
             txn = db.session.get(
@@ -189,14 +186,15 @@ class TestASettledRowMayStillGAINAPurchase:
             db.session.flush()
             db.session.expire(txn)
 
-            assert settled_figure(txn) == Decimal("1100.00")
-            assert payment_of(txn).amount == Decimal("500.00")
+            assert settled_figure(txn) == Decimal("600.00")
+            assert payment_of(txn) is None
             assert [one.amount for one in purchases_of(txn)] == [Decimal("600.00")]
-            assert _moved(account_id, scenario_id) == before - Decimal("600.00")
+            # 500.00 is given back and 600.00 goes
+            assert _moved(account_id, scenario_id) == before - Decimal("100.00")
             assert sum(
                 (cash_ledger.movement_cash_leg(txn, share) for share in txn.shares),
                 Decimal("0.00"),
-            ) == Decimal("-1100.00")
+            ) == Decimal("-600.00")
 
     def test_a_close_of_nothing_admits_a_new_purchase_and_then_records_it(
         self, app, seed_user, seed_entry_template,

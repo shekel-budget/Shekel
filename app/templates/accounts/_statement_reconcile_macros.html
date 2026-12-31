@@ -258,7 +258,7 @@ under <strong>{{ add.income_category }}</strong>.
       {% endif %}
       {% for destination in card.panel.add.destinations|sort(attribute='label') %}
       <option value="{{ destination.transaction_id }}"{% if chosen == destination.transaction_id|string %} selected{% endif %}>
-        {{ destination.label }}{% if destination.standing.is_settled %} -- closed{% endif %}
+        {{ destination.label }}{% if destination.is_settled %} -- closed{% endif %}
       </option>
       {% endfor %}
       <option value="new"{% if card.panel.add.opens_on_a_new_envelope %} selected{% endif %}>-- a new envelope --</option>
@@ -274,7 +274,7 @@ under <strong>{{ add.income_category }}</strong>.
     </select>
     {% if not card.panel.add.destinations %}
     <p class="small text-body-secondary mt-1 mb-0">
-      This pay period has no envelope a purchase can go in. Choose "a new
+      This pay period has no envelope this line can go in. Choose "a new
       envelope" to make one.
     </p>
     {% endif %}

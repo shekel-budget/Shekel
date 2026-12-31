@@ -430,6 +430,8 @@ def create_purchase_from_line(
     """
     reject_ambiguous_destination(creation)
     reject_incomplete_new_envelope(creation)
+    # The destination refusal re-asks the row itself
+    # (``_destinations.current_destinations``).
     scope, answers = adds.scope, adds.review.answers
     line = _load_line(creation, scope, answers)
     # **Before anything is staged**, and before the destination is even looked

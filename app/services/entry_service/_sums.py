@@ -29,7 +29,6 @@ Architecture:
 from collections.abc import Iterable
 from decimal import Decimal
 
-from app.models.transaction import Transaction
 from app.services.money_moved import Share, movement_figure_for
 from app.services.movement_account import OwnerAccounts, purchase_card
 from app.services.plan_parts import PartKey, PlanPart
@@ -86,16 +85,6 @@ def purchase_amount(magnitude: Decimal, *, records_a_refund: bool) -> Decimal:
     return -magnitude if records_a_refund else magnitude
 
 
-def already_paid(row: Transaction) -> "Decimal | None":
-    """Return what *row*'s payments come to, or ``None`` where it holds none.
-
-    An envelope closed at a single amount holds one, and a purchase added to it counts on
-    top of that amount (step#6239), so its list says the figure above the add form.
-    """
-    payments = row.payments
-    return sum((share.moved for share in payments), Decimal("0.00")) if payments else None
-
-
 def spent_on_a_card(recorded: Iterable[Share], owner: OwnerAccounts) -> Decimal:
     """Return how much of one envelope's spending is ON A CARD, for the cell's "on CC".
 
@@ -105,8 +94,8 @@ def spent_on_a_card(recorded: Iterable[Share], owner: OwnerAccounts) -> Decimal:
     in an ``$800.00`` envelope is ``120.00`` here, and the list marks that purchase.
 
     Args:
-        recorded: What was recorded for the row, a payment beside its purchases among
-            them (step#6239).
+        recorded: What was recorded for the row, its purchases and any payment it holds
+            as well (step#6239).
         owner: The row OWNER's accounts.
 
     Returns:
@@ -183,8 +172,8 @@ def build_entry_sums_dict(
         "over_budget": bool, "pct": Decimal, "set_aside": bool}, the
         ``credit`` what of ``total`` is on a card, which the cell's title and the
         phone card's label say is "on CC" (:func:`spent_on_a_card`,
-        task#3143).  ``total`` is its own purchases and any payment beside them, the
-        amount an envelope was closed at (step#6239), ``used`` that and what
+        task#3143).  ``total`` is its own purchases and any payment it holds as well
+        (step#6239), ``used`` that and what
         one-time expenses took from it, and ``is_used`` whether there is any of
         either; ``set_aside`` says it is the money they come out of.  ``count``
         is how many purchases it holds and ``payments`` how many payments.

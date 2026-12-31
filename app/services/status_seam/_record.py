@@ -306,8 +306,8 @@ def recorded_settlement(
     Three answers for a plan row, total over what one can hold:
 
     * the payment the act is about (:func:`payment_meant`) -- its own figure, by its bank line
-      where one is matched, and never the row's total: an envelope closed at one amount can hold
-      purchases beside it;
+      where one is matched, and never the row's total: a bill paid in part and made an
+      envelope since can hold purchases as well;
     * none, and the row is SETTLED -- ``Settlement(None)``: the row's
       purchases ARE its record (or a close of nothing, ruling **R-BAL82**);
     * none, and the row is not settled -- ``None``: nothing finished it.
@@ -361,6 +361,30 @@ def day_on_record(row: Transaction) -> Optional[SettleDay]:
     if row.closed_on is not None:
         return SettleDay(row.closed_on, SettledDayBasisEnum.ENTERED)
     return settle_day_of(payments_of(row)[-1].side.bank_day)
+
+
+def closed_at_one_amount(row: Transaction) -> bool:
+    """Return whether closed *row* says what it cost by an amount, with no purchase listed.
+
+    What closing an envelope nobody listed anything in leaves: Gas, closed at the ``$80.00``
+    it was planned at.  Its first purchase takes that amount's place
+    (:func:`~._payment.give_way_to_purchases`), but where a bank line is matched to it.  So a
+    bank line is added to no such envelope: undoing its match would leave the envelope closed
+    at nothing (``statement_match._destinations``).
+
+    Asked of a row that takes purchases.  A paid bill answers the same, and takes none.
+
+    Args:
+        row: The transaction, what moved for it loaded or loadable.
+
+    Returns:
+        ``True`` for a settled row holding a payment and no purchase, or several payments, as
+        one that was a bill paid in parts does.
+    """
+    return (
+        row.status_id in settled_status_ids()
+        and bool(row.payments) and not row.purchases
+    )
 
 
 def _account_paid_from(row: Transaction) -> Optional[int]:

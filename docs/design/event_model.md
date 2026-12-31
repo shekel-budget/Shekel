@@ -314,10 +314,18 @@ records what remains and closes it. A plan never closes because its payments cam
 planned, since the real bill may be higher. Taking any payment back opens the plan.
 
 **No act takes a total.** A figure he gives is what one payment came to, so a payment and purchases
-on one plan are always different money and all of them count. An envelope closed at
-$100.00 and then given a $20.00 purchase has cost $120.00; if the $20.00 was inside the
-$100.00, he corrects the payment to $80.00. An envelope takes no part payment, since what is spent
-on it is added as a purchase, and one that holds purchases closes on them and takes no figure.
+on one plan are different money and all of them count: a bill paid $70.00 and made an envelope
+before it was closed can hold both. An envelope takes no part payment, since what is spent on it is
+added as a purchase, and one that holds purchases closes on them and takes no figure.
+
+**A purchase takes the place of the amount an envelope was closed at** (ruling#7828, ruling#7829).
+An envelope closed at one amount, with no purchase listed, stands for what was spent on it until the
+first purchase is added. That purchase takes the amount off and the envelope stays closed, on the
+day it was closed: Gas closed at $80.00 and then given a $41.25 purchase has cost $41.25. It is one
+act (`status_seam.give_way_to_purchases`), done by the one door that records a purchase. An amount a
+bank line is matched to stays, and the purchase is refused, until that match is undone. A bank line
+is not filed into such an envelope either, since undoing its match would take the purchase away and
+could not bring the amount back.
 
 A plan closed for nothing is a closed plan with no event. There is no $0.00 share.
 
@@ -456,6 +464,7 @@ stays on the plan, as its due date.
 | record a purchase, a payment, a deposit or a transfer | an event, its sides and its shares | the plan's state |
 | Paid | an event for what remains, and the plan closed; the day it was closed instead, where nothing remains or an envelope closes on its purchases | the bank's day: the side waits (R-BAL375) |
 | part payment of a bill or a deposit | an event | the plan stays open |
+| add the first purchase to an envelope closed at one amount | the amount's event goes, the day it was closed is written on the envelope, and the purchase is recorded | the envelope stays closed |
 | match to a bank line | the line's match, and each side's link to it; where only the line says how much, the share drops its amount and names the match | what he said: his days, his amount and his ticks |
 | undo a match | the match goes, and its sides' links to it; a payment only the line said was made goes; what a match created and nobody changed goes with the last line that shows it (step#7253) | what he said |
 | say a balance had it, or had not | the side's link to that balance | every day |
@@ -530,5 +539,4 @@ measured on.
 
 **One question was settled as it was built.** An envelope closed with no purchases can hold a
 payment of its own, and production has one. It says itself that it is a payment, as any other does
-(section 2), so a purchase recorded beside it is told from it by what each says, and the two add up
-(step#6239).
+(section 2), and the first purchase added to the envelope takes its place (section 5, step#6239).

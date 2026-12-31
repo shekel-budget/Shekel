@@ -30,9 +30,12 @@ did not move, so the bill is not paid, and what it owes is to come again.  A pur
 payment and stays (ruling **R-BAL375**): an envelope closed from its purchases reopens
 with them.  So do the payments of a bill that was closed with nothing left to pay.
 
-**Two acts take a payment off** (:func:`_take_back`, and a correction to ``$0.00``), each
-through the ONE act that does (``money_writer.remove``, ruling **R-CC54**), which refuses one a
-bank line is matched to (**ruling#563**).
+**A purchase takes the place of the amount an envelope was closed at**
+(:func:`give_way_to_purchases`, ruling#7829): the envelope stays closed, on its purchases.
+
+**Three acts take a payment off** (:func:`_take_off` for an undo and for that, and a correction
+to ``$0.00``), each through the ONE act that does (``money_writer.remove``, ruling
+**R-CC54**), which refuses one a bank line is matched to (**ruling#563**).
 
 **It books on the TENDER** (plan step ``credit_card:CC-5-3``, rulings **R-CC15** and
 **R-CC42**): the account the :class:`~app.services.status_seam._record.Settlement` names when
@@ -51,12 +54,14 @@ from typing import Optional
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import money_writer
-from app.services.money_moved import Share
+from app.services.money_moved import Share, payments_of
 from app.services.settle_day import SettleDay
 from app.services.status_seam._record import (
     Settlement,
     booked_tender_id,
     card_put_on,
+    closed_at_one_amount,
+    day_on_record,
 )
 from app.utils.balance_predicates import is_projected
 from app.utils.log_events import BUSINESS, EVT_CREDIT_UNMARKED, log_event
@@ -73,7 +78,7 @@ def write_payment(
     Four cases, total over what the seam calls it for:
 
     * **no day** -- the money did not move: the payment the act is about is taken back
-      (:func:`_take_back`), or none where the row was closed with none to take;
+      (:func:`_take_off`), or none where the row was closed with none to take;
     * **about one the row holds** -- that one is corrected (:func:`_correct`), the row paid or
       open;
     * **about none, the row paid** -- it is settling, or was closed with none (:func:`_close`);
@@ -99,7 +104,7 @@ def write_payment(
     """
     if day is None:
         if payment is not None:
-            _take_back(row, payment)
+            _take_off(row, [payment])
         return None
     if payment is not None:
         _correct(row, payment, settlement, day)
@@ -220,33 +225,62 @@ def _correct(
     money_writer.state_bank_day({payment_id: day})
 
 
-def _take_back(row: Transaction, payment: Share) -> None:
-    """Take one payment of *row* away: the money did not move, so the row is open.
+def give_way_to_purchases(row: Transaction) -> None:
+    """Take off the amount envelope *row* was closed at, for the first purchase about to join it.
 
-    **Undo payment** (step#6229, ruling#2030), and every door that takes a row
-    out of the band reaches it, whichever account the payment is on.
+    **The purchase takes the amount's place** (ruling#7829), and the envelope stays closed.
+    Worked: Gas is closed at ``$80.00``, and ``$41.25`` at a pump is added since.  Gas is
+    ``$41.25``, where ``$121.25`` would count one tank twice.  It says the day it was closed
+    now, and that is the day the amount moved.
+
+    **Nothing for a row that is open, or lists a purchase already**
+    (:func:`~._record.closed_at_one_amount`): what it holds stays, and the purchase joins it.
+
+    What goes with the amount is what goes with an undone one: the account it was paid from,
+    since the purchase names its own, and a tick in a balance he typed.
+
+    Args:
+        row: The envelope, already proven to take a purchase, what moved for it loaded or
+            loadable.
+
+    Raises:
+        MatchedToABankLine: When a bank line is matched to the amount.
+    """
+    if not closed_at_one_amount(row):
+        return
+    # The day first: a paid row is never without both.
+    row.closed_on = day_on_record(row).day
+    _take_off(row, payments_of(row))
+
+
+def _take_off(row: Transaction, payments: list[Share]) -> None:
+    """Take these payments of *row* off the books, whichever account each is on.
+
+    What becomes of the row is the caller's, already written: open, for one undone
+    (**Undo payment**, step#6229, ruling#2030, and every door that takes a row out of the
+    band), since the money did not move.
 
     **A row taken off a credit card is logged here** (``credit_unmarked``,
     naming the card), the one place every such door reaches.
 
     Args:
         row: The transaction, its status and day already written.
-        payment: The one that did not happen.
+        payments: The ones that go.
 
     Raises:
-        MatchedToABankLine: When a bank line is matched to the payment.
+        MatchedToABankLine: When a bank line is matched to one of them.
     """
-    off_card = card_put_on(row, payment)
-    money_writer.remove([payment.side.id])
-    if off_card is None:
-        return
-    log_event(
-        logger, logging.INFO, EVT_CREDIT_UNMARKED, BUSINESS,
-        "Transaction taken off a credit card",
-        user_id=row.user_id,
-        transaction_id=row.id,
-        card_account_id=off_card.id,
-    )
+    off_cards = [card_put_on(row, payment) for payment in payments]
+    money_writer.remove([payment.side.id for payment in payments])
+    for card in off_cards:
+        if card is not None:
+            log_event(
+                logger, logging.INFO, EVT_CREDIT_UNMARKED, BUSINESS,
+                "Transaction taken off a credit card",
+                user_id=row.user_id,
+                transaction_id=row.id,
+                card_account_id=card.id,
+            )
 
 
 def give_new_payments_ids(row: Transaction) -> None:

@@ -85,8 +85,8 @@ def settles_from_entries(parent: PlanParent) -> bool:
     Money``, `$100.00` budgeted and no purchase, is marked paid at its `$100.00`.
 
     **What it asks of a row that is open.**  Whether a PAID one has a payment to correct is
-    :func:`states_no_amount`'s question: that envelope, closed at `$100.00` and given a
-    purchase since, holds both.
+    :func:`states_no_amount`'s question: that envelope, closed at `$100.00`, has one until a
+    purchase takes its place.
 
     **The money set aside for one-time expenses derives it too, holding a
     purchase or none** (step#6129).  What came out of it is on those expenses,

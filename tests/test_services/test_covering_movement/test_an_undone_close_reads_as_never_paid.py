@@ -20,6 +20,7 @@ from app.services.balance_at import BalanceContext
 from app.services.dashboard_service._bills import _entry_progress_fields
 from app.services.entry_service import (
     EntryDetails,
+    ListViewer,
     build_entry_lists_dict,
     build_entry_sums_dict,
 )
@@ -138,7 +139,7 @@ class TestAnUndoneCloseReadsAsNeverPaid:
             listed = build_entry_lists_dict(
                 [part], money, calendar_for(envelope.user_id),
                 owner_accounts(envelope.user_id),
-                envelope.user_id,
+                ListViewer(envelope.user_id),
             )
             assert listed[part.key].lines == EMPTY_LIST
             assert part.purchases == EMPTY_LIST

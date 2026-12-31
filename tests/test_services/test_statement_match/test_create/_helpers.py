@@ -43,8 +43,15 @@ def _closed_from_purchases(seed_user, *, name="Groceries", amount="500.00",
 def _offerable(seed_user):
     """Return the destinations the screen may offer RIGHT NOW.
 
-    :func:`~app.services.statement_match.destinations_for`, which the screen offers and
-    the write door admits.
+    Two producers rather than one since plan step **X-f6a-3c-2**, and the split
+    is the point:
+    :func:`~app.services.statement_match.destinations_for` answers what the
+    account COULD offer, which does not change while a review pass runs, and
+    :func:`~app.services.statement_match.current_destinations` re-asks each
+    row as it stands now, which is exactly what the pass changes.  A screen
+    and a write door both narrow the first by the second -- which is what stops
+    a shared, once-derived offer set handing a pass's fourth item an envelope
+    its third has just settled.
 
     Args:
         seed_user: The seeded user bundle.
@@ -53,8 +60,11 @@ def _offerable(seed_user):
         The offerable :class:`~app.services.statement_match.PurchaseDestination`
         values.
     """
-    return statement_match.destinations_for(
-        (seed_user["account"].id,), BalanceContext.build(seed_user["user"].id),
+    return statement_match.current_destinations(
+        statement_match.destinations_for(
+            (seed_user["account"].id,),
+            BalanceContext.build(seed_user["user"].id),
+        ),
     )
 
 

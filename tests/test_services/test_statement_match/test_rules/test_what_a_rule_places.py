@@ -145,37 +145,6 @@ class TestWhatARuleResolvesTo:
         assert placement.definition_id == first.template_id
         assert placement.home_name == "Groceries"
 
-    def test_an_envelope_paid_at_one_amount_is_left_to_its_owner(self, seed_user):
-        """The amount may already include the line, which nobody but its owner can say.
-
-        A closed envelope with no such payment is placed in as ever: it closed on its
-        purchases, and one more is one more.
-        """
-        envelope = a_transaction(seed_user, name="Groceries", is_envelope=True)
-        view = _view(
-            StandingRule(
-                merchant_id=_MERCHANT, merchant="Amazon", answer=RuleAnswer.TEMPLATE,
-                template_id=envelope.template_id,
-            ),
-            templates={envelope.template_id: "Groceries"},
-        )
-
-        paid_at_one, closed_on_purchases = (
-            placements_for(
-                _MERCHANT, view,
-                [_destination(envelope, is_settled=True, holds_payment=holds_payment)],
-                accounts=the_accounts(seed_user),
-            )
-            for holds_payment in (True, False)
-        )
-
-        assert paid_at_one.kind is PlacementKind.UNRESOLVED
-        assert (
-            "you may have paid it at one amount that already includes this"
-        ) in paid_at_one.unresolved_reason
-        assert paid_at_one.select_value is None
-        assert closed_on_purchases.select_value == str(envelope.id)
-
     def test_a_new_envelope_answer_carries_its_name_and_category(self, seed_user):
         """The arm that always resolves, because it depends on no existing row.
 
@@ -401,42 +370,6 @@ class TestANewEnvelopeAnswerReusesOneOfThatNameHere:
 
         assert placement.kind is PlacementKind.RECORD_IN
         assert placement.destination.transaction_id == existing.id
-
-    def test_one_paid_at_one_amount_makes_the_line_wait(self, seed_user):
-        """The amount may already include the line, and a second envelope would count it twice.
-
-        An open one of that name beside it is filed into, as it was before the paid one could
-        take a purchase at all.
-        """
-        category = seed_user["categories"]["Groceries"]
-        paid, still_open = (
-            a_one_off_envelope(seed_user, name="Home Improvement", category=category)
-            for _ in range(2)
-        )
-        view = _view(
-            StandingRule(
-                merchant_id=_MERCHANT, merchant="Lowe's", answer=RuleAnswer.NEW_ENVELOPE,
-                new_envelope=NewEnvelope(name="Home Improvement", category_id=category.id),
-            ),
-            categories={category.id},
-        )
-        paid_one = _destination(paid, is_settled=True, holds_payment=True)
-
-        alone = placements_for(
-            _MERCHANT, view, [paid_one], accounts=the_accounts(seed_user),
-        )
-        beside_an_open_one = placements_for(
-            _MERCHANT, view, [paid_one, _destination(still_open)],
-            accounts=the_accounts(seed_user),
-        )
-
-        assert alone.kind is PlacementKind.UNRESOLVED
-        assert alone.unresolved_reason == (
-            "You give Lowe's an envelope called Home Improvement, and you paid the one in this "
-            "pay period at one amount that may already include this -- pick it if it does not."
-        )
-        assert alone.select_value is None
-        assert beside_an_open_one.select_value == str(still_open.id)
 
     def test_a_period_holding_none_of_that_name_still_creates(self, seed_user):
         """The arm the answer exists for, unchanged.

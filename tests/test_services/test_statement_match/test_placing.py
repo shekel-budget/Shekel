@@ -554,7 +554,7 @@ class TestTheTemplatePlacement:
             )
 
             assert placement.kind is PlacementKind.UNRESOLVED
-            assert "has none it can go in without asking you" in placement.unresolved_reason
+            assert "closed at a fixed figure" in placement.unresolved_reason
 
     def test_a_paycheck_where_its_item_is_a_bill_is_not_placed_in(self, app, seed_user):
         """Unpaid until paid in the later paycheck alone (step#6530): no purchase there.

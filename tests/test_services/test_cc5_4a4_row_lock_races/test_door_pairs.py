@@ -272,14 +272,12 @@ class TestPurchaseAgainstMarkPaid:
             assert _status_name(row_id) == "Paid"
             assert _movements(row_id) == [("12.34", False)]
 
-    def test_mark_paid_first_the_purchase_is_refused_in_words(self, app, seed_user):
-        """Mark Paid lands first: the purchase waits, then is refused for the $300.00 its page
-        did not show.
+    def test_mark_paid_first_the_purchase_takes_its_amounts_place(self, app, seed_user):
+        """Mark Paid lands first: the purchase waits, then takes the place of its $300.00.
 
-        A paid envelope takes a purchase beside the amount it was closed at (a Decision on
-        step#6239), but from a page that says so: another of its Decisions keeps this answer
-        of R-CC99's, in words of its own.  They were "has settled and records a fixed
-        figure" while no purchase could stand beside a payment.
+        Both orders end the same, Paid at $12.34 (**ruling#7829**).  The purchase was refused in
+        words until step#6239, which kept the envelope from being counted twice and left the
+        other person's $12.34 out of it.
         """
         with app.app_context():
             _template, row_id = _groceries(seed_user)
@@ -290,12 +288,25 @@ class TestPurchaseAgainstMarkPaid:
             )
             assert paid.response.status_code == 200
             assert purchase.waited
-            assert purchase.response.status_code == 400
-            assert (
-                "$300.00 has been recorded as paid for Groceries since this page was drawn"
-            ) in _body(purchase)
+            assert purchase.response.status_code == 200
             assert _status_name(row_id) == "Paid"
-            assert _movements(row_id) == [("300.00", True)]
+            assert _movements(row_id) == [("12.34", False)]
+
+    def test_two_purchases_at_once_take_its_place_together(self, app, seed_user):
+        """Groceries is Paid at $300.00 and both add $12.34: $24.68, and the $300.00 is gone.
+
+        The one that waited meets an envelope that lists a purchase, and joins it.
+        """
+        with app.app_context():
+            _template, row_id = _groceries(seed_user)
+            one, two = signed_in_clients(app)
+            assert _mark_paid(one, row_id)().status_code == 200
+            first, second = race_two_requests(
+                seed_user["user"].id, _purchase(one, row_id), _purchase(two, row_id),
+            )
+            assert second.waited
+            assert (first.response.status_code, second.response.status_code) == (200, 200)
+            assert _movements(row_id) == [("12.34", False), ("12.34", False)]
 
 
 class TestMarkCreditAgainstDelete:

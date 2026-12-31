@@ -3,7 +3,7 @@ Shekel Budget App -- recording a payment is one act, and finishing the bill is a
 
 step#6239.  ``pay_in_part`` records what was paid and leaves the rest to come; Paid records what
 is left and finishes.  An envelope takes no part payment and closes on its purchases, and one
-closed at a single amount can be given a purchase beside it.
+closed at a single amount gives it up to the first purchase added since.
 
 **The example**: Electric, ``$120.00``, due Jan 16, read on Jan 20, with checking at $1,000.00
 (``tests/_electric_in_parts.py``).  What a part-paid bill still comes to is
@@ -35,7 +35,14 @@ from tests._electric_in_parts import (
     seventy_paid,
     stands_at,
 )
-from tests._events import bought, paid, payment_of, payments_of, purchases_of
+from tests._events import (
+    bought,
+    paid,
+    paid_in_part,
+    payment_of,
+    payments_of,
+    purchases_of,
+)
 from tests._test_helpers import (
     add_txn,
     an_entered_day,
@@ -229,41 +236,13 @@ class TestCorrectingAnOpenBillsPayment:
 
 
 class TestAnEnvelopeClosedAtOneAmount:
-    """A purchase stands beside the payment that closed it (a Decision on step#6239)."""
+    """A purchase takes the place of the payment that closed it (**ruling#7829**).
 
-    def test_both_count_and_the_payment_can_be_put_right(self, groceries):
-        """$100.00 paid and $20.00 bought: $120.00.  The $20.00 was inside it: $80.00, $100.00."""
-        paid(groceries)
-        bought(groceries, _TWENTY, JAN_20)
-        db.session.commit()
-        assert settled_figure(groceries) == Decimal("120.00")
-        assert paychecks_end(groceries) == Decimal("880.00"), "1000 - 100 - 20"
-
-        transaction_service.apply_requested_status(
-            groceries, groceries.status_id,
-            stated=transaction_service.StatedRecord(figure=Decimal("80.00")),
-        )
-        db.session.commit()
-
-        assert payment_of(groceries).amount == Decimal("80.00")
-        assert settled_figure(groceries) == _HUNDRED
-        assert paychecks_end(groceries) == Decimal("900.00")
-
-    def test_one_opened_again_keeps_the_purchase_alone(self, groceries):
-        """The payment goes with the undo, and $80.00 of the $100.00 is left."""
-        paid(groceries)
-        bought(groceries, _TWENTY, JAN_20)
-        db.session.commit()
-
-        transaction_service.undo_payment(groceries)
-        db.session.commit()
-
-        assert not held(groceries)
-        assert [one.amount for one in purchases_of(groceries)] == [_TWENTY]
-        assert left_of(groceries) == Decimal("80.00")
+    What the purchase does is ``test_entry_service/test_a_purchase_takes_an_amounts_place``'s.
+    """
 
     def test_paid_pressed_again_records_nothing_more(self, groceries):
-        """A second press from a page drawn before the first: $120.00 as it was."""
+        """A second press from a page drawn before the first: the $20.00 bought, as it was."""
         paid(groceries)
         bought(groceries, _TWENTY, JAN_20)
         db.session.commit()
@@ -271,5 +250,46 @@ class TestAnEnvelopeClosedAtOneAmount:
         transaction_service.settle_transaction(groceries)
         db.session.commit()
 
-        assert held(groceries) == [(JAN_20, _HUNDRED)]
-        assert settled_figure(groceries) == Decimal("120.00")
+        assert not held(groceries)
+        assert settled_figure(groceries) == _TWENTY
+
+    def test_it_takes_no_amount_after(self, groceries):
+        """Its purchases are what it cost, so $80.00 typed for it is refused."""
+        paid(groceries)
+        bought(groceries, _TWENTY, JAN_20)
+        db.session.commit()
+
+        with pytest.raises(ValidationError, match="closed on the purchases recorded under it"):
+            transaction_service.apply_requested_status(
+                groceries, groceries.status_id,
+                stated=transaction_service.StatedRecord(figure=Decimal("80.00")),
+            )
+        db.session.rollback()
+
+        assert settled_figure(groceries) == _TWENTY
+
+
+def test_a_bill_paid_in_part_and_made_an_envelope_holds_both(electric):
+    """$70.00 paid as a bill, then $20.00 bought and closed: $90.00, and each is put right alone.
+
+    The $70.00 was $60.00, so it cost 60.00 + 20.00 = $80.00, and checking keeps $920.00.
+    """
+    paid_in_part(electric, SEVENTY, on=JAN_17)
+    electric.template.leftover_answer_id = leftover_answer_for(is_envelope=True)
+    db.session.flush()
+    bought(electric, _TWENTY, JAN_20)
+    paid(electric)
+    db.session.commit()
+    assert settled_figure(electric) == Decimal("90.00")
+
+    transaction_service.apply_requested_status(
+        electric, electric.status_id,
+        stated=transaction_service.StatedRecord(
+            figure=Decimal("60.00"), payment_id=payment_of(electric).ref,
+        ),
+    )
+    db.session.commit()
+
+    assert held(electric) == [(JAN_17, Decimal("60.00"))]
+    assert settled_figure(electric) == Decimal("80.00")
+    assert paychecks_end(electric) == Decimal("920.00")

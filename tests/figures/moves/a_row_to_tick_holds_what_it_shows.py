@@ -1,16 +1,13 @@
-"""step#6239: a page says what was already recorded, where a save would count on top of it.
+"""step#6239: what two pages gain, a row to tick and a companion's card of a closed envelope.
 
-**The step's Decisions of 2026-12-30.**  A bill may be paid in parts now, though no page records
-one yet, and an envelope closed at one amount takes a purchase beside it.  So:
+**The step's Decisions of 2026-12-30.**
 
-* the purchase list of whatever holds a payment says the amount twice in a note above its add
-  form, and once more unseen in the form, which sends it back.  A bill's list is read here, and
-  no page opens it;
-* a companion's card of an envelope closed at one amount says the same, and then its add form's
-  empty amount box, ``0.00``.  The note says the amount once where only the owner may undo it: a
-  bank line or a typed balance has it, another account paid it, or it is not what was planned;
-* each row to tick on a list of what the bank has not taken holds unseen what it shows, which
-  the save sends back.
+* Each row to tick on a list of what the bank has not taken holds unseen what it shows, which
+  the save sends back.  A bill may be paid in parts now, so the amount can change between.
+* A purchase added to an envelope closed at one amount takes that amount's place, so a
+  companion's card of one draws its add form, whose empty amount box says ``0.00``.  Not where
+  the amount is only the owner's to undo: a bank line or a typed balance has it, another account
+  paid it, or it is not what was planned.
 
 No balance, plan, grid cell, ledger or report moves.
 
@@ -18,7 +15,6 @@ Not stated here, so a run on a dump holding one fails:
 
 * an envelope closed at one amount in a paycheck the Budget page draws for a phone, which gains
   what a companion's card does, or two closed at the same one in one paycheck;
-* a card's Cash back closed by a payment, whose list takes no purchase and says why;
 * a purchase to tick for the amount of a row above it on the same list.
 """
 
@@ -26,13 +22,11 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from tests.figures.names import BETWEEN, figures_text
 
-#: Each row paid by a payment and not by its purchases, its paycheck's first day, whether its
-#: item is an envelope then, and whether the payment is as a companion's Paid leaves one, its
-#: amount aside.  An item is an envelope by the last answer given from a day up to that one, or
-#: by its own where there is none.
-_PAID_AT_ONE_AMOUNT = """
-SELECT plan.id, filed.start_date, answer.is_pooled,
-    side.account_id = plan.account_id AND side.match_id IS NULL AND side.in_balance_id IS NULL
+#: Each envelope paid by one payment and not by its purchases, as a companion's own Paid leaves
+#: one, its amount aside, and its paycheck's first day.  An item is an envelope by the last answer
+#: given from a day up to that one, or by its own where there is none.
+_CLOSED_AT_ONE_AMOUNT = """
+SELECT plan.id, filed.start_date
 FROM budget.transactions plan
 JOIN budget.financial_event_shares share ON share.transaction_id = plan.id
 JOIN budget.financial_event_sides side ON side.event_id = share.event_id
@@ -46,7 +40,8 @@ LEFT JOIN LATERAL (
 ) since ON true
 JOIN ref.leftover_answers answer
     ON answer.id = coalesce(since.leftover_answer_id, item.leftover_answer_id)
-WHERE plan.closed_on IS NULL AND NOT plan.is_deleted
+WHERE plan.closed_on IS NULL AND NOT plan.is_deleted AND answer.is_pooled
+    AND side.account_id = plan.account_id AND side.match_id IS NULL AND side.in_balance_id IS NULL
 """
 _DOLLAR = Decimal("1")
 #: What an empty amount box shows.
@@ -54,22 +49,19 @@ _EMPTY_BOX = "0.00"
 
 
 def expected(figures, records):
-    """Return *figures* with what each such page says was already recorded."""
+    """Return *figures* with what each such page holds beside what it held."""
     becomes = dict(figures)
-    for row, payday, is_envelope, is_plain in records.execute(_PAID_AT_ONE_AMOUNT):
+    for row, payday in records.execute(_CLOSED_AT_ONE_AMOUNT):
         paid = figures[f"plan/row-{row}/counts"]
-        becomes[f"page/transactions/row-{row}/entries"] += BETWEEN + BETWEEN.join([paid] * 3)
-        if is_envelope:
-            theirs_to_undo = is_plain and paid == figures[f"plan/row-{row}/budgeted"]
-            gains = [paid] * (3 if theirs_to_undo else 2) + [_EMPTY_BOX]
-            _on_a_companions_card(becomes, f"page/companion/period/{payday}/", paid, gains)
+        if paid == figures[f"plan/row-{row}/budgeted"]:
+            _on_a_companions_card(becomes, f"page/companion/period/{payday}/", paid)
     for account, ticks in _ticks(figures).items():
         _on_a_list_to_tick(becomes, account, ticks)
     return becomes
 
 
-def _on_a_companions_card(becomes, paycheck, paid, gains):
-    """Add what the card of an envelope closed at *paid* *gains*, on each page that draws it.
+def _on_a_companions_card(becomes, paycheck, paid):
+    """Add the empty box to the card of an envelope closed at *paid*, on each page that draws it.
 
     A card says its amount and then that to the dollar.  A companion's first page is this one
     again while its paycheck is today's.
@@ -78,7 +70,7 @@ def _on_a_companions_card(becomes, paycheck, paid, gains):
     card = BETWEEN.join([paid, dollars])
     for name in [name for name in becomes if name.startswith(paycheck)]:
         said = becomes[name]
-        now = _in_place(said, card, BETWEEN.join([card, *gains]))
+        now = _in_place(said, card, BETWEEN.join([card, _EMPTY_BOX]))
         for page in (name, f"page/companion/{name.removeprefix(paycheck)}"):
             if becomes.get(page) == said:
                 becomes[page] = now

@@ -2,8 +2,8 @@
 
 Plan step balance:X-ax, task#4898 (ruling#4901).  An envelope paid from its purchases
 is worth their sum, so its purchase list offers what an unpaid one's does: add, correct, delete.
-One paid at a typed Actual offers them too since step#6239, and says above its add form that a
-purchase counts on top of that amount.
+One paid at a typed Actual offers the add form too since step#6239, and what is added takes the
+place of that amount (ruling#7829).
 
 The edit card's Status box says what setting a carried envelope back takes out of the next
 paycheck, before the Save.
@@ -133,7 +133,7 @@ class TestAPaidEnvelopeIsCorrectedInPlace:
             assert f'hx-post="/transactions/{source.id}/entries' in page
             assert f"editing={purchase.ref}" in page
             assert f'hx-delete="/transactions/{source.id}/entries/{purchase.ref}' in page
-            assert "already recorded as paid" not in page
+            assert "has settled" not in page
 
     def test_marked_paid_without_a_carry_is_open_too(
         self, app, auth_client, seed_user, seed_periods,
@@ -217,10 +217,10 @@ class TestASaveThatLeavesTheAmountAlone:
 
 
 class TestAnEnvelopePaidAtATypedActual:
-    """A purchase added to it counts on top of that amount (a Decision on step#6239).
+    """A purchase added to it takes the place of that amount (**ruling#7829**).
 
-    It was refused until then, with "make the change, and mark it paid again": the amount
-    would not have moved with it.
+    It was refused until step#6239, with "make the change, and mark it paid again", which the
+    one press does now.
     """
 
     @staticmethod
@@ -233,34 +233,28 @@ class TestAnEnvelopePaidAtATypedActual:
         assert added.status_code == 200, added.data.decode()
         db.session.expire_all()
 
-    def test_the_list_says_so_and_offers_the_add_form(
+    def test_the_list_offers_the_add_form(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """Paid at `$500.00`, then `$20.00` more: `$520.00` spent, over by `$20.00`."""
+        """Paid at `$500.00`, then `$20.00` bought: `$20.00` spent, `$480.00` of it left."""
         with app.app_context():
             _source, target, _purchase = _envelopes(seed_user, seed_periods)
             transaction_service.settle_transaction(target)
             db.session.commit()
             assert settled_figure(target) == Decimal("500.00")
 
-            assert (
-                "$500.00 is already recorded as paid for Groceries, and a purchase added "
-                "here counts on top of it. If it was part of that $500.00, change that "
-                "amount first."
-            ) in _said(_list(auth_client, target))
-
             self._add(auth_client, target, "20.00")
 
-            assert settled_figure(target) == Decimal("520.00")
-            assert payment_of(target).amount == Decimal("500.00")
-            assert "-$20.00" in _said(_list(auth_client, target))
+            assert settled_figure(target) == Decimal("20.00")
+            assert payment_of(target) is None
+            assert "$480.00" in _said(_list(auth_client, target))
 
     def test_a_carried_one_takes_it_and_the_next_paycheck_follows(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """Nothing spent, carried whole, then `$20.00` typed as its Actual and `$30.00` bought.
 
-        `$50.00` is spent of its `$500.00`, so ``500 + (500 - 50) = $950.00`` next, with
+        `$30.00` is spent of its `$500.00`, so ``500 + (500 - 30) = $970.00`` next, with
         nothing to set back or carry again.
         """
         with app.app_context():
@@ -277,9 +271,9 @@ class TestAnEnvelopePaidAtATypedActual:
 
             self._add(auth_client, source, "30.00")
 
-            assert settled_figure(source) == Decimal("50.00")
+            assert settled_figure(source) == Decimal("30.00")
             assert source.rolled_into is target
-            assert resolved_amount(target) == Decimal("950.00")
+            assert resolved_amount(target) == Decimal("970.00")
 
     def test_set_back_and_carried_again_keeps_the_money(
         self, app, auth_client, seed_user, seed_periods,

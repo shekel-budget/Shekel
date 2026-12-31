@@ -9,11 +9,6 @@
       hx-target="#{{ entry_list_host_id }}"
       hx-swap="outerHTML"
       hx-disabled-elt="find button[type=submit]">
-  {#- What the note above says was already recorded as paid, which the purchase counts on
-      top of: the door refuses one from a page that did not say it (step#6239). -#}
-  {%- if purchase_list.controls.already_paid is not none %}
-  <input type="hidden" name="already_paid" value="{{ purchase_list.controls.already_paid }}">
-  {%- endif %}
   <div class="d-flex gap-1 align-items-end flex-wrap">
     <input type="number" step="0.01" inputmode="decimal" name="amount" min="0.01"
            class="form-control form-control-sm mw-px-80" placeholder="$" required>

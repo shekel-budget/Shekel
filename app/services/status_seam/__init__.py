@@ -100,6 +100,7 @@ from app.services.status_seam._record import (
     card_it_is_on,
     card_paid_on,
     card_put_on,
+    closed_at_one_amount,
     correction_record,
     day_on_record,
     payment_corrected,
@@ -117,7 +118,7 @@ from app.services.status_seam._refusals import (
     reject_settlement_without_settled_status,
     reject_tender_without_settled_status,
 )
-from app.services.status_seam._payment import record_clearing
+from app.services.status_seam._payment import give_way_to_purchases, record_clearing
 from app.services.status_seam._side import (
     SideDays,
     sync_side_records,
@@ -141,6 +142,7 @@ __all__ = [
     "Settlement",
     "StatusBearingRow",
     "apply_status_change",
+    "give_way_to_purchases",
     "record_clearing",
     "SideDays",
     "sync_side_records",
@@ -150,6 +152,7 @@ __all__ = [
     "card_it_is_on",
     "card_paid_on",
     "card_put_on",
+    "closed_at_one_amount",
     "correction_record",
     "day_on_record",
     "payment_corrected",

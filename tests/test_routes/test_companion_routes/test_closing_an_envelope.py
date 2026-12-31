@@ -30,12 +30,6 @@ from tests._unplanned import bought_once, set_aside
 from ._helpers import checking_after, foot_of, gas_with, press_yes
 
 
-def _the_note(page):
-    """What stands above the add form of an envelope closed at one amount, as it is read."""
-    said = re.search(r"<div[^>]*>([^<]*already recorded as paid[^<]*)</div>", page)
-    return " ".join(unescape(said[1]).split())
-
-
 def _question(foot):
     """What the foot asks before it closes, as it is read."""
     return " ".join(unescape(re.search(r"<p[^>]*>(.*?)</p>", foot, re.S)[1]).split())
@@ -213,59 +207,54 @@ class TestAnAnswerThatCameTooLate:
 
 
 class TestWhatTheClosedCardSays:
-    """A purchase added to an envelope closed at one amount counts on top of it, so it says so.
+    """A closed envelope takes a purchase, one tap away, and says nothing of what it does.
 
-    It took none until it was opened again, until a Decision on step#6239 let one in beside
-    the amount.  Another of that step's has the card say it, above the form.
+    One added to an envelope closed at a single amount takes that amount's place
+    (**ruling#7829**), and the owner asked for no sentence about it (**ruling#7828**).  Until
+    step#6239 it took none, and the card said "To add a purchase, press Undo first."
     """
 
-    def test_the_companion_is_pointed_to_the_undo(self, companion_client, seed_user, now):
-        """What to do about it is their own button's: they have no amount to change."""
+    def test_the_companion_may_add_or_undo(self, companion_client, seed_user, now):
+        """Closed by their own press: the link, and the Undo they had."""
         row = gas_with(seed_user, period=now)
 
         card = press_yes(companion_client, foot_of(companion_client, row)).get_data(as_text=True)
 
-        assert _the_note(card) == (
-            "$80.00 is already recorded as paid for Gas, and a purchase added here counts on "
-            "top of it. If it was part of that $80.00, press Undo first."
-        )
-        assert "Undo, open it again" in card
         assert "Add a purchase to it" in card
+        assert "Undo, open it again" in card
+        assert "press Undo first" not in card
 
-    def test_the_owner_is_told_to_change_the_amount(self, auth_client, seed_user, now):
-        """His page has the amount to change, on its popup."""
+    def test_so_may_the_owner(self, auth_client, seed_user, now):
+        """His phone card draws the link, and no sentence of the door's."""
         row = gas_with(seed_user, period=now)
 
         card = auth_client.post(f"/transactions/{row.id}/mark-done", data={
             "render": "mobile_card", "card_prefix": "tp", "can_edit": "1",
         }).get_data(as_text=True)
 
-        assert _the_note(card) == (
-            "$80.00 is already recorded as paid for Gas, and a purchase added here counts on "
-            "top of it. If it was part of that $80.00, change that amount first."
-        )
         assert "Add a purchase to it" in card
+        assert "mark it paid again" not in card
 
-    def test_a_companion_who_cannot_open_it_is_told_no_more(
+    def test_an_amount_that_is_not_theirs_to_undo_has_no_form(
         self, companion_client, seed_user, now,
     ):
-        """Closed by its owner at $75.00: it says so, and names no button they lack."""
+        """Closed by its owner at $75.00: the card says whose it is, and offers no purchase."""
         row = gas_with(seed_user, period=now)
         paid(row, amount=Decimal("75.00"))
         db.session.commit()
 
-        assert _the_note(companion_client.get("/companion/").get_data(as_text=True)) == (
-            "$75.00 is already recorded as paid for Gas, and a purchase added here counts on "
-            "top of it."
-        )
+        page = companion_client.get("/companion/").get_data(as_text=True)
 
-    def test_one_closed_on_its_purchases_says_nothing(self, companion_client, seed_user, now):
-        """$57.75 bought is no payment: a purchase added counts as each of them did."""
+        assert "Add a purchase to it" not in page
+        assert f'hx-post="/transactions/{row.id}/entries' not in page
+        assert "only the account owner can reopen it" in page
+
+    def test_one_closed_on_its_purchases(self, companion_client, seed_user, now):
+        """$57.75 bought, whoever closed it: a purchase added joins what is there."""
         row = gas_with(seed_user, ("57.75",), period=now)
 
         card = press_yes(companion_client, foot_of(companion_client, row)).get_data(as_text=True)
 
-        assert "already recorded as paid" not in card
         assert "Add a purchase to it" in card
 
 

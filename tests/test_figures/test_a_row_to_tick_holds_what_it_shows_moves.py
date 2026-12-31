@@ -1,4 +1,4 @@
-"""What step#6239's module says each page gains, where it says what was already recorded.
+"""What step#6239's module says two pages gain: a row to tick, and a closed envelope's card.
 
 Graded as the runner asks it (:mod:`tests.figures.expect`), on made-up items of the owner's first
 paycheck, and then against the pages themselves: what the module makes of each page as it was is
@@ -21,7 +21,7 @@ from tests.figures.page import parsed
 from tests.figures.pages import amounts_on
 from tests.test_figures._expecting import MODULES, amounts, expect
 
-_RECORDED = MODULES / "a_page_says_what_was_already_recorded.py"
+_MODULE = MODULES / "a_row_to_tick_holds_what_it_shows.py"
 
 
 def _said(client, url):
@@ -33,7 +33,7 @@ def _said(client, url):
 
 def _becomes(tmp_path, figures):
     """What the module makes of *figures*."""
-    done, written = expect(tmp_path, _RECORDED.read_text(encoding="utf-8"), figures)
+    done, written = expect(tmp_path, _MODULE.read_text(encoding="utf-8"), figures)
     assert done.returncode == 0, done.stderr
     return json.loads(written.read_text(encoding="utf-8"))
 
@@ -86,66 +86,34 @@ def _plans_of(items):
     }
 
 
-def test_the_list_of_whatever_holds_a_payment(auth_client, items, tmp_path):
-    """Twice in the note above the add form, and once in the form, after what is left of it.
-
-    Electric's list says so too, though no page opens a bill's.
-    """
-    lists = {name: f"page/transactions/row-{row.id}/entries" for name, row in items.items()}
-    figures = {**_plans_of(items), **{lists[name]: said for name, said in (
-        ("Electric", "1.60"), ("Groceries", "0.00"), ("Dining", "2.50"), ("Fun", "0.00"),
-        ("Gas", "12.50, 67.50"), ("Water", "45.00"),
-    )}}
-
-    becomes = _becomes(tmp_path, figures)
-
-    assert becomes == {
-        **figures,
-        lists["Electric"]: "1.60, 118.40, 118.40, 118.40",
-        lists["Groceries"]: "0.00, 100.00, 100.00, 100.00",
-        lists["Dining"]: "2.50, 87.50, 87.50, 87.50",
-        lists["Fun"]: "0.00, 60.00, 60.00, 60.00",
-    }
-    for name, row in items.items():
-        assert _said(auth_client, f"/transactions/{row.id}/entries") == becomes[lists[name]], name
-
-
 @pytest.mark.usefixtures("seed_companion")
 def test_a_companions_card_of_an_envelope_closed_at_one_amount(app, seed_user, items, tmp_path):
-    """The $100.00 they may undo is twice in the note, and the $87.50 and the $60.00 once.
+    """The $100.00 they may undo gains an empty amount box; the $87.50 and the $60.00 nothing.
 
     The paycheck's own page and, while it is today's, their first page say the same.  A companion
-    who sees no item is told of none.
+    who sees no item is told of none, and a purchase list's own page says what it said.
     """
     payday = day_of(seed_user).isoformat()
     theirs = [f"page/companion/period/{payday}/as-2", "page/companion/as-2"]
     others = [f"page/companion/period/{payday}/as-3", "page/companion/as-3"]
     # A card says its amount and then that to the dollar.  Gas's is $67.50 left of $80.00, 15.63
     # percent used, then an amount box, what was bought and what is left.
-    electric, water = "118.40, 118.00", "45.00, 45.00"
-    gas = "67.50, 80.00, 68.00, 80.00, 15.63, 0.00, 12.50, 67.50, 80.00, 12.50"
+    others_say = {
+        "balance/1/x": "118.40", **dict.fromkeys(others, "no amount"),
+        **{f"page/transactions/row-{items[name].id}/entries": "0.00" for name in _PLANNED},
+    }
+    before = "87.50, 88.00", "118.40, 118.00", "60.00, 60.00", (
+        "67.50, 80.00, 68.00, 80.00, 15.63, 0.00, 12.50, 67.50, 80.00, 12.50"
+    )
     figures = {
-        **_plans_of(items), "balance/1/x": "118.40", **dict.fromkeys(others, "no amount"),
-        **{
-            f"page/transactions/row-{items[name].id}/entries": "0.00" for name in _PLANNED
-        },
-        **dict.fromkeys(theirs, amounts(
-            "87.50, 88.00", electric, "60.00, 60.00", gas, "100.00, 100.00", water,
-        )),
+        **_plans_of(items), **others_say,
+        **dict.fromkeys(theirs, amounts(*before, "100.00, 100.00", "45.00, 45.00")),
     }
 
     becomes = _becomes(tmp_path, figures)
 
-    now = amounts(
-        "87.50, 88.00, 87.50, 87.50, 0.00", electric, "60.00, 60.00, 60.00, 60.00, 0.00", gas,
-        "100.00, 100.00, 100.00, 100.00, 100.00, 0.00", water,
-    )
-    assert {
-        name: said for name, said in becomes.items() if not name.endswith("/entries")
-    } == {
-        **{name: said for name, said in figures.items() if not name.endswith("/entries")},
-        **dict.fromkeys(theirs, now),
-    }
+    now = amounts(*before, "100.00, 100.00, 0.00", "45.00, 45.00")
+    assert becomes == {**figures, **dict.fromkeys(theirs, now)}
     assert _said(
         sign_in_seed_companion(app), f"/companion/period/{items['Gas'].pay_period_id}",
     ) == now

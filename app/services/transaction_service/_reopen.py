@@ -17,8 +17,10 @@ next envelope planned at $100.00.  Reopened and marked paid again by a companion
 that next one stays at $100.00 where it was $160.00, since only Carry Forward
 carries.
 
-**A purchase added since the close changes none of it** (step#6239): what they take
-back is the payment, and the purchase stays.
+**The same rule says which amounts a companion's own purchase may take the place of**
+(step#6239): an envelope closed at one amount gives it up to the first purchase added, and
+a companion adds one only where they could have taken the amount off themselves
+(``entry_service.amount_stays_refusal``).
 
 **One rule, read twice**: the card draws its Undo, or says why there is none,
 from :func:`companion_reopen_refusals`, and the door asks
@@ -127,7 +129,7 @@ def _payment_refusal(txn: Transaction, money: PlannedAndSpent) -> str | None:
     (payment,) = payments
     if payment.side.account_id != txn.account_id:
         return "was paid from another account"
-    # The payment's own figure: a purchase added since stays when it is undone (step#6239).
+    # The payment's own figure: purchases an item holds as well stay when it is undone.
     if movement_figure_for(txn, payment.amount) != money.planned:
         return "was closed at an amount somebody entered"
     if payment.side.balance_id is not None:

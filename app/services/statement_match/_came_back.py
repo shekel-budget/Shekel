@@ -193,8 +193,7 @@ def aimed_again(
         * the envelope of that name and category this paycheck now holds, on
           the account a new one goes on, where a new one was asked for
           (:meth:`~._creations.PurchaseDestination.is_the_envelope`, the test a
-          rule's own new envelope is put to), but one paid at one amount, which
-          only the owner picks;
+          rule's own new envelope is put to);
         * what the merchant's rule comes to now, where it names the definition
           that was asked for, or, where the paycheck holds no row of it yet, the
           definition a new envelope of that name and category has become there;
@@ -205,7 +204,6 @@ def aimed_again(
         made = [
             destination for destination in item.destinations
             if destination.is_the_envelope(refused.new_envelope, accounts)
-            and not destination.standing.holds_payment
         ]
         if len(made) == 1:
             return replace(

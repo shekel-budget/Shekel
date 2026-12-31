@@ -28,6 +28,7 @@ from tests._definition_edits import save_edit
 from tests._events import paid_in_part
 from tests._form_controls import enabled_form_controls
 from tests._held_clock import signed_in_on
+from tests._moved_paydays import put_payday_on
 from tests._recurring_items import (
     empty_savings,
     every_row_of,
@@ -57,6 +58,7 @@ _JAN_16 = date(2026, 1, 16)
 _JAN_18 = date(2026, 1, 18)
 _JAN_19 = date(2026, 1, 19)
 _JAN_20 = date(2026, 1, 20)
+_JAN_21 = date(2026, 1, 21)
 _JAN_22 = date(2026, 1, 22)
 _JAN_26 = date(2026, 1, 26)
 _FEB_16 = date(2026, 2, 16)
@@ -459,3 +461,37 @@ class TestThePaydaysAreRebuilt:
 
         assert _paydays(item) == {_JAN_19: _JAN_12}
         assert row_answering(item, _JAN_19).id == row.id
+
+
+@pytest.mark.parametrize("is_paid", [False, True])
+@pytest.mark.parametrize("going", [
+    (_JAN_16, _JAN_19, True, _JAN_16),
+    (_JAN_20, _JAN_19, False, _JAN_20),
+    (_JAN_20, _JAN_19, True, _JAN_12),
+    (_JAN_21, _JAN_18, False, _JAN_12),
+])
+def test_one_payday_put_on_another_day_takes_what_leaves_from_it(
+    auth_client, seed_user, kind, going, is_paid,
+):
+    """Jan 19's paycheck came on another day (step#7747), and is then put back on Jan 19.
+
+    Paid Friday the 16th, it pays what leaves that day.  Paid on the 20th it pays what leaves
+    then, though that was due the day before, and one that left on the 16th is Jan 12's still.
+    Paid on the 21st, the 20th is Jan 12's.  A save of the item agrees, and put back the row is
+    where it was.
+    """
+    now, due, before, payday = going
+    item = monthly_item(seed_user, kind, due, before=before)
+    if is_paid:
+        _pay(auth_client, row_answering(item, due))
+    stood = _paydays(item)
+    assert stood == {due: _JAN_12 if before else _JAN_19, due + timedelta(days=31): _FEB_16}
+
+    put_payday_on(seed_user["user"].id, _JAN_19, now)
+    moved = [_paydays(item)]
+    save_edit(auth_client, item)
+    moved.append(_paydays(item))
+    put_payday_on(seed_user["user"].id, now, _JAN_19)
+
+    assert moved == [{**stood, due: payday}] * 2
+    assert _paydays(item) == stood

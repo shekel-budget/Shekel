@@ -215,12 +215,13 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # And whether a row is such an expense, for the Spending report, which measures them
     # together (step#6129).  It answers yes or no.
     "comes_out_of_set_aside",
-    # The PER-ITEM forms of the two batches (ruling#4557): the same
+    # The PER-ITEM forms of the three batches (ruling#4557): the same
     # body, one load for the set, and a refused item answers ``None`` alone
     # where its batch refuses the set.  Non-producers on their batches'
     # ground -- a dict keyed by a row's id or a leg's pair, each entry one
     # parent's amount or what is left of it, nothing folded, dated, summed or anchored.
     "amounts_by_key_or_none",
+    "money_by_key_or_none",
     "remaining_by_key_or_none",
     # The settle composition's door onto the amount model's LOADER (
     # step#4093, ruling#4121): it re-selects by primary key what

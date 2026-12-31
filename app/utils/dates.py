@@ -742,6 +742,23 @@ def day_pair_labels(first: date, second: date) -> tuple[str, str]:
     return day_label(first), day_label(second)
 
 
+def day_pair_names(first: date, second: date) -> tuple[str, str]:
+    """Return two days as a sentence names them, with their years where the years differ.
+
+    :func:`day_pair_labels` in words: ``Dec 17``, the way a line of a list says its day.
+
+    Args:
+        first: The day named first.
+        second: The day named second.
+
+    Returns:
+        ``("Dec 17", "Dec 19")``, or ``("Dec 30, 2026", "Jan 2, 2027")`` where the two are
+        in different years.
+    """
+    form = "%b %-d" if first.year == second.year else "%b %-d, %Y"
+    return first.strftime(form), second.strftime(form)
+
+
 def pay_period_label(start_date: date, end_date: date) -> str:
     """Return a pay period's human label (``"02/21 - 03/06"``).
 

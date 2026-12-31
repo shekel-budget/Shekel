@@ -424,16 +424,14 @@ def transfers_came_back(
     Returns:
         A :class:`~._transfer_ends.CameBackTransfer` for each line whose card
         still offers TRANSFER (:func:`~._card_offers.transfer_waits`), keyed
-        by the line's id.  A line matched since has no card, and one the app
-        suggests a row for since is MATCH's: it is drawn as a fresh page draws
-        it, and the receipt says why the press did nothing.
+        by the line's id.  A line matched since has no card.  One the app
+        suggests a row for comes back too (step#7759): its owner may have said it
+        is not that row, and pressing Transfer says so.
     """
     came_back = {}
     for creation in refused:
         subject = review.card_subject(creation.line_id)
-        if subject is None or transfer_waits(
-            review, subject.line, subject.proposal,
-        ) is not None:
+        if subject is None or transfer_waits(review, subject.line, None) is not None:
             continue
         came_back[creation.line_id] = _came_back(
             scope, review, subject.line, creation,

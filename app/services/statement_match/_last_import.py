@@ -159,6 +159,40 @@ def _filed_at_import(owner_id: int, account_id: int, import_id: int) -> int:
     )
 
 
+def _newest(account_id: int) -> "tuple[int, datetime] | None":
+    """Return the id of an account's newest import and when it ran, or ``None``.
+
+    **Newest by the act order the MODEL states** (plan step ``bank_import:X-f6b-1``): this
+    read and ``import_history`` spelled ``created_at DESC, id DESC`` separately until the
+    sighting relation made a third and fourth reader of the same key, at which point one home
+    stopped being the speculative abstraction rule 13 forbids and became rule 14.  It lives on
+    the model because ``statement_import`` imports THIS package (``_undo`` takes
+    ``release_matches``), so an edge back would close a cycle.
+
+    Args:
+        account_id: The account.
+    """
+    return (
+        db.session.query(StatementImport.id, StatementImport.created_at)
+        .filter(StatementImport.account_id == account_id)
+        .order_by(*(column.desc() for column in StatementImport.act_order()))
+        .first()
+    )
+
+
+def newest_import_at(account_id: int) -> "datetime | None":
+    """Return when an account's newest import ran, or ``None`` where it has none.
+
+    What an import records by itself carries this same instant, since both are written in one
+    transaction, so what was answered since the import begins AT it.
+
+    Args:
+        account_id: The account, which the route proved is the caller's.
+    """
+    found = _newest(account_id)
+    return None if found is None else found[1]
+
+
 def last_import(owner_id: int, account_id: int) -> "LastImport | None":
     """Return what the newest import on *account_id* did, or ``None``.
 
@@ -178,19 +212,7 @@ def last_import(owner_id: int, account_id: int) -> "LastImport | None":
         imported into -- which is a real and ordinary state, and the state the
         hero already has its own arm for.
     """
-    # **Newest by the act order the MODEL states** (plan step
-    # ``bank_import:X-f6b-1``): this read and ``import_history`` spelled
-    # ``created_at DESC, id DESC`` separately until the sighting relation
-    # made a third and fourth reader of the same key, at which point one home
-    # stopped being the speculative abstraction rule 13 forbids and became
-    # rule 14.  It lives on the model because ``statement_import`` imports
-    # THIS package (``_undo`` takes ``release_matches``), so an edge back would close a cycle.
-    found = (
-        db.session.query(StatementImport.id, StatementImport.created_at)
-        .filter(StatementImport.account_id == account_id)
-        .order_by(*(column.desc() for column in StatementImport.act_order()))
-        .first()
-    )
+    found = _newest(account_id)
     if found is None:
         return None
     import_id, created_at = found

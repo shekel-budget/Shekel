@@ -30,6 +30,7 @@ out, no Flask import.  It READS and never writes.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from ._named_rows import CardPicks
@@ -42,10 +43,9 @@ from ._opened import (
 from ._submission import as_reviewed_line
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
-    from collections.abc import Mapping
+    from collections.abc import Collection, Mapping
 
     from ._came_back import FormEcho
-    from ._cards import CardSection
     from ._opened import OpenedMatch
     from ._reads import ReviewSet
     from ._scope import ReviewScope
@@ -74,30 +74,31 @@ class OpenedPanes:
         return self.panes.get(line_id)
 
 
+#: A render that draws no pane.
+NO_PANES = OpenedPanes(asked=None, panes=MappingProxyType({}), came_back=frozenset())
+
+
 def opened_panes(
     scope: "ReviewScope", review: "ReviewSet",
-    sections: "tuple[CardSection, ...]", echo: "FormEcho",
+    held: "Collection[int]", echo: "FormEcho",
 ) -> OpenedPanes:
     """Return the MATCH panes this render draws in the document.
 
-    **Only for a card this render holds**: a stale ``?open=``, a settled tab and a card on
-    another tab are one absence, and pricing a pane for any of them would be a read for a
-    value nothing draws.
+    **Only for a card this render holds**: a stale ``?open=``, an answered line and a card
+    another list holds are one absence, and pricing a pane for any of them would be a read
+    for a value nothing draws.
 
     Args:
         scope: The pass's scope, which prices a pane.
         review: The pass, which resolves a line to its card.
-        sections: The cards this render holds.
+        held: The bank lines whose cards this render holds.
         echo: What the request's form holds.  A card it names with no form
             (``OpenedAsk.submitted`` is ``None``) is priced from the proposal it offers.
 
     Returns:
         The :class:`OpenedPanes`.
     """
-    held = {
-        card.line.line_id for section in sections for card in section.cards
-        if getattr(card, "line", None) is not None
-    }
+    held = frozenset(held)
     panes, asked = {}, None
     if echo.opened is not None and echo.opened.line_id in held:
         # EVERY row, not the line's own pay period (developer, 2026-09-05): with

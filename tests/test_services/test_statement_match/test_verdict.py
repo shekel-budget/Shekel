@@ -297,7 +297,7 @@ class TestAVerdictNamesTheActAndWhetherThePassWouldPerformIt:
         )[7]
 
         assert verdict.withheld is not None
-        assert str(crowded) in verdict.withheld
+        assert f"{crowded:%b %-d}" in verdict.withheld
 
     def test_a_crowded_day_beyond_the_window_withholds_nothing(self):
         """...and the bound stays a bound.
@@ -325,7 +325,7 @@ class TestAVerdictNamesTheActAndWhetherThePassWouldPerformIt:
         )[7]
 
         assert verdict.withheld is not None
-        assert "could not be priced" in verdict.withheld
+        assert "can't work out the amount of 2 of your items" in verdict.withheld
 
 
 class TestAProposalOverTheRuleSDestination:
@@ -366,7 +366,7 @@ class TestAProposalOverTheRuleSDestination:
         )[7]
 
         assert verdict.withheld is not None
-        assert "makes that match impossible to accept" in verdict.withheld
+        assert "the two can't be matched" in verdict.withheld
         assert "count that money twice" not in verdict.withheld
 
     def test_a_proposal_naming_the_envelopes_payment_withholds_it_too(self):
@@ -389,7 +389,7 @@ class TestAProposalOverTheRuleSDestination:
         )[7]
 
         assert verdict.withheld is not None
-        assert "makes that match impossible to accept" in verdict.withheld
+        assert "the two can't be matched" in verdict.withheld
 
     def test_a_proposal_naming_a_purchase_inside_it_does_not(self):
         """Two acts naming neither a parent nor its own child."""
@@ -435,7 +435,7 @@ class TestTheGapIsAskedBeforeTheCollision:
         Naming the collision first would report a conclusion this pass never
         reached: the candidate it threw away might be what the line really is.
         """
-        gap = "one of your own rows is close enough to this"
+        gap = "one of your items is close to this amount"
 
         verdict = _verdicts(
             (_creatable(_records_in()),),
@@ -588,14 +588,14 @@ class TestTheSentenceTheScreenPrintsIsComposedHERE:
     def test_a_gap_withheld_from_a_rule_reads_as_the_rule_s(self):
         """The rule is named, the pass's own words are quoted, and the advice
         is to go and look."""
-        gap = "one of your own rows is close enough to this"
+        gap = "one of your items is close to this amount"
 
         item = _lines(
             (_creatable(_records_in()),), declined_lines={7: gap},
         )[0]
 
         assert item.warning.startswith(
-            "Your rules will not record this one by themselves:",
+            "Your rule for this store didn't add this one:",
         )
         assert gap in item.warning
         # **It names the ACT and not a position** -- the sentence read
@@ -608,7 +608,7 @@ class TestTheSentenceTheScreenPrintsIsComposedHERE:
         # **bank_import:R-II** had routed merchant credits into this very
         # pipeline and the sentence was calling a refund spending.
         assert item.warning.endswith(
-            "Match it against rows you already hold before recording it.",
+            "Check it against the items you already have before you add it.",
         )
 
     def test_a_collision_advises_the_match_rather_than_the_match_form(self):
@@ -624,9 +624,9 @@ class TestTheSentenceTheScreenPrintsIsComposedHERE:
             proposals=(_proposal(_row(row_id=ENVELOPE_ID)),),
         )[0]
 
-        assert "makes that match impossible to accept" in item.warning
+        assert "the two can't be matched" in item.warning
         assert item.warning.endswith(
-            "Accept that match first, or file this line somewhere else.",
+            "Answer that line first, or put this one somewhere else.",
         )
 
     def test_the_warning_quotes_the_receipt_s_own_sentence(self):
@@ -651,7 +651,7 @@ class TestTheSentenceTheScreenPrintsIsComposedHERE:
         finished looking at, and the create card is where the wrong act is
         cheapest whether or not a rule is involved.
         """
-        gap = "one of your own rows is close enough to this"
+        gap = "one of your items is close to this amount"
 
         item = _lines((_creatable(None),), declined_lines={7: gap})[0]
 
@@ -671,8 +671,8 @@ class TestTheSentenceTheScreenPrintsIsComposedHERE:
         # since that step; the sentence outlived it at
         # ``bank_import:X-gi-3`` because the CARD prints it now.
         assert item.warning == (
-            f"Before recording this, match it against rows "
-            f"you already hold: {gap}."
+            f"Before you add this, check it against the items "
+            f"you already have: {gap}."
         )
 
     def test_a_clean_line_is_told_nothing(self):
@@ -786,10 +786,10 @@ class TestARefundIsWithheldWhenTheBooksMayAlreadyHoldIt:
             already_held={7: _held("2473.38")},
         ))
 
-        assert "makes that match impossible to accept" in line.verdict.withheld
+        assert "the two can't be matched" in line.verdict.withheld
         assert "count the same money twice" not in line.verdict.withheld
         assert line.warning.endswith(
-            "Accept that match first, or file this line somewhere else.",
+            "Answer that line first, or put this one somewhere else.",
         )
 
     def test_the_double_count_is_reported_when_no_proposal_collides(self):
@@ -806,7 +806,7 @@ class TestARefundIsWithheldWhenTheBooksMayAlreadyHoldIt:
         ))
 
         assert "count the same money twice" in line.verdict.withheld
-        assert "makes that match impossible to accept" not in (
+        assert "the two can't be matched" not in (
             line.verdict.withheld
         )
 
@@ -839,7 +839,7 @@ class TestAnOutflowIsWithheldWhenTheBooksMayAlreadyHoldIt:
             "could count the same money twice"
         )
         assert line.warning == (
-            "Your rules will not record this one by themselves: "
+            "Your rule for this store didn't add this one: "
             f"{line.verdict.withheld}.  Match it against those rows before "
             "recording it as something new."
         )

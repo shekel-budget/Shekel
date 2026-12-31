@@ -1,0 +1,193 @@
+"""The bank lines that have an answer, as the Reconcile page's Done lists them.
+
+step#7759.  One list, newest answer first, whatever the answer was: a match, a purchase or a
+transfer the answer made, or a line put aside.  Each says what the bank called it and where it
+went, and each has an Undo.  Those are two kinds of record, a match and a skip, so each is read
+once and the two are put in one order here.
+
+**The page lists what was answered since the last import** (:func:`done_lines`), which is what
+he may still want to take back, and the rest on asking.
+
+Services-boundary discipline (``CLAUDE.md`` Architecture): reads only, plain data in, frozen
+values out, no Flask import.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from app.extensions import db
+from app.models.statement_import import BankStatementLine
+from app.models.statement_line_skip import StatementLineSkip
+from app.models.statement_match import StatementMatch
+from app.services import transfer_legs
+
+from ._accepted_view import accepted_counts
+from ._acts import acts_where, shares_named
+from ._last_import import newest_import_at
+from ._offers import as_bank_line
+from ._skipping import skipped_count
+from ._words import named, text_of
+
+if TYPE_CHECKING:  # pragma: no cover -- annotations only
+    from collections.abc import Collection, Sequence
+    from datetime import datetime
+
+    from app.services.money_moved import Share
+
+    from ._offers import BankLine
+
+#: Where money coming in went, when it was recorded under no category.
+_MONEY_IN = "money in"
+
+
+@dataclass(frozen=True)
+class DoneLine:
+    """One bank line that has an answer.
+
+    Attributes:
+        line: The bank line.
+        act_id: The record its Undo names: the match's, or the skip's where :attr:`is_skip`.
+        where: What the line is in his records: the envelope of a purchase, the name of a bill
+            or a transfer, or the category of money that came in.  ``None`` for one he put
+            aside.
+        by_itself: Whether an import recorded it by a store's rule, with no press of his.
+        answered_at: When it was answered.
+    """
+
+    line: "BankLine"
+    act_id: int
+    where: "str | None"
+    by_itself: bool
+    answered_at: "datetime"
+
+    @property
+    def is_skip(self) -> bool:
+        """Return whether the answer was that nothing of his is this line."""
+        return self.where is None
+
+
+@dataclass(frozen=True)
+class DoneList:
+    """The answered lines one page lists.
+
+    Attributes:
+        lines: The lines, newest answer first.
+        earlier_count: How many more he has answered on this account that *lines* leaves out.
+    """
+
+    lines: "tuple[DoneLine, ...]"
+    earlier_count: int
+
+
+def done_lines(owner_id: int, account_id: int, *, everything: bool = False) -> DoneList:
+    """Return what was answered on one account since its last import, or all of it.
+
+    Args:
+        owner_id: The user the route proved owns the account.
+        account_id: The account.
+        everything: Whether to list every answer the account holds.
+
+    Returns:
+        The :class:`DoneList`.  An account with no import lists everything.
+    """
+    since = None if everything else newest_import_at(account_id)
+    lines = _answered(
+        owner_id, account_id,
+        () if since is None else (StatementMatch.created_at >= since,),
+        () if since is None else (StatementLineSkip.created_at >= since,),
+    )
+    held = accepted_counts(owner_id, account_id).total + skipped_count(owner_id, account_id)
+    return DoneList(lines=lines, earlier_count=held - len(lines))
+
+
+def done_on(
+    owner_id: int, account_id: int, line_ids: "Collection[int]",
+) -> "tuple[DoneLine, ...]":
+    """Return which of these bank lines have an answer now, and what it is.
+
+    Args:
+        owner_id: The user the route proved owns the account.
+        account_id: The account.
+        line_ids: The bank lines.
+
+    Returns:
+        A :class:`DoneLine` for each that has one, newest answer first.
+    """
+    return _answered(
+        owner_id, account_id,
+        (StatementMatch.bank_line_id.in_(line_ids),),
+        (StatementLineSkip.bank_statement_line_id.in_(line_ids),),
+    )
+
+
+def _answered(
+    owner_id: int, account_id: int, matched: tuple, skipped: tuple,
+) -> "tuple[DoneLine, ...]":
+    """Return one account's answered lines, newest answer first.
+
+    Args:
+        owner_id: The owner.
+        account_id: The account.
+        matched: The clauses that narrow its matches.
+        skipped: The clauses that narrow its skips.
+    """
+    acts = acts_where(owner_id, account_id, *matched)
+    shares = shares_named(acts)
+    lines = [
+        DoneLine(
+            line=as_bank_line(act.line), act_id=act.id, where=_where(act, shares[act.id]),
+            by_itself=act.filed_at_import, answered_at=act.created_at,
+        )
+        for act in acts
+    ]
+    put_aside = (
+        db.session.query(StatementLineSkip.id, StatementLineSkip.created_at, BankStatementLine)
+        .join(BankStatementLine, db.and_(
+            BankStatementLine.id == StatementLineSkip.bank_statement_line_id,
+            BankStatementLine.account_id == StatementLineSkip.account_id,
+        ))
+        .filter(
+            StatementLineSkip.account_id == account_id,
+            StatementLineSkip.user_id == owner_id, *skipped,
+        )
+    )
+    lines.extend(
+        DoneLine(
+            line=as_bank_line(line), act_id=skip_id, where=None, by_itself=False,
+            answered_at=answered_at,
+        )
+        for skip_id, answered_at, line in put_aside
+    )
+    return tuple(sorted(
+        lines, key=lambda one: (one.answered_at, one.act_id), reverse=True,
+    ))
+
+
+def _where(act: StatementMatch, shares: "Sequence[Share]") -> str:
+    """Return what one matched line is in his records.
+
+    Args:
+        act: The match, loaded whole.
+        shares: What it names (:func:`~._acts.shares_named`).
+
+    Returns:
+        The name of each envelope, bill or transfer it names, once each.  Money that came in
+        and that this act recorded is named for the bank's own words for it, which the line
+        says already, so its category is given instead.
+    """
+    made = {
+        creation.transaction_id for creation in act.creations if creation.transfer_id is None
+    }
+    names = []
+    for share in shares:
+        if share.is_purchase or transfer_legs.cell_key(share.plan) not in made:
+            name = share.plan.name
+        elif share.plan.category is None:
+            name = _MONEY_IN
+        else:
+            name = share.plan.category.display_name
+        if name not in names:
+            names.append(name)
+    return text_of(named(tuple(names)))

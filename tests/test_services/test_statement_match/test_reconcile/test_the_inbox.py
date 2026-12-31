@@ -94,7 +94,7 @@ class TestEverySentenceALineIsOwedIsRENDERED:
     ``bank_import:X-gi-3``**, and both adversarial reviews of that step
     measured what deleting it cost: `_cards.parked_card` builds
     ``notes=(barred.reason, gap)`` and NOTHING asserted the second term -- the
-    string "held too many rows for the app to search them" appeared nowhere in
+    string "too many of your items fall on" appeared nowhere in
     the suite, so dropping ``gap`` from that tuple left it green.  The rule is
     the card's now, so the guard is.
     """
@@ -130,7 +130,7 @@ class TestEverySentenceALineIsOwedIsRENDERED:
             for note in card.panel.notes
         ), "the parked card lost its BAR sentence"
         assert any(
-            "held too many rows for the app to search them" in note
+            "too many of your items fall on" in note
             for note in card.panel.notes
         ), "the parked card prints its bar but not its search gap (R-HB)"
 
@@ -148,7 +148,7 @@ class TestEverySentenceALineIsOwedIsRENDERED:
         card = cards_on(a_tab(seed_user, Tab.TO_EXPLAIN))[0]
 
         printed = sum(
-            note.count("held too many rows for the app to search them")
+            note.count("too many of your items fall on")
             for note in card.panel.notes
         )
         assert printed == 1, (

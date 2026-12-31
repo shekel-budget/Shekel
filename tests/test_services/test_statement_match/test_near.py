@@ -283,7 +283,7 @@ class TestTheROWMustNAMETheMerchant:
         # refusing to SAY are different acts, and only the first was ever
         # right.
         assert set(undecided) == {310}
-        assert "does not name this merchant" in undecided[310]
+        assert "its name doesn't say this store" in undecided[310]
 
     def test_a_line_naming_no_merchant_offers_nothing(self):
         """``None`` means *this source names none* and corroborates nothing.
@@ -394,7 +394,7 @@ class TestTheWordsAScreenAddsNameNothing:
         )
 
         assert proposals == EMPTY_LIST
-        assert "does not name this merchant" in declined[1]
+        assert "its name doesn't say this store" in declined[1]
 
     @pytest.mark.parametrize(("said_beside", "name"), [
         ({"budgeted_on": "Rainy Day"}, "Amazon Prime"),

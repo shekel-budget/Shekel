@@ -22,6 +22,7 @@ from app.utils.dates import (
     clamped_day,
     day_label,
     day_pair_labels,
+    day_pair_names,
     display_today,
     grid_month_after,
     grid_month_on_or_after,
@@ -506,3 +507,17 @@ class TestDayPairLabels:
         assert day_pair_labels(
             date(2027, 7, 20), date(2026, 7, 20),
         ) == ("07/20/27", "07/20/26")
+
+
+class TestDayPairNames:
+    """Two days as a sentence names them, by the same rule about their years."""
+
+    def test_two_days_of_one_year_carry_no_year(self):
+        """A bill of the 3rd the bank shows on the 1st, neither day with a zero before it."""
+        assert day_pair_names(date(2026, 12, 3), date(2026, 12, 1)) == ("Dec 3", "Dec 1")
+
+    def test_two_days_of_different_years_carry_both(self):
+        """A purchase made on the last of the year that the bank shows in the next."""
+        assert day_pair_names(date(2026, 12, 30), date(2027, 1, 2)) == (
+            "Dec 30, 2026", "Jan 2, 2027",
+        )

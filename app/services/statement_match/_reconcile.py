@@ -753,7 +753,7 @@ def reconcile_page(
     to_explain = sum(len(section.cards) for section in inbox)
 
     kind, sections = _tab_sections(scope, tab, transfers, inbox, limit)
-    opened = opened_panes(scope, review, sections, echo)
+    opened = opened_panes(scope, review, _line_ids(sections), echo)
     sections = matches_came_back(sections, opened.came_back)
     return ReconcilePage(
         tab=tab,
@@ -790,6 +790,14 @@ def reconcile_page(
         sweeps=_sweeps(sections) if tab is Tab.TO_EXPLAIN else (),
         unexamined=_unexamined(review),
         item_choices=tuple(review.answers.view.item_choices.values()),
+    )
+
+
+def _line_ids(sections: "tuple[CardSection, ...]") -> "frozenset[int]":
+    """Return the bank line of every card these sections hold that is about one."""
+    return frozenset(
+        card.line.line_id for section in sections for card in section.cards
+        if getattr(card, "line", None) is not None
     )
 
 

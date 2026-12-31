@@ -663,13 +663,13 @@ class TestNothingHeldBackIsFiledInstead:
         a_later_period(seed_user)  # The paycheck the redemption's day is in.
         _income(seed_user, card, "25.10")
         line = _line(seed_user, card)
-        assert "it does not name this merchant" in review_set(
+        assert "its name doesn't say this store" in review_set(
             a_scope(seed_user, card),
         ).declined_lines[line.id]
         away = _LINE_DAY + timedelta(days=20)
         _by_hand(seed_user, card, "25.00", on=away)
 
-        assert "for exactly this figure, and it is dated too far away" in (
+        assert "for exactly this amount, but its date is too far" in (
             review_set(a_scope(seed_user, card)).declined_lines[line.id]
         )
 

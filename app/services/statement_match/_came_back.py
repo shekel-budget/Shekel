@@ -32,11 +32,14 @@ data out, no Flask import, no query.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import TYPE_CHECKING, TypeVar
 
 from ._opened import MatchReach
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
+    from collections.abc import Mapping
+
     from ._batch import ReviewedBatch
     from ._creations import IncomeCreation, PurchaseCreation, TransferCreation
     from ._leftovers import CreatableLine, RecordableInflow
@@ -65,6 +68,8 @@ class FormEcho:
         reach: How far a MATCH pane drawn again looks for rows: every row where
             the page runs no script, whose list nothing can widen, and otherwise
             the line's pay period, which the pane's own search widens.
+        reasons: Why each line the request pressed was refused, by its id
+            (:func:`refusal_reasons`), which its own line says.
     """
 
     opened: "OpenedAsk | None" = None
@@ -72,6 +77,11 @@ class FormEcho:
     refused_transfers: "tuple[TransferCreation, ...]" = ()
     refused_matches: "tuple[MatchSubmission, ...]" = ()
     reach: MatchReach = MatchReach.EVERY_ROW
+    reasons: "Mapping[int, str]" = MappingProxyType({})
+
+    def asked_to_open(self, line_id: int) -> bool:
+        """Return whether the page was asked to draw this line open."""
+        return self.opened is not None and self.opened.line_id == line_id
 
     def refused_for(
         self, kind: type, item: "CreatableLine | RecordableInflow",
@@ -101,6 +111,20 @@ class FormEcho:
             ),
             None,
         )
+
+
+def refusal_reasons(outcome: "BatchOutcome") -> "dict[int, str]":
+    """Return why each line of one pass was refused, in the doors' own words.
+
+    Args:
+        outcome: What the pass did.
+
+    Returns:
+        ``{bank line id: the reason}``, one for each line of each act refused.
+    """
+    return {
+        line_id: item.reason for item in outcome.refused for line_id in item.line_ids
+    }
 
 
 def refused_adds(

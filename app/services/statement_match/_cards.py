@@ -45,8 +45,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from ._bars import CreationBar
-from ._panel import AddAct, AddTab, MatchTab, VerbPanel
-from ._rules import is_inflow
+from ._panel import AddTab, MatchTab, VerbPanel
 from ._sentence import NAMED_ROW_LIMIT, Span, choose
 from ._sentence import for_card_payment, for_income_placement
 from ._sentence import for_parked_transfer, for_placement, for_proposal
@@ -701,7 +700,6 @@ def inflow_card(
     gap = review.search_gap_for(inflow.line)
     placement = inflow.placement
     files_here = placement is not None and placement.records
-    redemption = inflow.redeemed_under
     withheld_by_rule = (
         placement.unresolved_reason if placement is not None else None
     )
@@ -725,35 +723,8 @@ def inflow_card(
                 if said is not None
             ),
             answer_door=None,
-            # **An income row is filed against NO container**, so the tab
-            # offers no destinations and carries no placement: ruling
-            # **R-GW** states that emptiness as the whole difference between
-            # the two ADD doors, and :class:`~._panel.AddAct` is what says
-            # which one this is instead of a template reading the sign.
-            # ``records_a_refund=False`` is STATED rather than defaulted
-            # (plan step ``bank_import:X-gj-2b-3``): an income row is filed
-            # against no container, so it is not a refund -- and a default
-            # would have meant that silently for every future builder too.
-            add=(
-                AddTab(
-                    act=(
-                        AddAct.REDEMPTION if is_inflow(inflow.line.amount)
-                        else AddAct.CASH_BACK_TAKEN_BACK
-                    ),
-                    destinations=(), placement=None, records_a_refund=False,
-                    income_category=redemption.category,
-                    refused=refused, cash_back_item=redemption.item,
-                )
-                if redemption is not None
-                else AddTab(
-                    act=(
-                        AddAct.CARD_CREDIT if review.answers.bars.on_a_card
-                        else AddAct.INCOME
-                    ),
-                    destinations=(), placement=None, records_a_refund=False,
-                    income_category=placement.category if files_here else None,
-                    refused=refused,
-                )
+            add=AddTab.for_money_in(
+                inflow, on_a_card=review.answers.bars.on_a_card, refused=refused,
             ),
             match=MatchTab(),
             transfer=offers.transfer,

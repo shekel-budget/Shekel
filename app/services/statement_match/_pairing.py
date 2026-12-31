@@ -185,8 +185,8 @@ def within_window(row: CandidateRow, line: BankLine) -> bool:
 #: :data:`~._near._DECLINED_SENTENCES` states: a reader composing its own would
 #: be a second statement of what this module decided.
 EXACT_BUT_TOO_FAR: str = (
-    "one of your own rows is for exactly this figure, and it is dated too far "
-    "away for the app to pair them"
+    "one of your items is for exactly this amount, but its date is too far "
+    "from this one's"
 )
 
 

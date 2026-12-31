@@ -125,17 +125,16 @@ _FIGURE_ADMITTED: "tuple[NearRefusal, ...]" = (
 #: admitting a candidate and declining to choose between candidates.
 _DECLINED_SENTENCES: "dict[NearRefusal | None, str]" = {
     None: (
-        "one of your own rows is close enough to this to be the same "
-        "movement, and the app would not choose between the candidates for you"
+        "one of your items is close to this amount, but it could go with more "
+        "than one line or item, so Shekel left the choice to you"
     ),
     NearRefusal.NO_MERCHANT: (
-        "one of your own rows is close enough to this to be the same "
-        "movement, and it does not name this merchant, so the app would not "
-        "claim they are the same"
+        "one of your items is close to this amount, but its name doesn't say "
+        "this store"
     ),
     NearRefusal.OUTSIDE_THE_WINDOW: (
-        "one of your own rows is close enough to this to be the same "
-        "movement, and it is dated too far away for the app to pair them"
+        "one of your items is close to this amount, but its date is too far "
+        "from this one's"
     ),
 }
 

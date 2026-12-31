@@ -85,7 +85,7 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
         PurchaseCreation,
         PurchaseDestination,
     )
-    from ._leftovers import CreatableLine
+    from ._leftovers import CreatableLine, RecordableInflow
     from ._offers import BankLine, MatchProposal
     from ._placement import Placement
     from ._reads import ReviewSet
@@ -239,6 +239,45 @@ class AddTab:
             # bank's sign convention this package has.
             records_a_refund=is_inflow(item.line.amount),
             income_category=None,
+            refused=refused,
+        )
+
+    @classmethod
+    def for_money_in(
+        cls, item: "RecordableInflow", *, on_a_card: bool,
+        refused: "IncomeCreation | None" = None,
+    ) -> "AddTab":
+        """Return what ADD offers for one line of money coming in, or a card's cash back.
+
+        **Such a row is filed against NO container**, so the tab offers no destinations and
+        carries no placement: ruling **R-GW** states that emptiness as the whole difference
+        between the two ADD doors, and :class:`AddAct` is what says which one this is
+        instead of a template reading the sign.  For the same reason it is never a refund.
+
+        Args:
+            item: The :class:`~._leftovers.RecordableInflow`.
+            on_a_card: Whether the statement is a credit card's.
+            refused: The ADD the last press refused for this line, or ``None``.
+
+        Returns:
+            Its :class:`AddTab`.
+        """
+        placement, redemption = item.placement, item.redeemed_under
+        if redemption is not None:
+            return cls(
+                act=(
+                    AddAct.REDEMPTION if is_inflow(item.line.amount)
+                    else AddAct.CASH_BACK_TAKEN_BACK
+                ),
+                destinations=(), placement=None, records_a_refund=False,
+                income_category=redemption.category,
+                refused=refused, cash_back_item=redemption.item,
+            )
+        return cls(
+            act=AddAct.CARD_CREDIT if on_a_card else AddAct.INCOME,
+            destinations=(), placement=None, records_a_refund=False,
+            # ``None`` where the rule names no category, or one he has archived.
+            income_category=None if placement is None else placement.category,
             refused=refused,
         )
 

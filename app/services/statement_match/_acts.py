@@ -4,7 +4,8 @@ An act is only readable with its bank line, what it names and what it made, and
 two readers need exactly that: the register's accepted list
 (:mod:`._accepted_view`) and the undo (:mod:`._undo_plan`).  What both share is
 here: the loader (:data:`_WHOLE_ACT`), which the undo asks for the acts it ends
-(:func:`acts_of`) and the register for the newest (:func:`newest_acts`),
+(:func:`acts_of`), the register for the newest (:func:`newest_acts`) and the Reconcile
+page's Done for those answered since a moment (:func:`acts_where`),
 and what an act NAMES, first as the records
 themselves (:func:`shares_named`, step#6233) and then as the plan items and
 purchases they are (:func:`named_rows`).  Nothing here writes.
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Sequence
 
+from sqlalchemy import ColumnElement
 from sqlalchemy.orm import Query, selectinload
 
 from app.extensions import db
@@ -147,7 +149,23 @@ def acts_of(
         whole (:data:`_WHOLE_ACT`).  Fewer than were asked for where one is not, which the
         undo refuses.
     """
-    return _the_accounts(owner_id, account_id).filter(StatementMatch.id.in_(match_ids)).all()
+    return acts_where(owner_id, account_id, StatementMatch.id.in_(match_ids))
+
+
+def acts_where(
+    owner_id: int, account_id: int, *narrowed: ColumnElement[bool],
+) -> list[StatementMatch]:
+    """Return an account's acts WHOLE, newest first, narrowed by what the caller asks.
+
+    Args:
+        owner_id: The user the route proved owns the account.
+        account_id: The account whose acts to read.
+        narrowed: The clauses each act must meet; none for every act of the account.
+
+    Returns:
+        The acts, loaded whole (:data:`_WHOLE_ACT`).
+    """
+    return _the_accounts(owner_id, account_id).filter(*narrowed).all()
 
 
 def newest_acts(

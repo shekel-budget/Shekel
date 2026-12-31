@@ -610,8 +610,8 @@ class TestARowElsewhereThatNothingCanPrice:
         )
         db.session.commit()
         said = (
-            "1 row(s) on your other accounts could not be priced, so the app "
-            "could not compare them against this line"
+            "Shekel can't work out the amount of 1 of the items on your other "
+            "accounts, so it couldn't compare it with this line"
         )
         panel = _unexamined(review_set(a_scope(seed_user, card)))
 

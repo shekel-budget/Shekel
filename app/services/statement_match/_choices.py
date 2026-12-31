@@ -1,0 +1,367 @@
+"""What one bank line may be answered with, as the Reconcile page offers it.
+
+step#7759.  A line with no match, and one whose match he has said No to, shows his envelopes as
+buttons, then Another envelope, New envelope, On my grid already, Transfer and Skip.  **Only
+what the line can take is here** (the Decision of 2026-12-31 on ruling#179): a choice no door
+would accept is left out, and where the reason tells him something he can act on it is one
+sentence under the choices (:attr:`Choices.reasons`).
+
+* **The envelopes of the line's own paycheck are buttons**, the open ones first with what is
+  left in each, then the closed ones, each by name.  One a store's rule names comes first.
+* **Another envelope lists the ones he has made before that the paycheck has none of**
+  (:attr:`Adding.elsewhere`).  Picking one puts it in this paycheck, by the act a store's rule
+  has used since it could name one (:func:`~._container.resolve_destination`).
+
+Services-boundary discipline (``CLAUDE.md`` Architecture): reads only, plain data in, frozen
+values out, no Flask import.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from app.extensions import db
+from app.models.transaction import Transaction
+from app.services.cash_ledger import money_by_key_or_none
+
+from ._bars import BarredLine
+from ._card_offers import card_offers
+from ._creations import place_token
+from ._gaps import search_gap
+from ._leftovers import CreatableLine
+from ._panel import AddTab
+from ._verbs import Verb
+from ._verdict import look_first
+
+if TYPE_CHECKING:  # pragma: no cover -- annotations only
+    from collections.abc import Collection, Mapping
+    from decimal import Decimal
+
+    from typing import TypeAlias
+
+    from ._already_held import AlreadyHeld
+    from ._creations import IncomeCreation, PurchaseCreation
+    from ._item_lines import ItemChoice
+    from ._leftovers import RecordableInflow
+    from ._reads import ReviewSet
+    from ._scope import ReviewScope
+    from ._transfer_ends import CameBackTransfer, TransferTab
+
+    #: One line the review explains by no item, as whichever of its lists holds it.
+    Leftover: TypeAlias = CreatableLine | RecordableInflow | BarredLine
+
+
+@dataclass(frozen=True)
+class EnvelopeChoice:
+    """One envelope a line could go in, as a button or an entry of a list.
+
+    Attributes:
+        value: What picking it sends, which is what the ADD door reads
+            (:attr:`~._placement.Placement.select_value`).
+        name: The envelope's own name.
+        left: What is still to spend in it, for an open one; ``None`` for any other, and for
+            an open one whose amount nothing can work out.
+        is_closed: Whether it has closed, so putting the line in it raises what it recorded.
+        is_new: Whether the line's paycheck does not have it yet, so picking it puts it there.
+        category: What it is filed under, where the list says so to tell two of one name
+            apart; else ``None``.
+    """
+
+    value: str
+    name: str
+    left: "Decimal | None" = None
+    is_closed: bool = False
+    is_new: bool = False
+    category: "str | None" = None
+
+
+@dataclass(frozen=True)
+class Adding:
+    """What a line may be recorded as, where something may be.
+
+    Attributes:
+        tab: Which act records it, and what its controls open on
+            (:class:`~._panel.AddTab`).
+        envelopes: The envelopes of the line's paycheck; none for money that goes in none.
+        elsewhere: The ones he has made before that the paycheck has none of.
+        items: The card's own Interest and Fees, as places a line of its statement may go,
+            less one the store's rule names, which is the first of *envelopes*.
+        already_held: The items of his that could already be this money, which he is asked
+            about before it is recorded, or ``None`` for none.
+    """
+
+    tab: AddTab
+    envelopes: "tuple[EnvelopeChoice, ...]"
+    elsewhere: "tuple[EnvelopeChoice, ...]"
+    items: "tuple[ItemChoice, ...]"
+    already_held: "AlreadyHeld | None"
+
+
+@dataclass(frozen=True)
+class Choices:
+    """What one line may be answered with, and what to say where something is missing.
+
+    Attributes:
+        adding: What it may be recorded as, or ``None`` where nothing records it.
+        transfer: The accounts that could be the money's other end
+            (:class:`~._transfer_ends.TransferTab`), or ``None`` where it was no transfer.
+        on_the_grid: Whether any item of his could be this line, so *On my grid already* has
+            something to show.
+        may_skip: Whether the line may be put aside as nothing he budgets for.
+        reasons: Why the app could not do more with the line, a sentence each, for what he can
+            act on: a store's rule that could not be followed, a search that could not be
+            finished, or why the line can be added nowhere.
+        answer_door: The link that changes what he said about the store, where his own answer
+            is why the line can be added nowhere
+            (:attr:`~._bars.BarredLine.answer_door`), or ``None``.
+        pays_another: Whether the bank says the money went to another account of his and no
+            transfer accounts for it, so the line is not counted as needing him
+            (:attr:`~._reads.ReviewSet.parked`).
+    """
+
+    adding: "Adding | None"
+    transfer: "TransferTab | None"
+    on_the_grid: bool
+    may_skip: bool
+    reasons: "tuple[str, ...]"
+    answer_door: "str | None"
+    pays_another: bool
+
+
+@dataclass(frozen=True)
+class Refused:
+    """What the last press submitted for one line and the doors refused.
+
+    Attributes:
+        add: The ADD, or ``None``.
+        transfer: The TRANSFER, as it is drawn again (:func:`~._transfer
+            .transfers_came_back`), or ``None``.
+    """
+
+    add: "PurchaseCreation | IncomeCreation | None" = None
+    transfer: "CameBackTransfer | None" = None
+
+
+def left_in(
+    scope: "ReviewScope", items: "Collection[Leftover]",
+) -> "dict[int, Decimal | None]":
+    """Return what is left in each open envelope these lines could go in.
+
+    Asked once for a page's lines, of the one producer of what is left of a plan
+    (:attr:`~app.services.planned_and_spent.PlannedAndSpent.left`).
+
+    Args:
+        scope: The pass.
+        items: The lines the page offers choices for.
+
+    Returns:
+        ``{the envelope's row id: what is left}``, ``None`` for one whose amount nothing can
+        work out.
+    """
+    wanted = {
+        envelope.transaction_id
+        for item in items if isinstance(item, CreatableLine)
+        for envelope in item.destinations if not envelope.is_settled
+    }
+    if not wanted:
+        return {}
+    rows = db.session.query(Transaction).filter(Transaction.id.in_(wanted)).all()
+    return {
+        row_id: None if money is None else money.left
+        for row_id, money in money_by_key_or_none(rows, scope.basis).items()
+    }
+
+
+def choices_for(
+    scope: "ReviewScope", review: "ReviewSet", item: "Leftover",
+    left: "Mapping[int, Decimal | None]", refused: Refused = Refused(),
+) -> Choices:
+    """Return what one line may be answered with.
+
+    Args:
+        scope: The pass.
+        review: Its review.
+        item: The line, as the review holds one no item explains.  A line with a suggested
+            match is held so too, for once its owner says No
+            (:attr:`~._reads.ReviewSet.if_turned_down`).
+        left: What is left in each open envelope (:func:`left_in`).
+        refused: What the last press submitted for it, which the controls open on.
+
+    Returns:
+        Its :class:`Choices`.
+    """
+    is_barred = isinstance(item, BarredLine)
+    offers = card_offers(
+        review, item.line, item.reason if is_barred else item.withheld,
+        None, refused.transfer,
+    )
+    can = {offer.verb for offer in offers.verbs if offer.is_open}
+    return Choices(
+        adding=None if Verb.ADD not in can else _adding(scope, review, item, left, refused),
+        transfer=offers.transfer,
+        on_the_grid=Verb.MATCH in can,
+        may_skip=Verb.SKIP in can,
+        reasons=_reasons(review, item),
+        answer_door=item.answer_door if is_barred else None,
+        pays_another=item in review.parked,
+    )
+
+
+def _adding(
+    scope: "ReviewScope", review: "ReviewSet",
+    item: "CreatableLine | RecordableInflow",
+    left: "Mapping[int, Decimal | None]", refused: Refused,
+) -> Adding:
+    """Return what one line may be recorded as.
+
+    A line that came back lists the items its press was refused over, which turn on the
+    envelope it was pressed on (:meth:`~._reads.ReviewSet.held_if_added`).
+    """
+    add = refused.add
+    if not isinstance(item, CreatableLine):
+        return Adding(
+            tab=AddTab.for_money_in(
+                item, on_a_card=review.answers.bars.on_a_card, refused=add,
+            ),
+            envelopes=(), elsewhere=(), items=(), already_held=item.already_held,
+        )
+    if add is not None:
+        add = review.aimed(add)
+    return Adding(
+        tab=AddTab.for_purchase(item, add),
+        envelopes=_envelopes(item, left),
+        elsewhere=_elsewhere(scope, review, item),
+        items=tuple(
+            choice for choice in review.answers.view.item_choices.values()
+            if item.placement is None or choice.select_value != item.placement.select_value
+        ),
+        already_held=item.already_held if add is None else review.held_if_added(add),
+    )
+
+
+def _envelopes(
+    item: CreatableLine, left: "Mapping[int, Decimal | None]",
+) -> "tuple[EnvelopeChoice, ...]":
+    """Return the envelopes of one line's paycheck, and the one its store's rule names.
+
+    Args:
+        item: The line.
+        left: What is left in each open envelope.
+
+    Returns:
+        The rule's first where it names one, an envelope the paycheck does not hold yet
+        among them; then the open ones by name, then the closed ones by name.
+    """
+    here = [
+        EnvelopeChoice(
+            value=str(envelope.transaction_id), name=envelope.name,
+            left=left.get(envelope.transaction_id), is_closed=envelope.is_settled,
+        )
+        for envelope in sorted(
+            item.destinations, key=lambda one: (one.is_settled, one.name.casefold()),
+        )
+    ]
+    placement = item.placement
+    if placement is None or not placement.names_a_home:
+        return tuple(here)
+    named = placement.select_value
+    first = next(
+        (one for one in here if one.value == named),
+        EnvelopeChoice(
+            value=named, name=placement.home_name, is_new=not placement.is_card_item,
+        ),
+    )
+    return (first, *(one for one in here if one.value != named))
+
+
+def _elsewhere(
+    scope: "ReviewScope", review: "ReviewSet", item: CreatableLine,
+) -> "tuple[EnvelopeChoice, ...]":
+    """Return the envelopes he has made before that one line's paycheck has none of.
+
+    Args:
+        scope: The pass, for the paycheck the line is in.
+        review: Its review, for the envelopes a line may have placed
+            (:attr:`~._rules.RuleView.placeable`).
+        item: The line.
+
+    Returns:
+        By name, each with its category.  Of several with one name, category and account the
+        newest alone, and none that the paycheck already has one like: those are what a new
+        envelope of that name would be (:meth:`~._creations.PurchaseDestination
+        .is_the_envelope`), so a second button for it would say nothing different.
+    """
+    view, accounts = review.answers.view, review.answers.accounts
+    period = scope.calendar.period_containing(item.line.happened_on)
+    seen = {(one.name, one.category_id, one.placed_on) for one in item.destinations}
+    ruled = None if item.placement is None else item.placement.definition_id
+    choices = []
+    for template_id in sorted(view.placeable, reverse=True):
+        envelope = view.placeable[template_id]
+        if template_id == ruled or not envelope.takes_a_new_row_in(period):
+            continue
+        account_id = envelope.account_in(period)
+        like = (view.label_for(template_id), envelope.category_id, account_id)
+        if like in seen or accounts.envelope_refusal(account_id, item.line.posted_on):
+            continue
+        seen.add(like)
+        choices.append(EnvelopeChoice(
+            value=place_token(template_id), name=like[0], is_new=True,
+            category=(
+                None if envelope.category_id is None
+                else view.category_label_for(envelope.category_id)
+            ),
+        ))
+    return tuple(sorted(
+        choices, key=lambda one: (one.name.casefold(), one.category or ""),
+    ))
+
+
+def _reasons(review: "ReviewSet", item: "Leftover") -> "tuple[str, ...]":
+    """Return why the app could not do more with one line, for what he can act on.
+
+    Args:
+        review: The pass's review.
+        item: The line.
+
+    Returns:
+        A sentence each.  For a line that can be added nowhere, why, but not for one listed as
+        a payment to another account of his: the heading it is under says that.  Where a
+        store's rule could not be followed or was held back, that; where the search could not
+        be finished, what to check first.  Items that could already be this money are not among
+        them: they are asked about, by name (:attr:`Adding.already_held`).
+    """
+    gap = search_gap(item.line, review.declined_lines, review.bounds)
+    unfinished = None if gap is None else look_first(gap)
+    if isinstance(item, BarredLine):
+        held_back = None if item in review.parked else item.reason
+        said = (held_back, unfinished)
+    else:
+        placement = item.placement
+        rule = None if placement is None else placement.unresolved_reason
+        said = (item.withheld, rule, _held_back_or(unfinished, item))
+    return tuple(sentence for sentence in said if sentence is not None)
+
+
+def _held_back_or(
+    unfinished: "str | None", item: "CreatableLine | RecordableInflow",
+) -> "str | None":
+    """Return why a store's rule was held back, else *unfinished*.
+
+    Args:
+        unfinished: What to check first where the search could not be finished.
+        item: The line.
+
+    Returns:
+        The review's own sentence where a rule names a place for the line
+        (:func:`~._verdict.ruled`), which an unfinished search is one reason for; ``None``
+        where what held it back is items that could already be this money, since he is asked
+        about those by name.
+    """
+    if not isinstance(item, CreatableLine) or item.verdict is None:
+        return unfinished
+    held, withheld = item.already_held, item.verdict.withheld
+    if held is not None and withheld == held.why_it_could_double_count:
+        return None
+    return item.warning

@@ -710,6 +710,30 @@ def money_by_key(
     )
 
 
+def money_by_key_or_none(
+    items: Iterable[PlanItem], basis: AmountBasis,
+) -> "dict[int | tuple[int, int], PlannedAndSpent | None]":
+    """Return :func:`money_by_key`'s map, ``None`` for an item it cannot price.
+
+    Its per-item form, as :func:`amounts_by_key_or_none` is of :func:`amounts_by_key`: for
+    a page that offers several envelopes to choose from, where one whose amount nothing can
+    work out is still one a purchase may go in.
+
+    Args:
+        items: The rows and transfer legs, as :func:`amounts_by_key` takes them.
+        basis: The read pass's :class:`AmountBasis`.
+
+    Returns:
+        ``{cell_key: PlannedAndSpent | None}`` covering every item.
+
+    Raises:
+        UnsupportedStateError: From the salary rule's pricer.
+    """
+    return _refusals_as_none(
+        _priced_each(items, basis, SETTLEMENT, _money_of),
+    )
+
+
 def money_once_closed(
     row: Transaction, closing: Iterable[Transaction], basis: AmountBasis,
 ) -> PlannedAndSpent:

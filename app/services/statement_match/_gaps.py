@@ -434,12 +434,12 @@ def bounded_lines(
 
 
 #: What to do about a line where what was not looked at is this account's.
-_MATCH_IT = "match it against rows you already hold"
+_MATCH_IT = "check it against the items you already have"
 
 #: The same where it is on another account, whose rows no line here can be
 #: matched to.
 _LOOK_ELSEWHERE = (
-    "check that it is not already written down on another account"
+    "check that you haven't already written it down on another account"
 )
 
 
@@ -462,6 +462,19 @@ class SearchGap:
 
     said: str
     do_first: str
+
+
+def _not_compared(count: int, which: str) -> str:
+    """Return the clause saying items with no amount were compared with no line.
+
+    Args:
+        count: How many of them there are.
+        which: Whose they are, as the clause goes on.
+    """
+    return (
+        f"Shekel can't work out the amount of {count} {which}, so it couldn't "
+        f"compare {'it' if count == 1 else 'them'} with this line"
+    )
 
 
 def search_gap(
@@ -560,26 +573,23 @@ def search_gap(
     if crowded:
         return SearchGap(
             said=(
-                f"{crowded[0]} held too many rows for the app to search them "
-                f"for a group that adds up to this line"
+                f"too many of your items fall on {crowded[0]:%b %-d} for Shekel to "
+                f"look for several that add up to this line"
             ),
             do_first=_MATCH_IT,
         )
     if bounds.unpriceable_count:
         return SearchGap(
-            said=(
-                f"{bounds.unpriceable_count} row(s) on this account could not "
-                f"be priced, so the app could not compare them against this "
-                f"line"
+            said=_not_compared(
+                bounds.unpriceable_count, "of your items on this account",
             ),
             do_first=_MATCH_IT,
         )
     if bounds.unpriceable_elsewhere_count:
         return SearchGap(
-            said=(
-                f"{bounds.unpriceable_elsewhere_count} row(s) on your other "
-                f"accounts could not be priced, so the app could not compare "
-                f"them against this line"
+            said=_not_compared(
+                bounds.unpriceable_elsewhere_count,
+                "of the items on your other accounts",
             ),
             do_first=_LOOK_ELSEWHERE,
         )

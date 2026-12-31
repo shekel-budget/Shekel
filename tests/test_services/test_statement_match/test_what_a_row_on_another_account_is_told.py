@@ -309,7 +309,7 @@ class TestARuleThatWaits:
             "count the same money twice"
         )
         assert item.warning == (
-            f"Your rules will not record this one by themselves: {why}.  "
+            f"Your rule for this store didn't add this one: {why}.  "
             "Check those rows before recording it as something new."
         )
         [withheld] = filing.withheld
@@ -407,16 +407,16 @@ class TestARowElsewhereThatNothingCanPrice:
         [item] = review_set(a_scope(seed_user, card)).creatable
 
         gap = (
-            f"1 row(s) on {'this account' if here else 'your other accounts'} "
-            "could not be priced, so the app could not compare them against "
-            "this line"
+            "Shekel can't work out the amount of 1 of "
+            f"{'your items on this account' if here else 'the items on your other accounts'}, "
+            "so it couldn't compare it with this line"
         )
         first = (
-            "match it against rows you already hold" if here
-            else "check that it is not already written down on another account"
+            "check it against the items you already have" if here
+            else "check that you haven't already written it down on another account"
         )
         assert item.warning == (
-            f"Your rules will not record this one by themselves: {gap}.  "
-            f"{first.capitalize()} before recording it."
-            if ruled else f"Before recording this, {first}: {gap}."
+            f"Your rule for this store didn't add this one: {gap}.  "
+            f"{first.capitalize()} before you add it."
+            if ruled else f"Before you add this, {first}: {gap}."
         )

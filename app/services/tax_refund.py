@@ -24,7 +24,7 @@ first by ``(sort_order, name)``.
 
 **The plan holds a return by two items**, the refund and the tax owed, and
 :meth:`TaxYears.half_of` says what each is worth: one the year's figure and the
-other nothing, and nothing for what is left once the other has been paid.
+other nothing, and nothing for any row that is not the one the year stands on.
 
 **One read pass works each year out once** (:class:`TaxYears`, held by its
 :class:`~app.services.cash_ledger.AmountBasis`), and the tab and the plan's
@@ -34,11 +34,12 @@ year.
 No Flask import, and no tax arithmetic of its own past the subtraction.
 """
 
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from functools import cached_property
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from app import ref_cache
 from app.enums import TaxReturnKindEnum, TxnTypeEnum
@@ -56,10 +57,11 @@ from app.services.tax_withholding_service import (
     compute_withholding_to_date,
 )
 from app.services.uncovered_tax_year import UncoveredTaxYear, uncovered_year
-from app.utils.balance_predicates import settled_status_ids
+from app.utils.balance_predicates import is_projected_clause, settled_status_ids
 from app.utils.money import ZERO
 
 if TYPE_CHECKING:
+    from sqlalchemy import ColumnElement
     from sqlalchemy.orm import Query
 
     from app.models.pay_stub import PayStub
@@ -230,6 +232,29 @@ def tax_year_settled_on(day: date) -> int:
     return day.year - 1
 
 
+class _ReturnRow(NamedTuple):
+    """One row of the plan that a return's money came in, or is still to come in.
+
+    **In order of standing**: compared as a tuple, the row a year stands on is the greatest.
+    The one holding its money comes first, then the one whose item is in the plan, then the
+    newest item's.
+
+    Attributes:
+        holds_money: Whether its money is recorded.
+        is_live: Whether its item is in the plan, not archived.
+        item_id: The recurring item it is one of.
+        occurs_on: The date the item's repeat names it by.  No two rows share this and
+            :attr:`item_id`.
+        is_income: Whether it is the refund, or the tax owed.
+    """
+
+    holds_money: bool
+    is_live: bool
+    item_id: int
+    occurs_on: date
+    is_income: bool
+
+
 class TaxYears:
     """One filer's tax years as one read pass sees them, each worked out once (step#7648).
 
@@ -258,9 +283,9 @@ class TaxYears:
         return load_active_salary_profiles(self._paychecks.user_id, self._scenario_id)
 
     @cached_property
-    def _paid_halves(self) -> frozenset[tuple[TaxReturnKindEnum, int, bool]]:
-        """Each half of a return that has been paid (:func:`_paid_halves`)."""
-        return _paid_halves(self._paychecks.user_id, self._scenario_id)
+    def _rows(self) -> dict[tuple[TaxReturnKindEnum, int], list[_ReturnRow]]:
+        """The plan's rows of each return's each year (:func:`_rows_by_return`)."""
+        return _rows_by_return(self._paychecks.user_id, self._scenario_id)
 
     @property
     def state_code(self) -> str | None:
@@ -272,7 +297,7 @@ class TaxYears:
 
     def is_recorded(self, kind: TaxReturnKindEnum, year: int) -> bool:
         """Whether the plan has recorded any money of *kind*'s return for *year*, either way."""
-        return any((kind, year, is_income) in self._paid_halves for is_income in (True, False))
+        return any(row.holds_money for row in self._rows.get((kind, year), ()))
 
     def of(self, year: int) -> EstimatedTaxYear | UncoveredTaxYear | None:
         """Return tax year *year* worked out, or what keeps it from being.
@@ -307,9 +332,9 @@ class TaxYears:
         return worked_out.refund.of_return(kind)
 
     def half_of(
-        self, kind: TaxReturnKindEnum, year: int, *, is_income: bool,
+        self, kind: TaxReturnKindEnum, occurs_on: date, *, item_id: int, is_income: bool,
     ) -> Decimal | None:
-        """Return what one of the two items holding *kind*'s return for *year* is worth.
+        """Return what one row of *kind*'s return is worth, for the tax year its date settles.
 
         ``income  = max(0, refund)`` and ``expense = max(0, -refund)``, so of a return's two
         items one is worth the year's figure and the other ``$0.00``, no amount is below zero,
@@ -317,34 +342,61 @@ class TaxYears:
         that comes to ``$1,234.00``: the refund is ``$1,234.00`` and the tax owed ``$0.00``; on
         one that comes to ``-$40.00``, ``$0.00`` and ``$40.00``.
 
-        **Once one of them has been paid, the other is worth ``$0.00``** (a Decision on
-        step#7648), whatever the year's figure has moved to since: the return is finished.
-        Asked first, so it holds for a year that can no longer be worked out too.  Worked: a
-        refund of ``$130.06`` came, then a corrected pay stub makes the year ``$20.00`` owed,
-        and nobody owes it.
+        **A year stands on one row, and any other is worth ``$0.00``** (two Decisions on
+        step#7648), so it is never counted twice (:meth:`_stands_on_another`).  Asked first, so
+        it holds for a year that can no longer be worked out too.  Worked: a refund of
+        ``$130.06`` came, then a corrected pay stub makes the year ``$20.00`` owed, and nobody
+        owes it.
 
         Args:
             kind: The tax return.
-            year: The tax year.
+            occurs_on: The date the row's repeat names it by.
+            item_id: The recurring item it is one of.
             is_income: Which of the two: the refund, or the tax owed.
 
         Returns:
             What it is worth, never below zero; ``None`` where the year cannot be worked out.
         """
-        if (kind, year, not is_income) in self._paid_halves:
+        if self._stands_on_another(kind, occurs_on, item_id=item_id, is_income=is_income):
             return ZERO
-        refund = self.refund_of(kind, year)
+        refund = self.refund_of(kind, tax_year_settled_on(occurs_on))
         if refund is None:
             return None
         return max(ZERO, refund if is_income else -refund)
 
+    def _stands_on_another(
+        self, kind: TaxReturnKindEnum, occurs_on: date, *, item_id: int, is_income: bool,
+    ) -> bool:
+        """Whether a row of the same return and year stands before this one.
+
+        **The one its money is recorded on**, whichever half that is: the return is finished.
+        Until then **the one whose item is in the plan**, of the same half: a refund archived
+        and counted again can leave a row of each item, once the first is brought back or a
+        payment on it is undone.
+
+        Args:
+            kind: The tax return.
+            occurs_on: The date the row's repeat names it by.
+            item_id: The recurring item it is one of.
+            is_income: Which half the row is.
+        """
+        rows = [
+            row for row in self._rows.get((kind, tax_year_settled_on(occurs_on)), ())
+            if row.holds_money or row.is_income == is_income
+        ]
+        # One with no row saved yet is a live item's: an archived one has none to come.
+        asked = next(
+            (row for row in rows if (row.item_id, row.occurs_on) == (item_id, occurs_on)),
+            _ReturnRow(
+                holds_money=False, is_live=True, item_id=item_id, occurs_on=occurs_on,
+                is_income=is_income,
+            ),
+        )
+        return max([asked, *rows]) != asked
+
 
 def recorded_rows(user_id: int, scenario_id: int) -> "Query[Transaction]":
     """Return the query for the plan's rows a tax return's money has been recorded for.
-
-    **Money, and not the word Paid alone**: a row marked paid at ``$0.00`` records none and says
-    when it was closed (:attr:`app.models.transaction.Transaction.holds_payments`), so marking
-    the empty one of a pair paid leaves the other as it was.
 
     Args:
         user_id: The filer.
@@ -354,6 +406,11 @@ def recorded_rows(user_id: int, scenario_id: int) -> "Query[Transaction]":
         The query, each row with its item joined.  An archived item's rows count: its return
         was settled all the same.
     """
+    return _plan_rows(user_id, scenario_id).filter(_holds_money())
+
+
+def _plan_rows(user_id: int, scenario_id: int) -> "Query[Transaction]":
+    """Return the query for the plan's rows of the filer's returns, archived items' too."""
     return (
         db.session.query(Transaction)
         .join(Transaction.template)
@@ -362,36 +419,52 @@ def recorded_rows(user_id: int, scenario_id: int) -> "Query[Transaction]":
             Transaction.scenario_id == scenario_id,
             TransactionTemplate.tax_return_kind_id.is_not(None),
             Transaction.is_deleted.is_(False),
-            Transaction.status_id.in_(settled_status_ids()),
-            Transaction.closed_on.is_(None),
             Transaction.occurs_on.is_not(None),
         )
     )
 
 
-def _paid_halves(
+def _holds_money() -> "ColumnElement[bool]":
+    """Return the clause for a row whose money is recorded.
+
+    **Money, and not the word Paid alone**: a row marked paid at ``$0.00`` records none and says
+    when it was closed (:attr:`app.models.transaction.Transaction.holds_payments`), so marking
+    the empty one of a pair paid leaves the other as it was.
+    """
+    return Transaction.status_id.in_(settled_status_ids()) & Transaction.closed_on.is_(None)
+
+
+def _rows_by_return(
     user_id: int, scenario_id: int,
-) -> frozenset[tuple[TaxReturnKindEnum, int, bool]]:
-    """Return which halves of which returns the plan has recorded money for.
+) -> dict[tuple[TaxReturnKindEnum, int], list[_ReturnRow]]:
+    """Return the plan's rows of the filer's returns that hold money, or are still to.
+
+    A row cancelled, or closed at ``$0.00``, is neither.
 
     Args:
         user_id: The filer.
         scenario_id: The scenario of the plan being priced.
 
     Returns:
-        ``{(the return, the tax year, whether it is the refund)}``.
+        ``{(the return, the tax year): its rows}``.
     """
-    paid = recorded_rows(user_id, scenario_id).with_entities(
-        TransactionTemplate.tax_return_kind_id,
-        Transaction.occurs_on,
-        Transaction.transaction_type_id,
-    )
     income = ref_cache.txn_type_id(TxnTypeEnum.INCOME)
-    return frozenset(
-        (ref_cache.tax_return_kind_member(kind_id), tax_year_settled_on(occurs_on),
-         type_id == income)
-        for kind_id, occurs_on, type_id in paid
+    rows: dict[tuple[TaxReturnKindEnum, int], list[_ReturnRow]] = defaultdict(list)
+    found = (
+        _plan_rows(user_id, scenario_id)
+        .filter(_holds_money() | is_projected_clause(Transaction))
+        .with_entities(
+            TransactionTemplate.tax_return_kind_id, Transaction.transaction_type_id,
+            _holds_money(), TransactionTemplate.is_active, Transaction.template_id,
+            Transaction.occurs_on,
+        )
     )
+    for kind_id, type_id, *standing, occurs_on in found:
+        kind = ref_cache.tax_return_kind_member(kind_id)
+        rows[kind, tax_year_settled_on(occurs_on)].append(
+            _ReturnRow(*standing, occurs_on, type_id == income),
+        )
+    return dict(rows)
 
 
 def _estimate_tax_year(

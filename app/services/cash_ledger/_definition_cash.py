@@ -663,8 +663,10 @@ def _its_half(
     row: DefinitionRow, basis_source: Callable[[], AmountBasis], subject: str,
 ) -> Decimal | None:
     """Return what *row* is worth of its return, ``None`` where its year cannot be worked out."""
-    kind, year = _return_it_settles(row, subject)
-    return basis_source().tax_years.half_of(kind, year, is_income=row.is_income)
+    kind, _ = _return_it_settles(row, subject)
+    return basis_source().tax_years.half_of(
+        kind, row.days.occurrence, item_id=row.template.id, is_income=row.is_income,
+    )
 
 
 def _return_it_settles(row: DefinitionRow, subject: str) -> tuple[TaxReturnKindEnum, int]:

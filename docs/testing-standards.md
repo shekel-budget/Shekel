@@ -81,12 +81,19 @@ rows many tests need are made once a run and copied, not written in each test (s
   `@pytest.mark.seeded_start_state("name")`, and its builder is registered in the module that
   defines it. `seeded_world` is what the builder returned. A test that declares a world does not ask
   for `seed_user` too: the world holds an owner already, and a second is refused on its email.
-- **A state is built before any test's set-up runs**, so it sees no test's clock, key or stand-in,
-  and depends on the day at most through `display_today()`.
-- **A fixture that connects by psycopg itself, or starts a program that does, asks for
-  `made_database` first.** SQLAlchemy makes the test's database at its first connection. Anything
-  else finds it in the test's body, and in a fixture may be too early, which fails with
-  `does not exist`.
+- **A state is built as the first test that names it begins, before that test's own set-up**, so it
+  sees no test's clock, key or stand-in, and depends on the day at most through `display_today()`. A
+  test names the states of its marker and of the fixtures in its own list. One that asks for
+  `seed_user` only as it runs (`request.getfixturevalue`) names none, and its owner is written.
+- **A builder that breaks fails the tests that name its state, and no other**, each with the
+  builder's own error.
+- **A fixture that connects by psycopg itself, or starts a program that does, first sends a
+  statement through `db.session`.** That makes the test's database, as SQLAlchemy's first connection
+  always does. Without one, the database is there in the test's body, and in a fixture may be too
+  early, which fails with `does not exist`.
+- **A copied owner and a written one are the same rows, but not the same session.** Which rows it
+  has read already, and whether a transaction is open, can differ. A test that counts statements, or
+  locks a row from a second connection, first settles both itself.
 
 A state takes 19 MB of the run's memory (2026-12-30), once a run and not once a worker. One is worth
 it where many tests write the same rows, not where a few do.
@@ -474,8 +481,8 @@ connection is never reopened, since a reopen would read the environment of that 
 **State a test keeps in its PROCESS is the same.** A module global, a cache or a counter is seen
 only by the tests that happen to run on that worker, in whatever order they run, and any test can
 run on any worker and in any CI shard. A cost paid once per process belongs in a session-scoped
-fixture, as the prepared states are (`start_states` in `tests/_app_fixtures.py`, which builds or
-finds every state the run asks for in one pass, ruling#3767).
+fixture, as the prepared states are (`start_states` in `tests/_app_fixtures.py`, which keeps what
+this worker has built or found of them, ruling#3767).
 
 The suite once kept such tests on one worker with `@pytest.mark.xdist_group` and `--dist=loadgroup`.
 pytest 9.2.0 with pytest-xdist 3.8.0 silently stopped honouring them, and the suite failed whenever

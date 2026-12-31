@@ -22,12 +22,7 @@ from tests._fixture_profile import (
 from tests._own_database import OwnDatabase
 from tests._per_request_globals import PerRequestGlobalsClient
 from tests._seed_owner_fixtures import log_in_seed_user
-from tests._seeded_start_states import (
-    SEEDED_STATE_BUILDERS,
-    declared_seeded_state,
-    prepared_states,
-    states_asked_for,
-)
+from tests._seeded_start_states import SEEDED_STATE_BUILDERS, declared_seeded_state
 from tests._test_helpers import bind_db_clock_rewriter
 from tests._worker_database import WORKER_DB_NAME, drop_worker_database
 
@@ -161,21 +156,13 @@ def _setup_database(app):
 
 
 @pytest.fixture(scope="session", name="start_states")
-def _start_states(request, app, setup_database):
-    """This worker's :class:`~tests._own_database.OwnDatabase`, on every state the run prepares.
+def _start_states(app):
+    """This worker's :class:`~tests._own_database.OwnDatabase`, one for all its tests.
 
-    **Before any test's own set-up**, so no clock, key or stand-in a test sets reaches a state
-    every test copies.  The first worker of the run builds them and the others read what it left
-    (:func:`tests._seeded_start_states.prepared_states`).  It takes the worker's database name to
-    build under, which ``setup_database`` has just freed, and the reference ids a builder reads.
-    ``fast_bcrypt`` comes first, or an owner's password would be hashed at the app's own cost and
-    checked at it by every test that signs in.
+    It makes each test's database, and holds what the run's prepared states are once a test of
+    this worker has named them.
     """
-    request.getfixturevalue("fast_bcrypt")
-    with app.app_context():
-        ref_cache.fill(setup_database)
-        register_ref_id_globals(app)
-    database = OwnDatabase(prepared_states(states_asked_for(request.session.items), app))
+    database = OwnDatabase(app)
     database.made_at_the_first_connection()
     return database
 
@@ -265,8 +252,7 @@ def own_database(app, request, setup_database, start_states):
             register_ref_id_globals(app)
 
         start_states.begin(
-            declared_seeded_state(request.node),
-            partial(_profile_step, timings, "setup_clone_template"),
+            request.node, partial(_profile_step, timings, "setup_clone_template"),
         )
 
         # The drop runs however the rest of setup or the test ends: the
@@ -294,16 +280,6 @@ def pytest_runtest_setup(item):
     """
     yield
     item.funcargs["start_states"].make()
-
-
-@pytest.fixture()
-def made_database(start_states):
-    """Make this test's database now, for a fixture that hands its address to something else.
-
-    SQLAlchemy makes it at its own first connection.  A fixture that connects some other way,
-    or starts a program that will, asks for this first.
-    """
-    start_states.make()
 
 
 @pytest.fixture()

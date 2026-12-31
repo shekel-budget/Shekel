@@ -6,32 +6,30 @@ run, and a test starts from a copy of it where nothing has reached the test's ow
 (:meth:`tests._own_database.OwnDatabase.start_from`).  Everywhere else the same functions write
 the same rows there and then.
 
-So a test must not be able to tell which it was given.  Two things would let it, and each is
-graded here: the two hold different rows; or a copy is taken though something had reached the
-database, so that what the test wrote is not in it.
+So the rows a test finds must be the same whichever it was given.  Two things would part them,
+and each is graded here: the two are not built alike; or a copy is taken though something had
+reached the database, so that what the test wrote is not in it.
 """
 
 import re
 
 import pytest
 
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 
 from app.extensions import db
+from app.models.category import Category
 from app.models.pay_period import PayPeriod
 from app.models.user import User
 from tests import _worker_database as worker_database
-from tests._own_database import OwnDatabase
+from tests._empty import EMPTY_LIST
 from tests._seed_owner_fixtures import (
     SEED_USER_BOOTSTRAP_START,
     SEED_USER_EMAIL,
     SEEDED_OWNER,
 )
-from tests._seeded_start_states import (
-    SEEDED_STATE_BUILDERS,
-    PreparedState,
-    prepared_states,
-)
+from tests._seeded_start_states import SEEDED_STATE_BUILDERS
+from tests.test_arch._collected_test import CollectedTest
 
 #: Every state a fixture asks for, by the fixture's name.
 _BY_FIXTURE = {
@@ -90,18 +88,15 @@ def _written_here(name):
 
 
 def _copied(own, name):
-    """Have *own* start from the state *name*, asking first for each it is built onto."""
+    """What *own* hands over for the state *name*, which must come from the run's copy."""
     def not_copied():
         raise AssertionError(f"{name} was to be written, and nothing had reached the database")
 
-    onto = SEEDED_STATE_BUILDERS[name].onto
-    if onto is not None:
-        _copied(own, onto)
-    own.start_from(name, not_copied)
+    return own.start_from(name, not_copied)
 
 
 @pytest.mark.parametrize("fixture", list(_BY_FIXTURE))
-def test_the_copy_holds_what_the_builder_writes(app, start_states, fixture):
+def test_the_copy_holds_what_the_builder_writes(start_states, fixture):
     """Every row, id and sequence of the run's copy is what writing it here leaves.
 
     A difference means the state is no stand-in for its builder: a builder that read
@@ -110,19 +105,20 @@ def test_the_copy_holds_what_the_builder_writes(app, start_states, fixture):
     """
     name = _BY_FIXTURE[fixture]
     start_states.end()
-    own = OwnDatabase(prepared_states([name], app))
-    own.begin(None)
-    _copied(own, name)
-    own.make()
+    start_states.begin(CollectedTest(["seed_user", fixture]))
+    under = SEEDED_STATE_BUILDERS[name].onto
+    for state in [name] if under is None else [under, name]:
+        _copied(start_states, state)
     copied = _everything_in_it()
-    own.end()
 
-    start_states.begin(None)
+    start_states.end()
+    start_states.begin(CollectedTest())
     _written_here(name)
     written = _everything_in_it()
 
     assert len(copied["auth.users"]) == 1
-    assert copied["auth.users"][0]["created_at"] == "opening day"
+    for table in ("auth.users", "budget.accounts", "budget.pay_periods"):
+        assert {row["created_at"] for row in copied[table]} == {"opening day"}, table
     assert {table for table in written if copied[table] != written[table]} == set()
 
 
@@ -139,10 +135,27 @@ def renamed_owner(seed_user):
     db.session.commit()
 
 
-@pytest.fixture()
-def rename_not_saved(seed_user):
-    """The seeded owner under another name, waiting in the session: no statement sent for it."""
-    seed_user["user"].display_name = "Renamed, not saved"
+def _add_a_category(owner):
+    """Have a new category of the owner's wait in the session."""
+    db.session.add(Category(
+        user_id=owner["categories"]["Rent"].user_id, group_name="Waiting", item_name="New",
+    ))
+
+
+def _rename_the_owner(owner):
+    """Have the owner's new name wait in the session."""
+    owner["user"].display_name = "Renamed, not saved"
+
+
+def _delete_a_category(owner):
+    """Have a category's removal wait in the session."""
+    db.session.delete(owner["categories"]["Rent"])
+
+
+@pytest.fixture(params=[_add_a_category, _rename_the_owner, _delete_a_category])
+def change_not_saved(request, seed_user):
+    """A change waiting in the session, for which no statement has been sent."""
+    request.param(seed_user)
 
 
 @pytest.fixture()
@@ -184,27 +197,34 @@ class TestACopyIsTakenOnlyWhileNothingHasReachedTheDatabase:
         ).scalars().all() == ["Renamed before the calendar"]
         assert len(_paydays()) == 10
 
-    @pytest.mark.usefixtures("rename_not_saved", "seed_periods")
-    def test_a_row_waiting_between_the_two_is_saved_first(self, made_by_now):
-        """A row waiting in the session counts as the test's own act: the calendar is written.
+    @pytest.mark.usefixtures("change_not_saved", "seed_periods")
+    def test_a_change_waiting_between_the_two_is_saved_first(self, made_by_now):
+        """One counts as the test's own act, so the calendar is written, not copied.
 
         The session saves it with the calendar's first statement, as it does where no copy is
         ever taken.
         """
-        assert made_by_now, "a calendar was copied over a row waiting to be saved"
-        assert db.session.execute(
-            db.select(User.display_name),
-        ).scalars().all() == ["Renamed, not saved"]
+        assert made_by_now, "a calendar was copied over a change waiting to be saved"
+        assert not (db.session.new or db.session.dirty or db.session.deleted)
         assert len(_paydays()) == 10
 
-    def test_a_state_is_copied_only_onto_what_it_was_built_on(self):
-        """A calendar asked for with no owner chosen is written, not copied with one."""
-        own = OwnDatabase({"calendar": PreparedState("never_read", SEEDED_OWNER, "never_read")})
-        own.begin(None)
-        assert own.start_from("calendar", lambda: "written") == "written"
+    def test_the_owners_rows_are_read_again_after_a_calendar(self, start_states):
+        """Taking the calendar's copy leaves the session holding nothing it read before.
 
-    def test_a_state_the_run_did_not_prepare_is_written(self):
-        """One no collected test names in its own list is not there to copy."""
-        own = OwnDatabase({})
-        own.begin(None)
-        assert own.start_from(SEEDED_OWNER, lambda: "written") == "written"
+        Writing the calendar ends in a commit, which does the same, so a test never holds what
+        an owner's row said before the calendar was made.
+        """
+        start_states.end()
+        start_states.begin(CollectedTest(["seed_user", "seed_periods"]))
+        owner = _copied(start_states, SEEDED_OWNER)
+        read = [row for row in db.session if not inspect(row).expired]
+        assert owner["account"] in read, "the owner's rows came back unread, so this asks nothing"
+        _copied(start_states, _BY_FIXTURE["seed_periods"])
+        assert [row for row in read if not inspect(row).expired] == EMPTY_LIST
+
+    def test_a_state_is_copied_only_onto_what_it_was_built_on(self, start_states):
+        """A calendar asked for with no owner chosen is written, not copied with one."""
+        start_states.end()
+        start_states.begin(CollectedTest(["seed_user", "seed_periods"]))
+        calendar = _BY_FIXTURE["seed_periods"]
+        assert start_states.start_from(calendar, lambda: "written") == "written"

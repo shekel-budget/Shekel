@@ -1,20 +1,28 @@
 """The prepared states a test's database can start as a copy of, each built once a run.
 
 A test's database is a copy: of the empty template, or of a PREPARED STATE, a database some
-builder filled before the first test ran.  Two things name one:
+builder filled for the whole run.  Two things name one:
 
-- **A fixture.**  The seeded owner, and that owner on the calendar of ``seed_periods``
-  (:mod:`tests._seed_owner_fixtures`), are what two thirds of the tests start from.  The
-  fixture asks for its state as it runs, and gets it where nothing has reached the test's
-  database yet (:meth:`tests._own_database.OwnDatabase.start_from`).
+- **A fixture in the test's own list.**  The seeded owner, and that owner on the calendar of
+  ``seed_periods`` (:mod:`tests._seed_owner_fixtures`), are what two thirds of the tests start
+  from.  The fixture asks for its state as it runs, and gets it where nothing has reached the
+  test's database yet (:meth:`tests._own_database.OwnDatabase.start_from`).
 - **A marker**, ``@pytest.mark.seeded_start_state("name")``, for a world that one module's
   tests share.  The world is there before the test's first fixture runs.
 
-**Built once a run, by whichever worker is first** (step#7615).  :func:`prepared_states` runs
-in a session fixture, before any test has set a clock, a key or a stand-in, and holds one lock
-on the run's cluster while it builds what is missing.  Every other worker waits, then reads
-what the first one left.  A copy is as good for any worker, and one for each worker held twelve
-of every state in memory: a database is 19 MB (2026-12-30).
+**Built once a run, as the first test that names it begins** (step#7615).
+:func:`prepared_states` holds one lock on the run's cluster while it builds what is missing.
+Every other worker waits, then reads what the first one left.  A copy is as good for any
+worker, and one for each worker held twelve of every state in memory: a database is 19 MB
+(2026-12-30).
+
+**Before that test's own set-up**, so no clock, key or stand-in it sets reaches rows that every
+test copies.  A fixture wider than one test is set up earlier still, and a builder would run
+under what it changes.  Only the app's own are (``tests/_app_fixtures.py``), and the deploy
+tests', which name no state.
+
+**A builder that breaks fails the tests that name its state, and no other**: the error is each
+one's own.
 
 **A state exists only whole.**  It is built under the worker's own database name, and given its
 own name last, once its builder's answer is on it and it takes no more connections.  So no test
@@ -98,8 +106,8 @@ class PreparedState:
     def answer(self) -> Any:
         """The builder's answer, made anew for this test, each row of it in ``db.session``.
 
-        A row comes back as the builder left it, loaded or still to be read, and nothing is asked
-        of the database for it.
+        A row it holds comes back as the builder left it, loaded or still to be read, and nothing
+        is asked of the database for it.  What else the builder had read is not in the session.
         """
         return _into_session(pickle.loads(b64decode(self.written)))
 
@@ -129,8 +137,8 @@ def register_seeded_state(
     Args:
         name: What a marker, or the fixture, calls it.
         build: Writes it and returns what its askers are handed: ids for a world, rows for a
-            fixture.  It runs before any test, so it sees no test's clock or environment, and
-            depends on the day at most through ``display_today()``.
+            fixture.  It runs ahead of any test's own set-up, so it sees no test's clock or
+            environment, and depends on the day at most through ``display_today()``.
         onto: The state it starts as a copy of, whose answer *build* is given.
         fixture: The fixture that asks for it, where no marker does.
 
@@ -174,25 +182,19 @@ def declared_seeded_state(node: pytest.Item) -> str | None:
     return marker.args[0]
 
 
-def states_asked_for(items: Iterable[pytest.Item]) -> list[str]:
-    """The states a run of *items* prepares, each once, in one order for every worker.
+def states_asked_for(item: pytest.Item) -> set[str]:
+    """The states *item* names: its marker's world, and those of the fixtures in its own list.
 
-    A world some test's marker names, and a state whose fixture is in some test's own list.  A
-    test may ask for a fixture only as it runs, which no list shows.  Where no other test shows
-    it, the fixture builds its rows there and then, as it does wherever its state is not to be
-    had, so what is missed here costs time and changes nothing.
+    A test may ask for a fixture only as it runs, which its list does not show.  That fixture
+    builds its rows there and then.
 
     Raises:
-        ValueError: A marker names no world.
+        ValueError: The marker is there and names no world.
     """
-    by_fixture = {
-        recipe.fixture: name for name, recipe in SEEDED_STATE_BUILDERS.items() if recipe.fixture
-    }
-    names = set()
-    for item in items:
-        names.add(declared_seeded_state(item))
-        names.update(by_fixture[each] for each in by_fixture.keys() & set(item.fixturenames))
-    return sorted(names - {None})
+    listed = set(item.fixturenames)
+    named = {name for name, recipe in SEEDED_STATE_BUILDERS.items() if recipe.fixture in listed}
+    world = declared_seeded_state(item)
+    return named if world is None else named | {world}
 
 
 def prepared_states(names: Iterable[str], app: Flask) -> dict[str, PreparedState]:
@@ -205,11 +207,9 @@ def prepared_states(names: Iterable[str], app: Flask) -> dict[str, PreparedState
         KeyError: No state is registered by one of *names*.
     """
     held: dict[str, PreparedState] = {}
-    names = list(names)
-    if names:
-        with ADMIN_CONNECTION.cursor() as cur, _one_worker_at_a_time(cur):
-            for name in names:
-                _hold(name, held, cur, app)
+    with ADMIN_CONNECTION.cursor() as cur, _one_worker_at_a_time(cur):
+        for name in names:
+            _hold(name, held, cur, app)
     return held
 
 
@@ -218,7 +218,7 @@ def _one_worker_at_a_time(cur: Cursor) -> Iterator[None]:
     """Hold the run's one build lock; the wait for it has no limit but the test's own.
 
     The cluster gives a statement 10 seconds to get a lock, and a slow machine's first worker
-    may take longer over the whole pass.
+    may take longer over all that the test in its hands names.
     """
     with ADMIN_CONNECTION.transaction():
         cur.execute("SET LOCAL lock_timeout = 0")

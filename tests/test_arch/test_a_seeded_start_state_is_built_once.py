@@ -6,17 +6,16 @@ say *start from a prepared world*.  So a module whose every test needed the
 same world rebuilt it per test: measured on the ``url_map`` sweep, 302 ms of
 setup to make 22 ms of requests, 236 times over, 93% of that file.
 
-``@pytest.mark.seeded_start_state("name")`` says it instead.  Every state the
-run's tests ask for is built ONCE a run, by whichever worker is first, into a
+``@pytest.mark.seeded_start_state("name")`` says it instead.  Every state a
+test names is built ONCE a run, by whichever worker is first, into a
 database of its own (step#7615); every test that starts from one still gets its
 own private copy of it.
 
 **No test here counts builds across tests** (step#2954, ruling#3767).
 :func:`tests._seeded_start_states.prepared_states` is the only place a state is
-built, it builds what :func:`tests._seeded_start_states.states_asked_for`
-names, which holds each once, and it runs inside a session-scoped fixture.  Each
-of the three is graded below.  What a second worker does is what a second pass
-does, since the two share nothing but the run's cluster, so one process can ask it.
+built, and it finds one that stands on the run's cluster by its name.  What a
+second worker does is what a second call does, since the two share nothing but
+that cluster, so one process can ask it.
 
 **No test here looks for another test's writes** (ruling#3870).  That a
 test starts from the world is the FEATURE, graded here.  That it cannot see
@@ -31,6 +30,7 @@ one set for all its workers, so two tests sharing a name would meet in one.
 """
 
 import ast
+import threading
 from pathlib import Path
 
 import psycopg
@@ -46,6 +46,7 @@ from tests import _worker_database as worker_database
 from tests._empty import EMPTY_LIST
 from tests._seed_owner_fixtures import SEED_USER_EMAIL, build_seed_user
 from tests._seeded_start_states import prepared_states, register_seeded_state
+from tests.test_arch._collected_test import CollectedTest
 
 
 def _build_arch_probe_world():
@@ -81,27 +82,6 @@ def _build_arch_second_world():
 
 register_seeded_state("arch_probe", _build_arch_probe_world)
 register_seeded_state("arch_probe_2", _build_arch_second_world)
-
-
-class _CollectedTest:
-    """A stand-in for a collected test: its node id, its fixtures and its one marker.
-
-    What :func:`tests._seeded_start_states.states_asked_for` reads of a test, and
-    nothing more, so a test of it needs no collection and adds no marker to a real
-    node.
-    """
-
-    def __init__(self, nodeid, decorator=None, fixturenames=()):
-        """Carry *decorator*'s mark, ``pytest.mark.seeded_start_state(...)``, or none."""
-        self.nodeid = nodeid
-        self.fixturenames = fixturenames
-        self._mark = None if decorator is None else decorator.mark
-
-    def get_closest_marker(self, name):
-        """The carried mark when *name* is its name, as a node answers."""
-        if self._mark is not None and self._mark.name == name:
-            return self._mark
-        return None
 
 
 @pytest.mark.seeded_start_state("arch_probe")
@@ -204,12 +184,10 @@ class TestAnUndeclaredTestIsUntouched:
     def test_a_marker_naming_no_world_says_which_test_forgot(self):
         """The marker written with no argument names the test, not IndexError.
 
-        Asked of a stand-in rather than of this test's own node: a marker added
-        to a real node would be read as the run's states are listed, and would
-        refuse every test on this worker.
+        Asked of a stand-in, since a real test carrying it could not start.
         """
-        forgot = _CollectedTest(
-            "tests/x.py::test_forgot", pytest.mark.seeded_start_state,
+        forgot = CollectedTest(
+            nodeid="tests/x.py::test_forgot", decorator=pytest.mark.seeded_start_state,
         )
         with pytest.raises(ValueError, match="test_forgot.*no world named"):
             seeded_states.declared_seeded_state(forgot)
@@ -289,7 +267,7 @@ class TestTheSeamRefusesWhatItCannotDeliver:
 
 @pytest.fixture()
 def own_name_free(start_states):
-    """Let this test's own database go, for a pass the test runs.
+    """Let this test's own database go, for a build the test runs.
 
     A build takes the worker's database name, and drops nothing first, so its
     copy refuses the name while this test's database stands there.
@@ -306,14 +284,14 @@ def _recorded(builds, name):
 
 
 @pytest.mark.usefixtures("restore_registry")
-class TestTheOnePass:
-    """The list of a run's states and the pass that builds them, the build's only caller."""
+class TestAStateIsBuiltOnce:
+    """What a test names is built by the first worker that needs it, and found by the rest."""
 
-    def test_the_pass_runs_once_per_worker(self):
-        """The fixture that runs the pass is session-scoped: once per worker process.
+    def test_a_worker_keeps_what_it_has_found(self):
+        """The fixture that keeps it is session-scoped: once per worker process.
 
-        A second pass builds nothing, so this is speed: each test would take the
-        run's lock and ask for every state's database again.  Read from the source
+        A state is built once either way, so this is speed: each test would take the
+        run's lock and look its states up again.  Read from the source
         because no test can watch a session's cache without depending on which
         tests ran before it in its process, and pytest keeps a fixture's scope
         only in private attributes.
@@ -330,25 +308,21 @@ class TestTheOnePass:
         ]
         assert scopes == ["session"], (
             f"start_states is declared with scope {scopes}, not 'session': every "
-            f"test would go through the run's states again"
+            f"test would look the run's states up again"
         )
 
-    def test_each_state_asked_for_is_named_once(self):
-        """Two tests asking for one state name it once, by marker or by fixture."""
-        register_seeded_state("x_be_2_listed_world", lambda: {})
-        register_seeded_state("x_be_2_listed_fixture", lambda: {}, fixture="listed")
-        register_seeded_state("x_be_2_listed_by_none", lambda: {}, fixture="unlisted")
-        world = pytest.mark.seeded_start_state("x_be_2_listed_world")
-        items = [
-            _CollectedTest("t.py::w1", world),
-            _CollectedTest("t.py::w2", world),
-            _CollectedTest("t.py::f1", fixturenames=("client", "listed")),
-            _CollectedTest("t.py::f2", fixturenames=("listed",)),
-            _CollectedTest("t.py::none", fixturenames=("client",)),
-        ]
-        assert seeded_states.states_asked_for(items) == [
-            "x_be_2_listed_fixture", "x_be_2_listed_world",
-        ]
+    def test_a_test_names_its_markers_world_and_its_fixtures_states(self):
+        """Each by its own way, both together, and none where it names none."""
+        register_seeded_state("x_be_2_named_world", lambda: {})
+        register_seeded_state("x_be_2_named_fixture", lambda: {}, fixture="listed")
+        world = pytest.mark.seeded_start_state("x_be_2_named_world")
+        named = seeded_states.states_asked_for
+        assert named(CollectedTest(["client"], decorator=world)) == {"x_be_2_named_world"}
+        assert named(CollectedTest(["client", "listed"])) == {"x_be_2_named_fixture"}
+        assert named(CollectedTest(["listed"], decorator=world)) == {
+            "x_be_2_named_world", "x_be_2_named_fixture",
+        }
+        assert named(CollectedTest(["client"])) == set()
 
     @pytest.mark.usefixtures("own_name_free")
     def test_a_second_worker_finds_what_the_first_built(self, app):
@@ -395,7 +369,58 @@ class TestTheOnePass:
             "SELECT count(*) FROM pg_locks "
             "WHERE locktype = 'advisory' AND pid = pg_backend_pid()",
         ).fetchone()[0]
-        assert held == 0, "the pass ended and kept the lock, so no other worker could build"
+        assert held == 0, "the build ended and kept the lock, so no other worker could build"
+
+    @pytest.mark.usefixtures("own_name_free")
+    def test_a_worker_waits_as_long_as_the_first_one_builds(self, app):
+        """The cluster ends a statement's wait for a lock at a limit, and this wait has none.
+
+        The limit is set to 50 ms here, and another worker holds the lock for six times that.
+        """
+        register_seeded_state("x_be_2_waited", lambda: {})
+        ours = worker_database.ADMIN_CONNECTION
+        with psycopg.connect(worker_database.WORKER_ADMIN_URL, autocommit=True) as other:
+            other.execute("SELECT pg_advisory_lock(%s)", (seeded_states.BUILD_LOCK,))
+            building = threading.Timer(0.3, other.execute, (
+                "SELECT pg_advisory_unlock(%s)", (seeded_states.BUILD_LOCK,),
+            ))
+            ours.execute("SET lock_timeout = '50ms'")
+            try:
+                building.start()
+                assert "x_be_2_waited" in prepared_states(["x_be_2_waited"], app)
+            finally:
+                ours.execute("RESET lock_timeout")
+                building.join()
+
+    def test_a_builder_that_breaks_fails_only_the_tests_that_name_it(self, start_states):
+        """The test that names it errors with the builder's own words; the next has its database.
+
+        One session or release at a time meets this: a change that breaks one builder must
+        still show what else it breaks.
+        """
+        def refuses():
+            raise RuntimeError("this builder refuses")
+
+        register_seeded_state("x_be_2_broken", refuses, fixture="broken")
+        start_states.end()
+        with pytest.raises(RuntimeError, match="this builder refuses"):
+            start_states.begin(CollectedTest(["broken"]))
+        start_states.begin(CollectedTest(["client"]))
+        assert db.session.execute(text("SELECT id FROM auth.users")).all() == EMPTY_LIST
+
+    def test_a_test_is_given_no_state_another_named(self, start_states):
+        """What this worker holds from another test's asking is not this test's to start from.
+
+        Else the same test would start from a copy or write its own rows by what had run
+        before it.
+        """
+        register_seeded_state("x_be_2_not_named", lambda: "copied", fixture="listed")
+        start_states.end()
+        start_states.begin(CollectedTest(["listed"]))
+        assert start_states.start_from("x_be_2_not_named", lambda: "written") == "copied"
+        start_states.end()
+        start_states.begin(CollectedTest(["client"]))
+        assert start_states.start_from("x_be_2_not_named", lambda: "written") == "written"
 
     @pytest.mark.usefixtures("own_name_free")
     def test_a_build_that_raises_leaves_nothing_by_its_name(self, app):
@@ -439,7 +464,7 @@ class TestATestsDatabaseIsMadeWhenItIsReached:
     def test_the_apps_first_statement_makes_it(self, start_states):
         """There is none until the session's first statement, and that one finds it."""
         start_states.end()
-        start_states.begin(None)
+        start_states.begin(CollectedTest())
         assert not worker_database.database_exists(worker_database.WORKER_DB_NAME)
         users = db.session.execute(text("SELECT id FROM auth.users")).all()
         assert users == EMPTY_LIST
@@ -447,18 +472,10 @@ class TestATestsDatabaseIsMadeWhenItIsReached:
     def test_another_engine_makes_it_too(self, start_states):
         """An engine a test or a tool makes for itself is no way round it."""
         start_states.end()
-        start_states.begin(None)
+        start_states.begin(CollectedTest())
         engine = db.create_engine(db.engine.url)
         try:
             with engine.connect() as connection:
                 assert connection.execute(text("SELECT id FROM auth.users")).all() == EMPTY_LIST
         finally:
             engine.dispose()
-
-    def test_a_fixture_can_have_it_made(self, request, start_states):
-        """``made_database`` makes it, for a fixture that connects some other way."""
-        start_states.end()
-        start_states.begin(None)
-        assert not worker_database.database_exists(worker_database.WORKER_DB_NAME)
-        request.getfixturevalue("made_database")
-        assert worker_database.database_exists(worker_database.WORKER_DB_NAME)

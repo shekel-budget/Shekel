@@ -81,7 +81,7 @@ Must-knows for the test suite. Full standards: `docs/testing-standards.md`
 - **`seed_user` and `seed_periods` cost next to nothing asked for first.** They are in the copy a
   test's database starts as, unless a row or a query came before them, and are then written as the
   test runs. The owner is always made on 2024-01-05, whatever day the clock is stopped at. A fixture
-  that connects by psycopg itself or starts a program asks for `made_database` first.
+  that connects by psycopg itself or starts a program first sends a statement through `db.session`.
   `docs/testing-standards.md`, What a test's database starts from.
 - **Check for existing coverage** before writing a new test.
 - **A test that checks a package's inside goes in that package's own test folder**, the one of its

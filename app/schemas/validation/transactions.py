@@ -418,8 +418,9 @@ class TransactionDeleteSchema(BaseSchema):
 
     The purchases its question counted (ruling **R-CC131**, developer 2026-10-04,
     "Refuse and redraw": *"The dialog also sends back the purchases it named. At
-    10:02 they differ, so nothing is deleted"*).  ``allow_none`` is presence:
-    :class:`ShownIds` says why, and a dialog naming no purchase posts the field empty.
+    10:02 they differ, so nothing is deleted"*), and the payments (a Decision on step#6239).
+    ``allow_none`` is presence:
+    :class:`ShownIds` says why, and a dialog of a row holding neither posts the field empty.
     """
 
     @pre_load
@@ -427,4 +428,4 @@ class TransactionDeleteSchema(BaseSchema):
         """Map an empty field to ``None``: a dialog that named nothing."""
         return _normalize_empty_inputs(self, data)
 
-    shown_purchases = ShownIds(allow_none=True)
+    shown_money = ShownIds(allow_none=True)

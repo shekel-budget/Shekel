@@ -36,6 +36,7 @@ from tests._events import (
     shown,
     unmatched,
 )
+from tests._popup_presses import dialog_delete_values
 from tests._statement_forms import with_the_banks_boxes_open
 from tests._test_helpers import (
     add_txn,
@@ -272,7 +273,9 @@ class TestWhereTheUndoIsNotOpen:
             f"which open {due}, so it cannot be planned as unpaid."
         ) in self._told(auth_client, row_id)
 
-        assert auth_client.delete(f"/transactions/{row_id}").status_code == 200
+        assert auth_client.delete(
+            f"/transactions/{row_id}", query_string=dialog_delete_values(auth_client, row_id),
+        ).status_code == 200
         assert (_fresh(row_id), all_events()) == (None, ())
 
     def test_a_bill_on_a_card_names_the_delete_too(self, auth_client, seed_user, seed_periods):

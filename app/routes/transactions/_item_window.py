@@ -54,7 +54,7 @@ from app.services.cash_ledger import (
 )
 from app.services.deleted_month_return import could_come_back
 from app.services.figure_notes import figure_notes_by_key
-from app.services.money_moved import matches_of, purchases_of
+from app.services.money_moved import matches_of, payments_of, purchases_of
 from app.services.pay_calendar import FiledRow
 from app.services.paycheck_leftover_service import paycheck_answer
 from app.services.transfer_legs import cell_key
@@ -228,7 +228,7 @@ def _payment_boxes(
         # (ruling **R-FF**), and so does a card's own item once it holds none (step#1038).
         "amount_correctable": not (
             card_item is not None
-            or transaction_service.settles_from_entries(txn)
+            or transaction_service.states_no_amount(txn)
         ),
         "late_on_a_card": _late_on_a_card(txn, reads.credit_cards),
         "changed_day_records_nothing": changed_day_records_nothing(txn.name),
@@ -237,8 +237,25 @@ def _payment_boxes(
         ),
         # What the card holds once the payment has left it, where that is in credit
         # (task#3095, ruling#3955).
-        "left_in_credit": transaction_service.payment_leaves_in_credit(txn, ctx),
+        "left_in_credit": _left_in_credit(txn, ctx),
     }
+
+
+def _left_in_credit(
+    txn: Transaction, ctx: BalanceContext,
+) -> transaction_service.LeftInCredit | None:
+    """Return the card a paid row would leave in credit with its payment gone, or ``None``.
+
+    Asked of a bill one payment paid (step#6239).
+
+    Args:
+        txn: The row.
+        ctx: The render's pass.
+    """
+    payments = payments_of(txn) if txn.status.is_settled else []
+    if len(payments) != 1:
+        return None
+    return transaction_service.payment_leaves_in_credit(txn, payments[0], ctx)
 
 
 def _late_on_a_card(txn: Transaction, cards: tuple[Account, ...]) -> date | None:

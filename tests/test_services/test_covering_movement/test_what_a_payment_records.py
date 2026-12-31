@@ -7,8 +7,6 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
-from app.enums import TxnTypeEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.services import (
@@ -40,7 +38,6 @@ from tests._ledger_rows import an_assertion
 from tests._test_helpers import (
     an_entered_day,
     leftover_answer_for,
-    one_off_row_of,
     priced_alone,
 )
 
@@ -65,6 +62,25 @@ def _bought_by_hand(seed_user, envelope, amount):
     )
     db.session.flush()
     return bought.side.id
+
+
+def _closed_on_a_purchase(seed_user, period):
+    """A `$100.00` envelope closed on its one `$57.96` purchase, and that purchase."""
+    envelope = _bill(seed_user, period, "100.00", is_envelope=True)
+    _bought_by_hand(seed_user, envelope, "57.96")
+    _settle(envelope)
+    db.session.flush()
+    [bought] = events_of(envelope)
+    assert payment_of(envelope) is None
+    return envelope, bought
+
+
+def _type_the_amount(row, amount):
+    """Save *amount* as what a paid *row*'s payment was, its status left alone."""
+    transaction_service.apply_requested_status(
+        row, row.status_id,
+        stated=transaction_service.StatedRecord(figure=Decimal(amount)),
+    )
 
 
 class TestWhatABankLineMakesOfIt:
@@ -249,57 +265,44 @@ class TestAPaymentIsNoPurchase:
     ):
         """An envelope settled on its purchases takes no typed figure beside them.
 
-        It is settled, its *Track individual purchases* is unticked, and a figure is typed
-        over it.  Ruling **R-BAL78** (plan step ``balance:X-bi-4a``): the purchases ARE the
-        figure, and a stated one over them would be counted beside them, so the door and the
-        seam each refuse it and the row stands exactly as it was.
+        Ruling **R-FF**: the purchases ARE what it cost, and to change that one is corrected or
+        added, so the figure is refused and the row stands exactly as it was.
         """
         with app.app_context():
-            # A bank-born envelope as the bank door mints one since X-bi-7b-3
-            # (``statement_match._container._create_envelope`` on the
-            # producer): a rule-less definition's placed row, whose flag is
-            # the DEFINITION's (ruling R-BAL36) -- which is where the
-            # popover's untick lands, below.
-            envelope = one_off_row_of(
-                seed_periods[0],
-                name="Kayla's Spending Money",
-                amount=Decimal("100.00"),
-                user_id=seed_user["user"].id,
-                account_id=seed_user["account"].id,
-                scenario_id=seed_user["scenario"].id,
-                transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-                category_id=seed_user["categories"]["Rent"].id,
-                is_envelope=True,
-            )
-            db.session.flush()
-            _bought_by_hand(seed_user, envelope, "57.96")
-            _settle(envelope)
-            db.session.flush()
-            [bought] = events_of(envelope)
-            assert payment_of(envelope) is None
-            # Put there past the doors: a save that would make a bill of a paycheck
-            # holding purchases is refused (step#6530).
-            envelope.template.leftover_answer_id = leftover_answer_for()
-            db.session.flush()
-            assert envelope.tracks_purchases is False
-            # The DOOR refuses first: a row holding purchases takes its figure
-            # from them whatever the flag says (``settles_from_entries``).
-            with pytest.raises(ValidationError, match="takes its figure from the purchases"):
-                transaction_service.apply_requested_status(
-                    envelope, envelope.status_id,
-                    stated=transaction_service.StatedRecord(figure=Decimal("999.99")),
-                )
-            # The SEAM refuses on its own, for a caller around the door.
-            with pytest.raises(ValidationError, match="records its money as purchases"):
-                status_seam.apply_status_change(
-                    envelope, envelope.status_id,
-                    settlement=status_seam.Settlement(Decimal("999.99"), stated=True),
-                )
+            envelope, bought = _closed_on_a_purchase(seed_user, seed_periods[0])
+            with pytest.raises(ValidationError, match="closed on the purchases recorded under it"):
+                _type_the_amount(envelope, "42.04")
             db.session.flush()
 
             assert status_seam.recorded_settlement(envelope) == status_seam.Settlement(None)
             assert events_of(envelope) == (bought,)
             assert bought.amount == Decimal("57.96")
+
+    def test_a_figure_typed_once_its_item_is_a_bill_is_a_payment_beside_them(
+        self, app, seed_user, seed_periods,
+    ):
+        """On a paid bill holding a purchase, a typed figure is a payment's own (step#6239).
+
+        No act takes a total, so nothing is counted twice: `$57.96` bought and `$42.04` typed
+        are `$100.00`.  Until step#6239 a figure could mean the total, and was refused here too
+        (ruling **R-BAL78**, which the card's Decision on the two refusals departs from).
+        """
+        with app.app_context():
+            row, bought = _closed_on_a_purchase(seed_user, seed_periods[0])
+            # Put there past the doors: a save that would make a bill of a paycheck
+            # holding purchases is refused (step#6530).
+            row.template.leftover_answer_id = leftover_answer_for()
+            db.session.flush()
+            assert row.tracks_purchases is False
+
+            _type_the_amount(row, "42.04")
+            db.session.flush()
+
+            assert payment_of(row).amount == Decimal("42.04")
+            assert purchases_of(row) == (bought,)
+            assert bought.amount == Decimal("57.96")
+            # 57.96 + 42.04 = 100.00.
+            assert sum(one.amount for one in events_of(row)) == Decimal("100.00")
 
     def test_an_envelope_paid_from_its_purchases_records_no_figure(
         self, app, seed_user, seed_periods,

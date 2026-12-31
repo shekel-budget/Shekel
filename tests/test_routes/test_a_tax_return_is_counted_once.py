@@ -20,6 +20,7 @@ from app.models.transaction import Transaction
 from app.services.balance_at import BalanceContext, cash_balance_at
 from app.services.cash_ledger import amounts_by_key
 from tests._definition_edits import post_edit
+from tests._events import paid, paid_in_part
 from tests._settle_days import undo_payment
 from tests._tax_returns import (
     FEDERAL,
@@ -106,6 +107,24 @@ def test_the_second_one_moved_into_the_year_the_first_came_for(browser, before, 
 
     db.session.expire_all()
     assert _row_in_2027(second).due_date == date(2027, 6, 1)
+    assert _worth(second) == _NOTHING
+    assert _checking(seed_user) - before == _CAME
+
+
+def test_one_that_came_in_two_parts_is_the_years(browser, before, seed_user):
+    """$100.00 and $25.00 came, then it was marked received with no more to come: $125.00 in all.
+
+    Its item is archived and the refund counted again for the same year.
+    """
+    first = tax_return_item(seed_user, FEDERAL, _FIRST)
+    received = _row_in_2027(first)
+    paid_in_part(received, Decimal("100.00"), on=date(2027, 2, 24))
+    paid_in_part(received, Decimal("25.00"), on=date(2027, 2, 26))
+    paid(received, amount=_NOTHING)
+    db.session.commit()
+    _press(browser, first, "archive")
+    second = tax_return_item(seed_user, FEDERAL, _FIRST)
+
     assert _worth(second) == _NOTHING
     assert _checking(seed_user) - before == _CAME
 

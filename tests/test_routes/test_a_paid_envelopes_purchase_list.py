@@ -2,8 +2,8 @@
 
 Plan step balance:X-ax, task#4898 (ruling#4901).  An envelope paid from its purchases
 is worth their sum, so its purchase list offers what an unpaid one's does: add, correct, delete.
-One paid at a typed Actual is closed, and its list says why and what to do instead, in the
-purchase doors' own sentence (``entry_service.closed_purchases_refusal``).
+One paid at a typed Actual offers the add form too since step#6239, and what is added takes the
+place of that amount (ruling#7829).
 
 The edit card's Status box says what setting a carried envelope back takes out of the next
 paycheck, before the Save.
@@ -31,7 +31,7 @@ from app.services import (
 )
 from app.services.balance_at import BalanceContext
 from app.services.row_valuation import settled_figure
-from tests._events import bought, event, matches, shown, unmatched
+from tests._events import bought, event, matches, payment_of, shown, unmatched
 from tests._popups import bills_popup
 from tests._statement_forms import form_fields
 from tests._test_helpers import (
@@ -227,36 +227,45 @@ class TestASaveThatLeavesTheAmountAlone:
 
 
 class TestAnEnvelopePaidAtATypedActual:
-    """Its figure would not move with its purchases, so the list is closed."""
+    """A purchase added to it takes the place of that amount (**ruling#7829**).
 
-    def test_the_list_says_so_and_offers_no_add_form(
+    It was refused until step#6239, with "make the change, and mark it paid again", which the
+    one press does now.
+    """
+
+    @staticmethod
+    def _add(client, row, amount):
+        """Add *amount* at Kroger by the add form *row*'s window draws, as a browser would."""
+        door = f"/transactions/{row.id}/entries"
+        held = dict(form_fields(_purchases_part(client, row), door, attribute="hx-post"))
+        assert {"amount", "description"} <= set(held)
+        added = client.post(door, data=held | {"amount": amount, "description": "Kroger"})
+        assert added.status_code == 200, added.data.decode()
+        db.session.expire_all()
+
+    def test_the_list_offers_the_add_form(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """Paid holding no purchase: the way through is to mark it paid again."""
+        """Paid at `$500.00`, then `$20.00` bought: `$20.00` spent, `$480.00` of it left."""
         with app.app_context():
             _source, target, _purchase = _envelopes(seed_user, seed_periods)
             transaction_service.settle_transaction(target)
             db.session.commit()
             assert settled_figure(target) == Decimal("500.00")
 
-            page = _purchases_part(auth_client, target)
+            self._add(auth_client, target, "20.00")
 
-            assert "/entries" not in page
-            said = _said(page)
-            assert (
-                "Groceries has settled and records a fixed figure, so no "
-                "purchase can be added to it, changed or removed"
-            ) in said
-            assert "make the change, and mark it paid again" in said
-            assert "next paycheck" not in said
+            assert settled_figure(target) == Decimal("20.00")
+            assert payment_of(target) is None
+            assert "spent, $480.00 under plan" in _said(bills_popup(auth_client, target))
 
-    def test_a_carried_one_is_told_to_carry_it_again(
+    def test_a_carried_one_takes_it_and_the_next_paycheck_follows(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """Nothing spent, carried whole, then `$20.00` typed as its Actual.
+        """Nothing spent, carried whole, then `$20.00` typed as its Actual and `$30.00` bought.
 
-        Marking it paid again would leave the `$480.00` it carried out of the
-        next paycheck, so the remedy is to carry it forward again.
+        `$30.00` is spent of its `$500.00`, so ``500 + (500 - 30) = $970.00`` next, with
+        nothing to set back or carry again.
         """
         with app.app_context():
             source, target, purchase = _envelopes(seed_user, seed_periods)
@@ -270,20 +279,16 @@ class TestAnEnvelopePaidAtATypedActual:
             db.session.expire_all()
             assert resolved_amount(target) == Decimal("980.00")
 
-            page = _purchases_part(auth_client, source)
+            self._add(auth_client, source, "30.00")
 
-            assert "/entries" not in page
-            said = _said(page)
-            assert "make the change, and carry it forward again" in said
-            assert "mark it paid again" not in said
+            assert settled_figure(source) == Decimal("30.00")
+            assert source.rolled_into is target
+            assert resolved_amount(target) == Decimal("970.00")
 
-    def test_following_that_remedy_keeps_the_money(
+    def test_set_back_and_carried_again_keeps_the_money(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """Set back, a `$57.96` purchase added, carried again: `$942.04`.
-
-        What the sentence promises, done through the doors it names.
-        """
+        """Set back, a `$57.96` purchase added, carried again: `$942.04`."""
         with app.app_context():
             source, target, purchase = _envelopes(seed_user, seed_periods)
             entry_service.delete_entry(purchase.ref, seed_user["user"].id)

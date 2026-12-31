@@ -6,15 +6,19 @@
     `hx-confirm` goes through the app's own window (`htmx:confirm` in app.js).
 
     **The question is built once, from what the window is drawn from**, so it cannot show a
-    figure the window contradicts: `settled` is what the row records, `budgets` what it
-    still plans.  Whether its month is remembered, and whether the item goes with its last
+    figure the window contradicts: `settled` is what the row records, `figures`
+    what is still to come of it.  Whether its month is remembered, and whether the item goes with its last
     row, are the delete's own answers (`preview`, what `delete_transaction` will do).  A
     month its schedule still has says where to bring it back (ruling#7231, ruling#7240).
 
     Money on a card did not leave "your account", so a row with any there names no account
-    (task#5095).  The purchases counted are the ones the press is checked against, and are
+    (task#5095).  What the item holds is what the press is checked against, and is
     sent back with it (ruling **R-CC131**, `schemas.validation._helpers.ShownIds`): htmx
     sends a DELETE's values as its query string.
+
+    A paid item's one payment is the money its books are said to record.  On one still open
+    nothing else says it, and where there are several each is named (a Decision on
+    step#6239).
 
     **`&quot;` and not a literal quote**: a `set` block is Markup, so a literal one would
     close the attribute the question stands in. -#}
@@ -23,9 +27,11 @@
 {%- set preview = delete_preview -%}
 {%- set recorded = settled[txn.id] -%}
 {%- set purchases = preview.purchase_ids -%}
+{%- set payments = preview.payments if recorded is none or preview.payments | length > 1 else [] -%}
 {%- set question -%}
 Delete &quot;{{ txn.name }}&quot;{% if purchases %} and the {{ purchases | length }} purchase{{ '' if purchases | length == 1 else 's' }} under it{% endif %}?
-{% if cancelled %}It is skipped, so your balance does not count it.{% elif has_money_on_a_card and recorded is not none %}Your books record {{ money(recorded) }} as {{ 'received for' if txn.is_income else 'spent on' }} it.{% elif has_money_on_a_card %}Your plan counts {{ money(budgets[txn.id]) }} for it.{% elif recorded is not none %}Your books record {{ money(recorded) }} as having {{ 'arrived in' if txn.is_income else 'left' }} your account for it.{% else %}Your balance still expects {{ money(budgets[txn.id]) }} to {{ 'arrive' if txn.is_income else 'leave' }} for it.{% endif %}
+{% if payments %}The {% for payment in payments %}{{ money(payment.amount) }} {{ 'received' if txn.is_income else 'paid' }} on {{ payment.moved_on.strftime('%b %-d') }}{% if loop.revindex == 2 %} and the {% elif not loop.last %}, the {% endif %}{% endfor %} {{ 'goes' if payments | length == 1 else 'go' }} with it.
+{% endif %}{% if cancelled %}It is skipped, so your balance does not count it.{% elif has_money_on_a_card and recorded is not none %}Your books record {{ money(recorded) }} as {{ 'received for' if txn.is_income else 'spent on' }} it.{% elif has_money_on_a_card %}Your plan counts {{ money(budgets[txn.id]) }} for it.{% elif recorded is not none %}Your books record {{ money(recorded) }} as having {{ 'arrived in' if txn.is_income else 'left' }} your account for it.{% else %}Your balance still expects {{ money(figures.left) }} to {{ 'arrive' if txn.is_income else 'leave' }} for it.{% endif %}
 {% if carried_on %}The {{ money(carried_on.amount) }} it carried into the {{ carried_on.target.pay_period.start_date.strftime('%b %-d') }} paycheck comes out of that paycheck too.
 {% endif %}{% if preview.is_remembered %}Only the one due {{ txn.due_date.strftime('%b %-d, %Y') }} is deleted. The others stay. {% if deleted_comes_back %}To bring it back, open {{ txn.template.name }} from the Recurring page.{% else %}This cannot be undone.{% endif %}{% elif preview.disposes_definition %}This is the item's only occurrence, so the item itself goes with it. This cannot be undone.{% else %}This cannot be undone.{% endif %}
 {%- endset -%}
@@ -34,4 +40,4 @@ Delete &quot;{{ txn.name }}&quot;{% if purchases %} and the {{ purchases | lengt
         hx-target="#{{ cell_id }}" hx-swap="innerHTML"
         hx-disabled-elt="this"
         hx-confirm="{{ question | trim }}"
-        hx-vals='{"shown_purchases": "{{ purchases | sort | join(',') }}"}'>{{ act_words(act) }}</button>
+        hx-vals='{"shown_money": "{{ preview.named | sort | join(',') }}"}'>{{ act_words(act) }}</button>

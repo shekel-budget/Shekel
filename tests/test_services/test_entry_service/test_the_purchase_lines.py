@@ -14,14 +14,23 @@ import pytest
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import entry_service
-from app.services.entry_service import build_entry_lists_dict, build_entry_sums_dict
+from app.services.entry_service import (
+    ListViewer,
+    build_entry_lists_dict,
+    build_entry_sums_dict,
+)
 from app.services.money_moved import recorded_load
 from app.services.movement_account import owner_accounts
 from app.services.pay_calendar import calendar_for
 from tests._cards import add_card
-from tests._events import bought, shown, undone_by
+from tests._events import bought, paid_in_part, shown, undone_by
 from tests._plans import a_plan, day_of, savings_of
-from tests._test_helpers import capture_sql_statements, money_of, parts_of
+from tests._test_helpers import (
+    capture_sql_statements,
+    leftover_answer_for,
+    money_of,
+    parts_of,
+)
 
 
 def _lists(envelopes):
@@ -29,7 +38,7 @@ def _lists(envelopes):
     owner_id = envelopes[0].user_id
     return partial(
         build_entry_lists_dict, parts_of(*envelopes), _money(envelopes),
-        calendar_for(owner_id), owner_accounts(owner_id),
+        calendar_for(owner_id), owner_accounts(owner_id), ListViewer(owner_id),
     )
 
 
@@ -189,3 +198,23 @@ def test_a_page_reads_no_account_again_for_what_it_draws(seed_user, drawing):
 
     assert len(drawn) == 3
     assert not [text for text, _bound in statements if "FROM budget.accounts" in text]
+
+
+def test_a_payment_beside_them_is_on_the_card_too(seed_user):
+    """$300.00 of $500.00 put on the Visa as a bill, and $20.00 bought on it since.
+
+    Made an envelope between the two, it has $320.00 on CC.  The list holds the $20.00
+    alone, and $180.00 is left of the $500.00.
+    """
+    visa = add_card(seed_user)
+    groceries = a_plan(seed_user, "Groceries", "500.00")
+    paid_in_part(groceries, Decimal("300.00"), on=day_of(seed_user), account=visa)
+    groceries.template.leftover_answer_id = leftover_answer_for(is_envelope=True)
+    db.session.flush()
+    bought(groceries, Decimal("20.00"), day_of(seed_user), account=visa)
+
+    drawn = _list_of(groceries)
+
+    assert _on_cc(groceries) == Decimal("320.00")
+    assert [line.amount for line in drawn.lines] == [Decimal("20.00")]
+    assert drawn.money.left == Decimal("180.00")

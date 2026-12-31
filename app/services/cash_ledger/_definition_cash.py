@@ -464,8 +464,7 @@ def _definition_cash(
     definition (:func:`._amount_rule.definition_rule`, ruling#4548).
 
     **It is the row's AMOUNT**, and for an occurrence that is also what it is worth: a row not
-    saved holds no purchase, so an envelope's reservation (``_amounts._entry_aware_amount``) is
-    its whole amount.
+    saved holds no money, so all of its amount is still to come (``_amount_source._remaining``).
 
     **An EMPTY series REFUSES here as it does on the row.**  A definition owning its amount
     with no version was written around the door that states a first price

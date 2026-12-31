@@ -766,31 +766,39 @@ class TestTheSettleDayFloor:
             assert _settled_day(txn) == before_the_schedule
 
 
-class TestAnUndatedCloseOfNothingTakesADay:
-    """A settled row holding no payment and saying no day: a ``$0.00`` close that is undated.
+class TestACloseOfNothingIsCorrected:
+    """A bill closed at ``$0.00``: it holds no payment and says the day it closed.
 
-    No door leaves one and the integrity check lists it (DC-11).  A settled row holding no
-    payment is the ``$0.00`` record (ruling **R-BAL82**), so stating the day says when it
-    closed, and stating a figure with the day records the payment on it.
+    A settled row holding no payment is the ``$0.00`` record (ruling **R-BAL82**), so stating
+    another day says when it closed, and stating a figure with the day records the payment on it.
     """
 
-    def test_a_day_alone_on_a_recordless_settled_row_dates_it(self, app, seed_user, seed_periods):
-        """The shape that used to be refused: settled, no record, asked for a day.
+    @staticmethod
+    def _closed_at_nothing(seed_user, period):
+        """A bill closed at ``$0.00`` yesterday."""
+        txn = _make_txn(seed_user, period, status=StatusEnum.PROJECTED)
+        status_seam.apply_status_change(
+            txn, ref_cache.status_id(StatusEnum.DONE),
+            settle_day=an_entered_day(display_today() - timedelta(days=1)),
+            settlement=status_seam.Settlement(Decimal("0.00"), stated=True),
+        )
+        db.session.commit()
+        assert txn.payments == EMPTY_LIST
+        assert _settled_day(txn) == display_today() - timedelta(days=1)
+        return txn
 
-        The day lands and no payment is written -- a payment of nothing is
-        not one (``ck_financial_event_shares_amount_real_nonzero``) -- so the row
-        reads ``$0.00`` on that day.
+    def test_a_day_alone_moves_the_day_it_closed(self, app, seed_user, seed_periods):
+        """The day moves and no payment is written: a payment of nothing is not one.
+
+        (``ck_financial_event_shares_amount_real_nonzero``.)  The row reads ``$0.00`` on that day.
         """
         with app.app_context():
-            # Its status laid by hand (``_make_txn``), so it says no day and holds no payment.
-            txn = _make_txn(seed_user, seed_periods[0], status=StatusEnum.DONE)
-            assert _settled_day(txn) is None
-            assert txn.payments == EMPTY_LIST
+            txn = self._closed_at_nothing(seed_user, seed_periods[0])
 
             status_seam.apply_status_change(
                 txn, txn.status_id, settle_day=an_entered_day(display_today()),
             )
-            db.session.flush()
+            db.session.commit()
 
             assert _settled_day(txn) == display_today()
             assert txn.payments == EMPTY_LIST
@@ -801,14 +809,13 @@ class TestAnUndatedCloseOfNothingTakesADay:
     ):
         """Both halves in one act, which is what the Actual box beside the day box expresses."""
         with app.app_context():
-            txn = _make_txn(seed_user, seed_periods[0], status=StatusEnum.DONE)
-            assert _settled_day(txn) is None
+            txn = self._closed_at_nothing(seed_user, seed_periods[0])
 
             status_seam.apply_status_change(
                 txn, txn.status_id, settle_day=an_entered_day(display_today()),
                 settlement=status_seam.Settlement(Decimal("50.00")),
             )
-            db.session.flush()
+            db.session.commit()
 
             assert _settled_day(txn) == display_today()
             assert payment_of(txn).happened_on == display_today()

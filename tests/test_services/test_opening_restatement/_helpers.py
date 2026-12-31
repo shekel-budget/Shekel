@@ -9,7 +9,7 @@ import sqlalchemy as sa
 
 from app.extensions import db
 from app.services.ledger_lines import linked_key
-from app.services.transaction_service import delete_transaction
+from app.services.transaction_service import delete_transaction, preview_deletion
 from tests._events import all_events, paid
 from tests._ledger_reads import lines_net, unbudgeted_lines
 from tests._test_helpers import (
@@ -114,7 +114,7 @@ def _paid_and_deleted(seed_user, period, account):
         period,
     )
     paid(bill, on=period.start_date)
-    delete_transaction(bill, seed_user["user"].id)
+    delete_transaction(bill, seed_user["user"].id, named=preview_deletion(bill).named)
     db.session.flush()
     assert not all_events()
     return period.start_date

@@ -61,6 +61,9 @@ class NewEvent:
         amount: How much: against its plan's direction when negative, a refund.
         by_user_id: Who recorded it: a companion's purchase is the owner's money under the
             companion's name.
+        is_purchase: Whether it is something bought, and not a payment of its plan or a
+            transfer.  With no default, since only the act knows, and kept for good: nothing of
+            the plan says it (Decision on step#6239).
         name: What it is called.  A transfer is called by its two accounts, so none is given.
         own_day: The day it happened, where somebody said: the day a purchase was made, or
             the day a transfer was paid, which places a side nobody gave a day.  ``None``
@@ -72,6 +75,7 @@ class NewEvent:
 
     amount: Decimal
     by_user_id: int
+    is_purchase: bool
     name: str | None = None
     own_day: date | None = None
     form_key: UUID | None = None
@@ -88,6 +92,12 @@ class Recorded:
     def side_ids(self) -> tuple[int, ...]:
         """Return the new records' ids (``money_moved.Side.id``), after a flush."""
         return tuple(side.id for side in self._event.sides)
+
+    @property
+    def amount(self) -> Decimal:
+        """Return how much was recorded, in the plan's own direction."""
+        (share,) = self._event.shares
+        return share.amount
 
 
 def record(
@@ -131,7 +141,9 @@ def record(
             )
             for side in sides
         ],
-        shares=[EventShare(owner_id=plan.user_id, amount=said.amount)],
+        shares=[EventShare(
+            owner_id=plan.user_id, amount=said.amount, is_purchase=said.is_purchase,
+        )],
     )
     if said.refund_estimated is not None:
         (share,) = event.shares
@@ -147,7 +159,7 @@ def record(
     else:
         _name_its_ends(event, transfer)
     db.session.add(event)
-    if transfer is not None or plan.holds_payments:
+    if not said.is_purchase:
         raise_plans_version(plan)
     return Recorded(event)
 

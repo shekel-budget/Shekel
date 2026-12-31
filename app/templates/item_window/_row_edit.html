@@ -38,12 +38,12 @@
 {% elif undo %}
 <div class="item-window__pair">
   {#- Drawn where the settle would honour them: an envelope closed from its purchases records
-      their sum, and each names its own account.  The amount is prefilled from what the row
-      records, so an untouched Save writes nothing (`status_seam.correction_record`). -#}
+      their sum, and each names its own account.  The amount is prefilled from
+      the payment, so an untouched Save writes nothing (`status_seam.correction_record`). -#}
   {% if amount_correctable %}
   {% call field("settled-amount-" ~ txn.id, 'Amount received' if txn.is_income else 'Amount paid') %}
   <input type="number" step="0.01" min="0" max="10000000" inputmode="decimal" name="settled_amount"
-         id="settled-amount-{{ txn.id }}" value="{{ settled[txn.id] }}"
+         id="settled-amount-{{ txn.id }}" value="{{ undo.payment.amount if undo.payment else settled[txn.id] }}"
          {%- if match %} class="form-control form-control-sm bank-locked" disabled aria-describedby="{{ match_note }}"
          {%- else %} class="form-control form-control-sm"{% endif %}>
   {% endcall %}

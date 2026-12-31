@@ -16,10 +16,9 @@ Most are this project's answer to a rule that cannot be a CHECK
 constraint, and each says so in its own docstring: the settled-status
 questions need ``ref.statuses.is_settled``, which a constraint on
 ``budget.transactions`` cannot see, and the ref convention keeps status ids out
-of a schema; the stated-figure-over-purchases question is a count over
-another table (:func:`reject_stated_figure_over_purchases`), and the spent
-carry's is ANOTHER row's status (:func:`reject_revert_of_a_spent_carry`).
-**One stands for no invariant**: :func:`reject_cancelling_held_purchases` helps
+of a schema; the spent carry's is ANOTHER row's status
+(:func:`reject_revert_of_a_spent_carry`).
+**One stands for no invariant**: :func:`reject_cancelling_held_money` helps
 the owner, and the balance is right without it.
 One is the WORDS of a key: :func:`reject_settlement_on_a_deleted_row` says what
 ``fk_financial_event_shares_plan_not_deleted`` refuses.  (Another,
@@ -28,8 +27,8 @@ One is the WORDS of a key: :func:`reject_settlement_on_a_deleted_row` says what
 that CHECK and the row's figure columns at plan step ``balance:X-bi-4b-2``.)
 
 Each reads columns and the settled-status predicate, then raises or returns.
-No mutation and no Flask.  Some read the session as well: the two that ask
-for the row's purchases load what moved for it, where the caller has not; the
+No mutation and no Flask.  Some read the session as well: the cancel's
+loads what moved for the row, where the caller has not; the
 deleted-row refusal's words ask whether the row's recurring item is archived
 (:meth:`app.utils.hidden_row.HiddenRow.of`, ruling **R-CC107**), only of a row
 it is refusing; and :func:`reject_revert_of_a_spent_carry` reads the row a
@@ -232,10 +231,9 @@ def reject_settlement_without_settled_status(
     """Refuse a settlement record offered for a status that is not settled.
 
     The settlement twin of :func:`reject_settle_day_without_settled_status`, and
-    it exists for the same reason on the same rule: a row records what moved if
-    and only if it is in a settled status, so a record handed in beside a
-    Projected / Cancelled status is not a value to store -- it is a
-    request to book money that has not moved.
+    it exists for the same reason: a record handed in beside a status that settles
+    nothing is a request to book money that has not moved.  **The seam asks neither of a
+    payment of a row that is open and stays so** (``_seam._pays_an_open_row``, step#6239).
 
     ``None`` is always accepted here and means "no record was offered", which is
     legal for either kind of status; :func:`apply_status_change` is what refuses
@@ -255,54 +253,8 @@ def reject_settlement_without_settled_status(
         return
     raise ValidationError(
         f"A settlement record was supplied for status {status_id}, which is "
-        "not a settled status.  A row records what moved only while it is "
-        "settled (Paid or Received); mark it settled to record a "
-        "figure, or leave it projected, which records nothing."
-    )
-
-
-def reject_stated_figure_over_purchases(
-    row: Transaction, settlement: Optional[Settlement],
-) -> None:
-    """Refuse a STATED figure on a row whose purchases already state one.
-
-    **The purchases ARE the figure** (plan step ``balance:X-bi-4a``, ruling
-    **R-BAL78**).  A row holding purchases records its money AS those
-    purchases -- each an event of its own, dated or in flight -- and a
-    figure typed over them would be a second statement of overlapping money:
-    the seam would record it as a payment beside the purchases,
-    and the fold, which reads what moved alone (ruling **R-BAL80**), would
-    count the typed payment AND the purchases.  Worked: `$389.75` of dated
-    purchases under a `$500.00` typed close would read `-$889.75` where the
-    row-leg fold of ``X-bi-3e`` netted the pair to `-$500.00`.  So the state
-    is refused at the seam, where every door that hands over a record
-    arrives, rather than admitted and reconciled: to change what such a row
-    cost, correct or add a purchase.  The one door that could reach it --
-    a settled envelope's expense made a bill, then the
-    Actual box -- now meets this sentence; 0 such rows existed on production
-    when the refusal went in (measured 2026-09-18 on the 12:34 restore).
-
-    A record that states a figure is one with an ``amount``, the app's own or one somebody
-    stated; the record such a row settles on has none.
-
-    Args:
-        row: The row being written.
-        settlement: The record this call writes, or ``None``.
-
-    Raises:
-        ValidationError: When *settlement* states a figure and *row* holds
-            purchases (:attr:`~app.models.transaction.Transaction.purchases`).
-            A 400: reachable
-            from the Actual box, and the message is the remedy.
-    """
-    if settlement is None or settlement.amount is None:
-        return
-    if not row.purchases:
-        return
-    raise ValidationError(
-        f"Transaction {row.id} records its money as purchases, so a figure "
-        "cannot be stated over them: what it cost is what its purchases say. "
-        "To change the total, correct or add a purchase."
+        "not a settled status.  Taking a row out of paid says that no money "
+        "moved, so no figure goes with it: do one or the other."
     )
 
 
@@ -314,7 +266,7 @@ def reject_settlement_on_a_deleted_row(
     Plan step ``credit_card:CC-5-4a-4``, ruling **R-CC89** (developer
     2026-09-23: *"The two code paths that write money under a row refuse first,
     with a readable sentence."*).  A record is what the seam's payment writer
-    (:func:`._payment.sync_payment`) turns into a payment
+    (:func:`._payment.write_payment`) turns into a payment
     under the row, so refusing the record here is refusing that write, ahead of
     any mutation.  The other path is ``entry_service.create_entry``'s refusal of
     a purchase.  Measured by the step's third review: the popover's Actual
@@ -460,13 +412,18 @@ def cancel_refusal(row: Transaction) -> str | None:
     checking of `$1,000.00`.  Cancelled, the `$40.00` would sit under a plan
     the grid says counts for nothing (ruling#6683).
 
+    **So does a payment** (step#6239), which a bill can hold while it is open: `$70.00` paid of
+    `$120.00` left the bank, whatever becomes of the other `$50.00`.
+
     **The words name only what the owner can do today**, by the names the item's
     window gives each act (**ruling#6721**, its words made the new buttons' by
     step#7758's decision): remove the purchase, where it was never real, or close the
     plan, which leaves it at the `$40.00` spent and gives the other `$60.00`
-    back.  Moving it to another plan joins them once a screen does it (step#6660).
+    back.  A bill is not closed so: Paid records the `$50.00` it still owes, so its amount is
+    set to what was paid first.  Moving a purchase to another plan joins them once a screen
+    does it (step#6660).
 
-    **It asks whether there is a purchase, never what they come to**: a
+    **It asks whether there is any, never what it comes to**: a
     `$40.00` purchase and its `$40.00` refund come to `$0.00` and are still two
     records.
 
@@ -476,21 +433,29 @@ def cancel_refusal(row: Transaction) -> str | None:
     Returns:
         The refusal, naming what the row holds, dated or not and on any account.
     """
-    held = purchases_of(row)
-    if not held:
+    if not row.shares:
         return None
+    spent = money_text(spent_on(row))
+    if row.payments:
+        made = "received" if row.is_income else "paid"
+        return (
+            f"{row.name} has {spent} {made} toward it, so it cannot be skipped. If that did "
+            f"not happen, take it back, then skip it. If it did and nothing more is to come, "
+            f"change its amount to {spent} and mark it {made}."
+        )
+    held = purchases_of(row)
     noun, them = ("purchase", "it") if len(held) == 1 else ("purchases", "them")
     return (
         f"{row.name} holds {len(held)} {noun} "
-        f"({money_text(spent_on(row))}). Remove {them} to skip {row.name}, "
+        f"({spent}). Remove {them} to skip {row.name}, "
         f"or close {row.name} at what was spent."
     )
 
 
-def reject_cancelling_held_purchases(
+def reject_cancelling_held_money(
     row: Transaction, new_status_id: int,
 ) -> None:
-    """Refuse cancelling a plan that holds a purchase, naming what it holds.
+    """Refuse cancelling a plan that money is recorded for, naming what it holds.
 
     The door of :func:`cancel_refusal`, which its window shows before the press.
 
@@ -500,7 +465,7 @@ def reject_cancelling_held_purchases(
     passed.
 
     Only ENTERING Cancelled is refused, so saving a row that is
-    cancelled already is never stopped.  A transfer holds no purchase, and is
+    cancelled already is never stopped.  A transfer holds money only once it is paid, and is
     not asked.
 
     Args:
@@ -508,7 +473,8 @@ def reject_cancelling_held_purchases(
         new_status_id: The ``ref.statuses.id`` it is moving to.
 
     Raises:
-        ValidationError: When *row* enters Cancelled holding a purchase.  A 400.
+        ValidationError: When *row* enters Cancelled holding a purchase or a payment, dated
+            or not, on any account.  A 400.
     """
     if not enters_cancelled(row, new_status_id):
         return

@@ -30,7 +30,12 @@ from app.services.balance_at import (
     tax_return_money_for,
     unpaid,
 )
-from app.services.money_moved import Share, payments_of, recorded_load, refund_estimated
+from app.services.money_moved import (
+    Share,
+    payments_of_each,
+    recorded_load,
+    refund_estimated,
+)
 from app.services.tax_refund import recorded_rows, tax_year_settled_on
 from app.services.tax_return_items import live_items
 from app.services.template_amount_service import is_tax_return_template
@@ -146,7 +151,11 @@ def recorded_on(
         if tax_year_settled_on(row.occurs_on) == year and _kind_of(row) is kind
     ]
     moved = sorted(
-        zip(payments_of(rows), rows, strict=True),
+        (
+            (payment, row)
+            for payments, row in zip(payments_of_each(rows), rows, strict=True)
+            for payment in payments
+        ),
         key=lambda pair: (pair[0].happened.day, pair[0].side.id),
     )
     return RecordedOnReturn(

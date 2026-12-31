@@ -16,7 +16,7 @@ from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services import money_writer
 from app.services.transfer_legs import transfer_sides
-from tests._events import bought, event, event_of, paid, transferred
+from tests._events import bought, event, event_of, paid, paid_in_part, transferred
 from tests._ledger_rows import an_assertion
 from tests._test_helpers import (
     an_entered_day,
@@ -223,6 +223,42 @@ class TestWhatWasRecorded:
         assert _raised(envelope, first, lambda: money_writer.record(
             envelope, [money_writer.NewSide(seed_user["account"].id, None)],
             money_writer.NewEvent(
-                Decimal("5.00"), by_user_id=seed_user["user"].id, name="Milk", own_day=day,
+                Decimal("5.00"), by_user_id=seed_user["user"].id, is_purchase=True, name="Milk",
+                own_day=day,
             ),
         )) == (0, 0)
+
+
+class TestAPaymentOfAnOpenBill:
+    """A $30.00 part of an open $80.00 bill, which changes nothing else on the bill.
+
+    So the version is the one thing that tells a popup drawn before it.
+    """
+
+    @pytest.fixture(name="part")
+    def _a_part(self, seed_user, day):
+        """``(the open bill, its part payment's id)``."""
+        bill = _plan(seed_user, "Water")
+        payment = paid_in_part(bill, Decimal("30.00"), on=day)
+        db.session.commit()
+        return bill, payment.ref
+
+    def test_recorded_it_raises_the_bills(self, part, day):
+        """A second one, of $20.00: the first one's own version stands."""
+        assert _raised(
+            *part, lambda: paid_in_part(part[0], Decimal("20.00"), on=day),
+        ) == (1, 0)
+
+    def test_corrected_it_raises_both(self, part):
+        """$30.00 that was $35.00."""
+        assert _raised(
+            *part, lambda: money_writer.edit(part[1], amount=Decimal("35.00")),
+        ) == (1, 1)
+
+    def test_taken_off_it_raises_the_bills(self, part):
+        """The bill has $80.00 to come again."""
+        bill, side_id = part
+        before = bill.version_id
+        money_writer.remove([side_id])
+        db.session.commit()
+        assert db.session.get(Transaction, bill.id).version_id == before + 1

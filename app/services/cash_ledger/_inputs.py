@@ -128,7 +128,6 @@ def _load_inputs(
             definitions.
         graph: The door's graph:
             :data:`~._input_graph.PRICING`,
-            :data:`~._input_graph.VALUATION`,
             :data:`~._input_graph.SETTLEMENT`,
             :data:`~._input_graph.PROJECTION` or
             :data:`~._input_graph.DEFINITION`.
@@ -151,7 +150,7 @@ def _priced_each(
     The ONE body of a set door (ruling#4557): the whole set loaded once
     (:func:`_load_inputs` over *graph*), then every item priced in order, an
     ``AmountUnresolvable`` kept as the answer of the item it refused rather
-    than ending the set.  ``amounts_by_key`` and ``contributions_by_key``
+    than ending the set.  ``amounts_by_key`` and ``remaining_by_key``
     each read it through :func:`_first_refusal_raised`, and their per-item
     forms through :func:`_refusals_as_none`.
 
@@ -168,9 +167,9 @@ def _priced_each(
         basis: The read pass's ``AmountBasis``.
         graph: What the door's figure reads
             (:data:`~._input_graph.PRICING` or
-            :data:`~._input_graph.VALUATION`).
+            :data:`~._input_graph.PROJECTION`).
         price: The door's one-parent rule: ``_resolve_amount`` or
-            ``_contribution_of``.
+            ``_remaining``.
 
     Yields:
         ``(cell_key, answer)`` for an item priced, ``(cell_key,

@@ -32,7 +32,7 @@ from app.utils.dates import display_today
 from tests._card_items import charged_under
 from tests._cards import add_card, add_savings
 from tests._events import bought, event, purchases_of
-from tests._popups import bills_popup
+from tests._popups import bills_popup, paid_with
 from tests._test_helpers import (
     current_pay_period,
     generate_row_of,
@@ -126,14 +126,6 @@ def _which_card(page):
     return re.findall(r'<option value="\d+">([^<]+)</option>', options)
 
 
-def _paid_with(client, row):
-    """What the add form's "Paid with" offers under *row*, then what is behind its link."""
-    page = bills_popup(client, row)
-    form = page[page.index(f'<form class="item-window__buy purchase-form" id="buy-{row.id}"'):]
-    form = form[:form.index("</form>")]
-    return re.findall(rf'<label for="buy-{row.id}-with-\d+">([^<]*)</label>', form)
-
-
 def _paid_with_account(account):
     """The add form's fields with *account* picked, which posts alone."""
     def picked(fields):
@@ -151,14 +143,14 @@ class TestTheAddFormOffersTheOtherCards:
         """Groceries on the Visa, the only card: checking is behind the link, and no card is."""
         row = _groceries_on(seed_user, add_card(seed_user, "Visa"))
 
-        assert _paid_with(auth_client, row) == ["Visa", "Checking"]
+        assert paid_with(auth_client, row) == ["Visa", "Checking"]
 
     def test_the_one_other_card_takes_the_purchase(self, auth_client, seed_user):
         """The Visa and the Amex: the $60.00 is owed on the Amex, and the row says so."""
         visa, amex = add_card(seed_user, "Visa"), add_card(seed_user, "Amex")
         row = _groceries_on(seed_user, visa)
 
-        assert _paid_with(auth_client, row) == ["Visa", "Amex", "Checking"]
+        assert paid_with(auth_client, row) == ["Visa", "Amex", "Checking"]
         response = _shell_through_the_add_form(
             auth_client, seed_user, row, _paid_with_account(amex),
         )
@@ -184,7 +176,7 @@ class TestTheAddFormOffersTheOtherCards:
         )
         row = _groceries_on(seed_user, visa)
 
-        assert _paid_with(auth_client, row) == ["Visa", "Amex", "Discover", "Checking"]
+        assert paid_with(auth_client, row) == ["Visa", "Amex", "Discover", "Checking"]
         response = _shell_through_the_add_form(
             auth_client, seed_user, row, _paid_with_account(discover),
         )
@@ -198,7 +190,7 @@ class TestTheAddFormOffersTheOtherCards:
         _archived(add_card(seed_user, "Amex"))
         row = _groceries_on(seed_user, visa)
 
-        assert _paid_with(auth_client, row) == ["Visa", "Checking"]
+        assert paid_with(auth_client, row) == ["Visa", "Checking"]
 
 
 class TestTheEditFormMovesItBetweenThem:
@@ -342,4 +334,4 @@ def test_a_cards_own_item_offers_no_other_card(
     beside = _groceries_on(
         seed_user, visa, current_pay_period(seed_user["user"].id),
     )
-    assert "Amex" in _paid_with(auth_client, beside)
+    assert "Amex" in paid_with(auth_client, beside)

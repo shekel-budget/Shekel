@@ -318,7 +318,7 @@ class TestNoIdFieldWasMissed:
         differently.
         """
         schema = TransactionDeleteSchema()
-        assert schema.load({"shown_purchases": ""}) == {"shown_purchases": None}
+        assert schema.load({"shown_money": ""}) == {"shown_money": None}
         assert schema.load({}) == EMPTY_DICT
 
     def test_the_reviewed_row_field_is_strict_about_the_ids_it_carries(self):

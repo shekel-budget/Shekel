@@ -21,7 +21,7 @@ from app.services.one_time_answer import OneTimeTerms, state_terms
 from app.utils.balance_predicates import is_cancelled
 from tests._act_said import Message, message_in, said_by, stored, undo
 from tests._cards import add_card, add_savings, payoffs_around_a_charge
-from tests._events import bought
+from tests._events import bought, payments_of
 from tests._form_controls import press, presses_of
 from tests._grid_reads import grid_page
 from tests._popups import bills_popup, recorded
@@ -396,7 +396,9 @@ class TestAnUndoRefused:
         """The item is gone: said the same way."""
         water = items["a bill"]
         message = said_by(auth_client, _press(auth_client, water, "Paid from Checking"))
-        assert auth_client.delete(f"/transactions/{water.id}").status_code == 200
+        held = ",".join(str(each.ref) for each in payments_of(water))
+        gone = auth_client.delete(f"/transactions/{water.id}", query_string={"shown_money": held})
+        assert gone.status_code == 200
 
         answer = undo(auth_client, message)
 

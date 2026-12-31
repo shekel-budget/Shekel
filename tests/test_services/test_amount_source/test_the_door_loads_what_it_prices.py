@@ -1,7 +1,7 @@
 """The amount model loads what it prices (step#4093, ruling#4121, ruling#4122, ruling#4124).
 
-Each set door -- what an item's amount IS (``amounts_by_key``), what it is
-WORTH (``contributions_by_key``), what a settle would BOOK
+Each set door -- what an item's amount IS (``amounts_by_key``), what of it is
+still TO COME (``remaining_by_key``), what a settle would BOOK
 (``transaction_service.settle_amounts_by_key``) and what a still-planned
 item MOVES its account by (``planned_deltas``, ruling#4568), and each
 one's per-item form (``..._or_none``, ruling#4557) -- re-selects each
@@ -34,13 +34,13 @@ from app.services import transaction_service
 from app.services.cash_ledger import (
     amounts_by_key,
     amounts_by_key_or_none,
-    contributions_by_key,
-    contributions_by_key_or_none,
     derive_cash,
     load_settlement_inputs,
     own_amounts_by_key,
     own_amounts_by_key_or_none,
     planned_deltas,
+    remaining_by_key,
+    remaining_by_key_or_none,
     whole_amounts_by_key,
 )
 from app.services.cash_ledger._inputs import _load_inputs
@@ -51,12 +51,11 @@ from app.services.cash_ledger._input_graph import (
     PRICING,
     PROJECTION,
     SETTLEMENT,
-    VALUATION,
     _inputs_missing,
     _load_options,
 )
 from tests._empty import EMPTY_LIST
-from tests._events import planted
+from tests._events import paid_in_part
 from tests._test_helpers import (
     add_txn,
     capture_sql_statements,
@@ -91,13 +90,8 @@ def _load_for_the_own_amounts(items):
     _load_inputs([parent_of(item) for item in items], OWN_PRICING)
 
 
-def _load_for_the_contributions(items):
-    """The contributions door's own load, alone (:data:`VALUATION`)."""
-    _load_inputs([parent_of(item) for item in items], VALUATION)
-
-
-def _load_for_the_plan(items):
-    """The plan door's own load, alone (:data:`PROJECTION`)."""
+def _load_for_what_is_to_come(items):
+    """The load of what remains, the plan door's too, alone (:data:`PROJECTION`)."""
     _load_inputs([parent_of(item) for item in items], PROJECTION)
 
 
@@ -123,9 +117,9 @@ _DOORS = {
     "amounts_or_none": (amounts_by_key_or_none, _load_for_the_amounts),
     "own": (own_amounts_by_key, _load_for_the_own_amounts),
     "own_or_none": (own_amounts_by_key_or_none, _load_for_the_own_amounts),
-    "contributions": (contributions_by_key, _load_for_the_contributions),
-    "contributions_or_none": (
-        contributions_by_key_or_none, _load_for_the_contributions,
+    "remaining": (remaining_by_key, _load_for_what_is_to_come),
+    "remaining_or_none": (
+        remaining_by_key_or_none, _load_for_what_is_to_come,
     ),
     "settle": (
         transaction_service.settle_amounts_by_key, _load_for_the_settle,
@@ -134,7 +128,7 @@ _DOORS = {
         transaction_service.settle_amounts_by_key_or_none,
         _load_for_the_settle,
     ),
-    "plan": (planned_deltas, _load_for_the_plan),
+    "plan": (planned_deltas, _load_for_what_is_to_come),
     "whole": (whole_amounts_by_key, _load_for_what_was_used),
 }
 
@@ -305,11 +299,11 @@ class TestALoadedSetCostsNothing:
     @pytest.mark.parametrize("kind", sorted(_SETS))
     @pytest.mark.parametrize("door", sorted(_DOORS))
     def test_a_loaded_set_prices_with_no_statement(self, seed_user, seed_periods, door, kind):
-        """Rows, or legs, loaded with the valuation's options price with no statement."""
+        """Rows, or legs, loaded with the settle's options, the widest, price with no statement."""
         build, loaded, table, _read = _SETS[kind]
         ids = build(seed_user, seed_periods)
         basis = _basis_for(seed_user)
-        items = loaded(ids, *_load_options(VALUATION[table]))
+        items = loaded(ids, *_load_options(SETTLEMENT[table]))
         price, _load = _DOORS[door]
 
         priced, statements = capture_sql_statements(lambda: price(items, basis))
@@ -550,29 +544,29 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
         assert statements == EMPTY_LIST, _tables(statements)
         assert priced == {row_id: Decimal(_NOT_AN_ANSWER)}
 
-    def test_a_projected_rows_entries_are_no_valuation_input(self, seed_user, seed_periods):
-        """Projected rows loaded with the pricing options alone value with no statement.
+    def test_a_paid_rows_money_is_no_input_of_what_is_to_come(self, seed_user, seed_periods):
+        """A paid row loaded with the pricing options alone has ``$0.00`` to come, unasked.
 
-        A valuation reads a row's entries only for a SETTLED row, its record;
-        a projected row is worth its plan, so its unloaded entries are no
-        input of the contributions door.
+        What was recorded for a row is taken off its plan only while it is open.  Nothing is
+        to come of a paid one, so its unloaded money is no input.
         """
-        ids = _forty_rows(seed_user, seed_periods)
+        row_id = add_txn(
+            db.session, seed_user, seed_periods[2], "Water", "40.00",
+            status_enum=StatusEnum.DONE, settled_amount="41.00",
+        ).id
+        db.session.commit()
         basis = _basis_for(seed_user)
         db.session.expunge_all()
-        rows = (
-            db.session.query(Transaction)
-            .options(*_load_options(PRICING[Transaction]))
-            .filter(Transaction.id.in_(ids))
-            .all()
+        row = db.session.get(
+            Transaction, row_id, options=_load_options(PRICING[Transaction]),
         )
 
-        valued, statements = capture_sql_statements(
-            lambda: contributions_by_key(rows, basis),
+        to_come, statements = capture_sql_statements(
+            lambda: remaining_by_key([row], basis),
         )
 
         assert statements == EMPTY_LIST, _tables(statements)
-        assert len(valued) == 40
+        assert to_come == {row_id: Decimal("0")}
 
     @pytest.mark.parametrize("door", sorted(_DOORS))
     def test_a_transfers_pay_period_is_no_input(self, seed_user, seed_periods, door):
@@ -739,15 +733,14 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
         assert rows[1].template is rows[0].template
 
 
-class TestThePlanDoorReadsAnExpensesPurchases:
-    """The plan door loads what its reservation reads, and nothing more.
+class TestThePlanDoorReadsWhatWasRecorded:
+    """The plan door loads what was recorded for each open row, and nothing more.
 
     :data:`~app.services.cash_ledger._input_graph.PROJECTION` is the pricing graph
-    plus a still-projected EXPENSE's entries, the reservation's input
-    (``max(estimate - purchases, 0)``).  These two cases pin the
-    ``read_when`` on that one input from both sides: an expense's unloaded
-    entries are fetched in the door's batched re-select, and an income
-    row's are not fetched at all, since its figure is its contribution.
+    plus an open row's money, which is taken off its plan
+    (``max(planned - recorded, 0)``), an expense's and an income row's alike (step#6239).
+    A paid row's is not read
+    (``test_a_paid_rows_money_is_no_input_of_what_is_to_come``).
     """
 
     def test_a_projected_expenses_entries_are_loaded_by_the_re_select(
@@ -783,22 +776,17 @@ class TestThePlanDoorReadsAnExpensesPurchases:
         ]
         assert len(deltas) == 40
 
-    def test_a_projected_incomes_entries_are_no_input(self, seed_user, seed_periods):
-        """An income row loaded with the pricing options moves the plan with no statement.
+    def test_a_part_received_deposits_money_is_loaded_too(self, seed_user, seed_periods):
+        """$2,000.00 expected with $500.00 received: +1,500.00, its money read once.
 
-        The row carries a purchase, so its entries are a relationship with
-        something to fetch: had the door asked for them, the re-select would
-        show here.  Its figure is its contribution, +2000.00.  No door puts a
-        purchase on income: this one is written past them, for that reason.
+        Until step#6239 a deposit moved the plan by its whole amount and its money was not
+        read.
         """
         paycheck = add_txn(
             db.session, seed_user, seed_periods[1], "Paycheck", "2000.00",
             is_income=True, category_key="Salary",
         )
-        planted(
-            paycheck, Decimal("500.00"), seed_periods[1].start_date,
-            reason="the app records no purchase on an income row",
-        )
+        paid_in_part(paycheck, Decimal("500.00"), on=seed_periods[1].start_date)
         db.session.commit()
         basis = _basis_for(seed_user)
         paycheck_id = paycheck.id
@@ -814,8 +802,10 @@ class TestThePlanDoorReadsAnExpensesPurchases:
             lambda: planned_deltas([row], basis),
         )
 
-        assert statements == EMPTY_LIST, _tables(statements)
-        assert deltas == {row: Decimal("2000.00")}
+        assert _tables(statements) == [
+            "budget.transactions", "budget.financial_event_shares",
+        ]
+        assert deltas == {row: Decimal("1500.00")}
 
 
 def _pending_copy(row):
@@ -955,7 +945,7 @@ class TestTheDoorFetchesOnlyWhatIsMissingWhereItIsMissing:
         deltas, forty = _measured(rows)
         _expire_the_definitions_of(rows)
         with db.session.no_autoflush:
-            _load_for_the_plan(rows)
+            _load_for_what_is_to_come(rows)
             with _lazy_loads() as fetched:
                 priced = planned_deltas(rows, basis)
 

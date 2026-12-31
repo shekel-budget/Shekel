@@ -37,7 +37,7 @@ from app.services.pay_calendar import DerivedPeriod, FiledRow, PayCalendar
 from app.services.plan_parts import PartKey, PlanPart
 from app.services.planned_and_spent import PlannedAndSpent
 
-from ._controls import PurchaseControls, purchase_controls
+from ._controls import ListViewer, PurchaseControls, purchase_controls
 from ._sums import pct_complete
 
 
@@ -182,6 +182,7 @@ def build_entry_lists_dict(
     money: dict[int | tuple[int, int], PlannedAndSpent],
     calendar: PayCalendar,
     owner: OwnerAccounts,
+    viewer: ListViewer,
 ) -> dict[PartKey, PurchaseList]:
     """Return the :class:`PurchaseList` of every envelope a screen draws, by its part.
 
@@ -201,6 +202,7 @@ def build_entry_lists_dict(
             one :func:`~app.services.cash_ledger.money_by_key` call.
         calendar: The rows' owner's pay calendar.
         owner: The rows' OWNER's accounts, never a companion's own (ruling **R-CC11**).
+        viewer: Who is looking, by whom a row says whether it takes another purchase.
 
     Returns:
         One list per envelope and paycheck; empty when there is none.
@@ -210,7 +212,7 @@ def build_entry_lists_dict(
             rows than it draws, and leaving the figure out would hide it.
     """
     envelopes = [part for part in parts if part.item.tracks_purchases]
-    controls = purchase_controls([part.item for part in envelopes])
+    controls = purchase_controls([part.item for part in envelopes], viewer)
     return {
         part.key: entry_list_view(
             part,

@@ -50,8 +50,9 @@ _PURCHASE = text("""
         INSERT INTO budget.financial_event_sides (id, event_id, owner_id, account_id)
         VALUES (:id, :id, :owner, :account)
     )
-    INSERT INTO budget.financial_event_shares (id, event_id, owner_id, transaction_id, amount)
-    VALUES (:id, :id, :owner, :plan, 10.00)
+    INSERT INTO budget.financial_event_shares
+           (id, event_id, owner_id, transaction_id, amount, is_purchase)
+    VALUES (:id, :id, :owner, :plan, 10.00, TRUE)
 """)
 
 #: A purchase's name in a companion's list (``grid/_transaction_entries.html``).

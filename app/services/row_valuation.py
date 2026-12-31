@@ -56,7 +56,7 @@ service to price a row.  What that package names now are loan TERM primitives
 ``recurring_transfer_query`` -- none of which names ``cash_ledger``, so the
 loan READING stack is free to import it, and plan step X-au-g-2c SPENT that
 freedom: ``loan_payment_service.get_payment_history`` priced its feed through
-``cash_ledger.contributions_by_key`` from then, not through the accessor below,
+``cash_ledger`` from then, not through the accessor below,
 until task#3388 deleted that feed.
 
 **So this module's split is no longer FORCED, and saying so is the point of
@@ -121,9 +121,9 @@ def settled_figure(parent: PlanParent) -> "Decimal | None":
     already took.
 
     **THE RECORD IS THE MONEY THAT MOVED FOR THE ROW, and the figure is its sum**
-    (plan step ``balance:X-bi-4b-1``, ruling **R-BAL80**).  A bill's, a
-    paycheck's or a transfer's money is its one payment (ruling **R-BAL39**); an
-    envelope's is its purchases; a close of nothing holds neither and records
+    (plan step ``balance:X-bi-4b-1``, ruling **R-BAL80**).  A bill's or a
+    paycheck's money is its payments (step#6239) and a transfer's its one (ruling
+    **R-BAL39**); an envelope's is its purchases; a close of nothing holds neither and records
     ``$0.00`` (ruling **R-BAL82**: a movement of nothing is not one).  One kind-blind reduction
     (:func:`app.services.money_moved.spent_on`), the same one the close that books it reads,
     over the same rows the fold books one by one on their own days (``money_moved.moved_on``
@@ -153,9 +153,7 @@ def settled_figure(parent: PlanParent) -> "Decimal | None":
             every SETTLED row.  Callers that value many rows eager-load it
             with ``money_moved.recorded_load(Transaction)`` -- the grid, the
             dashboard's bills, the companion, the reconcile panel, the
-            matcher and ``spending_analysis`` -- and the amount model's set
-            doors load it for a settled row they value
-            (``cash_ledger._input_graph.VALUATION``).
+            matcher and ``spending_analysis``.
 
     Returns:
         What was recorded for it (:func:`app.services.money_moved.spent_on`),
@@ -310,16 +308,10 @@ def settled_contribution(parent: PlanParent) -> Decimal:
     rather than a docstring asserts, and nowhere does it reach a user as a
     500.
 
-    **It is :func:`~app.services.cash_ledger._amounts._contribution_of`'s
-    PARTIAL twin, and the two share every line but the last** (plan step
-    X-bx).  Both gate an
-    excluded row to ``0`` and answer a settled row from its SETTLEMENT, through
-    the one :func:`fixed_contribution` below.  Where a row has NOT settled, that
-    one resolves the row's plan and this REFUSES -- so the two can never
-    disagree about a figure, only about whether there is one to give.
-
-    **The refusal is the step, and what it replaced was a SECOND SPELLING of
-    the plan** (finding **BAL-465**).  This fell through to
+    **It refuses a row that has NOT settled** (plan step X-bx), whose plan is the
+    amount model's to answer (:func:`app.services.cash_ledger.remaining_by_key`).
+    What the refusal replaced was a SECOND SPELLING of
+    the plan (finding **BAL-465**).  This fell through to
     ``own_figure(txn.estimated_amount, ...)``: the plan column read by hand,
     where ``cash_ledger._amount_source._resolve_transaction_amount`` is the
     one producer of a row's plan.  That is the defect ``CLAUDE.md`` rule 14
@@ -370,7 +362,7 @@ def settled_contribution(parent: PlanParent) -> Decimal:
     it is a reason and not a list.**  Two readers were once not settled-only --
     ``loan_payment_service.get_payment_history`` (finding **N-266**(a)) and
     ``balance_at._plan._planned_from_shadows`` -- and plan step X-au-g-2c-1
-    routed both onto :func:`~app.services.cash_ledger.contributions_by_key`,
+    routed both onto the amount model (:mod:`app.services.cash_ledger`),
     which is where a reader that may see a PROJECTED row still belongs.  The
     two drafts of that paragraph were wrong in opposite directions, one claiming
     every caller was settled-only while a survivor stood and the next still
@@ -409,7 +401,7 @@ def settled_contribution(parent: PlanParent) -> Decimal:
             "parent's money DID. There is deliberately no fall back to its "
             "PLAN: a plan is a forecast, and answering one here would report "
             "money as having moved when it has not. A caller that means the "
-            "plan asks the amount model (cash_ledger.contributions_by_key), which "
+            "plan asks the amount model (cash_ledger.remaining_by_key), which "
             "resolves it. Reaching this means a settled-only reader was handed "
             "a row or transfer outside its scope."
         )

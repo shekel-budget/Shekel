@@ -187,7 +187,7 @@ def check_balance_anomalies(session: scoped_session[Session]) -> list[CheckResul
             LEFT JOIN (
                 budget.financial_event_shares share
                 JOIN given paid ON paid.event_id = share.event_id
-            ) ON share.transaction_id = t.id AND t.closed_on IS NULL
+            ) ON share.transaction_id = t.id AND NOT share.is_purchase
             WHERE t.is_deleted = FALSE
               AND s.is_settled = TRUE
               AND (COALESCE(paid.day, t.closed_on) < sched.first_day

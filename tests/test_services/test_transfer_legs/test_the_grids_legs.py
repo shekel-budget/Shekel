@@ -28,8 +28,9 @@ from app.services.cash_flow_set import (
 from app.services.money_moved import payment_of
 from app.services.cash_ledger import (
     amounts_by_key,
-    contributions_by_key,
+    remaining_by_key,
     settled_amounts_by_key,
+    whole_amounts_by_key,
 )
 from app.services.row_valuation import (
     fixed_contribution,
@@ -350,17 +351,14 @@ class TestALegIsValuedAsItsParent:
 
     ``settled_figure`` / ``fixed_contribution`` / ``settled_contribution``
     asked of a leg's parent (**ruling#1983**; leaf X-bi-6-1b's leg twins
-    of them until then), and ``contributions_by_key`` asked of the leg, which
-    it values as its parent (the same ruling; ``leg_contribution_of`` /
-    ``leg_contributions_by_key`` until then), over the four states a
+    of them until then), and what is still to come (``remaining_by_key``) with what it comes to
+    in all (``whole_amounts_by_key``), asked of the leg, which
+    each values as its parent (the same ruling), over the four states a
     display leg can be in: planned, settled with a movement, settled with none
     (the $0.00 record), and excluded.
 
-    The worth was also asked of ``contribution_of`` of the leg's parent until
-    step#4093 (ruling#4123: callers price a set); each such
-    ask is of ``contributions_by_key`` with the leg now.  The planned case
-    asked both, one line apart, and through the door they are the same ask,
-    so it holds the one assertion.
+    The last two asked one door, ``contributions_by_key``, until step#6239 told its two
+    questions apart.
     """
 
     def test_a_planned_leg_is_worth_its_parents_plan_and_records_nothing(
@@ -380,7 +378,8 @@ class TestALegIsValuedAsItsParent:
 
             assert settled_figure(parent_of(leg)) is None
             assert fixed_contribution(parent_of(leg)) is None
-            assert contributions_by_key([leg], basis) == {leg.cell_key: _AMOUNT}
+            assert remaining_by_key([leg], basis) == {leg.cell_key: _AMOUNT}
+            assert whole_amounts_by_key([leg], basis) == {leg.cell_key: _AMOUNT}
             with pytest.raises(AmountUnresolvable):
                 settled_contribution(parent_of(leg))
 
@@ -409,9 +408,10 @@ class TestALegIsValuedAsItsParent:
             assert settled_figure(parent_of(leg)) == Decimal("240.00")
             assert fixed_contribution(parent_of(leg)) == Decimal("240.00")
             assert settled_contribution(parent_of(leg)) == Decimal("240.00")
-            assert contributions_by_key([leg], basis) == {
+            assert whole_amounts_by_key([leg], basis) == {
                 leg.cell_key: Decimal("240.00"),
             }
+            assert remaining_by_key([leg], basis) == {leg.cell_key: Decimal("0")}
             assert amounts_by_key([leg], basis) == {leg.cell_key: _AMOUNT}
 
     def test_a_settled_leg_with_no_movement_is_the_zero_record(self, app, seed_user, seed_periods):
@@ -429,7 +429,7 @@ class TestALegIsValuedAsItsParent:
             for leg in legs:
                 assert settled_figure(parent_of(leg)) == Decimal("0")
                 assert settled_contribution(parent_of(leg)) == Decimal("0")
-            assert contributions_by_key(legs, basis) == {
+            assert whole_amounts_by_key(legs, basis) == {
                 leg.cell_key: Decimal("0") for leg in legs
             }
 
@@ -449,7 +449,7 @@ class TestALegIsValuedAsItsParent:
             assert settled_figure(parent_of(leg)) is None
             assert fixed_contribution(parent_of(leg)) == Decimal("0")
             assert settled_contribution(parent_of(leg)) == Decimal("0")
-            assert contributions_by_key(
+            assert whole_amounts_by_key(
                 [leg], basis_for(checking, seed_user["scenario"]),
             ) == {leg.cell_key: Decimal("0")}
 

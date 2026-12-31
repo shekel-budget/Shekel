@@ -99,7 +99,8 @@ tracker's to say (`quill show step#N`), not this table's.
 | part of A-62 | Paid on income, Received on an expense (1) | too high | step#1206 |
 | part of A-62 | a payment of $0.00 (2) | too high | step#1041, then step#1178 for an item that is not a transfer |
 | part of A-62 | a deleted item marked paid (2) | too high | step#1178, and step#1041 for a transfer: the database refuses the payment and not the status, and un-archiving never brings such an item back |
-| part of A-62 | a bill's payment record, and a figure beside purchases (3) | too high | step#6239 for a figure beside purchases (2), step#6240 for a bill's payment record |
+| part of A-62 | a bill's payment record (1) | too high | step#6240 |
+| part of A-62 | a figure beside purchases (2) | gone | step#6239: a payment and purchases on one plan are different money, and both count |
 | part of A-62 | the old card shape (2) | too high | step#1034 |
 | part of A-62 | purchase tracking on an income item (1) | too high | step#5902 |
 | part of A-62 | a plain item on a loan (1) | too high | step#5903 |
@@ -163,7 +164,7 @@ tracker's to say (`quill show step#N`), not this table's.
 | part of A-218 | a definition with a schedule | fence | step#1180 deletes it: the first date can be past the last pay period, so it names no wrong row |
 | part of A-218 | a definition with no schedule | fence | step#5968, with A-215 |
 | A-221 | `scripts/_integrity_balance.py:202` (BA-05): an anchor jump over half the balance | fence | step#1180 deletes it: a large change between two stated balances is no wrong row |
-| A-234 | `scripts/_integrity_core.py:91` (`TRANSFER_LEG_RECORDS_JOIN`): the raw-SQL join DC-11 and BA-06 read | fence | step#1180 deletes BA-06, the join's only reader |
+| A-234 | `scripts/_integrity_core.py:91` (`TRANSFER_LEG_RECORDS_JOIN`): the raw-SQL join BA-06 reads | fence | step#1180 deletes BA-06, the join's only reader |
 | T-04 | `tools/pylint/shekel_checkers/disable_rationale.py:54` (W9903): a `pylint: disable` with no written reason | fence | step#5922: a disable that hides a real defect hides it just as well with a reason |
 | T-08 | `tools/pylint/shekel_checkers/package_privacy.py:223` (W9910): a private module reached across a package boundary | fence | step#1217: what it keeps apart is made right for whoever calls it, and it goes last |
 | T-09 | `.pylintrc:26` and the `--fail-on` lists in CI, pre-commit and the per-edit hook: loads the shekel checkers and hard-fails their messages | by part | the 2 rows below |

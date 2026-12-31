@@ -35,7 +35,7 @@ from app.services.account_projection import is_revolving
 from app.services.entry_service import PurchaseList
 from app.services.money_moved import NamedMatch
 from app.services.planned_and_spent import PlannedAndSpent
-from app.services.status_seam import UndoAct, cancel_refusal, undo_act
+from app.services.status_seam import cancel_refusal, undo_act
 from app.services.transaction_service import credit_offered
 from app.services.unplanned_paycheck import UnplannedPaycheck
 from app.utils.balance_predicates import is_cancelled
@@ -335,7 +335,7 @@ def _credit(txn: Transaction, reads: RowReads) -> ItemAct:
         why_not = WhyNot(
             "There is no credit card in Shekel to put it on.", needs_a_card=True,
         )
-    elif reads.money.planned == 0:
+    elif reads.money.left == 0:
         why_not = WhyNot(
             f"{txn.name} is $0.00, so there is nothing to put on the card. "
             "Type what it cost first."
@@ -388,14 +388,14 @@ def _close(txn: Transaction, reads: RowReads) -> tuple[ItemAct, ...]:
     """Return the act that closes an open envelope, saying what the close records.
 
     **An envelope nothing was bought from is not closed at nothing**: the close records
-    its whole plan as spent (``transaction_service.settles_from_entries``), which its
-    line says.  Worked: `$120.00` planned and `$80.00` bought closes at `$80.00` and
+    all that is left of its plan as spent (``transaction_service.settles_from_entries``),
+    which its line says.  Worked: `$120.00` planned and `$80.00` bought closes at `$80.00` and
     gives `$40.00` back; with nothing bought it closes at `$120.00` and gives nothing.
     """
     if reads.purchases is None or reads.unplanned is not None:
         return ()
     if not reads.purchases.lines:
-        does = f"Records the whole {money_text(reads.money.planned)} as spent."
+        does = f"Records the whole {money_text(reads.money.left)} as spent."
     elif reads.money.left > 0:
         does = f"{money_text(reads.money.left)} goes back to {txn.account.name}."
     else:
@@ -412,7 +412,7 @@ def _undo(item: Transaction | Transfer, paid: PaidReads) -> ItemAct:
     """
     return ItemAct(
         ActKey.UNDO, ActPlace.FOOT,
-        "Reopen" if undo_act(item) is UndoAct.REOPEN else "Undo",
+        "Reopen" if undo_act(item).reopens else "Undo",
         why_not=_why(paid.undo_refusal) or _matched_payment(paid),
     )
 

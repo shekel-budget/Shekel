@@ -81,7 +81,8 @@ def a_submission(
             stale.
         transactions: Transaction rows, each resolved to the subject the
             screen offers for it.
-        entries: Purchases, each the :class:`~tests._events.Event` it is.
+        entries: Purchases, and the payments of bills, each the
+            :class:`~tests._events.Event` it is.
         transfers: Transfer rows, each ticked as its leg on the scope's
             account (leaf ``balance:X-bi-6-4c-1``), or as that side's record
             once it is paid (leaf ``balance:X-bi-6-4d-2``).
@@ -125,7 +126,7 @@ def a_submission(
     }
     wanted = (
         [(RowKind.TRANSACTION, txn) for txn in transactions]
-        + [(RowKind.PURCHASE, entry) for entry in entries]
+        + [(_recorded_as(entry), entry) for entry in entries]
         + [(RowKind.LEG, transfer) for transfer in transfers]
     )
     rows = set()
@@ -158,6 +159,13 @@ def a_submission(
             )
         ),
     )
+
+
+def _recorded_as(entry):
+    """Return what the screen offers money already recorded as: a purchase, or a payment."""
+    if entry.kind.value == RowKind.PURCHASE.value:
+        return RowKind.PURCHASE
+    return RowKind.SETTLEMENT
 
 
 def _named(what):

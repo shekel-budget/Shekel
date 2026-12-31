@@ -9,7 +9,7 @@ import pytest
 
 from app.extensions import db
 from app.services.movement_account import owner_accounts
-from app.services.entry_service import build_entry_lists_dict
+from app.services.entry_service import ListViewer, build_entry_lists_dict
 from app.services.pay_calendar import calendar_for
 
 from tests._cards import add_card
@@ -289,7 +289,7 @@ class TestBuildEntryListsDict:
                 build_entry_lists_dict(
                     parts_of(txn), _money([txn]),
                     calendar_for(seed_second_user["user"].id),
-                    owner_accounts(txn.user_id),
+                    owner_accounts(txn.user_id), ListViewer(txn.user_id),
                 )
 
     def test_envelope_without_entries_still_included(

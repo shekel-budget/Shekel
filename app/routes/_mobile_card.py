@@ -31,6 +31,7 @@ from app.routes._render_helpers import (
 from app.services import grid_view_service, transaction_service
 from app.services.cash_ledger import money_by_key
 from app.services.entry_service import (
+    ListViewer,
     build_entry_lists_dict,
     build_entry_sums_dict,
 )
@@ -209,6 +210,11 @@ def render_mobile_card(
     # because the purchase door admits the row's own account plus every account
     # of the owner's that holds cash whatever page the card is on (ruling#3227).
     accounts = owner_accounts(owner_id)
+    # **A companion's card alone** (step#7082, ruling#7345), and whose row it is decides.
+    reopen_refusals = (
+        None if owns_it
+        else transaction_service.companion_reopen_refusals([item], money)
+    )
     return render_template(
         "grid/_mobile_card_single.html",
         rk=row_keys[0],
@@ -223,8 +229,11 @@ def render_mobile_card(
         entry_sums=build_entry_sums_dict([part], money, accounts),
         # What a companion's envelope opens onto; the owner's purchases are in its window.
         entry_lists=(
-            {} if owns_it
-            else build_entry_lists_dict([part], money, read_pass.calendar(), accounts)
+            {} if reopen_refusals is None
+            else build_entry_lists_dict(
+                [part], money, read_pass.calendar(), accounts,
+                ListViewer(current_user.id, reopen_refusals),
+            )
         ),
         can_edit=owns_it,
         id_prefix=card_prefix,
@@ -239,12 +248,8 @@ def render_mobile_card(
         # live; it is the same two-clock shape as finding N-133 / R2.
         today=display_today(),
         error=error,
-        # **A companion's card alone** (step#7082, ruling#7345), and it is
-        # answered OPEN: an envelope closed by mistake shows its Undo at
-        # once, and a reopened one its form.
-        reopen_refusals=(
-            None if owns_it
-            else transaction_service.companion_reopen_refusals([item], money)
-        ),
+        reopen_refusals=reopen_refusals,
+        # A companion's card is answered OPEN: an envelope closed by mistake shows its Undo
+        # at once, and a reopened one its form.
         is_open=not owns_it,
     )

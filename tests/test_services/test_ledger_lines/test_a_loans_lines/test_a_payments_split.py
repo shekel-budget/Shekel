@@ -351,9 +351,7 @@ class TestAPaymentBooksItsSplit:
             # Deleted through the delete door.
             transaction_service.delete_transaction(
                 row, seed_user["user"].id,
-                purchases_named=(
-                    transaction_service.preview_deletion(row).purchase_ids
-                ),
+                named=transaction_service.preview_deletion(row).named,
             )
             db.session.commit()
             assert _split_lines(xfer, loan) == whole

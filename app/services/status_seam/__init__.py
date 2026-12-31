@@ -97,11 +97,14 @@ Architecture:
 from app.services.status_seam._record import (
     Settlement,
     booked_tender_id,
+    card_it_is_on,
     card_paid_on,
+    card_put_on,
+    closed_at_one_amount,
     correction_record,
     day_on_record,
+    payment_corrected,
     recorded_settlement,
-    is_put_on_a_card,
     settled_on_a_card,
     tender_account_id_of,
 )
@@ -115,10 +118,9 @@ from app.services.status_seam._refusals import (
     reject_future_settle_day,
     reject_settle_day_without_settled_status,
     reject_settlement_without_settled_status,
-    reject_stated_figure_over_purchases,
     reject_tender_without_settled_status,
 )
-from app.services.status_seam._payment import record_clearing
+from app.services.status_seam._payment import give_way_to_purchases, record_clearing
 from app.services.status_seam._side import (
     SideDays,
     sync_side_records,
@@ -142,17 +144,21 @@ __all__ = [
     "Settlement",
     "StatusBearingRow",
     "apply_status_change",
+    "give_way_to_purchases",
     "record_clearing",
     "SideDays",
     "sync_side_records",
     "figure_for_status",
     "tender_for_status",
     "booked_tender_id",
+    "card_it_is_on",
     "card_paid_on",
+    "card_put_on",
+    "closed_at_one_amount",
     "correction_record",
     "day_on_record",
+    "payment_corrected",
     "recorded_settlement",
-    "is_put_on_a_card",
     "settled_on_a_card",
     "tender_account_id_of",
     "card_item_refusal",
@@ -170,6 +176,5 @@ __all__ = [
     "reject_future_settle_day",
     "reject_settle_day_without_settled_status",
     "reject_settlement_without_settled_status",
-    "reject_stated_figure_over_purchases",
     "settle_day_for_status",
 ]

@@ -46,6 +46,7 @@ from app.enums import TaxReturnKindEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
+from app.services.money_moved import holds_money
 from app.services.projection_inputs import load_active_salary_profiles
 from app.services.tax_liability_service import (
     AnnualLiability,
@@ -425,13 +426,17 @@ def _plan_rows(user_id: int, scenario_id: int) -> "Query[Transaction]":
 
 
 def _holds_money() -> "ColumnElement[bool]":
-    """Return the clause for a row whose money is recorded.
+    """Return the clause for a finished row that holds a payment.
 
-    **Money, and not the word Paid alone**: a row marked paid at ``$0.00`` records none and says
-    when it was closed (:attr:`app.models.transaction.Transaction.holds_payments`), so marking
-    the empty one of a pair paid leaves the other as it was.
+    **A payment, and not the word Paid alone**: a row marked paid at ``$0.00`` holds none, so
+    marking the empty one of a pair paid leaves the other as it was.  One that came in parts
+    and was then marked paid with nothing left holds them all.  **And finished**: a refund part
+    of which came is still open, and the rest of it is still to come.
     """
-    return Transaction.status_id.in_(settled_status_ids()) & Transaction.closed_on.is_(None)
+    return (
+        Transaction.status_id.in_(settled_status_ids())
+        & holds_money(Transaction, purchases=False)
+    )
 
 
 def _rows_by_return(

@@ -1,7 +1,7 @@
 """A set door keeps each refusal with its item (step#4093, ruling#4557).
 
-Each set door -- what an item's amount IS, what it is WORTH, what a settle
-would BOOK -- walks its whole set through one body and reads it two ways:
+Each set door -- what an item's amount IS, what of it is still TO COME, what a
+settle would BOOK -- walks its whole set through one body and reads it two ways:
 its own form refuses the set at the first refusal in item order, and its
 per-item form (``..._or_none``) answers ``None`` for a refused item alone.
 These cases grade both readings over one set holding a refused item between
@@ -18,8 +18,8 @@ from app.services import transaction_service
 from app.services.cash_ledger import (
     amounts_by_key,
     amounts_by_key_or_none,
-    contributions_by_key,
-    contributions_by_key_or_none,
+    remaining_by_key,
+    remaining_by_key_or_none,
 )
 
 from ._helpers import (
@@ -37,7 +37,7 @@ from ._helpers import (
 #: Each door's own form beside its per-item form.
 _PAIRS = {
     "amounts": (amounts_by_key, amounts_by_key_or_none),
-    "contributions": (contributions_by_key, contributions_by_key_or_none),
+    "remaining": (remaining_by_key, remaining_by_key_or_none),
     "settle": (
         transaction_service.settle_amounts_by_key,
         transaction_service.settle_amounts_by_key_or_none,
@@ -71,7 +71,7 @@ class TestARefusedItemAnswersAlone:
     ):
         """``$178.00``, ``None``, ``$165.30``; the own form refuses the same set.
 
-        A Projected expense row owns no record and settles from no purchase,
+        A Projected expense row holds no money and settles from no purchase,
         so all three doors answer its series price: the old ``$178.00`` in
         the first paycheck and the new ``$165.30`` in the sixth.
         """

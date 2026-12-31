@@ -13,7 +13,7 @@
 <div class="item-window__said{{ ' item-window__said--card' if on_a_card else '' }}">
   <i class="bi {{ 'bi-credit-card' if on_a_card else 'bi-check-circle-fill' }}" aria-hidden="true"></i>
   <span>
-    {%- if not payment %}Closed at $0.00
+    {%- if not payment %}Closed{% if recorded == 0 %} at $0.00{% endif %}
     {%- elif on_a_card %}On {{ payment.account_name if credit_cards | length > 1 else 'your credit card' }}
     {%- else %}{{ 'Received' if txn.is_income else 'Paid' }}
     {%- endif %}

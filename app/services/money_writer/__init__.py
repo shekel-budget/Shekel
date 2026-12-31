@@ -46,7 +46,7 @@ from ._balance_link import forget_unread, in_balance, not_in_balance
 from ._bank_day import owner_denies, state_bank_day
 from ._bank_line import Joined, Made, attach, release
 from ._by_hand import HandEdit, match_that_made
-from ._event import NewEvent, NewSide, edit, record
+from ._event import NewEvent, NewSide, Recorded, edit, record
 from ._records import which_payment
 from ._removal import remove
 
@@ -56,6 +56,7 @@ __all__ = [
     "Made",
     "NewEvent",
     "NewSide",
+    "Recorded",
     "attach",
     "edit",
     "forget_unread",

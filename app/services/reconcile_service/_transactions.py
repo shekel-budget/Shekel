@@ -9,7 +9,7 @@ an arm owns, its SCOPE, its READ and its WRITE.
 
 **Its scope, bound and loader are :mod:`._rows`', and that is finding N-225.**
 The shared half lives once, and the reader and the writer here share it
-literally through :data:`ARM`'s loader, which is the security property.  What
+literally through :func:`_load`, which is the security property.  What
 stays here is what is genuinely this arm's: WHICH rows (``transfer_id IS
 NULL``), what one is WORTH, and what a tick MEANS for it.
 
@@ -35,7 +35,7 @@ published as ``transaction_service.settle_amounts_by_key`` and
 ``transaction_service.settles_from_entries``, and ANSWERED BY THE ACT for the
 third: ``settle_transaction`` returns whether it booked a human's figure, so the
 count and the write cannot disagree.  A panel showing a
-figure the verb would not book, an input for a value the verb would ignore, or
+figure the verb would not book, an input for a value the verb would refuse, or
 a telemetry count of corrections the verb never made, are the same defect one
 tier up.
 
@@ -46,7 +46,9 @@ Architecture (``CLAUDE.md``):
     boundary.
 """
 
+from collections.abc import Mapping
 from decimal import Decimal
+from functools import partial
 
 from sqlalchemy.orm import selectinload
 
@@ -110,7 +112,8 @@ def _cash_amount(txn: Transaction, booked: Decimal) -> "Decimal | None":
         posted purchases (`$45.85`) measured 2026-08-14.
     """
     not_on_this_statement = cash_ledger.off_statement_sum(txn)
-    if not not_on_this_statement:
+    # What a bill's tick books is what is left of it, which none of those is in (step#6239).
+    if not not_on_this_statement or not transaction_service.settles_from_entries(txn):
         return None
     return booked - not_on_this_statement
 
@@ -152,6 +155,8 @@ def _settle_one(
     txn: Transaction,
     submitted: Decimal | None,
     statement: _rows.Statement,
+    *,
+    shown: Mapping[int, Decimal],
 ) -> bool:
     """Settle one row through the grid's own verb; say if a human's figure won.
 
@@ -178,10 +183,12 @@ def _settle_one(
             is where the tick books, and the tick names no tender: every row
             offered here is planned on it, and an unpaid row's payment is
             written on the row's own account
-            (``status_seam.tender_account_id_of``).
+            (``status_seam.booked_tender_id``).
+        shown: ``{row id: figure}``, what the list said each row's tick would book when it was
+            drawn (:attr:`~._offers.OutstandingTransaction.amount`), as the page posted it.
 
-    **It takes no press** (step#6229): a row it settles is unpaid, so it holds
-    no payment for the settle to take out of a match.
+    **It takes no press** (step#6229): a row it settles is unpaid, and its settle records a
+    payment of its own, so it takes none out of a match.
 
     Returns:
         Whether the verb booked *submitted* as a correction -- **answered by the
@@ -193,8 +200,11 @@ def _settle_one(
         twice -- and the count and the write were two answers to one question
         (finding **N-231**), which is the shape they can no longer be.
     """
-    corrected = transaction_service.settle_transaction(
+    if txn.id not in shown:
+        raise transaction_service.shown_another_amount(txn)
+    settled = transaction_service.settle_transaction(
         txn, submitted=submitted, settle_day=statement.settle_day_of(txn),
+        shown=shown[txn.id],
     )
     # WHICH statement showed this row (ruling **R-FL**), recorded HERE rather
     # than inside ``settle_transaction`` -- and that placement is the rule.  The
@@ -202,11 +212,12 @@ def _settle_one(
     # statement having shown it, so a link written there would record an
     # observation nobody made.  Ticking a row on this panel IS the observation.
     #
-    # It follows the settle, which makes the payment the tick is of.  Off a card the day the
-    # settle was given is this balance's and has said so already; a bill on a card gave its
-    # own date (``_rows.Statement.settle_day_of``).
-    status_seam.record_clearing(txn, statement.anchor.anchor_id)
-    return corrected
+    # It follows the settle, which makes the payment the tick is of, and that one alone: one
+    # paid toward the bill before is not in this balance for being ticked now (step#6239).
+    # Off a card the day the settle was given is this balance's and has said so already; a
+    # bill on a card gave its own date (``_rows.Statement.settle_day_of``).
+    status_seam.record_clearing(settled.payment, statement.anchor.anchor_id)
+    return settled.corrected
 
 
 def _load(
@@ -243,17 +254,26 @@ def _load(
     }
 
 
-#: What this arm IS (:class:`app.services.reconcile_service._rows.Arm`): what it
-#: loads, how a row settles, and what it calls the act in the log.
-#:
-#: PUBLIC within the package: the reader below and
-#: :func:`app.services.reconcile_service._assemble.record_reconciliation` both
-#: name it, and it being ONE value is what stops them scoping differently.
-ARM = _rows.Arm(
-    load=_load,
-    settle=_settle_one,
-    event=EVT_TRANSACTIONS_RECONCILED,
-)
+def arm_shown(shown: Mapping[int, Decimal]) -> _rows.Arm:
+    """Return this arm for one save: what it loads, how a row settles, and its log event.
+
+    **A save drawn against another figure is refused** (a Decision on step#6239).  The list
+    draws a box for a bill and for an envelope nothing was bought from, and says no version.
+    A purchase logged in that envelope before the save closed it on the purchase and dropped the
+    figure typed; $70.00 recorded on a $120.00 bill would have been followed by $120.00 more.
+
+    Args:
+        shown: As :func:`_settle_one` takes it.  A ticked row it lacks is refused, since no
+            page of today leaves one out.
+
+    Returns:
+        The arm.
+    """
+    return _rows.Arm(
+        load=_load,
+        settle=partial(_settle_one, shown=shown),
+        event=EVT_TRANSACTIONS_RECONCILED,
+    )
 
 
 def outstanding_transactions(
@@ -315,7 +335,7 @@ def outstanding_transactions(
         owns whether that bound is right.
 
     """
-    rows = ARM.load(statement, ctx, None)
+    rows = _load(statement, ctx, None)
     booked = transaction_service.settle_amounts_by_key(rows.values(), ctx.amounts())
     still_unpaid = unpaid(ctx)
     return [

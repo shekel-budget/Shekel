@@ -506,7 +506,8 @@ def purchase_card(row: PlanItem, account: Account) -> Account | None:
     (``entry_service.spent_on_a_card``), the purchase list's card mark, the edit
     form's CC tick with its "Which card" pick, and the edit door that reads the tick
     back (``entry_service._details.tick_edit``).  So the cell's figure is the sum of
-    the purchases the list marks, and an untouched Save moves nothing.
+    the purchases the list marks and of a payment on such a card, and an untouched
+    Save moves nothing.
 
     It is a card OTHER than the account the row lives on, and two neighbouring
     questions are not it:

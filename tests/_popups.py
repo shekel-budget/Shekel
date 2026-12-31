@@ -1,5 +1,6 @@
 """A bill's popup as the page draws it, and what a press of it left recorded (step#5160)."""
 
+import re
 from datetime import date
 from decimal import Decimal
 
@@ -15,6 +16,14 @@ def bills_popup(client: FlaskClient, row: Transaction) -> str:
     drawn = client.get(f"/transactions/{row.id}/full-edit")
     assert drawn.status_code == 200
     return drawn.get_data(as_text=True)
+
+
+def paid_with(client: FlaskClient, row: Transaction) -> list[str]:
+    """What *row*'s add form asks a new purchase was paid with, then what is behind its link."""
+    page = bills_popup(client, row)
+    form = page[page.index(f'<form class="item-window__buy purchase-form" id="buy-{row.id}"'):]
+    form = form[:form.index("</form>")]
+    return re.findall(rf'<label for="buy-{row.id}-with-\d+">([^<]*)</label>', form)
 
 
 def recorded(row_id: int) -> tuple[int, Decimal | None, int | None, date | None]:

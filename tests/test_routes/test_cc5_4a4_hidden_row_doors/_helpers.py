@@ -13,6 +13,7 @@ from app.services.transaction_service import settle_transaction
 from app.utils.dates import display_today
 from app.utils.error_fragments import ROW_NO_LONGER_EXISTS_MSG
 from tests._events import Plan, events_of
+from tests._popup_presses import dialog_delete_values
 from tests._statement_forms import ReconcileFormReader
 from tests._test_helpers import an_entered_day, generate_row_of, make_expense_template
 
@@ -55,7 +56,9 @@ def _the_groceries(seed_user, period):
 
 def _delete(auth_client, row_id):
     """Delete *row_id* by the route its button presses."""
-    assert auth_client.delete(f"/transactions/{row_id}").status_code == 200
+    assert auth_client.delete(
+        f"/transactions/{row_id}", query_string=dialog_delete_values(auth_client, row_id),
+    ).status_code == 200
 
 
 def _deleted(auth_client, made):

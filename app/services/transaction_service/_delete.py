@@ -31,7 +31,8 @@ door's own precondition, asked before the sequence starts.
    committed first is not deleted unnamed** (ruling **R-CC131**, developer
    2026-10-04, "Refuse and redraw", fulfilling R-CC96's clause "a later step
    makes Delete refuse when it would remove more than its dialog said"): the
-   dialog sends back the purchases it named, and a row holding others is
+   dialog sends back the purchases it named, and the payments (a Decision on
+   step#6239), and a row holding others is
    refused before anything is written, its popover redrawn under ruling
    **R-CC128**.
 1. **The postings were reversed here until task#3097**, while
@@ -91,6 +92,8 @@ owns the unit of work.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
 
 from app.exceptions import NotFoundError, PageOutOfDate, ValidationError
 from app.extensions import db
@@ -101,8 +104,21 @@ from app.services import (
     money_writer,
 )
 from app.services.deleted_occurrences import remember
-from app.services.money_moved import purchases_of, recorded_for
+from app.services.money_moved import Share, movement_figure_for, recorded_for
 from app.services.transaction_service._row_rules import deletion_refusal
+
+
+@dataclass(frozen=True)
+class PaymentGoing:
+    """A payment a delete takes off the books, as its question names it.
+
+    Attributes:
+        amount: What it was, as the row's page shows it.
+        moved_on: The day the money moved.
+    """
+
+    amount: Decimal
+    moved_on: date
 
 
 @dataclass(frozen=True)
@@ -120,7 +136,10 @@ class RowDeletion:
             schedule goes on with the others.  Asked of the row before it goes.
         purchase_ids: The row's own PURCHASES that go with it
             (``Transaction.purchases``, the one reading of them) -- what the
-            dialog's question counts and posts back, and what the press
+            dialog's question counts.
+        payments: The payments that go with it, oldest first: what the question names one by
+            one on a bill that is open, or was paid in several (step#6239).
+        named: Everything recorded for it, by the ids a press posts back, and what the press
             compares that against (ruling **R-CC131**).
         disposes_definition: Whether the row's DEFINITION goes with it --
             a one-off's, of which this row is the last (step 5 of the module
@@ -132,6 +151,8 @@ class RowDeletion:
 
     is_remembered: bool
     purchase_ids: "frozenset[int]"
+    payments: "tuple[PaymentGoing, ...]"
+    named: "frozenset[int]"
     disposes_definition: bool
 
 
@@ -155,91 +176,104 @@ def preview_deletion(
     """
     if last_row_of_definition is None:
         last_row_of_definition = definition_delete.is_last_row_of_its_definition(txn)
+    return _what_goes(txn, recorded_for(txn), last_row_of_definition)
+
+
+def _what_goes(
+    txn: Transaction, recorded: list[Share], last_row_of_definition: bool,
+) -> RowDeletion:
+    """Return what deleting *txn* takes with it.
+
+    Args:
+        txn: The row being deleted, or offered for it, before anything is written.
+        recorded: What it holds (``money_moved.recorded_for``).
+        last_row_of_definition: As :func:`preview_deletion` takes it, answered.
+    """
     return RowDeletion(
         is_remembered=txn.recurs,
-        purchase_ids=_purchase_ids(txn),
+        purchase_ids=frozenset(share.side.id for share in recorded if share.is_purchase),
+        payments=tuple(
+            PaymentGoing(movement_figure_for(txn, share.amount), share.side.bank_day.civil)
+            for share in recorded if not share.is_purchase
+        ),
+        named=frozenset(share.side.id for share in recorded),
         disposes_definition=last_row_of_definition,
     )
 
 
-def _purchase_ids(txn: Transaction) -> "frozenset[int]":
-    """Return the ids of *txn*'s own purchases -- the set a delete dialog names.
-
-    Args:
-        txn: The row being deleted, or offered for it.
-
-    Returns:
-        The ids the purchase list names them by.
-    """
-    return frozenset(purchase.side.id for purchase in purchases_of(txn))
-
-
-def _refuse_unnamed_purchases(
-    txn: Transaction, purchases_named: "frozenset[int]",
-) -> "frozenset[int]":
-    """Refuse a delete whose row holds other purchases than its dialog named.
+def _refuse_unnamed(
+    txn: Transaction, recorded: list[Share], named: "frozenset[int]",
+) -> None:
+    """Refuse a delete whose row holds other money than its dialog named.
 
     Ruling **R-CC131** (developer 2026-10-04, "Refuse and redraw"):
     *"The dialog also sends back the purchases it named. At 10:02 they
     differ, so nothing is deleted and the popover redraws under your 'Redraw
-    all' ruling ... You decide with it in view."*  Equality both ways: a
-    purchase added since the
+    all' ruling ... You decide with it in view."*  Its payments are named and compared
+    alike (a Decision on step#6239): $70.00 paid toward an open bill left the bank as a
+    purchase did.  Equality both ways: one added since the
     dialog was drawn would leave the books unnamed, and one named and gone was
     removed elsewhere.
 
     **What the refusal says.**  It opens with ruling **R-CC128**'s banner
     words ("nothing was saved because the page was out of date") as every
-    out-of-date press does, then names the purchases the page did not -- by
-    description and day, never an id (ruling **R-CC98**), and only those, so
-    a swap reads as what changed -- and counts the named ones that are gone.
-    Their figures are not spelled here: the redrawn card's purchase list
-    prints each through the app's one money formatter (the ``money`` macro),
+    out-of-date press does, then names what the page did not -- a purchase by
+    description and day, a payment by its day, never an id (ruling **R-CC98**), and only those,
+    so a swap reads as what changed -- and counts the named ones that are gone, by what the row
+    takes: nothing is left to say which each was.
+    Their figures are not spelled here: the redrawn card prints each through the app's
+    one money formatter (the ``money`` macro),
     and a second spelling of it in a sentence would print a refund as
     ``$-28.29``.
 
     Args:
         txn: The row being deleted.
-        purchases_named: The purchase ids its dialog posted back -- owner
+        recorded: What it holds (``money_moved.recorded_for``).
+        named: The ids its dialog posted back -- owner
             input, compared as a set and never used as a scope.
-
-    Returns:
-        The row's purchase ids, as read once for the comparison -- what the
-        press then reports it took.
 
     Raises:
         PageOutOfDate: When the two sets differ.
     """
-    purchase_ids = _purchase_ids(txn)
-    if purchase_ids == purchases_named:
-        return purchase_ids
+    held = {share.side.id for share in recorded}
+    if held == named:
+        return
+    made = "deposit" if txn.is_income else "payment"
     facts = "Nothing was saved: this page was out of date."
-    unnamed = [
-        purchase for purchase in purchases_of(txn)
-        if purchase.side.id not in purchases_named
-    ]
-    if unnamed:
-        listed = "; ".join(
-            f"{purchase.name}, {purchase.happened.day.month}/"
-            f"{purchase.happened.day.day}"
-            for purchase in unnamed
-        )
-        facts += (
-            f" {txn.name} now holds {len(unnamed)} purchase"
-            f"{'' if len(unnamed) == 1 else 's'} the page did not name "
-            f"({listed})."
-        )
-    gone = len(purchases_named - purchase_ids)
+    for noun, unnamed in (
+        ("purchase", [
+            f"{share.name}, {_month_day(share.happened.day)}" for share in recorded
+            if share.is_purchase and share.side.id not in named
+        ]),
+        (made, [
+            _month_day(share.side.bank_day.civil) for share in recorded
+            if not share.is_purchase and share.side.id not in named
+        ]),
+    ):
+        if unnamed:
+            facts += (
+                f" {txn.name} now holds {len(unnamed)} {noun}"
+                f"{'' if len(unnamed) == 1 else 's'} the page did not name "
+                f"({'; '.join(unnamed)})."
+            )
+    gone = len(named - held)
     if gone:
+        noun = "purchase" if txn.tracks_purchases else made
         facts += (
-            f" {gone} purchase{'' if gone == 1 else 's'} the page named "
+            f" {gone} {noun}{'' if gone == 1 else 's'} the page named "
             f"{'is' if gone == 1 else 'are'} no longer under {txn.name}."
         )
     raise PageOutOfDate(facts)
 
 
+def _month_day(day: date) -> str:
+    """Return *day* as the refusal says it: "1/5"."""
+    return f"{day.month}/{day.day}"
+
+
 def delete_transaction(
     txn: Transaction, owner_id: int, *,
-    purchases_named: "frozenset[int]" = frozenset(),
+    named: "frozenset[int]" = frozenset(),
 ) -> RowDeletion:
     """Remove *txn* from the books, with everything it holds.
 
@@ -253,12 +287,9 @@ def delete_transaction(
         owner_id: The user the caller proved owns it, recorded on the events
             AND reconciled against the row (step 0 of the module docstring's
             order, finding **N-373**).
-        purchases_named: The row's purchases the dialog named
-            (:func:`preview_deletion`'s ``purchase_ids``), posted back with
-            the press (ruling **R-CC131**).  The default names none, which is
-            the match Undo's truth too: it removes a created container's own
-            purchases first and never reaches here for one holding another's
-            (``statement_match._release._remove``).
+        named: What the dialog named of what the row holds
+            (:func:`preview_deletion`'s ``named``), posted back with
+            the press (ruling **R-CC131**).  The default names nothing, for a row holding none.
 
     Returns:
         What the delete did, as :class:`RowDeletion` -- the same shape
@@ -284,7 +315,7 @@ def delete_transaction(
             naming the definition it is the last row of.  It fires BEFORE
             anything is written, so a refused delete leaves the database
             exactly as it was.  As :class:`~app.exceptions.PageOutOfDate` when
-            the row holds other purchases than *purchases_named* (ruling
+            the row holds other money than *named* (ruling
             **R-CC131**), and as :class:`~app.exceptions.MatchedToABankLine` when a
             bank line is matched to its payment or a purchase under it, each
             before anything is written too.
@@ -300,18 +331,17 @@ def delete_transaction(
     )
     if refusal is not None:
         raise ValidationError(refusal)
-    purchase_ids = _refuse_unnamed_purchases(txn, purchases_named)
+    recorded = recorded_for(txn)
+    _refuse_unnamed(txn, recorded, named)
+    going = _what_goes(txn, recorded, last_row_of_definition)
 
-    is_remembered = txn.recurs
     # The definition is read off the row BEFORE the row is deleted: the
     # relationship may not be loaded yet, and a lazy load on an instance the
     # session has already deleted is not a read this door may rely on.
     definition = txn.template if last_row_of_definition else None
-    money_writer.remove(
-        [share.side.id for share in recorded_for(txn)], plans_leaving=[txn],
-    )
+    money_writer.remove(going.named, plans_leaving=[txn])
 
-    if is_remembered:
+    if going.is_remembered:
         remember(txn)
     txn.rolled_into = None
     carry_link.release_carries_into(Transaction.id == txn.id)
@@ -321,7 +351,4 @@ def delete_transaction(
         # its scan of the definition's non-settled rows finds none and what
         # is left to remove is the definition and its series.
         definition_delete.permanently_delete_definition(definition)
-    return RowDeletion(
-        is_remembered=is_remembered, purchase_ids=purchase_ids,
-        disposes_definition=last_row_of_definition,
-    )
+    return going

@@ -55,12 +55,8 @@ def share_on(side: EventSide) -> EventShare:
 
 
 def is_purchase(side: EventSide) -> bool:
-    """Return whether *side* is a purchase's, and not a payment's or a transfer's.
-
-    Told by the plan's own state (:attr:`app.models.transaction.Transaction.holds_payments`).
-    """
-    plan = share_on(side).transaction
-    return plan is not None and not plan.holds_payments
+    """Return whether *side* is a purchase's, and not a payment's or a transfer's."""
+    return share_on(side).is_purchase
 
 
 def which_payment(transfer: Transfer | None) -> str:

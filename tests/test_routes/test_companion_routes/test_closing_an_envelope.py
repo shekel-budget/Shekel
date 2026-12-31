@@ -24,7 +24,7 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.utils.dates import display_today
-from tests._events import bought, payment_of, purchases_of
+from tests._events import bought, paid, payment_of, purchases_of
 from tests._popups import bills_popup
 from tests._unplanned import bought_once, set_aside
 
@@ -208,27 +208,55 @@ class TestAnAnswerThatCameTooLate:
 
 
 class TestWhatTheClosedCardSays:
-    """A closed envelope with nothing listed takes no purchase until it is opened again."""
+    """A closed envelope takes a purchase, one tap away, and says nothing of what it does.
 
-    def test_the_companion_is_pointed_to_the_undo(self, companion_client, seed_user, now):
-        """In the words of their own button, not "undo the payment ... mark it paid again"."""
+    One added to an envelope closed at a single amount takes that amount's place
+    (**ruling#7829**), and the owner asked for no sentence about it (**ruling#7828**).  Until
+    step#6239 it took none, and the card said "To add a purchase, press Undo first."
+    """
+
+    def test_the_companion_may_add_or_undo(self, companion_client, seed_user, now):
+        """Closed by their own press: the link, and the Undo they had."""
         row = gas_with(seed_user, period=now)
 
         card = press_yes(companion_client, foot_of(companion_client, row)).get_data(as_text=True)
 
-        assert "To add a purchase, press Undo first." in card
+        assert "Add a purchase to it" in card
         assert "Undo, open it again" in card
-        assert "mark it paid again" not in card
+        assert "press Undo first" not in card
 
-    def test_the_owner_reads_the_doors_own_words(self, auth_client, seed_user, now):
-        """His window closes it and undoes it, so the sentence names both, as the door does."""
+    def test_so_may_the_owner(self, auth_client, seed_user, now):
+        """His window has the form a press away, and no sentence of the door's."""
         row = gas_with(seed_user, period=now)
         auth_client.post(f"/transactions/{row.id}/mark-done")
 
         window = bills_popup(auth_client, row)
 
-        assert "mark it paid again" in window
-        assert "press Undo first" not in window
+        assert "Add a purchase" in window
+        assert f'hx-post="/transactions/{row.id}/entries"' in window
+        assert "mark it paid again" not in window
+
+    def test_an_amount_that_is_not_theirs_to_undo_has_no_form(
+        self, companion_client, seed_user, now,
+    ):
+        """Closed by its owner at $75.00: the card says whose it is, and offers no purchase."""
+        row = gas_with(seed_user, period=now)
+        paid(row, amount=Decimal("75.00"))
+        db.session.commit()
+
+        page = companion_client.get("/companion/").get_data(as_text=True)
+
+        assert "Add a purchase to it" not in page
+        assert f'hx-post="/transactions/{row.id}/entries' not in page
+        assert "only the account owner can reopen it" in page
+
+    def test_one_closed_on_its_purchases(self, companion_client, seed_user, now):
+        """$57.75 bought, whoever closed it: a purchase added joins what is there."""
+        row = gas_with(seed_user, ("57.75",), period=now)
+
+        card = press_yes(companion_client, foot_of(companion_client, row)).get_data(as_text=True)
+
+        assert "Add a purchase to it" in card
 
 
 class TestWhoIsAsked:

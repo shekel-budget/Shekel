@@ -205,9 +205,9 @@ def rows_holding_owner_records(existing) -> set[int]:
 
     **The entries are the whole answer for money that MOVED, and that is
     structural rather than upheld** (plan step ``balance:X-bi-4b-2``, ruling
-    **R-BAL80**).  Every row this sweep can reach is Projected, and the only
-    entries one holds are its purchases: undoing a payment removes it
-    (step#6229), so a row paid and set back to Projected follows its template
+    **R-BAL80**).  Every row this sweep can reach is Projected, and holds its
+    purchases, and what was paid of a bill still open (step#6239).  Undoing a payment
+    removes it (step#6229), so a row paid and set back to Projected follows its template
     freely, as a row that never settled does.
 
     **A STATEMENT LINK counts too, and it needs no condition of its own** --
@@ -228,7 +228,7 @@ def rows_holding_owner_records(existing) -> set[int]:
         existing: The rows this pass is considering.
 
     Returns:
-        The subset of their ids that hold a purchase, an envelope carried into
+        The subset of their ids that hold a purchase or a payment, an envelope carried into
         them, or a note of their own.
     """
     ids = [row.id for row in existing]

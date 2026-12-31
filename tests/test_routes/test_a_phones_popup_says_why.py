@@ -212,9 +212,9 @@ def _a_gone_bill_deleted(budget: _Budget) -> _Refused:
 
 def _a_delete_naming_no_purchase(budget: _Budget) -> _Refused:
     """Delete whose dialog names a purchase by no number."""
-    door = f"/transactions/{budget.bill().id}?shown_purchases=x"
+    door = f"/transactions/{budget.bill().id}?shown_money=x"
     return _Refused(
-        lambda headers: budget.client.delete(door, headers=headers), 422, "shown_purchases",
+        lambda headers: budget.client.delete(door, headers=headers), 422, "shown_money",
     )
 
 

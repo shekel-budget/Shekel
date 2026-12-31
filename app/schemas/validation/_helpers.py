@@ -493,20 +493,20 @@ class BaseSchema(Schema):
 class ShownIds(fields.Field):
     """The rows a page NAMED before a press, as the page posts them back.
 
-    The purchases a row's delete dialog named (ruling **R-CC131**).  The page writes
+    The purchases and payments a row's delete dialog named (ruling **R-CC131**).  The page writes
     the ids as one comma-joined value and this reads them back, each through
     :func:`~app.utils.digit_strings.parse_row_id` -- :class:`RowId`'s rule --
     so a submitted id means here what it means at every other door.
 
     **Declare it ``allow_none``, and the reason is PRESENCE.**  The dialog always
-    posts the field, EMPTY for a row holding no purchase, and that is a statement
+    posts the field, EMPTY for a row holding no money, and that is a statement
     where a press without the field came from no dialog.  ``_normalize_empty_inputs``
     drops an empty value for a field that is not ``allow_none``, which would erase
     that difference; for an ``allow_none`` field it loads as ``None``, so a page that
     named nothing reads as present.
 
-    The ids are OWNER INPUT, never a scope: the delete compares the named
-    purchases with the row's own, as a set.
+    The ids are OWNER INPUT, never a scope: the delete compares what was
+    named with what the row holds, as a set.
     """
 
     default_error_messages = {"invalid": "Not a valid list of ids."}

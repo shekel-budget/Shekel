@@ -289,7 +289,7 @@ class TransferLeg:  # pylint: disable=too-many-public-methods
         """``False``: a transfer's leg is not an envelope.
 
         The question the dashboard's bill surfaces ask of every item they
-        price (``dashboard_service._bills``, ``_pulse._row_still_due``), stated
+        price (``dashboard_service._bills``), stated
         here from what a leg IS rather than answered by a branch at each of
         those sites (leaf ``X-bi-6-1b``).  A shadow row answered the same
         ``False`` through ``Transaction.tracks_purchases``' link-less arm

@@ -9,9 +9,9 @@ flight is, and writes no CC Payback: checking pays the card through the card's
 payoff row, so a payback would pay it twice.  The edit door's tick is
 task#3142.
 
-Each case posts what the add form draws (``grid/_transaction_entries.html``):
-the tick posts ``is_credit=true`` (loaded as ``on_card``) and the pick
-``card_account_id``.
+Each case but the form's own posts what an add form drawn before step#7758 did: the tick,
+``is_credit=true`` (loaded as ``on_card``), and the pick, ``card_account_id``.  The form asks
+for the account itself since, and the door still takes a page that was open over the deploy.
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ from app.utils.dates import display_today
 from tests._cards import add_card
 from tests._empty import EMPTY_LIST
 from tests._events import Plan, events_of, purchases_of
+from tests._popups import paid_with
 from tests._test_helpers import generate_row_of, make_expense_template, planted_basis
 
 
@@ -40,13 +41,6 @@ def _envelope(seed_user, period, amount="800.00", account=None):
     row = generate_row_of(template, period)
     db.session.commit()
     return row
-
-
-def _add_form(auth_client, row):
-    """Return the purchase list fragment for *row*, add form and all."""
-    response = auth_client.get(f"/transactions/{row.id}/entries")
-    assert response.status_code == 200
-    return response.get_data(as_text=True)
 
 
 def _post(auth_client, row, **fields):
@@ -70,59 +64,32 @@ def _purchases(row_id):
     return events_of(Plan(row_id))
 
 
-class TestTheFormDrawsTheTickWhereItMeansACard:
-    """``movement_account.credit_cards``: no card no tick, one card the tick, two a pick."""
+class TestTheFormAsksWhereItCouldBeACard:
+    """``movement_account.credit_cards``: no card nothing to ask, one card itself, two each named.
 
-    def test_with_no_card_there_is_no_tick(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
-        """An owner with no card sees no CC control: the door could only refuse it."""
-        with app.app_context():
-            row = _envelope(seed_user, seed_periods[0])
-            body = _add_form(auth_client, row)
-            assert 'name="is_credit"' not in body
-            assert 'name="card_account_id"' not in body
+    An envelope that lives on a card is ``test_the_cc_tick_under_a_row_on_a_card``'s.
+    """
 
-    def test_with_one_card_the_tick_names_it_and_there_is_no_pick(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
-        """One card: the tick alone, its title naming the card."""
-        with app.app_context():
-            add_card(seed_user, "Visa")
-            row = _envelope(seed_user, seed_periods[0])
-            body = _add_form(auth_client, row)
-            assert 'name="is_credit"' in body
-            assert 'title="Bought on Visa"' in body
-            assert 'name="card_account_id"' not in body
+    def test_with_no_card_there_is_nothing_to_ask(self, auth_client, seed_user, seed_periods):
+        """An owner with one account sees no choice: the door files it on the envelope's own."""
+        row = _envelope(seed_user, seed_periods[0])
 
-    def test_with_two_cards_the_tick_has_a_pick_of_both(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
-        """Two cards: the tick and a "Which card" pick holding each, none chosen."""
-        with app.app_context():
-            visa = add_card(seed_user, "Visa")
-            amex = add_card(seed_user, "Amex")
-            row = _envelope(seed_user, seed_periods[0])
-            body = _add_form(auth_client, row)
-            assert 'name="is_credit"' in body
-            assert 'name="card_account_id"' in body
-            assert '<option value="" selected>Which card</option>' in body
-            assert f'<option value="{visa.id}">Visa</option>' in body
-            assert f'<option value="{amex.id}">Amex</option>' in body
+        assert paid_with(auth_client, row) == EMPTY_LIST
 
-    def test_a_row_on_a_card_has_no_tick(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
-        """An envelope that lives on the only card files every purchase there already.
+    def test_with_one_card_it_is_the_credit_card(self, auth_client, seed_user, seed_periods):
+        """One card needs no name (ruling#7345)."""
+        add_card(seed_user, "Visa")
+        row = _envelope(seed_user, seed_periods[0])
 
-        With another card the tick offers that one (ruling#3411):
-        ``test_the_cc_tick_under_a_row_on_a_card``.
-        """
-        with app.app_context():
-            visa = add_card(seed_user, "Visa")
-            row = _envelope(seed_user, seed_periods[0], account=visa)
-            body = _add_form(auth_client, row)
-            assert 'name="is_credit"' not in body
+        assert paid_with(auth_client, row) == ["Checking", "Credit card"]
+
+    def test_with_two_cards_each_is_named(self, auth_client, seed_user, seed_periods):
+        """Two cards: "Credit card" would not say which."""
+        add_card(seed_user, "Visa")
+        add_card(seed_user, "Amex")
+        row = _envelope(seed_user, seed_periods[0])
+
+        assert paid_with(auth_client, row) == ["Checking", "Visa", "Amex"]
 
 
 class TestTheTickFilesThePurchaseOnTheCard:
@@ -265,7 +232,7 @@ class TestAPartCardEnvelope:
         """$800.00 budgeted, $120.00 ticked: checking holds $680.00, the card -$120.00.
 
         The envelope's hold on checking is its budget less every purchase on
-        any account (``cash_ledger._amounts._entry_aware_amount``, read through
+        any account (``cash_ledger._amount_source._remaining``, read through
         the package's ``planned_deltas``, which signs money out negative):
         800.00 - 120.00 = 680.00.  The purchase is in flight on the CARD from
         the day it was bought, and checking carries no movement for it.

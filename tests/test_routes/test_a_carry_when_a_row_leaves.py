@@ -97,7 +97,7 @@ def _delete(client, row):
     """Press Delete on *row*'s card, naming the purchases its dialog named."""
     return client.delete(
         f"/transactions/{row.id}",
-        query_string={"shown_purchases": ",".join(
+        query_string={"shown_money": ",".join(
             str(purchase.ref) for purchase in purchases_of(row)
         )},
     )

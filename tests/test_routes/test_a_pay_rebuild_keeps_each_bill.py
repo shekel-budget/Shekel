@@ -242,18 +242,24 @@ class TestAPaydayMoves:
 
         assert (_line(bill), months_deleted(bill)) == once
 
-    def test_a_monthly_bill_goes_where_its_date_falls(
-        self, auth_client, seed_user, kind,
+    @pytest.mark.parametrize("goes", [(_JAN_30, _JAN_16), (_JAN_31, _FEB_2)])
+    def test_a_monthly_bill_goes_where_its_money_leaves(
+        self, auth_client, seed_user, kind, goes,
     ):
-        """The 31st's was in Jan 30's paycheck, and Jan 16's runs through Feb 1 now."""
-        bill = monthly_item(seed_user, kind, _JAN_31)
-        first = row_answering(bill, _JAN_31).id
-        assert (1, _JAN_31, _JAN_30) in _line(bill)
+        """Both were in Jan 30's paycheck, and Jan 16's runs through Feb 1 now.
+
+        The 30th's is in it.  The 31st is a Saturday, so that one leaves on Monday, Feb 2, the
+        new payday (step#1253).
+        """
+        due, payday = goes
+        bill = monthly_item(seed_user, kind, due)
+        first = row_answering(bill, due).id
+        assert (1, due, _JAN_30) in _line(bill)
 
         _rebuild(auth_client, _FEB_2)
 
-        assert (1, _JAN_31, _JAN_16) in _line(bill)
-        assert row_answering(bill, _JAN_31).id == first
+        assert (1, due, payday) in _line(bill)
+        assert row_answering(bill, due).id == first
 
     def test_a_gap_filled_takes_its_bills_from_the_paycheck_that_ran_over_it(
         self, auth_client, seed_user, seed_periods, kind,
@@ -626,11 +632,17 @@ class TestWhatIsLost:
     def test_a_rebuild_keeps_a_bill_from_the_older_dates(
         self, auth_client, seed_user, kind,
     ):
-        """Feb 25's and Mar 25's stay where their dates fall, and nothing is asked."""
+        """Feb 25's and Mar 25's stay where their dates fall, and nothing is asked.
+
+        April's is still due Saturday the 25th, so it leaves on Monday the 27th, which the
+        seventh paycheck pays (step#1253).  Six end on Apr 26, and the page asks about the one
+        past them.
+        """
         bill = monthly_item(seed_user, kind, date(2026, 2, 25))
         _re_date(bill, date(2026, 4, 20), 3)
+        assert _asked_about(_post_rebuild(auth_client, _FEB_2)) == 1
 
-        _rebuild(auth_client, _FEB_2)
+        _rebuild(auth_client, _FEB_2, num_periods="7")
         assert _line(bill)[:2] == [
             (1, date(2026, 2, 25), _FEB_16), (2, date(2026, 3, 25), _MAR_16),
         ]

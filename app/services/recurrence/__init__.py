@@ -12,7 +12,7 @@ What a rule AUTHORS, and nothing else
 ``budget.recurrence_rules`` holds one repeating definition's line of occurrences and when
 it ends.  Each ``budget.recurrence_stretches`` row holds one set of the terms the line has
 had, from the first occurrence it governs (step#5218): ``interval_n``,
-``unit_id``, ``placement_id``, ``shift_id``, ``starts_on``, the 0-or-1
+``unit_id``, ``placement_id``, ``starts_on``, the 0-or-1
 ``nominal_day`` and ``weekday_reading``, and ``max_per_month``.  A caller states the same
 thing (:class:`RecurrenceSpec`) and every reader takes it from there.  One representation
 is the END of plan step R7c's expand / migrate / contract: **R7c-a** added the columns and
@@ -294,11 +294,14 @@ from app.services.recurrence._placement import (
     BooksWalk,
     OccurrencePlacement,
     books_admit,
+    is_reached,
+    leaving_day,
     occurrence_placements,
     occurrence_walk,
     paydays_taken,
     place,
     placed,
+    placed_if_saved,
     placements_below_the_books,
     projected_occurrence_placements,
 )
@@ -326,7 +329,12 @@ from app.services.recurrence._spec import (
     RecurrenceSpec,
 )
 from app.services.recurrence._stretch import ResolvedStretch
-from app.services.recurrence._row_date import compute_due_date, period_of_occurrence
+from app.services.recurrence._row_date import (
+    compute_due_date,
+    dated_by_a_payday,
+    period_of_occurrence,
+)
+from app.services.recurrence._row_day import placing_day
 from app.services.recurrence._stored import (
     authored_line,
     cadence_at,
@@ -442,6 +450,7 @@ __all__ = [
     "cadences_without_a_card",
     "canonical_cadence",
     "compute_due_date",
+    "dated_by_a_payday",
     "period_of_occurrence",
     "definition_recurs",
     "describe",
@@ -457,6 +466,8 @@ __all__ = [
     "has_ended",
     "is_authorable",
     "is_its_own_place",
+    "is_reached",
+    "leaving_day",
     "has_day_of_month_coordinate",
     "is_offerable_nominal_day",
     "modelled_placement",
@@ -473,6 +484,8 @@ __all__ = [
     "picker_model",
     "place",
     "placed",
+    "placed_if_saved",
+    "placing_day",
     "placed_occurrences",
     "price_series_at",
     "placed_periods",

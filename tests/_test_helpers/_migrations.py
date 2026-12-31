@@ -548,9 +548,16 @@ def with_the_envelope_flag_back(step):
 #: ``downgrade()`` is the one statement that puts them back on the rule.
 _STRETCHES_REVISION_FILE = "b3e7d14a9c52_a_schedules_earlier_terms_are_kept.py"
 
+#: step#1253's revision, above it: the terms hold no shift.  The one below moves the shift
+#: with the rest, so this one goes down before it and comes up after it.
+_NO_SHIFT_REVISION_FILE = "4a9e6c1d7b35_a_schedules_terms_hold_no_shift.py"
+
 
 def put_the_terms_back_on_the_rule(db_session):
     """Run ``b3e7d14a9c52``'s downgrade: ``budget.recurrence_rules`` holds its terms again.
+
+    ``4a9e6c1d7b35``'s goes first, Alembic's newest-first order: each set of terms holds a
+    shift again, for the older one to carry down.
 
     **What a migration case that names one of those columns does first.**  The suite's
     database is built at head, where a rule's day, its unit and the rest are each set of
@@ -568,20 +575,22 @@ def put_the_terms_back_on_the_rule(db_session):
         "SELECT to_regclass('budget.recurrence_stretches')"
     )).scalar() is None:
         return
-    run_migration_callable(
-        load_migration_module(_STRETCHES_REVISION_FILE).downgrade, db_session,
-    )
+    for revision_file in (_NO_SHIFT_REVISION_FILE, _STRETCHES_REVISION_FILE):
+        run_migration_callable(
+            load_migration_module(revision_file).downgrade, db_session,
+        )
 
 
 def give_the_rules_their_sets_again(db_session):
-    """Run ``b3e7d14a9c52``'s upgrade, after :func:`put_the_terms_back_on_the_rule`.
+    """Run both upgrades, after :func:`put_the_terms_back_on_the_rule`, up to head's shape.
 
     Args:
         db_session: The test ``db.session``.  Committed.
     """
-    run_migration_callable(
-        load_migration_module(_STRETCHES_REVISION_FILE).upgrade, db_session,
-    )
+    for revision_file in (_STRETCHES_REVISION_FILE, _NO_SHIFT_REVISION_FILE):
+        run_migration_callable(
+            load_migration_module(revision_file).upgrade, db_session,
+        )
 
 
 #: PostgreSQL's SQLSTATE for ``raise_exception``: what a PL/pgSQL ``RAISE

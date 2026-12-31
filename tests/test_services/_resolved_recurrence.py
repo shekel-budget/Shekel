@@ -2,7 +2,7 @@
 
 from datetime import date
 
-from app.enums import BusinessDayShiftEnum, PeriodPlacementEnum, RecurrenceUnitEnum
+from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
 from app.services.recurrence import (
     FIRST_PLACE_IN_LINE,
     NEVER_ENDS,
@@ -21,7 +21,6 @@ def resolved_value(
     starts_on: date,
     interval_n: int = 1,
     placement: PeriodPlacementEnum = PeriodPlacementEnum.CONTAINING_DATE,
-    shift: BusinessDayShiftEnum = BusinessDayShiftEnum.NONE,
     end_bound: EndBound = NEVER_ENDS,
     derived: DerivedStop | None = None,
     nominal_day: int | None = None,
@@ -31,16 +30,10 @@ def resolved_value(
 ) -> ResolvedRecurrence:
     """Return a two-axis value stated directly, bypassing ``resolve``.
 
-    The engine consumes :class:`~app.services.recurrence.ResolvedRecurrence`,
-    and one of its fields has no producer yet: ``resolve`` answers
-    ``BusinessDayShiftEnum.NONE`` for the business-day shift.  Stating the
-    value here is what lets that be tested before its author exists; the
-    shapes ``resolve`` CAN produce are covered by the parallel run against
-    every one of them.
-
-    The ``WEEK`` unit was a second such field until plan step R8-b made it
-    authorable, and a COUNT bound a third until plan step R7b-3, whose form
-    control is its first author.
+    The engine consumes :class:`~app.services.recurrence.ResolvedRecurrence`.
+    Stating one here names the walk's input outright, a value ``resolve``
+    would refuse among them; the shapes it CAN produce are covered by the
+    parallel run against every one of them.
 
     Args:
         unit: The cadence unit.
@@ -50,7 +43,6 @@ def resolved_value(
             onto.
         interval_n: Units between occurrences.
         placement: How an occurrence maps onto a pay period.
-        shift: Weekend/holiday adjustment.
         end_bound: The bound the OWNER authored -- when the rule itself says
             it stops.
         derived: A stop the definition did NOT author, from something outside
@@ -77,7 +69,6 @@ def resolved_value(
             unit=unit,
             starts_on=starts_on,
             placement=placement,
-            shift=shift,
             nominal_day=nominal_day,
             max_per_month=max_per_month,
             weekday_reading=weekday_reading,

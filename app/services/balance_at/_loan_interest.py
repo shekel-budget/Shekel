@@ -228,9 +228,11 @@ def loan_interest_in_year(
       from its facts -- closing B-6 -- rather than falling back to the schedule.
     * **PROJECTED (future) interest.**  Each projected outcome's interest,
       attributed to the year the payment is projected to be PAID: its visible
-      date (``max(due, as_of + 1d)``, ruling D1), so an overdue-but-still-
+      date (the day its money moves, or the day after the read where that is
+      later, ruling D1), so an overdue-but-still-
       projected payment's interest deducts in the year it is expected to clear
-      rather than the closed year it was contractually due.  An overdue
+      rather than the closed year it was contractually due, and one due Saturday,
+      Jan 1 that the bank takes on Friday deducts in the year it is taken.  An overdue
       installment with NO record contributes nothing: it is absent from the plan
       entirely (finding B-9), so a delinquent loan's unpaid past does not inflate
       its deduction.  The projection folds its LIVE cash from the same running

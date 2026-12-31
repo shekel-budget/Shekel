@@ -20,6 +20,7 @@ from app.services._moved_line import DatedLine
 from app.services.line_on_new_paydays import EnvelopesMoved
 from app.services.payday_move import PaydayMove
 from app.services.recurrence import AuthoredLine, occurrences
+from app.utils.business_days import last_closed_day_after
 
 
 @dataclass(frozen=True)
@@ -63,10 +64,15 @@ class RuleMoved:
 
 
 def _through_the_horizon(line: DatedLine) -> dict[int, date]:
-    """Return ``{place: day}`` for *line*'s places in its calendar's saved paychecks."""
+    """Return ``{place: day}`` for *line*'s places in its calendar's saved paychecks.
+
+    With those of any closed days straight after the last, one of which the last can pay
+    (:func:`~app.services.saved_money_day.scheduled_paycheck_of` says which).
+    """
     return {
         occurrence.place_in_line: occurrence.day for occurrence in occurrences(
-            line.resolved, line.calendar, through=line.calendar.horizon(),
+            line.resolved, line.calendar,
+            through=last_closed_day_after(line.calendar.horizon()),
         )
     }
 

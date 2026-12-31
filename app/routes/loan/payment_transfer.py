@@ -192,6 +192,9 @@ def create_payment_transfer(account_id):
         dest_account=account,
         name=template_name,
     )
+    # Which way it goes when the bank is closed the day it is due (ruling#7744), asked here as
+    # on every form that makes a repeating item.
+    template.business_day_before = data["business_day_before"]
     # Loan-payment transfers carry their loan-payment settings in a 1:1
     # ``loan_payment_settings`` row (decision B) rather than a column on the
     # generic template: ``derive_from_loan`` opts the projected cash debit into

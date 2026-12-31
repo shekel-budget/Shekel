@@ -29,9 +29,10 @@
 #     they were deleted rather than kept as a second way to do nothing.  It
 #     also fixes what none of them ever did: two runs in the SAME worktree.
 #
-#     THE COMPUTER'S PROCESSORS ARE SHARED BY SLOT.  Twelve tests run at once
-#     on it, whoever started them (``tests/_machine_slots.py``), so this script
-#     names the other runs it can see and proceeds.
+#     THE COMPUTER IS SHARED BY LOCKS THE SUITE TAKES ITSELF.  Twelve tests
+#     run at once on it, whoever started them (``tests/_machine_slots.py``),
+#     and few runs of each size are open at once (``tests/_machine_room.py``),
+#     so this script names the other runs it can see and proceeds.
 #
 #     What it costs, measured 2026-09-05 on ``tests/test_utils/`` (385
 #     tests), same host, back to back: 12.7 s against the shared cluster,
@@ -287,12 +288,15 @@ fi
 #
 # Every run on this computer shares twelve slots, and a test holds one while it
 # runs (``tests/_machine_slots.py``, step#7589).  So a run beside others takes
-# longer, and none waits for another to end: there is nothing to take before a
-# run and nothing to release after it.  This names the others, which is all a
-# session needs to know why its own is slow.
+# longer.  It may also wait for one of its own size to end, since the memory
+# holds few at once (``tests/_machine_room.py``, step#7843): pytest says so, and
+# for whom, just before it starts its workers.  Both are locks the suite takes
+# and gives back, so there is nothing to take before a run and nothing to
+# release after it.  This names the others, which is all a session needs to know
+# why its own is slow.
 #
-# A tree from before the slots takes none, and its twelve workers run beside
-# the twelve.
+# A tree from before the slots, or from before the sizes, takes none of them,
+# and its workers run beside the others'.
 #
 # **The CWD locates a peer; the ARGV does not.**  A lane still before the lock
 # links the main checkout's venv, so its pytest reads
@@ -352,8 +356,8 @@ if command -v pgrep >/dev/null 2>&1; then
         echo "[test.sh] NOTE: another pytest is running on this host:" >&2
         printf '%s' "$_peers" >&2
         echo "[test.sh]   Your run is ISOLATED and cannot corrupt it. The runs" \
-            "share this computer's twelve test slots, so each takes longer and" \
-            "none waits for another to end." >&2
+            "share this computer's twelve test slots, so each takes longer. One" \
+            "that must wait for another to end says so before its first test." >&2
     fi
     unset _peers _peer_pid _peer_argv _peer_arg _peer_is_pytest _peer_collects_only
 fi

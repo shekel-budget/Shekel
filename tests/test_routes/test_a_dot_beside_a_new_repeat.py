@@ -299,21 +299,21 @@ class TestADateNothingIsDueOn:
 
     @pytest.mark.parametrize("typed, lines", [
         ("2026-03-20", [
-            (2, "Mar 16", None), (1, None, "Mar 20"), (3, "Apr 16", None),
+            (2, "Mar 17", None), (1, None, "Mar 20"), (3, "Apr 17", None),
             (None, None, "May 20"),
         ]),
         ("2026-04-20", [
-            (2, "Mar 16", "Mar 16"), (3, "Apr 16", "Apr 20"), (4, "May 16", None),
+            (2, "Mar 17", "Mar 17"), (3, "Apr 17", "Apr 20"), (4, "May 17", None),
             (None, None, "Jun 20"),
         ]),
     ])
     def test_the_day_the_books_opened(self, auth_client, seed_user, kind, typed, lines):
-        """Due the 16th, on books opened Feb 16: February's place has nothing due.
+        """Due the 17th, on books opened Feb 17: February's place has nothing due.
 
         It holds nothing back, so Mar 20 goes to it and March's goes; Apr 20 is April's, and
         February's is not one that could be picked.
         """
-        opened = date(2026, 2, 16)
+        opened = date(2026, 2, 17)
         paying = _paid_from_books_opened_on(seed_user, kind, opened, opened)
         with signed_in_on(auth_client, opened):
             listed = _agree(

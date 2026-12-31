@@ -23,7 +23,6 @@ from datetime import date
 from typing import TYPE_CHECKING
 
 from app.enums import (
-    BusinessDayShiftEnum,
     PeriodPlacementEnum,
     RecurrenceUnitEnum,
 )
@@ -36,7 +35,7 @@ from app.services.recurrence._month_coordinate import (
     month_coordinate,
 )
 from app.services.recurrence._nominal_day import _require_nominal_day_pair
-from app.services.recurrence._row_day import date_row
+from app.services.recurrence._row_day import date_row, is_dated_by_a_payday
 from app.services.recurrence._spec import (
     FIRST_PLACE_IN_LINE,
     _require_month_ceiling_pair,
@@ -105,8 +104,6 @@ class ResolvedStretch:  # pylint: disable=too-many-instance-attributes
             (:meth:`as_envelopes_in`).
         placement: How an occurrence DATE maps onto the pay period a row lives
             in.  The axis today's Monthly and Monthly First patterns differ on.
-        shift: Weekend / holiday adjustment for the occurrence date.  Always
-            ``NONE`` until plan step R8.
         nominal_day: The day the terms MEAN when *starts_on*'s own month was
             too short to hold it -- April has no 31st, so a day-31 rule first
             occurring there carries ``starts_on = 2026-04-30`` and
@@ -143,7 +140,6 @@ class ResolvedStretch:  # pylint: disable=too-many-instance-attributes
     unit: RecurrenceUnitEnum
     starts_on: date
     placement: PeriodPlacementEnum
-    shift: BusinessDayShiftEnum
     nominal_day: int | None
     max_per_month: int | None
     weekday_reading: WeekdayReading | None = None
@@ -271,6 +267,14 @@ class ResolvedStretch:  # pylint: disable=too-many-instance-attributes
         return date_row(
             occurrence, period, unit=self.unit, placement=self.placement,
         )
+
+    @property
+    def dated_by_a_payday(self) -> bool:
+        """Whether these terms date a row by the paycheck it is in.
+
+        :func:`~._row_day.is_dated_by_a_payday`'s answer.
+        """
+        return is_dated_by_a_payday(self.unit, self.placement)
 
     def as_envelopes_in(
         self, envelopes: EnvelopePaychecks, calendar: PayCalendar,

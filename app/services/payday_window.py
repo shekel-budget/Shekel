@@ -14,7 +14,8 @@ off a card is worked out for another day.
 
 **What stays where it is but would look out of place is told too**: a bill its owner put in one
 paycheck, or a purchase recorded in it, whose own day is in the next one's days once the payday
-moves (:class:`ShorterPaycheck`).
+moves (:class:`ShorterPaycheck`).  Not a bill whose money still moves in its paycheck's days: due
+Saturday, Jan 31 and taken on Monday, Feb 2, it is where Feb 2's paycheck pays it.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): a read pass or a calendar in, plain
 values out; no query of its own beyond the plan's rows, no write, no Flask symbol.
@@ -39,6 +40,7 @@ from app.services.pay_calendar import DerivedPeriod, PayCalendar, planned_payday
 from app.services.pay_period_change import OnePayday, PaydayChange
 from app.services.pay_period_lines import LinesPlan
 from app.services.payday_bounds import DaysOpen, days_open_to
+from app.services.saved_money_day import money_day_of
 from app.services.transfer_legs import cell_key
 from app.utils.balance_predicates import balance_contributing_clause
 
@@ -132,7 +134,8 @@ class ShorterPaycheck:
 
     Attributes:
         payday: Its payday afterwards.
-        rows: Each row of the plan it holds that is due on a day it no longer covers.
+        rows: Each row of the plan it holds that is due on a day it no longer covers, and whose
+            money moves on none it does cover.
         purchases: Each purchase recorded in it, made on one.
     """
 
@@ -338,9 +341,11 @@ def _left_in(
         return None
     first, end = sorted((moving.was, moving.now))
     rows = tuple(
-        row for row in after.values()
+        row for key, row in after.items()
         if row.period_id == paycheck.period_id and row.due is not None
-        and first <= row.due < end
+        and first <= row.due < end and not (
+            paycheck.start_date <= money_day_of(db.session.get(*key)) <= paycheck.end_date
+        )
     )
     purchases = tuple(
         PurchaseShown(share.name, share.plan.name, share.happened.day, -share.amount)

@@ -383,7 +383,9 @@ def _submitted_definition() -> UnsavedDefinition:
     transaction form's answer for money left over rides for the same reason
     (ruling **R-PC89**: a row that takes purchases is compared with the books
     on its paycheck's last day); it names a ``ref`` row and no owner's, so no
-    gate applies, and an absent or unreadable value takes none.
+    gate applies, and an absent or unreadable value takes none.  Which way a
+    closed bank sends it rides too: it says which paycheck one due on such a day
+    is in, and absent, where the form does not ask, is the save's own "after".
 
     **An untrusted id becomes a row through the ownership gate and nowhere
     else.**  A missing account and another owner's account are both answered
@@ -408,6 +410,7 @@ def _submitted_definition() -> UnsavedDefinition:
         leftover_setting=LeftoverSetting(
             first=parse_row_id(request.args.get("leftover_answer_id")),
         ),
+        business_day_before=request.args.get("business_day_before") == "true",
     )
 
 
@@ -539,14 +542,6 @@ def recurrence_preview_fragment() -> str:
     # the stop it is narrowed by are one pass's and cannot disagree.
     ctx = BalanceContext.build(current_user.id)
 
-    # ``effective_from`` is a DISPLAY choice -- "show me the next five from
-    # here" -- and so the route's, not the rule's.  It follows the submitted
-    # first occurrence, so the list opens where the user says the rule does
-    # rather than at today's paycheck; showing five occurrences the user
-    # cannot see the start of is a preview that answers a question nobody
-    # asked.
-    effective_from = starts_on
-
     try:
         resolved = resolved_submission(
             AuthoredLine(build_preview_spec(unit, placement, starts_on, reading)),
@@ -554,19 +549,14 @@ def recurrence_preview_fragment() -> str:
         )
         if resolved is None:
             return muted("No pay periods generated yet")
-        # ``effective_from`` is this ROUTE's display choice, made above --
-        # "show me the next five from here" -- never the rule's opening bound,
-        # which is its anchor.  The retired ``match_periods`` adapter applied
-        # the bound for its callers, which is how a caller's window came to
-        # look like a property of the recurrence (defect D2); the PROJECTION is
-        # still shared, so this surface and the generation seam cannot come to
-        # disagree about which periods a rule fires in.  The walk reads the
-        # COMPOSED closing off the resolved value, so a loan's derived stop
-        # narrows it without this surface gaining a parameter.
-        matching = placed_periods(
-            occurrence_placements(resolved, ctx.calendar()),
-            ending_on_or_after=effective_from,
-        )
+        # From the rule's first occurrence, which is the date submitted, and
+        # not from today's paycheck: a list that hides where the rule starts
+        # answers a question nobody asked.  A paycheck that ended before that
+        # date is listed too: a bill due on a holiday payday can be paid the
+        # day before it (step#1253).  The walk reads the COMPOSED closing off
+        # the resolved value, so a loan's derived stop narrows it without this
+        # surface gaining a parameter.
+        matching = placed_periods(occurrence_placements(resolved, ctx.calendar()))
     except (RecurrenceResolutionError, EndBoundInputError) as exc:
         # The submitted arguments do not name a recurrence this application can
         # resolve OR can store.  The user gets a muted line either way, because

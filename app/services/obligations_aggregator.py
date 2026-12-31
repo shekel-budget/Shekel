@@ -354,8 +354,8 @@ def template_monthly_or_none(
         RecurrenceResolutionError: See :func:`monthly_or_none`; also raised by
             the door for a rule paired with another owner's pass.
         RecurrenceGenerationError: The resolved value names something the
-            occurrence engine cannot walk -- a business-day shift, until plan
-            step R8-d gives it a walk.
+            occurrence engine cannot walk
+            (:func:`~app.services.recurrence.occurrences`).
         BaselineMissingError: The definition pays into a configured loan and
             *ctx* has no baseline scenario (ruling **R-R30**), from the seam's
             own ``require_scenario``: the loan's stop is a fold over its plan,

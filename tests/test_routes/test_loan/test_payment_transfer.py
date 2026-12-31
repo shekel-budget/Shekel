@@ -14,6 +14,7 @@ from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import BalanceContext
 from app.services.definition_price import todays_price
+from app.services.saved_money_day import money_day_of
 from app.utils.dates import display_today
 from tests._test_helpers import (
     create_account_of_type,
@@ -24,6 +25,7 @@ from tests._test_helpers import (
 )
 from tests.oracles.recurrence_baseline import MONTHLY
 from tests._definition_price import newest_price
+from tests._form_controls import enabled_form_controls
 
 from ._helpers import _create_loan_account, _payment_template, _create_mortgage
 
@@ -207,8 +209,10 @@ class TestTransferPrompt:
         (``loan_recurrence_sync.loan_cadence_start``; this mortgage
         originated 2023-06-01, due the 1st, so 2023-07-01), and writes every
         installment from there that the saved schedule (2026-01-02 ..
-        2026-05-21) holds: 02-01, 03-01, 04-01 and 05-01.  01-01 falls before
-        the first payday and 06-01 after the last period.  The read is the
+        2026-05-21) holds: 01-01, 02-01, 03-01, 04-01 and 05-01.  01-01 is New
+        Year's Day, and the bank takes it on 01-02, the first payday, a day after
+        the savings account opens (step#1253's Decisions); 06-01 falls after the
+        last period.  The read is the
         sorted LIST of each payment's due date and period, not their number
         or their set: a count could not see a start moved inside the
         schedule, and a set could not see two payments in one slot.
@@ -217,7 +221,7 @@ class TestTransferPrompt:
         ``tests/test_services/test_loan_recurrence_start_bound/``; its
         EARLIER side is not graded here: the first contractual installment
         (2023-07-01) falls long before the schedule opens (2026-01-02), so a
-        cadence started earlier than it writes these same four payments
+        cadence started earlier than it writes these same five payments
         here.  Within this file, only this case pins each payment's placement
         in the period holding its due date.
         """
@@ -243,6 +247,7 @@ class TestTransferPrompt:
         )
         # Each installment, and the seeded period holding its due date.
         installments = [
+            (date(2026, 1, 1), seed_periods[0].id),  # 01-02 .. 01-15, taken 01-02
             (date(2026, 2, 1), seed_periods[2].id),  # 01-30 .. 02-12
             (date(2026, 3, 1), seed_periods[4].id),  # 02-27 .. 03-12
             (date(2026, 4, 1), seed_periods[6].id),  # 03-27 .. 04-09
@@ -371,6 +376,35 @@ class TestTransferPrompt:
         assert todays_price(
             [tpl], BalanceContext.build(seed_user["user"].id),
         )[tpl].amount == Decimal("1711.77")
+
+    @pytest.mark.usefixtures("seed_periods")
+    @pytest.mark.parametrize("picked, leaves", [
+        (None, date(2026, 2, 2)), ("true", date(2026, 1, 30)),
+    ])
+    def test_create_transfer_asks_which_way_a_closed_bank_sends_it(
+        self, auth_client, seed_user, picked, leaves,
+    ):
+        """Feb 1, 2026 is a Sunday: that payment leaves on Monday, or on Friday where he says so.
+
+        The form's list starts at the business day after (ruling#7743), and posts it unchanged.
+        """
+        acct = _create_mortgage(seed_user, db.session)
+        door = f"/accounts/{acct.id}/loan/create-transfer"
+        page = auth_client.get(f"/accounts/{acct.id}/loan").data.decode()
+        posted = enabled_form_controls(page, door)
+        assert (
+            select_option_values(page, "business_day_before"), posted["business_day_before"],
+        ) == (["false", "true"], ["false"])
+        if picked is not None:
+            posted["business_day_before"] = picked
+        posted["source_account_id"] = str(seed_user["account"].id)
+
+        assert auth_client.post(door, data=posted).status_code == 302
+
+        february = db.session.query(Transfer).filter_by(
+            to_account_id=acct.id, occurs_on=date(2026, 2, 1),
+        ).one()
+        assert (february.due_date, money_day_of(february)) == (date(2026, 2, 1), leaves)
 
     @pytest.mark.usefixtures("seed_periods")
     def test_update_payment_settings_changes_extra(self, auth_client, seed_user):

@@ -31,7 +31,6 @@ from app.services.recurrence import (
     occurrences,
     place as paycheck_funding,
 )
-from app.utils.books_boundary import row_books_day
 
 _ONE_DAY = timedelta(days=1)
 
@@ -150,20 +149,19 @@ class TimeArchived:
     def _holds(self, due_on: date, paycheck: DerivedPeriod | None) -> bool:
         """Whether a row due on *due_on* came due in this time.
 
-        **An envelope comes due when its paycheck ends** (step#5217's Decision), the day an
-        opening balance is compared with it on
-        (:func:`~app.utils.books_boundary.row_books_day`).  Groceries of $500.00 a paycheck
-        brought back Jul 20 are planned for the paycheck of Jul 17 to 30.
+        **An envelope comes due when its paycheck ends** (step#5217's Decision).  Groceries of
+        $500.00 a paycheck brought back Jul 20 are planned for the paycheck of Jul 17 to 30.
+        **A bill comes due on its due day**, whenever a closed bank takes it: that is what
+        ruling#5206 and the page's own sentence say.
 
         Args:
             due_on: The day a bill there is due.
             paycheck: The paycheck that funds it, ``None`` where none is known.
         """
-        day = due_on if paycheck is None else row_books_day(
-            due_on, paycheck.end_date,
-            is_envelope=self.dates.resolved.envelopes.on(paycheck.start_date),
-        ).day
-        return self.since < day < self.dates.today
+        is_envelope = paycheck is not None and self.dates.resolved.envelopes.on(
+            paycheck.start_date,
+        )
+        return self.since < (paycheck.end_date if is_envelope else due_on) < self.dates.today
 
 
 __all__ = ["GivenUp", "TimeArchived"]

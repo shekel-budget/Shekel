@@ -4,7 +4,7 @@ Shekel Budget App -- Resolving an authored recurrence into its two-axis view
 One pure function, :func:`resolve`, turns what a caller AUTHORS
 (:class:`RecurrenceSpec` -- a cadence, a first occurrence and the bounds) into
 what the recurrence MEANS (:class:`ResolvedRecurrence` -- an interval, a unit, a
-first occurrence, a placement, a shift, the bounds, the 0-or-1 nominal day and
+first occurrence, a placement, the bounds, the 0-or-1 nominal day and
 the 0-or-1 weekday reading).
 
 **Since plan step R7c-b the FIRST OCCURRENCE is authored rather than derived**
@@ -107,7 +107,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 from typing import TYPE_CHECKING
 
-from app.enums import BusinessDayShiftEnum, RecurrenceUnitEnum
+from app.enums import RecurrenceUnitEnum
 from app.services.card_statement import DueDateSchedule
 from app.services.pay_calendar import PayCalendar, paydays_from
 from app.services.recurrence._closing import Closing, DerivedStop
@@ -122,11 +122,12 @@ from app.services.recurrence._offer import (
 from app.services.recurrence._card_days import CardDays
 from app.services.recurrence._spec import AuthoredLine, DueOn, RecurrenceSpec
 from app.services.recurrence._stretch import ResolvedStretch, terms_in_force
-from app.utils.books_boundary import BooksDay, row_books_day
+from app.utils.books_boundary import BooksDay, BooksFloor, HeldByBooks, row_books_day
 from app.utils.by_day import ByDay
 from app.utils.dates import CALENDAR_DATE_MAX, CALENDAR_DATE_MIN
 from app.utils.due_days import day_on_a_card
 from app.utils.leftover import EnvelopePaychecks
+from app.utils.money_day import ClosedDays
 
 if TYPE_CHECKING:  # pragma: no cover -- typing only: _placement imports this module
     from app.services.recurrence._placement import OccurrencePlacement
@@ -150,7 +151,7 @@ _STARTS_ON_MAX = CALENDAR_DATE_MAX
 class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
     """What a recurrence MEANS, on the two axes, against one schedule: the whole line.
 
-    Pylint: ``too-many-instance-attributes`` (8/7) -- each is one thing a walk of the line
+    Pylint: ``too-many-instance-attributes`` (9/7) -- each is one thing a walk of the line
     asks, read from a home of its own: the rule, its accounts, its card, its rows and the
     months deleted from it.  No two are asked together, so a value grouping some would be
     opened wherever one is read.
@@ -228,6 +229,10 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
             and must not become one**: an opening is restated (the owner's
             Van Loan moved 05-21 -> 04-22 on the data this was measured on),
             and a stored copy would need a reconciler (``CLAUDE.md`` rule 14).
+        loans_began: The latest day a LOAN among those accounts began, or ``None`` for no
+            loan, by the same day: a payment due by then is none of its installments, whenever
+            the bank takes it (:class:`~app.utils.books_boundary.BooksFloor`, step#1253).
+            Attached with :attr:`books_opened`, and for its reasons.
         envelopes: For each paycheck, whether the row there is an ENVELOPE -- a
             spending budget whose row takes purchases -- by what the definition
             says happens to money left over
@@ -275,16 +280,23 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
             those around it move, and "after 12 times" ends with the 12th whether or not that
             one is deleted.  **:func:`resolve` leaves it empty**: they are the definition's,
             attached by the same composition as the books.
+        closed_days: What the definition says of a due day its bank is closed
+            (:class:`~app.utils.money_day.ClosedDays`, step#1253), which :meth:`money_day`
+            asks.  **:func:`resolve` leaves it at a bank account's "after"**: which way an
+            item goes and what accounts it is on are the definition's, attached by the same
+            composition as the books.
     """
 
     stretches: tuple[ResolvedStretch, ...]
     closing: Closing
     books_opened: ByDay[date | None] = ByDay(None)
+    loans_began: ByDay[date | None] = ByDay(None)
     envelopes: EnvelopePaychecks = EnvelopePaychecks()
     due_dates: ByDay[DueDateSchedule | None] = ByDay(None)
     card_days: ByDay[CardDays | None] = ByDay(None)
     earlier_stops: ByDay[DerivedStop | None] = ByDay(None)
     deleted: frozenset[int] = frozenset()
+    closed_days: ClosedDays = ClosedDays()
 
     def __post_init__(self) -> None:
         """Refuse a line its walk could not follow.
@@ -386,6 +398,46 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
             placement.occurrence, placement.period,
         )
 
+    def money_day(self, placement: OccurrencePlacement) -> date:
+        """Return the day the money of the row for *placement* moves.
+
+        :func:`~app.utils.money_day.money_day`'s answer for a row nothing has saved, whose
+        definition says which way it goes (:attr:`closed_days`).
+
+        Args:
+            placement: The occurrence and the pay period it is seated in, as
+                :meth:`day_off_a_card` takes it.
+
+        Returns:
+            The day.
+        """
+        return self.money_day_of_one_due(
+            self.day_off_a_card(placement), self.terms_at(placement.place_in_line),
+            payday=placement.period.start_date,
+        )
+
+    def money_day_of_one_due(
+        self, due: date, terms: ResolvedStretch, *, payday: date,
+    ) -> date:
+        """Return the day the money of one due on *due* moves.
+
+        :meth:`money_day`, for a reader that holds the day already: an edit page's list,
+        of a row that keeps its day (:mod:`app.services._edit_once_saved`).
+
+        Args:
+            due: The day its terms give it, before any card dates it later.
+            terms: The ones it was planned under.
+            payday: The first day of the paycheck it is in, which says whether it is an
+                envelope there.
+
+        Returns:
+            :func:`~app.utils.money_day.money_day`'s answer.
+        """
+        return self.closed_days.money_day(
+            due, is_envelope=self.envelopes.on(payday),
+            dated_by_a_payday=terms.dated_by_a_payday,
+        )
+
     def row_date(self, placement: OccurrencePlacement) -> date:
         """Return the day the row for *placement* is due, as the books compare it.
 
@@ -415,8 +467,19 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
         Returns:
             The due day.
         """
-        day = self.day_off_a_card(placement)
-        card_days = self.card_days.on(day)
+        return self._once_on_its_card(placement, self.day_off_a_card(placement))
+
+    def _once_on_its_card(self, placement: OccurrencePlacement, day: date) -> date:
+        """Return *day*, or the later day the row for *placement* came onto its card.
+
+        Args:
+            placement: As :meth:`books_day` takes it.
+            day: A day of the row, before any card dates it later.
+
+        Returns:
+            *day* itself off a card.
+        """
+        card_days = self.card_days.on(self.day_off_a_card(placement))
         return day_on_a_card(
             day, None if card_days is None else card_days.since(placement),
         )
@@ -442,27 +505,35 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
         """Whether the books of any account bound this at all."""
         return any(day is not None for day in self.books_opened.answers)
 
-    def books_floor(self, placement: OccurrencePlacement) -> date | None:
-        """Return the day the books *placement*'s money moves in open, or ``None`` for none.
+    def held_by_the_books(self, placement: OccurrencePlacement) -> HeldByBooks | None:
+        """Return the day and the start of an account's books that hold *placement*'s row.
 
         Args:
             placement: As :meth:`books_day` takes it.
 
         Returns:
-            :attr:`books_opened`'s answer for the day its row is due off a card.
+            :meth:`~app.utils.books_boundary.BooksFloor.holding`'s answer over the accounts
+            it moves money in on the day its row is due off a card, or ``None`` where it
+            falls after they all start.
         """
-        if not self.books_opened.ended:
-            return self.books_opened.newest
-        return self.books_opened.on(self.day_off_a_card(placement))
+        if not self.has_a_books_floor:
+            return None
+        due = self.day_off_a_card(placement)
+        return BooksFloor(
+            self.books_opened.on(due), self.loans_began.on(due),
+        ).holding(self.books_day(placement))
 
     def books_day(self, placement: OccurrencePlacement) -> BooksDay:
         """Return the day of the row for *placement* that the books are compared with.
 
         :func:`~app.utils.books_boundary.row_books_day` over this value's own
-        row date and its paycheck's last day (plan step ``pay_calendar:C18-a``):
-        the due day for a bill (ruling **R-PC86**), the paycheck's last day
-        for an envelope (ruling **R-PC89**).  The picker lives in that pure
-        leaf beside :func:`~app.utils.books_boundary.books_hold`, the one
+        row date, the day its money moves and its paycheck's last day (plan step
+        ``pay_calendar:C18-a``): the money's day for a bill (ruling **R-PC86**,
+        step#1253), the paycheck's last day for an envelope (ruling **R-PC89**).
+        **Whether it is on a card is asked of the day its terms give it**
+        (:meth:`money_day`), as every reader of its account asks, and never of the
+        later day a card dates it.  The picker lives in that pure
+        leaf beside :class:`~app.utils.books_boundary.BooksFloor`, the one
         comparison it feeds; the doors refusing to strand a planned row
         (``app.services.planned_rows_books``) reach both only through the
         walk that asks this.
@@ -472,11 +543,13 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
                 or projected, never one with no period.
 
         Returns:
-            The :class:`~app.utils.books_boundary.BooksDay` whose day the walk
-            hands :func:`~app.utils.books_boundary.books_hold`.
+            The :class:`~app.utils.books_boundary.BooksDay` :meth:`held_by_the_books`
+            compares.
         """
         return row_books_day(
-            self.row_date(placement), placement.period.end_date,
+            self.row_date(placement),
+            self._once_on_its_card(placement, self.money_day(placement)),
+            placement.period.end_date,
             is_envelope=self.envelopes.on(placement.period.start_date),
         )
 
@@ -849,7 +922,6 @@ def _stretch(
         unit=cadence.unit,
         starts_on=_first_occurrence(spec, calendar),
         placement=spec.placement,
-        shift=BusinessDayShiftEnum.NONE,
         nominal_day=spec.nominal_day,
         # Off the canonical cadence rather than the spec, for the reason the
         # interval and unit are: one pair of values feeds the walk and the

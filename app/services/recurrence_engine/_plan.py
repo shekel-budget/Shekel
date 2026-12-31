@@ -36,9 +36,11 @@ from app.enums import StatusEnum
 from app.services.generation_schedule import GenerationSchedule
 from app.services.pay_calendar import DerivedPeriod
 from app.services.recurrence import (
+    Occurrence,
     OccurrencePlacement,
     RuleReading,
     definition_recurs,
+    placed,
 )
 from app.services.recurring_definition import read_definition
 from app.services._line_dates import LineDates
@@ -207,9 +209,10 @@ def _named_out_of_reach(
     the pass's bound.  The dates the books drop are asked too, since one of them in an
     ended paycheck is no more this pass's to delete than any other.
 
-    **A date no saved paycheck funds is two cases.**  Before the first payday no pass
-    ever writes it, so it is here with no paycheck.  Past the schedule's end it is not
-    here: the next extension of the schedule writes it, and a row kept until then would
+    **A date no saved paycheck funds is two cases.**  Where a paycheck before the first
+    recorded one does, no pass ever writes it, so it is here with no paycheck: a bill due on
+    the first payday, a holiday, and paid the day before it is one.  Past the schedule's end it
+    is not here: the next extension of the schedule writes it, and a row kept until then would
     hold its date in the wrong paycheck for good.
 
     Args:
@@ -221,14 +224,17 @@ def _named_out_of_reach(
     Returns:
         :attr:`GenerationPlan.out_of_reach`.
     """
-    opening = schedule.calendar.opening_bound()
+    def is_out_of_reach(placement: OccurrencePlacement) -> bool:
+        """Whether this pass writes no row for *placement*, nor any later one."""
+        if placement.period is not None:
+            return not schedule.writes_into(placement.period, effective_from)
+        return placed(reading.resolved, schedule.calendar, Occurrence(
+            placement.place_in_line, placement.occurrence,
+        )).period is None
+
     return tuple(
-        placement
-        for placement in (*reading.placements, *reading.below_the_books)
-        if (
-            placement.occurrence < opening if placement.period is None
-            else not schedule.writes_into(placement.period, effective_from)
-        )
+        placement for placement in (*reading.placements, *reading.below_the_books)
+        if is_out_of_reach(placement)
     )
 
 

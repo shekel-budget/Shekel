@@ -53,10 +53,13 @@ class PlannedPayment:
             split walk against the contract's charges and names the installment
             interval the contract-only arm's de-dup reads, so a late or clamped
             settlement never re-splits an installment (ruling R-A).
-        effective_date: When the paydown becomes VISIBLE to a balance read --
-            ``max(due_date, as_of + 1d)`` (ruling D1: a plan cannot have already
-            happened).  For a normal future installment this is its due date; for
-            an overdue-but-still-projected one it is tomorrow.
+        effective_date: When the paydown becomes VISIBLE to a balance read: the day
+            its money moves (:mod:`app.utils.money_day`), no earlier than
+            ``as_of + 1d`` (ruling D1: a plan cannot have already happened).  For a
+            normal future installment this is its due date, or the business day beside
+            it where the bank is closed that day: a mortgage due Sunday, Nov 1 and
+            taken Friday, Oct 30 lowers the loan on Oct 30, the day the money leaves
+            checking.  For an overdue-but-still-projected one it is tomorrow.
         cash: The cash this payment moves -- what the amount model resolves for
             a PLANNED row still Projected, the figure it moved for one settled
             after the read's day (finding **REC-529**), or what the amount

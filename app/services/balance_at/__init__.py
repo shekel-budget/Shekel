@@ -383,9 +383,11 @@ from ._plan_item_day import plan_item_day
 from ._raised_payments import CloseCharge, RaisedPayment
 from ._context import BalanceContext
 from ._definition_books import (
+    DefinitionFacts,
+    books_floor_from,
     definition_books,
     resolved_with_books,
-    row_books_opened_on,
+    row_books_floor,
 )
 from ._definition_card_days import CardRowMemo, definition_card_days
 from ._definition_due_dates import definition_due_dates
@@ -534,6 +536,7 @@ __all__ = [
     "CardRewards",
     "CashBackShort",
     "CardRowMemo",
+    "DefinitionFacts",
     "CashAnchorCorrection",
     "CashAnchorHistory",
     "CashAnchorRow",
@@ -570,6 +573,7 @@ __all__ = [
     "assertion_corrections",
     "balance_at",
     "balance_map",
+    "books_floor_from",
     "books_lines_on",
     "build_maps",
     "card_books",
@@ -631,7 +635,7 @@ __all__ = [
     "purchase_day_on_a_card",
     "records_balance_at",
     "resolved_with_books",
-    "row_books_opened_on",
+    "row_books_floor",
     "positions_period_map",
     "require_scenario",
     "secured_loan_series",

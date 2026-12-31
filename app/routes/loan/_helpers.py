@@ -44,6 +44,7 @@ from app.services.balance_at import BalanceContext, LoanFigures, LoanTerms
 from app.services.installment_calendar import installment_dates
 from app.services.escrow_calculator import ResolvedEscrowLine
 from app.utils.auth_helpers import get_or_404
+from app.utils.business_days import bank_day
 from app.utils.dates import add_months, display_today
 from app.utils.money import round_money
 
@@ -556,9 +557,10 @@ def band_chart_dates(
     installment instead; a retired loan (no payoff, no plan, no contract
     left) ends with its history, as does the contract side of a loan whose
     record already reaches past its term.  Each
-    point is the balance the ledger holds that day (:func:`build_band_chart`),
-    so a payment shows as the drop into the first installment after its money
-    moved, and two payments inside one installment's interval are one point.
+    point behind today is the balance the ledger holds that day
+    (:func:`_read_on`), so a payment shows as the drop into the first
+    installment after its money moved, and two payments inside one
+    installment's interval are one point.
     The same grid serves the lever's preview (:func:`accelerated_overlay`),
     which is what keeps the overlay aligned to the band one point to one.
 
@@ -629,14 +631,36 @@ def band_chart_dates(
     return dates
 
 
+def _read_on(due: date, as_of: date) -> date:
+    """Return the day the band reads its balance on for the installment due *due*.
+
+    **A day behind reads the ledger that day** (ruling **R-R110**), whatever days payments
+    fell on.  **A day ahead reads the first day a bank is open from it**: a payment due
+    Saturday, May 22 that its bank takes on Monday the 24th
+    (:mod:`app.utils.money_day`) is May's, and read on the 22nd May would show April's
+    balance, June would fall by two payments, and a line whose last installment is due on
+    such a day would end still owing.  One taken the business day before has been taken by
+    then too.
+
+    Args:
+        due: One of the band's dates (:func:`band_chart_dates`).
+        as_of: The read pass's day.
+
+    Returns:
+        The day.
+    """
+    return due if due <= as_of else bank_day(due, before=False)
+
+
 def build_band_chart(account, balance_ctx, dates):
     """Serialize the loan-detail band chart: the seam's balance on the contractual axis.
 
     The Fable 5 loan-detail band chart (docs/design/loan_audit.md, locked
     anatomy) draws a SINGLE balance trajectory which the client splits at the
     confirmed / projected boundary via :func:`ShekelChart.splitSegment`
-    (``current_index``).  **The line is the balance seam's own balance at
-    every grid date since plan step R7d-g-3** (ruling **R-R88**):
+    (``current_index``).  **The line is the balance seam's own balance for
+    every grid date since plan step R7d-g-3** (ruling **R-R88**; the day each
+    is read on is :func:`_read_on`'s):
     :func:`~app.services.balance_at.positions` reads a past date off the
     ledger and a future one off the forward plan fold -- the same producer the
     balance hero, the "Projected payoff" chip and the /savings debt card read
@@ -660,10 +684,11 @@ def build_band_chart(account, balance_ctx, dates):
         grid dates at or before the pass's as-of, i.e. the solid / dashed
         boundary: the ledger's points, whether or not anything was paid).
     """
-    owed = balance_at.positions(account, balance_ctx, dates) if dates else {}
+    read_on = [_read_on(on_date, balance_ctx.as_of) for on_date in dates]
+    owed = balance_at.positions(account, balance_ctx, read_on) if dates else {}
     return {
         "labels": [on_date.strftime("%b %Y") for on_date in dates],
-        "balance": [float(owed[on_date]) for on_date in dates],
+        "balance": [float(owed[day]) for day in read_on],
         "current_index": sum(
             1 for on_date in dates if on_date <= balance_ctx.as_of
         ),
@@ -677,9 +702,10 @@ def accelerated_overlay(account, balance_ctx, dates, extra_monthly):
     anatomy) the band chart overlays when the extra-payment lever runs: the
     seam's forward fold with *extra_monthly* added once a month
     (:func:`~app.services.balance_at.loan_what_if_owed_at_dates`), on the
-    band's own grid (:func:`band_chart_dates`), with the confirmed-history
-    positions left ``None`` so the green line begins at Today and diverges
-    from the projected line rather than redrawing the shared solid history.
+    band's own grid (:func:`band_chart_dates`) and read on the days the band
+    is (:func:`_read_on`), with the confirmed-history positions left ``None``
+    so the green line begins at Today and diverges from the projected line
+    rather than redrawing the shared solid history.
     With ``0.00`` it IS the band's projected line, which is what makes the
     preview and the plan one walk apart by exactly the extra.
 
@@ -694,14 +720,17 @@ def accelerated_overlay(account, balance_ctx, dates, extra_monthly):
         array: ``None`` at every grid date at or before the pass's as-of, the
         what-if balance at every date after it.
     """
-    future = [on_date for on_date in dates if on_date > balance_ctx.as_of]
+    future = [
+        _read_on(on_date, balance_ctx.as_of) for on_date in dates
+        if on_date > balance_ctx.as_of
+    ]
     owed = (
         balance_at.loan_what_if_owed_at_dates(
             account, balance_ctx, future, extra_monthly,
         ) if future else {}
     )
     return [None] * (len(dates) - len(future)) + [
-        float(owed[on_date]) for on_date in future
+        float(owed[day]) for day in future
     ]
 
 

@@ -2,6 +2,7 @@
 owner's paycheck.
 """
 
+import re
 from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace
@@ -641,6 +642,17 @@ class TestMobileJumpToPeriod:
             (str(span.start_date.year), span.label) for span in spans
         ]
         assert pane.count(paychecks.opens_on) == 1
+
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_arrows_go_one_paycheck_either_way(self, auth_client):
+        """From two paychecks on, to the one before it and the one after, on this same tab."""
+        body = auth_client.get("/grid?periods=1&offset=2").get_data(as_text=True)
+
+        pane = body.split('id="mobile-this-period"', 1)[1].split('id="mobile-plan"', 1)[0]
+        assert re.findall(r'<a [^>]*href="(/grid[^"]*)"\s+aria-label="(\w+) period"', pane) == [
+            ("/grid?periods=1&amp;offset=1#this-period", "Previous"),
+            ("/grid?periods=1&amp;offset=3#this-period", "Next"),
+        ]
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_jump_to_current_period_selected(self, app, auth_client):

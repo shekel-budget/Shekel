@@ -564,6 +564,12 @@ class TestWhereItOpensFrom:
             ("Change this payday", _address(seed_periods[2])),
         ]
 
+    def test_a_phone_at_another_paycheck_changes_that_ones_payday(self, auth_client, seed_periods):
+        """One paycheck on from today's, the calendar opens the window of the one shown."""
+        openers = self._openers(auth_client.get("/grid?periods=1&offset=1").text)
+
+        assert openers[-1] == ("Change this payday", _address(seed_periods[3]))
+
     def test_every_paycheck_in_settings(self, auth_client, seed_periods, save):
         """A line each, and beside the one that was moved its usual day."""
         save(seed_periods[2], _jan(29))

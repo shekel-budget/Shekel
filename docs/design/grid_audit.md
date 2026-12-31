@@ -440,12 +440,13 @@ bills he came for. Read on the app over a copy of production made the same day.
 - **A phone's payday is changed from a small calendar beside the list**, "Change this payday". The
   heading that opened that window is the one the list took the place of.
 - **A phone's list has a heading for each year**, since a paycheck's dates alone do not name one.
-- **The line under the balance says "your bank" once**: "your bank should show, matched Dec 27". The
-  dashboard and the account's page, with no such words before it, keep "matched your bank on".
+- **A check with nothing to look at stands beside "your bank should show"** and says "matched Dec
+  27". One that warns is a line of its own, "your bank had $25.00 less on Jan 22" (ruling#7035):
+  after those words it would read as what the bank should show.
 - **The whole of an empty cell takes the press.** With no dash to aim at, a press near its edge must
   not do nothing. The plus only fades in, so nothing in the table moves under the pointer.
 - **With a list open, the arrow keys and Enter are the list's**: the grid's cursor stands still.
 
 **What was measured**: 13 buttons became 6, each of the old ones one press away or two. With every
 row shown, 662 of the 792 cells of 6 paychecks are empty and now blank, and 5,976 of the 6,864 of 2
-years. On a phone of 360 pixels every button is at least 44 by 44.
+years. On a phone of 360 pixels every button, the balance too, is at least 44 by 44.

@@ -11,7 +11,7 @@
    the S12 zebra band rules must precede the hover / keyboard-cursor
    re-asserts that follow them (equal specificity; source order is
    what lets hover beat the bands), base rules must precede the
-   media blocks, and the three media blocks stay in descending
+   media blocks, and the two for a phone's width stay in descending
    breakpoint order.  See docs/design/css_architecture_audit.md. */
 
 /* =============================================
@@ -843,6 +843,13 @@ thead .sticky-col {
 @media (max-width: 767.98px) {
   .anchor-balance-display {
     font-size: 1.7rem;
+  }
+
+  /* Touch target: the figure, a press on which types what the bank shows */
+  .anchor-balance-display[role="button"] {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
   }
 
   /* Touch target: the head's three buttons and the three beside the list of

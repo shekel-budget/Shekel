@@ -10,7 +10,7 @@
 
    Expected context: waiting_payments (services.transfer_service.MayBeSent, one a card). #}
 {% for payment in waiting_payments %}
-<div class="px-2">
+<div>
   <a class="check-line check-line--off d-inline-block"
      href="{{ url_for('card.dashboard', account_id=payment.card_id) }}">
     <i class="bi bi-exclamation-triangle-fill me-1" aria-hidden="true"></i

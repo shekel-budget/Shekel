@@ -129,12 +129,14 @@ class TestTheGrid:
         # The words before the line name the bank, so the line does not name it again.
         assert "your bank should show matched Jan 22 · $40.00 not posted yet" in _words(cell)
         assert _line(cell) == ("check-line", "matched Jan 22 · $40.00 not posted yet")
+        # The page has no other name for the account the figure is of.
+        assert 'title="Checking: click to type what your bank shows"' in cell
         # The day is the line's now, so no second caption stands beside it.
         assert 'id="anchor-as-of"' not in page
 
     @pytest.mark.parametrize(("typed", "said"), [
-        ("735.00", "it had $25.00 less on Jan 22"),
-        ("790.00", "it had $30.00 more on Jan 22"),
+        ("735.00", "your bank had $25.00 less on Jan 22"),
+        ("790.00", "your bank had $30.00 more on Jan 22"),
     ])
     def test_a_difference_is_a_warning(self, auth_client, checking, typed, said):
         """735 - 760 = -25 and 790 - 760 = 30, and the figure above is $760.00 still."""
@@ -147,6 +149,8 @@ class TestTheGrid:
             "check-line check-line--off", f"{said} · $40.00 not posted yet",
         )
         assert "bi-exclamation-triangle-fill" in cell
+        # A line of its own: after these words it would say what the bank should show.
+        assert '<div class="grid-head__under">your bank should show</div>' in cell
 
     def test_an_old_check_is_a_warning(self, auth_client, checking):
         """$1,000.00 matched on Jan 5, 17 days ago: older than his 14."""

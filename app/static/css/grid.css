@@ -852,8 +852,8 @@ thead .sticky-col {
     min-height: 44px;
   }
 
-  /* Touch target: the head's three buttons and the three beside the list of
-     paychecks, icons alone here */
+  /* Touch target: the head's three buttons and the two arrows beside the list
+     of paychecks, icons alone here */
   .grid-act {
     display: inline-flex;
     align-items: center;

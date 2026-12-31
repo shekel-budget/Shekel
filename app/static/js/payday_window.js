@@ -2,8 +2,8 @@
  * payday_window.js -- the window that puts one payday on another day (step#7747).
  *
  * It is the app's one small window (item_window.js), opened from whatever carries
- * data-payday-window, the address that draws it: a paycheck's date on the Budget page, the
- * calendar beside a phone's list of paychecks, "Change day" in Settings.
+ * data-payday-window, the address that draws it: a paycheck's date on the Budget page, on a
+ * computer alone (ruling#7892), and "Change day" in Settings.
  *
  * After item_window.js in base.html, whose function it calls.
  */

@@ -73,10 +73,9 @@
 <div data-period-id="{{ period.period_id }}">
 
   {# --- Which paycheck this is, and the way to another one (ruling#7757) ---
-       The list says it, once, between an arrow to the paycheck either side.  Its day of pay is
-       changed from the button beside it: a list that jumps opens no window.  Every way on is an
+       The list says it, once, between an arrow to the paycheck either side.  Every way on is an
        address, so it survives a reload, and an arrow's `#this-period` keeps this tab in front
-       (mobile_grid.js). #}
+       (mobile_grid.js).  On a phone a payday is changed in Settings alone (ruling#7892). #}
   <div class="d-flex align-items-center gap-2 mb-3">
     <a class="btn btn-sm btn-outline-secondary grid-act"
        href="{{ url_for('grid.index', periods=1, offset=start_offset - 1) }}#this-period"
@@ -104,11 +103,6 @@
         {% endfor %}
       </select>
     </form>
-    <button type="button" class="btn btn-sm btn-outline-secondary grid-act"
-            title="Change this payday" aria-label="Change this payday"
-            data-payday-window="{{ url_for('pay_periods.payday_form', period_id=period.period_id) }}">
-      <i class="bi bi-calendar-event" aria-hidden="true"></i>
-    </button>
     <a class="btn btn-sm btn-outline-secondary grid-act"
        href="{{ url_for('grid.index', periods=1, offset=start_offset + 1) }}#this-period"
        aria-label="Next period">

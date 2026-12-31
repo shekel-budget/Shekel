@@ -437,8 +437,9 @@ bills he came for. Read on the app over a copy of production made the same day.
   nowhere else. A press opens the list, as the button that went did.
 - **"Show every row" stays on** from one paycheck or range to the next, until it is turned off. The
   range and the rows are two answers.
-- **A phone's payday is changed from a small calendar beside the list**, "Change this payday". The
-  heading that opened that window is the one the list took the place of.
+- **On a phone a payday is changed in Settings alone** (ruling#7892). The heading whose date opened
+  that window (ruling#7814) is the one the list took the place of; asked where the way to it goes,
+  Josh picked no button there, over a small calendar beside the list or the dates said twice.
 - **A phone's list has a heading for each year**, since a paycheck's dates alone do not name one.
 - **A check with nothing to look at stands beside "your bank should show"** and says "matched Dec
   27". One that warns is a line of its own, "your bank had $25.00 less on Jan 22" (ruling#7035):

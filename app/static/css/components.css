@@ -804,10 +804,9 @@
 
 /* =============================================
    CHANGE ONE PAYDAY (step#7747, ruling#7814)
-   A paycheck's date is a button on the Budget page: the date as it was,
-   over a dotted line that says it can be pressed; on a phone it is a
-   calendar beside the list of paychecks.  Its window is the
-   one small window (item_window.css).
+   On a computer a paycheck's date is a button on the Budget page: the
+   date as it was, over a dotted line that says it can be pressed.  Its
+   window is the one small window (item_window.css).
    ============================================= */
 .payday-btn {
   padding: 2px 2px 1px;

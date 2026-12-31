@@ -47,7 +47,7 @@ from ._already_held import (
     HeldRows,
     already_held,
 )
-from ._bars import BarredLine, MerchantAnswers
+from ._bars import BarredLine, CreationBar, MerchantAnswers
 from ._cash_back_lines import PageMatches, propose_for_the_page
 from ._container import MintedEnvelopes
 from ._creations import IncomeCreation, PurchaseCreation
@@ -423,6 +423,30 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             ),
             None,
         )
+
+    def transfers_named_to(self, line: BankLine) -> "tuple[CandidateRow, ...]":
+        """Return the transfers *line*'s own sentence says to match it to.
+
+        *Match the transfer that paid this card*, which one kind of card says:
+        a payment made TO this account (ruling#5048).  The sentence is written
+        by whether there is one (:func:`~._cards.add_shut_card`) and MATCH
+        opens with each (:func:`~._named_rows.named_rows`), so it cannot name
+        a row its list leaves out.
+
+        Args:
+            line: The bank line the card is about.
+
+        Returns:
+            The rows (:meth:`~._already_held.HeldRows.transfers_to_match`).
+            Empty for a line that is no such payment.
+        """
+        if any(
+            barred.line.line_id == line.line_id
+            and barred.barred_by is CreationBar.PAYS_THIS_ACCOUNT
+            for barred in self.add_shut
+        ):
+            return self.held_rows.transfers_to_match(line)
+        return ()
 
     def held_if_added(
         self, creation: "PurchaseCreation | IncomeCreation",

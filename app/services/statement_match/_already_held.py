@@ -328,28 +328,39 @@ class HeldRows:
         """
         return any(self._offers(held, line) for held in self.rows)
 
-    def offers_a_transfer_to(self, line: "BankLine") -> bool:
-        """Return whether a transfer this line could be is offered to it.
+    def transfers_to_match(self, line: "BankLine") -> "tuple[CandidateRow, ...]":
+        """Return the transfers a payment to this account is told to match.
 
         task#5274 of step#5047: where the books hold one, MATCH is what the
         card names (item 4 of the card).  **A transfer that fits THIS line**:
         one side of a transfer, moving the line's way near its day
         (:func:`_could_be`, the test TRANSFER's own question asks), that the
-        line's MATCH pane offers.  *It was any transfer arriving in the
-        account, at any day* (``ReviewSet.offers_a_transfer_in``), so one
-        planned for next spring told a payment today to match it.
+        line's MATCH pane offers.
+
+        **One only planned must be planned in the line's own paycheck** (a
+        Decision on step#5198).  A card is paid once a paycheck, so every
+        payment is near the next paycheck's plan too, and a second payment in
+        one paycheck is what TRANSFER is for (ruling#5048).  Told to match
+        that plan, $300.00 paid on December 27 used up the $407.76 planned
+        from December 31, and Checking read $107.76 too high until the payment
+        after.  TRANSFER's question still names it, once the account is
+        picked.
 
         Args:
             line: The bank line a card is about.
 
         Returns:
-            Whether any such row is offered to it.
+            Each such row, in offer order.
         """
-        return any(
-            held.row.transfer_id is not None
+        return tuple(
+            held.row for held in self.rows
+            if held.row.transfer_id is not None
             and _could_be(held.row, line)
             and self._offers(held, line)
-            for held in self.rows
+            and (
+                held.row.records_money_moved
+                or held.row.period.covers(line.posted_on)
+            )
         )
 
 

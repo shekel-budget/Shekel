@@ -9,11 +9,13 @@ is in the paycheck after the line's own.
 **Which rows are named turns on what is picked** (a Decision on step#5198).
 ADD searches the envelope it would file the line in, and TRANSFER the transfers
 with the account it would name.  So this is asked of the form and not of the
-page as it was drawn.
+page as it was drawn.  A payment to this card names rows with nothing picked:
+its sentence says to match the transfer that paid it.
 
-**It searches for nothing itself.**  Each question's own producer answers
-(:meth:`~._reads.ReviewSet.held_on_add`, :func:`~._transfer.transfer_question`),
-so MATCH cannot list one set of rows while the card names another.
+**It searches for nothing itself.**  Each producer that names a row answers
+(:meth:`~._reads.ReviewSet.held_on_add`, :func:`~._transfer.transfer_question`,
+:meth:`~._reads.ReviewSet.transfers_named_to`), so MATCH cannot list one set of
+rows while the card names another.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in, plain
 data out, no Flask import.  It reads and never writes.
@@ -22,6 +24,7 @@ data out, no Flask import.  It reads and never writes.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import chain
 from typing import TYPE_CHECKING
 
 from app.exceptions import NotFoundError, ValidationError
@@ -66,19 +69,21 @@ def named_rows(
         picks: What its ADD and TRANSFER tabs hold.
 
     Returns:
-        The subjects of ADD's rows and of TRANSFER's.  A row on another
+        The subjects of ADD's rows, of TRANSFER's and of the transfers a
+        payment to this card is told to match.  A row on another
         account is among them, since the card names it, and no line may be
         matched to one: what MATCH may offer is
         :meth:`~._already_held.HeldRows.offered_to`'s answer, which holds none.
     """
+    asked = (
+        review.held_on_add(line.line_id, picks.creation),
+        _held_on_transfer(scope, review, line, picks.other_account_id),
+    )
     return frozenset(
-        (row.kind, row.row_id)
-        for held in (
-            review.held_on_add(line.line_id, picks.creation),
-            _held_on_transfer(scope, review, line, picks.other_account_id),
+        (row.kind, row.row_id) for row in chain(
+            review.transfers_named_to(line),
+            *(held.rows for held in asked if held is not None),
         )
-        if held is not None
-        for row in held.rows
     )
 
 

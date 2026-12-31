@@ -865,9 +865,9 @@ def add_shut_card(
 
     **Two kinds of line, and the bar says which.**  A payment made TO this card
     (task#5052, ruling#5048) is one the app can name: it reads
-    :func:`~._sentence.for_card_payment`, and where this pass offers no
-    transfer the line could be (:meth:`~._already_held.HeldRows
-    .offers_a_transfer_to`), the card opens on TRANSFER, which makes it
+    :func:`~._sentence.for_card_payment`, and where this pass has no transfer
+    to tell the owner to match it to (:meth:`~._reads.ReviewSet
+    .transfers_named_to`), the card opens on TRANSFER, which makes it
     (task#5274).  Everything below is about the other kind, a line the
     owner answered *never a purchase*; a payment to this card that was returned
     gets the same card, because the pass has nothing to suggest for it either.
@@ -921,7 +921,7 @@ def add_shut_card(
         document for the act this card does have.
     """
     pays_this_card = barred.barred_by is CreationBar.PAYS_THIS_ACCOUNT
-    can_match = review.held_rows.offers_a_transfer_to(barred.line)
+    can_match = bool(review.transfers_named_to(barred.line))
     return LineCard(
         line=barred.line,
         section=Section.NOTHING,

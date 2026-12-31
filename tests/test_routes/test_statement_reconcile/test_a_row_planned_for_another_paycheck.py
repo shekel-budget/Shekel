@@ -18,6 +18,7 @@ from decimal import Decimal
 import pytest
 from werkzeug.datastructures import MultiDict
 
+from app.enums import StatementSourceEnum
 from app.extensions import db
 from tests._ledger_rows import a_purchase, a_transaction
 from tests._made_transfers import a_card, a_transfer_line
@@ -30,6 +31,7 @@ from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     a_later_period,
     a_payday_on,
+    create_settled_transfer,
     create_transfer,
     generate_row_of,
 )
@@ -336,3 +338,66 @@ class TestMatchOpensWithTheRowsTheCardNames:
         tab.pick("other_account", 999_999_999)
 
         assert not tab.rows()
+
+
+class TestAPaymentOnTheCardsOwnStatement:
+    """The card's sentence says to match its transfer, so MATCH opens with that one."""
+
+    #: The payment planned or paid from Checking, as the card's side of it is called.
+    SIDE = "Transfer from Checking (transfer leg)"
+
+    @staticmethod
+    def _tab(client, seed_user, card, posted_on):
+        """Stage $300.00 paid to *card*, and return its page's text and its MATCH tab."""
+        line = a_bank_line(
+            seed_user,
+            an_import(seed_user, card, source=StatementSourceEnum.CAPITAL_ONE_CARD_OFX),
+            amount="300.00", posted_on=posted_on,
+            description="CAPITAL ONE MOBILE PYMT", merchant="CAPITAL ONE MOBILE PYMT",
+        )
+        db.session.commit()
+        on_the_card = {**seed_user, "account": card}
+        return (
+            _said(reconcile_page(client, on_the_card)),
+            _TheMatchTab(client, on_the_card, line),
+        )
+
+    def test_one_recorded_in_the_paycheck_before_is_on_it(self, auth_client, seed_user, paydays):
+        """$320.00 marked Paid on January 18, shown by the card on the 19th."""
+        assert paydays[0].start_date == PAYDAY
+        card = a_card(seed_user)
+        create_settled_transfer(
+            seed_user, seed_user["account"], card, seed_user["bootstrap_period"],
+            amount=Decimal("320.00"), settled_on=PAYDAY - timedelta(days=1),
+        )
+
+        page, tab = self._tab(auth_client, seed_user, card, PAYDAY)
+
+        assert "the transfer that paid this card" in page
+        assert tab.rows() == {self.SIDE: False}
+
+    def test_the_next_paychecks_plan_is_on_it_once_checking_is_picked(
+        self, auth_client, seed_user, paydays,
+    ):
+        """A second payment on January 18, and $450.00 planned from the 19th.
+
+        The card says Transfer, and names the plan when it is told where the
+        money came from.
+        """
+        card = a_card(seed_user)
+        create_transfer(
+            seed_user, seed_user["account"], card, paydays[0],
+            amount=Decimal("450.00"), due_date=PAYDAY,
+        )
+
+        page, tab = self._tab(
+            auth_client, seed_user, card, PAYDAY - timedelta(days=1),
+        )
+
+        assert "the transfer that paid this card" not in page
+        assert "pick the account it came from" in page
+        assert not tab.rows()
+
+        tab.pick("other_account", seed_user["account"].id)
+
+        assert tab.rows() == {self.SIDE: False}

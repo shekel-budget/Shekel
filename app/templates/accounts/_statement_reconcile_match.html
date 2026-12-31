@@ -302,8 +302,8 @@
   {% elif opened.is_cash_back %}
   <p class="small text-body-secondary mb-2">
     {% if opened.query %}
-    No cash back with no bank line yet matches that. Clear the box to see what
-    is recorded in this line's own pay period.
+    No cash back with no bank line yet matches that. Clear the box to go back
+    to the list you started with.
     {% elif opened.re_fetches %}
     No cash back recorded in this line's pay period is left to pick. Search
     above to reach the rest.
@@ -313,8 +313,8 @@
   </p>
   {% elif opened.query %}
   <p class="small text-body-secondary mb-2">
-    No unexplained row on this account matches that. Clear the box to see the
-    rows budgeted in this line's own pay period.
+    No unexplained row on this account matches that. Clear the box to go back
+    to the list you started with.
   </p>
   {% elif opened.re_fetches %}
   <p class="small text-body-secondary mb-2">

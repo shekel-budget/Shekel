@@ -18,8 +18,8 @@ paycheck** (finding#6570 and two Decisions on step#6530).  "Unpaid until paid" i
 bill: it takes no purchases, so its row would go on holding them where no screen shows
 them, and Paid would record the carried money as part of what the bill cost
 (:func:`what_only_an_envelope_holds`).  Asked where an answer is saved, where a row is
-moved to another paycheck (:func:`move_refusal`), and where a rebuilt pay schedule moves
-one (:func:`rebuild_refusal`, step#6852).
+moved to another paycheck (:func:`move_refusal`), and where a change of the paydays moves
+one (:func:`made_a_bill_refusal`, step#6852 and step#7747).
 
 **The rows an answer turns, from an envelope into a bill or back, are dated here**, by
 the save that turns them (:func:`_turned_rows`): a card counts a bill from its date and
@@ -37,6 +37,7 @@ out, no Flask import.  It MUTATES and does not commit.
 
 from dataclasses import dataclass
 from datetime import date, timedelta
+from enum import Enum
 
 from sqlalchemy import func, or_
 
@@ -182,7 +183,7 @@ def restate_changes(definition: TransactionTemplate, after: LeftoverSetting) -> 
     No answer changes: each paycheck reads what the one it took the place of read.  A row
     can still turn, since its schedule's date may now fall in another paycheck.  The change
     of paydays that calls this dates it there (``pay_period_lines.LinesPlan.settle_bills``),
-    and has refused by now one that cannot be a bill (:func:`rebuild_refusal`).
+    and has refused by now one that cannot be a bill (:func:`made_a_bill_refusal`).
 
     The item's counter advances as :func:`save_answer`'s does, since a form open on the old
     days shows paychecks that are gone.
@@ -506,22 +507,36 @@ def move_refusal(row: Transaction, held: HeldByAnEnvelope, payday: date) -> str 
     )
 
 
-def rebuild_refusal(row: Transaction, held: HeldByAnEnvelope, payday: date) -> str:
-    """Return why a rebuilt pay schedule may not put *row* in the paycheck starting *payday*.
+class PaydaysMovedBy(Enum):
+    """What put a row in another paycheck, as :func:`made_a_bill_refusal` says it.
+
+    Each is ``(what puts it there, what its owner set out to do)``.
+    """
+
+    REBUILD = ("the new schedule", "To rebuild")
+    CORRECTION = ("the new day", "To change the day")
+
+
+def made_a_bill_refusal(
+    row: Transaction, held: HeldByAnEnvelope, payday: date, change: PaydaysMovedBy,
+) -> str:
+    """Return why a change of the paydays may not put *row* in the paycheck of *payday*.
 
     Args:
         row: An envelope in the paycheck it is in, whose item is a bill in that one.
         held: What it holds (:func:`what_only_an_envelope_holds`).
-        payday: The first day of the paycheck the rebuild puts it in.
+        payday: The first day of the paycheck the change puts it in.
+        change: Which change it is.
 
     Returns:
         The sentence.
     """
+    puts_it_there, to_go_on = change.value
     return (
-        f'"{row.name}" {held.by_the_row}, and the new schedule puts it in the '
+        f'"{row.name}" {held.by_the_row}, and {puts_it_there} puts it in the '
         f"{day_with_year_if_not_this(payday)} paycheck, where it is "
         f'"{LeftoverAnswerEnum.UNPAID_UNTIL_PAID.value}", so nothing was changed. '
-        f"To rebuild, first change what happens to its money left over from "
+        f"{to_go_on}, first change what happens to its money left over from "
         f"that paycheck on."
     )
 
@@ -592,10 +607,11 @@ __all__ = [
     "AnswerHistoryRow",
     "AnswerSave",
     "HeldByAnEnvelope",
+    "PaydaysMovedBy",
     "build_answer_history",
     "items_with_changes",
+    "made_a_bill_refusal",
     "move_refusal",
-    "rebuild_refusal",
     "restate_changes",
     "save_answer",
     "setting_after",

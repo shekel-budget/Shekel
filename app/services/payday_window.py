@@ -1,0 +1,381 @@
+"""
+Shekel Budget App -- What the window that changes one payday says
+
+The employer pays one paycheck on another day, and its owner puts it on that day in a small
+window (step#7747, ruling#7814): it offers the days the paycheck can go to
+(:func:`opened_on`), and before Save it lists what the day they pick does (:func:`what_moves`).
+
+**The list is read off the change itself, made and then undone** (a Decision on the card).  The
+page asks :func:`plan_shown` of the plan as it stands, makes the change with the act's own
+functions, asks again, and rolls it all back; what differs between the two answers is the list.
+So it cannot say anything Save does not do, and it leaves out nothing that follows from the
+calendar alone: a row nobody gave a day takes the new payday with no row written, and what pays
+off a card is worked out for another day.
+
+**What stays where it is but would look out of place is told too**: a bill its owner put in one
+paycheck, or a purchase recorded in it, whose own day is in the next one's days once the payday
+moves (:class:`ShorterPaycheck`).
+
+Services-boundary discipline (``CLAUDE.md`` Architecture): a read pass or a calendar in, plain
+values out; no query of its own beyond the plan's rows, no write, no Flask symbol.
+"""
+
+from collections import defaultdict
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass
+from datetime import date, timedelta
+from decimal import Decimal
+
+from sqlalchemy.orm import selectinload
+
+from app.extensions import db
+from app.models.pay_stub import PayStub
+from app.models.transaction import Transaction
+from app.models.transfer import Transfer
+from app.services.balance_at import BalanceContext, unpaid
+from app.services.cash_ledger import amounts_by_key_or_none
+from app.services.money_moved import recorded_for_each, recorded_load
+from app.services.pay_calendar import DerivedPeriod, PayCalendar, planned_payday
+from app.services.pay_period_change import OnePayday, PaydayChange
+from app.services.pay_period_lines import LinesPlan
+from app.services.payday_bounds import DaysOpen, days_open_to
+from app.services.transfer_legs import cell_key
+from app.utils.balance_predicates import balance_contributing_clause
+
+#: One row of the plan, the same before and after: which table it is in, and its id there.
+RowKey = tuple[type[Transaction] | type[Transfer], int]
+
+
+@dataclass(frozen=True)
+class PaydayWindow:
+    """What the window opens on.
+
+    Attributes:
+        period_id: The paycheck's ``budget.pay_periods.id``.
+        payday: The day it is saved on.
+        usual: The day its rhythm pays it, *payday* itself where nobody moved it.
+        days: The days it can be put on.
+    """
+
+    period_id: int
+    payday: date
+    usual: date
+    days: DaysOpen
+
+
+@dataclass(frozen=True)
+class RowShown:
+    """One row of the plan, as the pages show it.
+
+    Attributes:
+        name: What it is called.
+        period_id: The paycheck it is in.
+        payday: That paycheck's payday.
+        due: The day it is due, ``None`` for a transfer that has none.
+        amount: What is planned for it.  ``None`` for one paid, whose money no payday changes,
+            and for one the application cannot work an amount out for, on whatever payday.
+    """
+
+    name: str
+    period_id: int
+    payday: date
+    due: date | None
+    amount: Decimal | None
+
+
+@dataclass(frozen=True)
+class PurchaseShown:
+    """One purchase recorded in an envelope.
+
+    Attributes:
+        name: What its owner called it.
+        envelope: The envelope's name.
+        day: The day it was made.
+        amount: What was spent, negative for money that came back.
+    """
+
+    name: str
+    envelope: str
+    day: date
+    amount: Decimal
+
+
+@dataclass(frozen=True)
+class RowChanged:
+    """One row of the plan that the new day changes.
+
+    Attributes:
+        now: The row afterwards; as it was, for one no longer planned.
+        was: The row before, ``None`` for one the schedule added.
+    """
+
+    now: RowShown
+    was: RowShown | None
+
+
+@dataclass(frozen=True)
+class StartMoved:
+    """One thing that starts with the paycheck and is no row of the plan.
+
+    Attributes:
+        name: Whose it is: an item's name, or what the page calls it.
+        what: What starts, empty where the name says it.
+    """
+
+    name: str
+    what: str = ""
+
+
+@dataclass(frozen=True)
+class ShorterPaycheck:
+    """The paycheck that covers fewer days once the payday moves.
+
+    Attributes:
+        payday: Its payday afterwards.
+        rows: Each row of the plan it holds that is due on a day it no longer covers.
+        purchases: Each purchase recorded in it, made on one.
+    """
+
+    payday: date
+    rows: tuple[RowShown, ...]
+    purchases: tuple[PurchaseShown, ...]
+
+
+@dataclass(frozen=True)
+class WhatMoves:
+    """What putting one payday on another day does, as the window lists it.
+
+    Attributes:
+        moving: The payday, and the day it is put on.
+        before_ends: The payday of the paycheck before it and that one's last day, or ``None``
+            where none is saved.
+        dated: Each row that stays in its paycheck and is due on another day.
+        starts: Each thing that starts with the paycheck and is no row.
+        filed: The rows that go to another paycheck, by the payday of the one they go to; under
+            ``None`` those no longer planned.
+        shorter: What stays in the paycheck that no longer covers its day, or ``None`` where
+            nothing does.
+        amounts: Each row whose planned amount changes.
+    """
+
+    moving: OnePayday
+    before_ends: tuple[date, date] | None
+    dated: tuple[RowShown, ...]
+    starts: tuple[StartMoved, ...]
+    filed: tuple[tuple[date | None, tuple[RowChanged, ...]], ...]
+    shorter: ShorterPaycheck | None
+    amounts: tuple[RowChanged, ...]
+
+
+def opened_on(calendar: PayCalendar, period_id: int) -> PaydayWindow | None:
+    """Return what the window opens on for one saved paycheck.
+
+    Args:
+        calendar: The owner's calendar.
+        period_id: The paycheck asked for, any number.
+
+    Returns:
+        The :class:`PaydayWindow`, or ``None`` where *calendar* holds no such paycheck.
+    """
+    period = calendar.period_by_id(period_id)
+    if period is None:
+        return None
+    return PaydayWindow(
+        period_id=period_id, payday=period.start_date,
+        usual=planned_payday(calendar, period.start_date),
+        days=days_open_to(calendar, period.start_date),
+    )
+
+
+def plan_shown(ctx: BalanceContext, moving: OnePayday) -> dict[RowKey, RowShown]:
+    """Return each row of the plan the change of *moving* could touch, as the pages show it.
+
+    Those of the paycheck before it, of its own and of every later one: a bill due between the
+    two days goes from one of the first two to the other, and under a limit of so many a month
+    a payday moved into another month changes which later paychecks an item is in.  Deleted and
+    cancelled rows are left out, since no page counts them.
+
+    Args:
+        ctx: A read pass of the owner's, made before the change or after it.
+        moving: The payday, on either of its days in *ctx*'s calendar.
+
+    Returns:
+        Each :class:`RowShown`, under the row it is.
+    """
+    here = ctx.calendar().period_by_id(moving.period_id)
+    asked = {
+        period.period_id: period.start_date for period in ctx.calendar().saved()
+        if period.period_index >= here.period_index - 1
+    }
+    amounts = _planned_amounts(ctx, asked)
+    return {
+        (model, row.id): RowShown(
+            name=row.name, period_id=row.pay_period_id,
+            payday=asked[row.pay_period_id], due=row.due_date,
+            amount=amounts.get((model, row.id)),
+        )
+        for model in (Transaction, Transfer) for row in _rows_of(model, ctx, asked)
+    }
+
+
+def _planned_amounts(
+    ctx: BalanceContext, asked: Collection[int],
+) -> dict[RowKey, Decimal | None]:
+    """Return what is planned for each unpaid row of the *asked* paychecks."""
+    plans = {
+        (type(item.record), item.record.id): item.sides()[0].plan
+        for item in unpaid(ctx).items if item.paychecks.now_in.period_id in asked
+    }
+    amounts = amounts_by_key_or_none(plans.values(), ctx.amounts())
+    return {key: amounts[cell_key(plan)] for key, plan in plans.items()}
+
+
+def _rows_of(
+    model: type[Transaction] | type[Transfer], ctx: BalanceContext, asked: Collection[int],
+) -> list[Transaction | Transfer]:
+    """Return *model*'s rows of the *asked* paychecks that a page counts, by day and name."""
+    return (
+        db.session.query(model).options(selectinload(model.template))
+        .filter(
+            model.user_id == ctx.user_id, model.scenario_id == ctx.scenario_id,
+            model.pay_period_id.in_(asked), balance_contributing_clause(model),
+        )
+        .order_by(model.due_date, model.name, model.id).all()
+    )
+
+
+def what_moves(
+    change: PaydayChange, before: Mapping[RowKey, RowShown], ctx: BalanceContext,
+) -> WhatMoves:
+    """Return what *change* did, for the window to list.
+
+    Args:
+        change: The change, already made.
+        before: :func:`plan_shown`'s answer before it was.
+        ctx: A read pass made after it.
+
+    Returns:
+        The :class:`WhatMoves`, holding no row, so it can be drawn once the change is undone.
+    """
+    moving = change.moving
+    after = plan_shown(ctx, moving)
+    both = [(before[key], now) for key, now in after.items() if key in before]
+    this = ctx.calendar().period_by_id(moving.period_id)
+    before_it = ctx.calendar().period_containing(this.start_date - timedelta(days=1))
+    return WhatMoves(
+        moving=moving,
+        before_ends=None if before_it is None else (
+            before_it.start_date, before_it.end_date,
+        ),
+        dated=tuple(
+            now for was, now in both
+            if was.period_id == now.period_id and was.due != now.due
+        ),
+        starts=_starts(change.lines),
+        filed=_filed(before, after),
+        shorter=_left_in(ctx, this if moving.now > moving.was else before_it, moving, after),
+        amounts=tuple(
+            RowChanged(now, was) for was, now in both if was.amount != now.amount
+        ),
+    )
+
+
+def _starts(lines: LinesPlan) -> tuple[StartMoved, ...]:
+    """Return each thing that starts with the paycheck and is no row.
+
+    Args:
+        lines: What the change did beside the paydays.
+    """
+    return (
+        *(StartMoved(item.name, "new amount") for item, _days in lines.starts.prices),
+        *(StartMoved(item.name, "new account") for item, *_held in lines.starts.accounts),
+        *(
+            StartMoved(item.name, "new choice for money left over")
+            for item, _setting in lines.answers
+        ),
+        *(
+            StartMoved("Your pay stub" if isinstance(paper, PayStub) else "Your change of pay")
+            for paper, _payday in lines.starts.papers
+        ),
+    )
+
+
+def _filed(
+    before: Mapping[RowKey, RowShown], after: Mapping[RowKey, RowShown],
+) -> tuple[tuple[date | None, tuple[RowChanged, ...]], ...]:
+    """Return the rows in another paycheck than they were (:attr:`WhatMoves.filed`).
+
+    One the schedule added counts as gone to the paycheck it is in: under a limit of so many a
+    month, a payday moved into another month can bring one more into the saved paychecks, or
+    take one out of them.
+    """
+    paychecks: dict[date | None, list[RowChanged]] = defaultdict(list)
+    for key, now in after.items():
+        if key not in before or before[key].period_id != now.period_id:
+            paychecks[now.payday].append(RowChanged(now, before.get(key)))
+    moved = [(payday, tuple(paychecks[payday])) for payday in sorted(paychecks)]
+    gone = tuple(RowChanged(was, was) for key, was in before.items() if key not in after)
+    return (*moved, *([(None, gone)] if gone else []))
+
+
+def _left_in(
+    ctx: BalanceContext, paycheck: DerivedPeriod | None, moving: OnePayday,
+    after: Mapping[RowKey, RowShown],
+) -> ShorterPaycheck | None:
+    """Return what stays in *paycheck* on a day it no longer covers, or ``None``.
+
+    Paid Dec 30 and not Dec 31, the paycheck before ends Dec 29, and a purchase of Dec 30
+    recorded in it stays in it.  Paid later it is this one that no longer covers the days
+    before it.
+
+    Args:
+        ctx: A read pass made after the change.
+        paycheck: The one that covers fewer days, or ``None`` where none is saved.
+        moving: The payday.
+        after: :func:`plan_shown`'s answer after the change.
+    """
+    if paycheck is None:
+        return None
+    first, end = sorted((moving.was, moving.now))
+    rows = tuple(
+        row for row in after.values()
+        if row.period_id == paycheck.period_id and row.due is not None
+        and first <= row.due < end
+    )
+    purchases = tuple(
+        PurchaseShown(share.name, share.plan.name, share.happened.day, -share.amount)
+        for recorded in recorded_for_each(_bills_with_money(ctx, paycheck.period_id))
+        for share in recorded
+        if share.is_purchase and first <= share.happened.day < end
+    )
+    if not rows and not purchases:
+        return None
+    return ShorterPaycheck(paycheck.start_date, rows, purchases)
+
+
+def _bills_with_money(ctx: BalanceContext, period_id: int) -> list[Transaction]:
+    """Return the rows of one paycheck with what was recorded for each, by name."""
+    return (
+        db.session.query(Transaction).options(recorded_load())
+        .filter(
+            Transaction.user_id == ctx.user_id, Transaction.scenario_id == ctx.scenario_id,
+            Transaction.pay_period_id == period_id,
+            balance_contributing_clause(Transaction),
+        )
+        .order_by(Transaction.name, Transaction.id).all()
+    )
+
+
+__all__ = [
+    "PaydayWindow",
+    "PurchaseShown",
+    "RowChanged",
+    "RowKey",
+    "RowShown",
+    "ShorterPaycheck",
+    "StartMoved",
+    "WhatMoves",
+    "opened_on",
+    "plan_shown",
+    "what_moves",
+]

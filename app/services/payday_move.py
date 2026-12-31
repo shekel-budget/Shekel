@@ -6,13 +6,15 @@ names a payday: where a bill's line starts, which paycheck a kept bill goes to, 
 a change of an item's answer for money left over starts with
 (:mod:`app.services.pay_period_lines`).
 
-**The payday that takes another's place** (:meth:`PaydayMove.taken_by`).  One the change
-leaves as it is, recorded or before the record (:attr:`PaydayMove.standing`), is itself.
-A rebuilt one is the payday in the same position after the last kept one, wherever every
-step to it is as long as before: Feb 13 rebuilt three days later is Feb 16, and June 19
-paid before the holiday is June 18.  With none kept the positions are counted from a
-paycheck both schedules have (:attr:`PaydayMove.same_paycheck`).  Where the rhythm changed
-no position matches, and it is the first new payday on or after the old one.
+**The payday that takes another's place** (:meth:`PaydayMove.taken_by`).  One saved before
+and after by the same row is the day that row has now (:attr:`PaydayMove.kept`): the paycheck
+of Dec 31, paid Dec 30, is Dec 30's (step#7747).  One before the record that the change
+leaves as it is (:attr:`PaydayMove.standing`) is itself.  A rebuilt one is the payday in the
+same position after the last kept one, wherever every step to it is as long as before: Feb 13
+rebuilt three days later is Feb 16, and June 19 paid before the holiday is June 18.  With
+none kept the positions are counted from a paycheck both schedules have
+(:attr:`PaydayMove.same_paycheck`).  Where the rhythm changed no position matches, and it is
+the first new payday on or after the old one.
 
 A module of its own since step#6852, whose work would have taken ``pay_period_lines`` past
 1,000 lines.  Services-boundary discipline (``CLAUDE.md`` Architecture): two calendars in,
@@ -23,12 +25,12 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date
 from functools import cached_property
-from itertools import islice, takewhile
+from itertools import chain, islice, takewhile
 
 from app.services.pay_calendar import (
     DerivedPeriod,
     PayCalendar,
-    era_index_at,
+    cadence_on,
     payday_covering,
     payday_on_or_after,
     paydays_from,
@@ -46,21 +48,36 @@ class PaydayMove:
         before: The calendar as it stands, or ``None`` where there is none to read: no
             payday yet, or a schedule the application cannot derive, which a reset repairs.
         after: The calendar the change leaves.  A payday not saved yet carries a
-            placeholder id, so the calendar answers for it as it will once it is.
-        kept: The paydays saved before and after, by the same row.
+            placeholder id no row has, so the calendar answers for it as it will once it is.
     """
 
     before: PayCalendar | None
     after: PayCalendar
-    kept: frozenset[date]
+
+    @cached_property
+    def kept(self) -> dict[date, date]:
+        """Each payday saved before and after by the same row, with its day now, in order.
+
+        **Read off the rows and never handed in**: the two calendars say which row is on
+        which day, so a change cannot name a paycheck the calendars do not.
+        """
+        if self.before is None:
+            return {}
+        now = dict(self.after.paydays)
+        return {
+            payday: now[row_id]
+            for row_id, payday in sorted(self.before.paydays, key=lambda saved: saved[1])
+            if row_id in now
+        }
 
     @cached_property
     def standing(self) -> frozenset[date]:
         """The paydays the change leaves as they are, on both sides of the record.
 
-        :attr:`kept`, and each one before the first of them that both calendars know with
-        the same paydays from it on.  An owner who has said when their paychecks began has
-        paydays before the first recorded one, and an item may start on one (step#1084).
+        Each of :attr:`kept` still on its day, and each one before the first of them that both
+        calendars know with the same paydays from it on.  An owner who has said when their
+        paychecks began has paydays before the first recorded one, and an item may start on
+        one (step#1084).
         **It is the same paycheck only where every one after it is the same too**: earlier
         paychecks added on another rhythm can land on an old payday with more of them
         between it and the record, and a place counted from it would be another paycheck's.
@@ -69,37 +86,38 @@ class PaydayMove:
         from which :attr:`same_paycheck` counts.
         """
         if self.before is None:
-            return self.kept
-        until = min(self.kept) if self.kept else max(
-            self.before.opening_bound(), self.after.opening_bound(),
+            return frozenset()
+        opens = max(self.before.opening_bound(), self.after.opening_bound())
+        first_was, first_now = next(iter(self.kept.items()), (opens, opens))
+        earlier = zip(
+            reversed(list(_paydays_before(self.before, first_was))),
+            reversed(list(_paydays_before(self.after, first_now))),
         )
-        was, now = (
-            list(takewhile(lambda day: day < until, paydays_from(calendar, CALENDAR_DATE_MIN)))
-            for calendar in (self.before, self.after)
+        alike = takewhile(lambda pair: pair[0] == pair[1], earlier)
+        return frozenset(
+            was for was, now in chain(self.kept.items(), alike) if was == now
         )
-        alike = takewhile(lambda pair: pair[0] == pair[1], zip(reversed(was), reversed(now)))
-        return self.kept | {day for day, _same in alike}
 
     @property
     def last_kept(self) -> date | None:
-        """The last payday the change keeps, or ``None`` when it keeps none."""
+        """The last payday whose row the change keeps, or ``None`` when it keeps none."""
         return max(self.kept, default=None)
 
     @property
     def same_paycheck(self) -> tuple[date, date] | None:
         """A payday, and the one its paycheck has afterwards: where positions are counted from.
 
-        The last kept one is itself.  **With none kept it is the paycheck holding the later of
-        the two first paydays**, on either side: with the first payday corrected from Jan 2 to
-        Dec 30, Jan 2's paycheck is Dec 30's, and corrected to Jan 5 it is Jan 5's.  Counted
-        from each first payday instead, a schedule taken two paychecks further back on the
-        same paydays would move a bill that starts Jan 2 to Dec 5.
+        The last one whose row is kept, with its day now.  **With none kept it is the paycheck
+        holding the later of the two first paydays**, on either side: with the first payday
+        corrected from Jan 2 to Dec 30, Jan 2's paycheck is Dec 30's, and corrected to Jan 5
+        it is Jan 5's.  Counted from each first payday instead, a schedule taken two paychecks
+        further back on the same paydays would move a bill that starts Jan 2 to Dec 5.
 
         Returns:
             ``(before, after)``, or ``None`` with nothing kept and no :attr:`before` to read.
         """
         if self.last_kept is not None:
-            return self.last_kept, self.last_kept
+            return self.last_kept, self.kept[self.last_kept]
         if self.before is None:
             return None
         shared = max(self.before.opening_bound(), self.after.opening_bound())
@@ -114,6 +132,8 @@ class PaydayMove:
         Returns:
             Its day afterwards, or ``None`` for a calendar left with no payday.
         """
+        if payday in self.kept:
+            return self.kept[payday]
         if payday in self.standing:
             return payday
         same_position = self._in_its_position(payday)
@@ -179,10 +199,14 @@ class PaydayMove:
             payday: A payday of :attr:`before`.
 
         Returns:
-            ``True`` for a :attr:`standing` one, and for one whose position after that
-            paycheck means the same paycheck as before.
+            ``True`` for one whose row is kept, on another day or not, for a :attr:`standing`
+            one, and for one whose position after that paycheck means the same paycheck as
+            before.
         """
-        return payday in self.standing or self._in_its_position(payday) is not None
+        return (
+            payday in self.kept or payday in self.standing
+            or self._in_its_position(payday) is not None
+        )
 
     def _in_its_position(self, payday: date) -> date | None:
         """Return the payday in *payday*'s position, or ``None`` where positions do not match.
@@ -213,6 +237,11 @@ class PaydayMove:
         return new[-1]
 
 
+def _paydays_before(calendar: PayCalendar, day: date) -> Iterator[date]:
+    """Yield the paydays *calendar* knows before *day*."""
+    return takewhile(lambda payday: payday < day, paydays_from(calendar, CALENDAR_DATE_MIN))
+
+
 def paydays_after(calendar: PayCalendar, day: date) -> Iterator[date]:
     """Yield *calendar*'s paydays after *day*, saved and then projected."""
     return (payday for payday in paydays_from(calendar, day) if payday > day)
@@ -229,7 +258,7 @@ def _step_to(calendar: PayCalendar, payday: date) -> object:
         The number of days for a fixed count of them; for a rhythm counted by the month,
         its kind, since moving the day of the month leaves one paycheck (or two) a month.
     """
-    cadence = calendar.eras[era_index_at(calendar.eras, payday)].rhythm.cadence
+    cadence = cadence_on(calendar, payday).cadence
     return cadence if isinstance(cadence, FixedDays) else type(cadence)
 
 

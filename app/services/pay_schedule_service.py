@@ -571,13 +571,14 @@ def record_below_history(
     """Return whether a record opening on *first_payday* starts below the stated history.
 
     **The ONE predicate for "a payday before the day the owner said their
-    paychecks started"** (ruling **pay_calendar:R-PC104**).  Two refusals
+    paychecks started"** (ruling **pay_calendar:R-PC104**).  Three refusals
     ask it and word it for their own door: :func:`reject_history_opening_after_payday`
-    (a history STATED after the record's first payday) and
+    (a history STATED after the record's first payday),
     ``pay_period_batch.reject_payday_before_history`` ("Add earlier
     paychecks" reaching below the stated history, plan step
-    ``pay_calendar:C18-b``).  One predicate is what the ruling's "the same
-    rule" means: the two doors can never admit different sets.
+    ``pay_calendar:C18-b``) and ``pay_period_gates.gate_a_new_start`` (the first
+    payday put on an earlier day, step#7747).  One predicate is what the ruling's
+    "the same rule" means: no two doors can admit different sets.
 
     Args:
         first_payday: The record's first payday, or the one a door would make
@@ -608,7 +609,7 @@ def reject_history_opening_after_payday(
     it of the payday the schedule RECORDS, because by then there is a schedule
     to read.  Two spellings of "your paychecks cannot have begun after your
     first one" would be two chances for the two doors to admit different sets.
-    The test itself is :func:`record_below_history`, which a third door asks.
+    The test itself is :func:`record_below_history`, which two other doors ask.
 
     Equality passes, and it is the ordinary answer for one whole class of
     owner: a floor ON the opening payday means "count nothing below the

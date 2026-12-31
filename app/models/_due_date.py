@@ -128,7 +128,8 @@ class DueDatedMixin:
         """The first day of the paycheck this row is in NOW.
 
         The day loaded with the row answers for a saved row still in the paycheck it was
-        loaded in, since a paycheck's first day is never edited.  A row whose
+        loaded in: the one act that puts a payday on another day lets go of every row it had
+        loaded (``pay_period_write.move_payday``).  A row whose
         ``pay_period_id`` was just written, and one not saved yet, fetch the paycheck
         they name: the doors that move a row ask what it takes in its new one before
         they save it.  A bulk ``UPDATE`` of the column writes past the row, so a door

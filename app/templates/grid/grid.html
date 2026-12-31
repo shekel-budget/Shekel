@@ -9,6 +9,7 @@
 {% from "_leftover_macros.html" import leftover_select with context %}
 {% from "grid/_unplanned_answer_macros.html" import asked_again %}
 {% from "grid/_to_pay_macros.html" import to_pay_line %}
+{% from "pay_periods/_payday_macros.html" import payday_button %}
 {# --- Scenario Controls (Phase 7) --- #}
 <div class="d-none" id="scenario-controls-slot">{# Phase 7: Scenario controls will go here. This row will contain: (1) a scenario selector dropdown, (2) a "Compare" mode toggle button, and (3) when compare mode is active, a second scenario selector for the comparison target. This row is separate from period navigation to avoid crowding the header. #}</div>
 {# --- Anchor Balance Display --- #}
@@ -275,11 +276,10 @@
         {% for period in periods %}
         <th scope="col" class="text-center period-header
             {{ 'current-period' if period.period_id == current_period.period_id else '' }}{{ mstart(periods, loop.index0) }}">
-          {% if period.start_date.year == current_year %}
-          <div class="fw-bold">{{ period.start_date.strftime('%-m/%-d') }}</div>
-          {% else %}
-          <div class="fw-bold">{{ period.start_date.strftime('%-m/%-d/%y') }}</div>
-          {% endif %}
+          <div class="fw-bold">
+            {{- payday_button(period.period_id, period.start_date.strftime(
+                  '%-m/%-d' if period.start_date.year == current_year else '%-m/%-d/%y')) -}}
+          </div>
           {% if period.start_date < today and period.period_id != current_period.period_id %}
           {# Carry-forward button -- opens the preview modal first.
              The preview endpoint returns the modal partial; the modal

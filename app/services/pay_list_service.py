@@ -3,13 +3,15 @@ Shekel Budget App -- a salary's PAY LIST doors (plan step salary:X-av-3a).
 
 What one paycheck pays, from a dated payday on, is the salary's stored fact
 (:class:`~app.models.salary_pay_entry.SalaryPayEntry`, rulings **R-SAL59** and
-**R-SAL61**), and it is written through here and nothing else: the create
-form's FIRST entry (:func:`start_pay_list`), the salary page's Record a pay
-change (:func:`record_entry`, plan step salary:X-av-3b) and its Fix
-(:func:`fix_entry`).  The first entry IS a Record on an empty list, so the
-create door writes through :func:`record_entry` too: one act, one set of
-refusals.  Remove (:func:`remove_entry`, plan step salary:X-av-3b) takes any
-entry but the only one (ruling **R-SAL68**, "Remove, except the last one").
+**R-SAL61**), and its owner writes it through here and nothing else: the
+create form's FIRST entry (:func:`start_pay_list`), the salary page's Record a
+pay change (:func:`record_entry`, plan step salary:X-av-3b) and its Fix
+(:func:`fix_entry`).  When the paydays change it goes with its paycheck
+(:mod:`app.services.starts_on_new_paydays`, step#7747).  The first entry IS a
+Record on an empty list, so the create door writes through
+:func:`record_entry` too: one act, one set of refusals.  Remove
+(:func:`remove_entry`, plan step salary:X-av-3b) takes any entry but the only
+one (ruling **R-SAL68**, "Remove, except the last one").
 
 **What the doors refuse, and whose rule each refusal is:**
 

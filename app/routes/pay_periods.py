@@ -4,14 +4,27 @@ Shekel Budget App -- Pay Period Routes
 Generates the biweekly schedule and manages its lifecycle: extend the
 schedule forward, add paychecks before the first or remove the ones before a
 chosen paycheck, truncate the tail, and regenerate a wrong future tail.
-All management actions are full-page POST + redirect (or a 422 re-render
+Those are full-page POST + redirect (or a 422 re-render
 of the settings dashboard when a discard needs confirming); they live on
 the settings "pay-periods" section.
+
+One payday is put on another day in a small window over the page, opened from that
+section or from the paycheck's own date on the Budget page (step#7747, ruling#7814):
+:func:`payday_form`, :func:`payday_preview`, :func:`put_payday`.
 """
 
 import logging
 
-from flask import Blueprint, flash, redirect, render_template, request, url_for
+from flask import (
+    Blueprint,
+    abort,
+    flash,
+    redirect,
+    render_template,
+    request,
+    url_for,
+)
+from flask.typing import ResponseReturnValue
 from flask_login import current_user
 
 from app.utils.auth_helpers import require_owner
@@ -28,6 +41,7 @@ from app.exceptions import (
 from app.routes._period_population import (
     bring_rows_into_line,
     populate_new_periods,
+    rows_brought_into_line,
 )
 from app.routes.settings import render_settings_dashboard
 from app.schemas.validation import (
@@ -38,16 +52,23 @@ from app.schemas.validation import (
     PayPeriodRemoveEarlierSchema,
     PayPeriodResetSchema,
     PayPeriodTruncateSchema,
+    PaydayMoveSchema,
     PayScheduleSchema,
     rhythm_to_wire,
 )
 from app.services import (
     pay_history_write,
     pay_period_admin,
+    pay_period_gates,
     pay_period_write,
     pay_schedule_service,
+    payday_window,
 )
-from app.services.pay_calendar import calendar_at_schedule
+from app.services.balance_at import BalanceContext
+from app.services.pay_calendar import calendar_at_schedule, calendar_for
+from app.services.pay_period_change import PaydayChange
+from app.utils.dates import day_with_year_if_not_this, weekday_and_day
+from app.utils.error_fragments import designed_error
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +82,7 @@ _regenerate_schema = PayPeriodRegenerateSchema()
 _reset_schema = PayPeriodResetSchema()
 _schedule_schema = PayScheduleSchema()
 _history_schema = PayHistorySchema()
+_payday_schema = PaydayMoveSchema()
 
 
 def _pay_periods_redirect():
@@ -723,3 +745,121 @@ def schedule():
     db.session.commit()
     flash("Rolling-window settings saved.", "success")
     return _pay_periods_redirect()
+
+
+@pay_periods_bp.route("/pay-periods/<int:period_id>/day", methods=["GET"])
+@require_owner
+def payday_form(period_id: int) -> ResponseReturnValue:
+    """Draw the window that puts one payday on another day (step#7747, ruling#7814).
+
+    Args:
+        period_id: The paycheck.
+
+    Returns:
+        The window, on the day the paycheck has now; 404 for a paycheck that is not theirs.
+    """
+    return render_template(
+        "pay_periods/_payday_window.html", window=_window_or_404(period_id),
+    )
+
+
+@pay_periods_bp.route("/pay-periods/<int:period_id>/day/preview", methods=["POST"])
+@require_owner
+def payday_preview(period_id: int) -> ResponseReturnValue:
+    """Say what the day picked would do, and store nothing.
+
+    **The change is made and undone** (a Decision on step#7747), so what the window lists
+    is what :func:`put_payday` does.  A POST for that reason: a page read may not write.
+
+    Args:
+        period_id: The paycheck.
+
+    Returns:
+        What moves, with Save to press; or why the day cannot be picked, without it.
+    """
+    if _payday_schema.validate(request.form):
+        return render_template("pay_periods/_payday_moves.html")
+    day = _payday_schema.load(request.form)["day"]
+    try:
+        change = pay_period_admin.payday_put_on(current_user.id, period_id, day)
+        moves = None if change.moving.was == day else _tried(change)
+    except PayPeriodUnresolved:
+        abort(404)
+    except ValidationError as exc:
+        return _payday_refused(exc)
+    return render_template("pay_periods/_payday_moves.html", moves=moves)
+
+
+@pay_periods_bp.route("/pay-periods/<int:period_id>/day", methods=["POST"])
+@require_owner
+def put_payday(period_id: int) -> ResponseReturnValue:
+    """Put one payday on the day its owner was paid, and leave every other where it is.
+
+    The window's Save, and its "Put back".  The page under the window is read again, since
+    the paycheck's date is on all of it.
+
+    Args:
+        period_id: The paycheck.
+
+    Returns:
+        No content, and the page's own read again; or, in the window, why the day is refused.
+    """
+    if _payday_schema.validate(request.form):
+        return designed_error(render_template("pay_periods/_payday_moves.html"), 422)
+    day = _payday_schema.load(request.form)["day"]
+    try:
+        pay_period_admin.put_payday_on(current_user.id, period_id, day)
+        # A payday put in another month changes how many of its paychecks an item with a
+        # monthly limit is in, so the schedule's own pass runs, as it does after a rebuild.
+        bring_rows_into_line(current_user.id)
+    except PayPeriodUnresolved:
+        abort(404)
+    except ValidationError as exc:
+        return _payday_refused(exc)
+    window = _window_or_404(period_id)
+    db.session.commit()
+
+    usual = day_with_year_if_not_this(window.usual)
+    flash(
+        f"The paycheck is back on {usual}." if window.payday == window.usual
+        else f"The {usual} paycheck is now {weekday_and_day(window.payday)}.",
+        "success",
+    )
+    return "", 204, {"HX-Trigger": "gridRefresh"}
+
+
+def _window_or_404(period_id: int) -> payday_window.PaydayWindow:
+    """Return what the window says of one of the owner's paychecks, or answer 404."""
+    window = payday_window.opened_on(calendar_for(current_user.id), period_id)
+    if window is None:
+        pay_period_gates.log_unresolved_period(current_user.id, period_id)
+        abort(404)
+    return window
+
+
+def _tried(change: PaydayChange) -> payday_window.WhatMoves:
+    """Return what *change* does, by making it as :func:`put_payday` does and undoing it.
+
+    A read pass holds what it read, so one is opened on each side of the change.
+
+    Args:
+        change: The change, every refusal of it passed.
+
+    Raises:
+        ValidationError: The schedule's own pass refuses it, as it would at Save.
+    """
+    user_id = change.user_id
+    before = payday_window.plan_shown(BalanceContext.build(user_id), change.moving)
+    pay_period_write.move_payday(change)
+    rows_brought_into_line(user_id)
+    moves = payday_window.what_moves(change, before, BalanceContext.build(user_id))
+    db.session.rollback()
+    return moves
+
+
+def _payday_refused(refusal: ValidationError) -> ResponseReturnValue:
+    """Answer the window with why its day is refused, everything undone."""
+    db.session.rollback()
+    return designed_error(
+        render_template("pay_periods/_payday_moves.html", refusal=str(refusal)), 422,
+    )

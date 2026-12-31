@@ -5,7 +5,7 @@
  * beside the amount pressed or up from a phone's foot, and shuts it; and it keeps count of
  * the presses in it still waiting for their answer.  What the window's own form does before a
  * press is sent is popup_form.js's; which item an amount, a key or a row opens is
- * grid_edit.js's.
+ * grid_edit.js's.  A paycheck's date opens one too (payday_window.js, step#7747).
  */
 
 // The open window, or null.  Read by every script that must know one is open.
@@ -35,6 +35,10 @@ var pageReadOwed = false;
 // How long an unanswered press may hold a card's window open: a phone with no signal hears
 // neither an answer nor a failure.
 const LONGEST_WAIT_MS = 20000;
+
+// What holds a cell and scrolls inside its own box, the grid or the paydays in Settings: the
+// window is fixed to the screen, so once that box scrolls it would stand beside no cell.
+const SCROLLS_ITS_CELLS = '.grid-scroll-wrapper, .list-scroll-sm';
 
 // A phone's sheet, and the shade before it, come up over the row that was tapped, and a tap
 // made this soon after they come was meant for the row.
@@ -154,7 +158,8 @@ function positionPopover(opener) {
     const popover = document.getElementById('txn-popover');
     if (!popover || !closeFullEdit()) return null;
     popupOverCard = Boolean(opener.closest('.mobile-card-wrapper'));
-    activePopoverAnchor = opener.closest('td');
+    // A paycheck's date is in its column's heading.
+    activePopoverAnchor = opener.closest('td, th');
     if (activePopoverAnchor) activePopoverAnchor.classList.add('item-window-open');
 
     if (isSheet()) {
@@ -292,8 +297,7 @@ function renderPopoverContent(popover, html, options) {
         document.addEventListener('click', handleClickOutside);
     }, 0);
 
-    // The table scrolls inside its own box, which would leave the window with no cell.
-    const wrapper = document.querySelector('.grid-scroll-wrapper');
+    const wrapper = document.querySelector(SCROLLS_ITS_CELLS);
     if (wrapper) wrapper.addEventListener('scroll', closeFullEdit);
 }
 
@@ -307,7 +311,7 @@ function renderPopoverContent(popover, html, options) {
  *   focusSelector: the boxes the keyboard may start in.
  *   onClose: run once the window shuts.
  */
-// biome-ignore lint/correctness/noUnusedVariables: grid_edit.js calls it; biome parses each file as a module and cannot see the cross-<script> usage.
+// biome-ignore lint/correctness/noUnusedVariables: grid_edit.js and payday_window.js call it; biome parses each file as a module and cannot see the cross-<script> usage.
 function openItemWindow(opener, url, options) {
     const wants = options || {};
     const popover = positionPopover(opener);
@@ -389,7 +393,7 @@ function closeFullEdit() {
     if (onClose) onClose();
     document.removeEventListener('click', handleClickOutside);
 
-    const wrapper = document.querySelector('.grid-scroll-wrapper');
+    const wrapper = document.querySelector(SCROLLS_ITS_CELLS);
     if (wrapper) wrapper.removeEventListener('scroll', closeFullEdit);
 
     popupOverCard = false;

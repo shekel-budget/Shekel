@@ -1,7 +1,9 @@
 """Shekel Budget App -- the pay stub ENTRY door's service (plan step salary:S11-b).
 
 A real pay stub is TRANSCRIBED line by line into the four tables of
-:mod:`app.models.pay_stub` (``S11-a``) through this service and nothing else.
+:mod:`app.models.pay_stub` (``S11-a``) through this service and nothing else;
+its day goes with its paycheck when the paydays change
+(:mod:`app.services.starts_on_new_paydays`, step#7747).
 Since plan step **salary:S11-c-2c** the paycheck engine prices each
 paycheck's four taxes from one switched-on stub (rulings **R-SAL42**,
 **R-SAL54**; ``paycheck_calculator._stubs``), so what this door saves moves

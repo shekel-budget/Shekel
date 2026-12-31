@@ -156,16 +156,31 @@ def add_rows_an_earlier_opening_admits(account):
     )
 
 
-def bring_rows_into_line(user_id):
-    """Bring every active template's rows into line with a pay calendar just rebuilt.
+def rows_brought_into_line(user_id: int) -> list[int]:
+    """Bring every active template's rows into line with the pay calendar as it is now.
 
-    Called after :func:`populate_new_periods`, in the same transaction and on a pass of
-    its own, so it reads the rows that call wrote.  Any row it leaves alone because its
-    owner has records against it is named to them, as an edit names one.
+    On a read pass of its own, opened after whatever changed the calendar or its rows.
+
+    Args:
+        user_id: The owning user's id.
+
+    Returns:
+        The ids of the rows left alone because their owner has records against them.
+    """
+    return bring_active_templates_into_line(
+        BalanceContext.build(user_id), display_today(),
+    )
+
+
+def bring_rows_into_line(user_id):
+    """Bring every active template's rows into line with a pay calendar just changed.
+
+    Called after :func:`populate_new_periods` for a rebuild, and after one payday is put on
+    another day, in the same transaction, so it reads the rows either wrote.  Any row it
+    leaves alone because its owner has records against it is named to them, as an edit names
+    one.
 
     Args:
         user_id: The owning user's id.
     """
-    flash_retained_notice(bring_active_templates_into_line(
-        BalanceContext.build(user_id), display_today(),
-    ))
+    flash_retained_notice(rows_brought_into_line(user_id))

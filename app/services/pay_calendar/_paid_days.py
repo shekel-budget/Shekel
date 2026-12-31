@@ -86,6 +86,25 @@ def scheduled_payday(calendar: PayCalendar, payday: date) -> date:
     return nominal_payday(era.effective_from, era.rhythm.cadence, steps)
 
 
+def planned_payday(calendar: PayCalendar, payday: date) -> date:
+    """Return the day the owner's rhythm pays the paycheck paid on *payday*.
+
+    :func:`scheduled_payday` on the day it is PAID: under the ``prior`` convention a paycheck
+    scheduled for Thanksgiving is planned for the Wednesday.  A saved payday on another day than
+    this one was put there by its owner (step#7747).
+
+    Args:
+        calendar: The owner's calendar.
+        payday: A payday of *calendar*, saved or projected.
+
+    Returns:
+        The planned payday: *payday* itself for one on its rhythm.
+    """
+    index, steps = matched_planned(calendar.eras, payday)
+    era = calendar.eras[index]
+    return projected_payday(era.effective_from, era.rhythm, steps)
+
+
 def previous_payday(calendar: PayCalendar, payday: date) -> date:
     """Return the payday of the paycheck just before the one paid on *payday*.
 

@@ -41,8 +41,8 @@
   outline-offset: 2px;
 }
 
-/* The cell it was opened from. */
-.grid-table td.item-window-open {
+/* The cell it was opened from, a paycheck's heading among them. */
+.grid-table :is(td, th).item-window-open {
   outline: 2px solid var(--shekel-accent);
   outline-offset: -2px;
 }

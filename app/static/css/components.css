@@ -801,3 +801,63 @@
 .goal-parts.small .goal-parts__goal {
   grid-template-columns: minmax(0, 1fr) 8rem;
 }
+
+/* =============================================
+   CHANGE ONE PAYDAY (step#7747, ruling#7814)
+   A paycheck's date is a button on the Budget page: the date as it was,
+   over a dotted line that says it can be pressed.  Its window is the
+   one small window (item_window.css).
+   ============================================= */
+.payday-btn {
+  padding: 2px 2px 1px;
+  border: 0;
+  border-bottom: 1px dotted var(--shekel-text-muted);
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: 1.2;
+}
+
+.payday-btn:hover,
+.payday-btn:focus-visible {
+  border-bottom-color: var(--shekel-accent-light);
+  color: var(--shekel-accent-light);
+}
+
+.payday-btn:focus-visible {
+  outline: 2px solid var(--shekel-accent);
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+
+/* Save stands in the window's foot, in view under a long list, and takes the
+   room the quieter buttons beside it leave. */
+.payday-foot {
+  gap: 8px;
+}
+
+.payday-foot .item-window__act {
+  flex: 1;
+  width: auto;
+}
+
+/* One on every line of a long list, so no taller than the line. */
+.payday-row-btn {
+  --bs-btn-padding-y: 0.1rem;
+}
+
+/* The list of another day, while the new one is worked out. */
+#payday-moves.htmx-request {
+  opacity: 0.5;
+}
+
+@media (max-width: 767.98px) {
+  .payday-btn {
+    min-height: 44px;
+    padding: 0 10px;
+  }
+
+  .payday-row-btn {
+    min-height: 40px;
+  }
+}

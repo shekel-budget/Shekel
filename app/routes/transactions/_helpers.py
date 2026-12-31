@@ -336,29 +336,6 @@ def _row_gone_is_not_found(_exc):
 answer_a_vanished_row(transactions_bp, ROW_NO_LONGER_EXISTS_MSG)
 
 
-def _changed_day_records_nothing(txn):
-    """Return the sentence for a day changed beside Credit that no payment takes.
-
-    step#5160's Decision: a day changed under "Money moved on" is the
-    payment's, and a Save that leaves the bill unpaid records none.  Said in
-    two places from here, so they cannot come to differ: on the popup's day
-    box, where ``static/js/popup_form.js`` holds the press with the popup open,
-    and in the door's refusal of one that was sent all the same
-    (:func:`._gates._place_a_day_changed_beside_credit`).
-
-    Args:
-        txn: The bill the popup is open on.
-
-    Returns:
-        The sentence, naming the bill and what to press.
-    """
-    return (
-        f'{txn.name} is not being marked paid, so the new day under "Money '
-        'moved on" has nothing to record. Press Paid or Credit to record the '
-        "payment on that day, or put the day back as it was and press Save."
-    )
-
-
 def _deleted_row_change_refusal(gone):
     """Return the sentence a Save on a hidden row is refused with.
 

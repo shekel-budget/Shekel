@@ -21,9 +21,9 @@ making it wrong -- see finding **N-219**.
 
 **THREE doors settle a transaction and all three are on the verb** (plan
 step X-ap, finding **N-219**).  The grid's Mark Paid calls it, the reconcile
-panel's tick calls it since plan step X-f2-c2, and the Status dropdown on the
-full-edit popover reaches it through :func:`apply_requested_status` -- which it
-did not, until X-ap.  That third door flipped the status through the status
+panel's tick calls it since plan step X-f2-c2, and the item window's Paid
+reaches it through :func:`apply_requested_status` -- which the Status dropdown it
+replaced (step#7758) did not, until X-ap.  That third door flipped the status through the status
 seam and reconciled the ledger, but never consulted the entries, so an
 envelope-tracked row with a `$25` purchase against a `$400` estimate booked
 `$25` through Mark Paid and **`$400`** through the dropdown, from two controls
@@ -124,7 +124,6 @@ from app.services.transaction_service._settle import (
     settle_transaction,
 )
 from app.services.transaction_service._status_rules import (
-    offerable_status_ids,
     reject_mismatched_settled_status,
     settled_status_id,
     settled_status_member,
@@ -154,7 +153,6 @@ __all__ = [
     "is_correction",
     "kept_out_of_the_opening",
     "mark_as_credit",
-    "offerable_status_ids",
     "payment_leaves_in_credit",
     "reject_a_new_row_the_opening_holds",
     "reject_mismatched_settled_status",

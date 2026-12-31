@@ -344,7 +344,7 @@ def _drive_grid_entries(page: Page, seen: _Seen, base_url: str) -> list[dict]:
     collapsed card (``#card-expansion-tp-<txn>``, opened by tapping the
     card's summary row), so this surface is driven at phone width and the
     card is expanded first; at desktop width the same list only exists
-    behind a cell's full-edit popover.
+    behind a cell's window.
     """
     page.set_viewport_size({"width": 390, "height": 844})
     try:

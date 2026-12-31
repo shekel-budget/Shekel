@@ -27,6 +27,7 @@ from tests._events import Plan, event, events_of, match_on, matched, purchases_o
 from tests._popup_presses import committed, delete_values, refused
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import generate_row_of, make_expense_template
+from tests.test_routes._undo_button import why_not
 from tests.test_routes.test_cc5_4a3_captions import _claimed, _day, _popover
 
 
@@ -63,7 +64,9 @@ class TestAMatchedPurchaseHoldsTheDelete:
             txn = _groceries(seed_user)
             txn_id = txn.id
             line = _its_line(seed_user, _kroger(seed_user, txn_id))
-            assert "Delete this row" not in _popover(auth_client, txn_id)
+            assert why_not(_popover(auth_client, txn_id), "Delete it") == (
+                "Its purchase is matched to a bank line. Undo the match first."
+            )
             unmatched(match_on(line.id))
             db.session.commit()
 

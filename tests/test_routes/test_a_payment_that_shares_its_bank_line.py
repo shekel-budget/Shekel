@@ -23,8 +23,9 @@ from tests._events import events_of, match_on, matched, paid, payment_of, unmatc
 from tests._ledger_rows import a_transaction
 from tests._popup_presses import committed
 from tests._statement_rows import a_bank_line, an_import
-from tests.test_routes._undo_button import undo_button
+from tests.test_routes._undo_button import undo_button, why_not
 from tests.test_routes.test_cc5_4a3_captions import (
+    _bank_day,
     _day,
     _matched_note,
     _matched_transfer,
@@ -64,7 +65,7 @@ def _one_line_for(seed_user, rows):
 def test_a_bills_page_names_the_line_and_how_many_share_it(
     app, auth_client, seed_user, bills, others,
 ):
-    """Once, at the top, with no Undo."""
+    """Over its boxes, and where Undo or Delete is pressed: neither goes ahead."""
     with app.app_context():
         hotel, *_rest = rows = _paid(seed_user, bills)
         line = _one_line_for(seed_user, rows)
@@ -73,8 +74,11 @@ def test_a_bills_page_names_the_line_and_how_many_share_it(
 
         assert _matched_note(page) == (
             f"Matched to the bank's {_on(line)} $150.00 line, which it shares with {others}. "
-            "To undo the payment, delete this, or change what is locked below, undo the match "
-            "first."
+            "To change what is locked here, undo the match first."
+        )
+        assert why_not(page, "Undo") == why_not(page, "Delete it") == (
+            f"Your bank's {_bank_day(line)} line is matched to this and {others}. "
+            "Undo the match first."
         )
         assert undo_button(page) is None
 
@@ -130,8 +134,12 @@ def test_a_transfers_page_says_it_of_the_side_that_shares(
         }
         assert _matched_note(page) == (
             f"Matched to the bank's {named['checking']}{'' if income else ','} and its "
-            f"{named['savings']}. To undo the payment or change the amount, undo both matches "
-            f"first: the one on {checking}, the one on {savings}. To change one account's day, "
-            "undo that account's match alone."
+            f"{named['savings']}. To change the amount, undo both matches first: the one on "
+            f"{checking}, the one on {savings}. To change one account's day, undo that "
+            "account's match alone."
+        )
+        assert why_not(page, "Undo") == (
+            f"Your bank's two {_bank_day(own)} lines are matched to this. Undo both matches "
+            f"first: the one on {checking}, the one on {savings}."
         )
         assert undo_button(page) is None

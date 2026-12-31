@@ -114,7 +114,7 @@ loading. Page-scoped chart/auth JS does align with screens.
 `.grid-wide/.grid-medium/.grid-compact` (Jinja `grid-{{ col_size }}`),
 `.st-done/.st-credit/ .st-projected` (`st-{{ chip_state }}`), `td.cur` (Jinja conditional),
 `.cell-focused` (grid_keyboard.js), `.save-flash`, `td.htmx-loading` (app.js runtime),
-`.bottom-sheet-handle`, `.bottom-sheet-backdrop`, `.dragging` (grid_edit.js),
+`.bottom-sheet-handle`, `.bottom-sheet-backdrop`, `.dragging` (item_window.js),
 `.cmdk-row/.selected/.cmdk-ic .pay/.credit/.anchor/.cmdk-main/.cmdk-meta/.cmdk-empty`
 (command_palette.js), `.calendar-day--selected` (calendar.js), `.htmx-request` (HTMX runtime).
 
@@ -129,6 +129,7 @@ KB total does not justify conditional loading; SW + HTTP/2 absorb the request co
 | 2 | `base.css` | Themed Bootstrap component skins (navbar, card, table, modal, form, btn, list-group), body font, `.font-mono`, `.logo-img`, focus ring, skip link, HTMX indicator/loading, toast, breadcrumb, offcanvas drawer, `#theme-toggle`, pulse-warning, welcome banner. |
 | 3 | `components.css` | Command palette (intended to spread app-wide per overhaul plan), password meter/toggle, `.shekel-scroll-pills`, `.btn-close-sm`, `.category-group-header`, `.input-rem-7`, `.chart-min-h`. |
 | 4 | `grid.css` | Everything in the grid-only list above, including the grid rules from the global mobile media blocks (each wrapped in its own `@media`), in original source order. |
+| 4a | `item_window.css` | The window a grid item opens, and the bottom sheet it is on a phone (step#7758, 2026-12-30). Split from `grid.css`, which had reached 1,000 lines. Loads straight after it: `grid.css`'s own rules for the adding box, which borrows the window's frame, come first. |
 | 5 | `dashboard.css` | The dashboard-only rules. Will grow with the dashboard rebuild. |
 | 6 | `analytics.css` | Calendar + its media block, year-end, variance, trends. |
 | 7 | `utilities.css` | The C-02 inline-style-migration utility block. MUST BE LAST. |

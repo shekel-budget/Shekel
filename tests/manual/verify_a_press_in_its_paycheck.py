@@ -127,13 +127,18 @@ class Grid(AppWindow):
         self.wait_for_the_popup()
 
     def wait_for_the_popup(self) -> None:
-        """Wait for the popup's form, and what draws it to end."""
-        self.page.wait_for_selector("#txn-popover form[hx-patch]")
+        """Wait for the window, and what draws it to end."""
+        self.page.wait_for_selector("#txn-popover [data-item-name]")
         self.settle()
 
     def in_the_popup(self, says: str) -> None:
         """Press the popup's button that says *says*."""
         self.page.locator("#txn-popover button:visible", has_text=says).first.click()
+        self.settle()
+
+    def shut_the_popup(self) -> None:
+        """Press the window's X."""
+        self.page.locator('#txn-popover [data-action="close-popover"]').click()
         self.settle()
 
     def tick(self, name: str) -> None:
@@ -251,7 +256,7 @@ class TestAPopupLandsInTheCellThatOpenedIt:
     """Opened by a click on the amount, and by the keyboard's Enter."""
 
     @pytest.mark.parametrize("by", ("click", "Enter"))
-    @pytest.mark.parametrize("button", ("Save", "Paid"))
+    @pytest.mark.parametrize("button", ("Only change the plan", "Paid"))
     def test_a_bills(self, computer, world, by, button):
         """$64.12 over $61.00: the cell says $64, and is paid when Paid was pressed."""
         if by == "click":
@@ -272,7 +277,7 @@ class TestAPopupLandsInTheCellThatOpenedIt:
         """$64.12 over $50.00, saved from checking's side."""
         computer.open_popup(_transfer(world))
         computer.page.fill('#txn-popover [name="amount"]', "64.12")
-        computer.in_the_popup("Save")
+        computer.in_the_popup("Only change the plan")
 
         assert not computer.popup_is_open()
         assert "$64" in computer.says(_transfer(world))
@@ -287,7 +292,7 @@ class TestAPopupLandsInTheCellThatOpenedIt:
         assert "$30 / $200" in computer.says(_groceries(world))
         computer.every_request_said(world.now)
 
-        computer.in_the_popup("Close")
+        computer.shut_the_popup()
         computer.open_popup(_groceries(world))
         computer.every_request_said(world.now)
 
@@ -367,6 +372,7 @@ class TestAPhonesCard:
         phone.settle()
         self._open(phone, world.water)
         self._open_full(phone, world.water)
+        phone.in_the_popup("Edit")
         phone.page.fill('#txn-popover [name="settled_amount"]', "64.12")
         phone.in_the_popup("Save")
 
@@ -396,11 +402,11 @@ class TestAPhonesCard:
         phone.every_request_said(world.now)
 
     def test_the_popup_it_opens(self, phone, world):
-        """Open Full is told the card's paycheck, and says it with Save."""
+        """Open Full is told the card's paycheck, and says it with a save."""
         self._open(phone, world.water)
         self._open_full(phone, world.water)
         phone.page.fill('#txn-popover [name="estimated_amount"]', "64.12")
-        phone.in_the_popup("Save")
+        phone.in_the_popup("Only change the plan")
 
         assert [asked for asked, _said in phone.said] == [
             f"GET /transactions/{world.water.id}/full-edit",

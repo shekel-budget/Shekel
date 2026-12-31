@@ -239,7 +239,7 @@ def test_its_page_offers_its_category_and_no_way_to_remake_it(
     assert f"{item.name} lists {item.lists} your card has already charged" in said(html)
     assert 'name="leftover_answer_id"' not in html
     assert 'name="settled_amount"' not in html
-    assert "Make this repeat" not in html
+    assert "Make it repeat" not in html
     assert "Charges" in html
     assert "Purchases" not in html
 

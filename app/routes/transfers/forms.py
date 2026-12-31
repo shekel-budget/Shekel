@@ -1,8 +1,8 @@
 """
 Shekel Budget App -- Transfer route package: grid-cell GET partials.
 
-Read-only HTMX partials that return a transfer's grid cell in display,
-quick-edit, or full-edit mode.  Every URL and endpoint name is preserved
+Read-only HTMX partials that return a transfer's grid cell, its quick edit, or its
+window.  Every URL and endpoint name is preserved
 verbatim from the pre-split ``app/routes/transfers.py``.
 """
 
@@ -11,10 +11,9 @@ import json
 from flask import render_template, request
 from flask_login import current_user
 
-from app.extensions import db
-from app.models.ref import Status
 from app.services import (
     category_service,
+    item_acts,
     pay_period_service,
     planned_rows_books,
     transfer_legs,
@@ -23,12 +22,12 @@ from app.services import (
 from app.services.balance_at import BalanceContext
 from app.services.card_today import date_left_by_a_move
 from app.services.pay_calendar import FiledRow
-from app.services.state_machine import allowed_transitions
 from app.utils.auth_helpers import require_owner
 from app.utils.balance_predicates import is_cancelled, is_projected
 from app.utils.dates import display_today
 from app.routes._paid_panel import transfer_undo
-from app.routes._period_options import period_move_options
+from app.routes._period_options import near_paychecks, period_move_options
+from app.routes._popup_act import changed_day_records_nothing
 from app.routes._refused_press import (
     POPUP_REFUSAL_PLACE,
     POPUP_REFUSAL_SWAP,
@@ -157,88 +156,54 @@ def _drawable_card(xfer_id, leg_account_id):
 
 
 def render_full_edit(xfer, leg_account_id, *, refusal):
-    """Render the transfer full-edit popover from the pair's current state.
+    """Render a transfer's window from the pair's current state.
 
-    **ONE render for the popover's GET and for its REDRAW** (plan step
+    **ONE render for the window's GET and for its REDRAW** (plan step
     ``credit_card:CC-5-4a-5``, ruling **R-CC128**, developer 2026-10-04,
     "Redraw all"): a Save or Paid refused as out of date
-    answers with this same card, drawn from what is true now, the refusal
-    above it -- the transaction popover's
-    (:func:`app.routes.transactions.forms.render_full_edit`) twin over the
-    one decision both share (:mod:`app.routes._refused_press`).
+    answers with this same window, drawn from what is true now, the refusal
+    at its top -- the bill window's
+    (:func:`app.routes.transactions._item_window.render_window`) twin over the
+    one decision both share (:mod:`app.routes._refused_press`), and drawn on the
+    same frame (``templates/item_window/_window.html``, step#7758).
 
     Args:
         xfer: The live transfer, owner-established by the caller.
-        leg_account_id: The account of the grid leg the popover was opened
+        leg_account_id: The account of the grid leg the window was opened
             from, validated as one of the transfer's endpoints, or ``None``
             for the transfers page.
         refusal: What refused the press a redraw answers
             (:class:`~app.exceptions.PageOutOfDate`), else ``None``.
 
     Returns:
-        The rendered ``transfers/_transfer_full_edit.html``.
+        The rendered ``item_window/_transfer.html``.
     """
-    statuses = db.session.query(Status).all()
-    # Its own category too when that is archived: the browser posts "None" for a
-    # category the list lacks, and every button of the popup saves the list.
-    categories = category_service.list_categories_for_edit(
-        current_user.id, xfer.category,
-    )
-    # Current + future periods power the in-popover period-move selector,
-    # always including the transfer's own period so a transfer sitting in
-    # a past period stays selected.  The service re-validates ownership of
-    # the submitted id and moves the transfer; both legs read its period.
     ctx = BalanceContext.build(current_user.id)
     calendar = ctx.calendar()
-    periods = period_move_options(calendar, xfer.pay_period_id)
-    question = transfer_service.balance_question(xfer, ctx)
     # The sides' records, loaded ONCE for their readers below -- what an opening
     # balance is asked, the two day boxes and what an undo takes away (ledger row
     # **BAL-530**: two readers each loaded them) -- as the transfer's event, which each
     # side's record and the figure that moved are read off (**ruling#1984**).
     transfer_legs.preload_side_records((xfer,))
-    # What each account was opened with, by account (step#7251).
-    openings = {
-        one.account.id: one for one in transfer_service.opening_questions(xfer, calendar)
-    }
-    # Paid was pressed and waits on an answer (ruling#6698), unless it was given
-    # since, on another page.
-    paid_waits = isinstance(refusal, transfer_service.AskedBeforePaid)
-    if paid_waits and (question is None or not question.holds_paid):
-        refusal = _waiting_on_openings(xfer, openings.values())
-        paid_waits = refusal is not None
-    # What the pair RECORDED and what a re-settle would RE-BOOK (plan step
-    # X-au-c3), through the one helper, so the popover opened from the
-    # transfers page and the one opened from a grid leg's cell cannot show
-    # different figures for the same transfer.
+    periods = period_move_options(calendar, xfer.pay_period_id)
+    # What a paid transfer's window says of undoing it (step#6229), with the bank line each
+    # side is matched to, which locks the amount, that side's day and the undo
+    # (ruling#7314, ruling#7558), and ``None`` for one that is not paid.
+    undo = transfer_undo(xfer, ctx)
     return render_template(
-        "transfers/_transfer_full_edit.html",
+        "item_window/_transfer.html",
         card_id=full_edit_dom_id(xfer.id),
-        # A date a move left on a card opens its box (ruling#2991).
-        date_left_by_a_move=date_left_by_a_move(xfer, calendar),
-        # Its own words where the question below is what was wrong; the page's
-        # being out of date otherwise.
-        refusal=refusal,
-        answer_refused=isinstance(refusal, transfer_service.AnswerRefused),
-        paid_waits=paid_waits,
-        openings=openings,
-        # What a paid transfer's popover says of undoing it (step#6229), with the bank
-        # line each side is matched to, which locks the amount, that side's day and the
-        # undo (ruling#7314, ruling#7558), and ``None`` for one that is not paid, whose
-        # body is the planned one.
-        undo=transfer_undo(xfer, ctx),
-        # Why a cancelled one may not be planned again, or ``None``: the
-        # transaction card's rule (ruling#6686).
-        set_back_refusal=(
-            planned_rows_books.revert_refusal(xfer)
-            if is_cancelled(xfer) else None
-        ),
-        # Its own paycheck, named on a paid or a cancelled one's context line.
-        period=calendar.require_period(FiledRow.for_row(xfer)),
-        xfer=xfer, statuses=statuses, categories=categories, periods=periods,
-        # What picking each paycheck does to a card's payoff row, which a move
-        # cancels (ruling#4910): empty for every other transfer.
-        payoff_moves=transfer_service.payoff_moves(xfer, periods, ctx),
+        xfer=xfer,
+        acts=item_acts.transfer_acts(xfer, item_acts.TransferReads(
+            paid=None if undo is None else item_acts.PaidReads(undo.refusal, undo.matches),
+            # Why a cancelled one may not be planned again: the bill window's rule
+            # (ruling#6686).
+            set_back_refusal=(
+                planned_rows_books.revert_refusal(xfer)
+                if is_cancelled(xfer) else None
+            ),
+        )),
+        undo=undo,
         leg_account_id=leg_account_id,
         # The paycheck whose cell opened it, so its Save lands there; the
         # transfers page draws no paycheck's cell.
@@ -246,39 +211,110 @@ def render_full_edit(xfer, leg_account_id, *, refusal):
             None if leg_account_id is None
             else paycheck_shown(transfer_legs.leg_of(xfer, leg_account_id), ctx)
         ),
-        budgets=transfer_budgets(xfer),
-        # Whether the card's typed balance already includes this payment
-        # (ruling#5127, ruling#6698), and the day it is planned for, which names it
-        # where the balance is lower than the records come to (step#7183).
-        balance_question=question,
-        dated=transfer_service.dated_from(xfer),
-        # And, under a Yes, whether the paying account's bank had taken it by the last
-        # balance typed for that account (ruling#6763).
-        paying_question=(
-            None if question is None else transfer_service.paying_question(xfer)
+        # Its own paycheck, named among a paid or a cancelled one's planned facts.
+        period=calendar.require_period(FiledRow.for_row(xfer)),
+        periods=periods,
+        near_paychecks=near_paychecks(periods, xfer.pay_period_id),
+        # What picking each paycheck does to a card's payoff row, which a move
+        # cancels (ruling#4910): empty for every other transfer.
+        payoff_moves=transfer_service.payoff_moves(xfer, periods, ctx),
+        changed_day_records_nothing=changed_day_records_nothing(
+            xfer.name or "Transfer",
         ),
-        settled=transfer_settled_amount(xfer, current_user.id),
+        **_its_figures_and_days(xfer),
+        **_its_plan(xfer, ctx),
+        **_its_questions(xfer, ctx, refusal),
+    )
+
+
+def _its_figures_and_days(xfer):
+    """Return what a transfer was planned at, what moved, and its day boxes with their bounds.
+
+    What the pair RECORDED and what a re-settle would RE-BOOK (plan step X-au-c3), through
+    the one helper, so the window opened from the transfers page and the one opened from a
+    grid leg's cell cannot show different figures for the same transfer.
+
+    Args:
+        xfer: The transfer, its sides' records loaded.
+    """
+    return {
+        "budgets": transfer_budgets(xfer),
+        "settled": transfer_settled_amount(xfer, current_user.id),
         # One date box per side (ruling **R-BAL108**), each prefilled with
         # its side's OWN day or left empty for a side borrowing the other's
         # (ruling **R-BAL164**) -- the same producer the PATCH grades by.
-        side_boxes=transfer_side_boxes(xfer),
+        "side_boxes": transfer_side_boxes(xfer),
+        # The day Mark paid records where he names no other, which its box is drawn with.
+        "paid_on": transfer_service.day_paid_on(xfer),
+        # The days' bounds -- ``max`` from ruling R-EJ, ``min`` from ruling R-EL.  The
+        # USER's today via ``display_today()``, never the process's UTC day: the input must
+        # not refuse a day ``status_seam.reject_future_settle_day`` accepts.  The floor
+        # calls the SAME function ``reject_settle_day_before_the_schedule`` refuses below,
+        # so the browser bound and the server bound cannot drift.
+        "today": display_today(),
+        "settle_day_min": pay_period_service.earliest_recordable_day(current_user.id),
+    }
+
+
+def _its_plan(xfer, ctx):
+    """Return what a transfer's Edit offers of the transfer itself.
+
+    Args:
+        xfer: The transfer.
+        ctx: The render's pass.
+    """
+    return {
+        # Its own category too when that is archived: the browser posts "None" for a
+        # category the list lacks, and every button of the window saves the list.
+        "categories": category_service.list_categories_for_edit(
+            current_user.id, xfer.category,
+        ),
+        # A date a move left on a card opens its box (ruling#2991).
+        "date_left_by_a_move": date_left_by_a_move(xfer, ctx.calendar()),
         # Which goals of each account it is for, where the account has more than one
         # (step#7072).
-        goal_boxes=popup_boxes(xfer),
-        # The settle-day corrections' bounds -- ``max`` from ruling R-EJ,
-        # ``min`` from ruling R-EL.  The USER's today via ``display_today()``,
-        # never the process's UTC day: the input must not refuse a day
-        # ``status_seam.reject_future_settle_day`` accepts.  The floor calls the
-        # SAME function ``reject_settle_day_before_the_schedule`` refuses below,
-        # so the browser bound and the server bound cannot drift.
-        today=display_today(),
-        settle_day_min=pay_period_service.earliest_recordable_day(
-            current_user.id,
+        "goal_boxes": popup_boxes(xfer),
+    }
+
+
+def _its_questions(xfer, ctx, refusal):
+    """Return what a transfer's window asks of the balances that could hold its money.
+
+    Args:
+        xfer: The transfer, its sides' records loaded.
+        ctx: The render's pass.
+        refusal: As :func:`render_full_edit`'s.
+    """
+    question = transfer_service.balance_question(xfer, ctx)
+    # What each account was opened with, by account (step#7251).
+    openings = {
+        one.account.id: one
+        for one in transfer_service.opening_questions(xfer, ctx.calendar())
+    }
+    # Paid was pressed and waits on an answer (ruling#6698), unless it was given
+    # since, on another page.
+    paid_waits = isinstance(refusal, transfer_service.AskedBeforePaid)
+    if paid_waits and (question is None or not question.holds_paid):
+        refusal = _waiting_on_openings(xfer, openings.values())
+        paid_waits = refusal is not None
+    return {
+        # Its own words where the question is what was wrong; the page's
+        # being out of date otherwise.
+        "refusal": refusal,
+        "answer_refused": isinstance(refusal, transfer_service.AnswerRefused),
+        "paid_waits": paid_waits,
+        "openings": openings,
+        # Whether the card's typed balance already includes this payment
+        # (ruling#5127, ruling#6698), and the day it is planned for, which names it
+        # where the balance is lower than the records come to (step#7183).
+        "balance_question": question,
+        "dated": transfer_service.dated_from(xfer),
+        # And, under a Yes, whether the paying account's bank had taken it by the last
+        # balance typed for that account (ruling#6763).
+        "paying_question": (
+            None if question is None else transfer_service.paying_question(xfer)
         ),
-        # Pre-hint (grid audit D2): the status dropdown disables
-        # transitions the state machine would reject.
-        allowed_status_ids=allowed_transitions(xfer),
-    )
+    }
 
 
 def _waiting_on_openings(xfer, questions):

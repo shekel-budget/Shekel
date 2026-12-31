@@ -178,8 +178,8 @@ def apply_requested_status(
     # got only half of what they asked for.  (That status is deleted at plan
     # step **balance:X-am**; the measurement is quoted as it was taken.  What it
     # established is about the DOOR -- two independent facts in one request are
-    # not alternatives -- and the popover still posts a status beside the Actual
-    # box on every Save, so the composition it forced is still live.)
+    # not alternatives -- and an Undo still arrives beside the amount box it
+    # leaves behind, so the composition it forced is still live.)
     #
     # The revert direction failed the same
     # way one step further out: a service caller reverting a settled row while

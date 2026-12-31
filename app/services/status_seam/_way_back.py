@@ -7,8 +7,8 @@ undone (step#6229).  So a page that meets the lock tells the owner to undo
 first, and it may say so only where the undo would be accepted.  This module is
 the one answer to that, read by the two save doors' refusal
 (:func:`locked_edit_refusal`), by the purchase list's
-(``entry_service.closed_purchases_refusal``) and by the paid item's own page,
-which draws its Undo button only there (``routes._paid_panel``), so no page
+(``entry_service.closed_purchases_refusal``) and by the paid item's own window,
+whose Undo says it in place of asking (``routes._paid_panel``), so no page
 sends the owner to an act another door then refuses.
 
 Reads the row, its definition and the row its budget was carried into, and
@@ -50,23 +50,13 @@ from app.utils.money import ZERO
 class UndoAct(StrEnum):
     """What taking a paid item back is called, each in the words of a sentence.
 
-    A member IS its phrase, as it follows "to change it,"; :attr:`button` is
-    the same act as its button says it, so a page's button and the refusal
-    that sends the owner to it name one act.
+    A member IS its phrase, as it follows "to change it,".  Its button's words are the
+    window's (``services.item_acts``), which says above it what is taken back.
     """
 
     PAYMENT = "undo the payment"
     DEPOSIT = "undo the deposit"
     REOPEN = "reopen the envelope"
-
-    @property
-    def button(self) -> str:
-        """The act's button, in the words the owner picked (ruling#6495)."""
-        return {
-            UndoAct.PAYMENT: "Undo payment",
-            UndoAct.DEPOSIT: "Undo deposit",
-            UndoAct.REOPEN: "Reopen",
-        }[self]
 
 
 def undo_act(row: StatusBearingRow) -> UndoAct:
@@ -97,7 +87,7 @@ def reject_an_undo_of_nothing(row: StatusBearingRow) -> None:
 
     A page drawn while the item was paid can press it after another tab undid
     or cancelled it.  Without this a cancelled item would come back Projected,
-    the one move out of cancelled, through a button that said "Undo payment".
+    the one move out of cancelled, through a button that takes a payment back.
 
     Args:
         row: The row or transfer pressed.

@@ -37,7 +37,7 @@ from tests._empty import EMPTY_TUPLE
 from tests._events import events_of
 from tests._held_clock import held_at
 from tests._test_helpers import restate_account_opening
-from tests.test_routes._undo_button import said, undo_button
+from tests.test_routes._undo_button import undo_button, why_not
 from tests.test_routes.test_a_line_re_dated import _pay
 from tests.test_routes.test_a_terms_change_moves_the_payments import (
     _figure,
@@ -343,13 +343,14 @@ class TestAPaydaysPaymentLeftBehind:
             "The Jan 27 payment takes its place."
         )
 
-        page = said(auth_client.get(f"/transfers/{row.id}/full-edit").get_data(as_text=True))
+        page = auth_client.get(f"/transfers/{row.id}/full-edit").get_data(as_text=True)
         db.session.refresh(row)
         refused = _save(
             auth_client, row, status_id=str(ref_cache.status_id(StatusEnum.PROJECTED)),
         )
 
-        assert reason in page and "Undo cancel" not in page
+        assert why_not(page, "Put it back") == reason
+        assert 'name="status_id"' not in page
         assert refused.status_code == 400
         assert reason in unescape(refused.get_data(as_text=True))
         assert _status(row) is StatusEnum.CANCELLED

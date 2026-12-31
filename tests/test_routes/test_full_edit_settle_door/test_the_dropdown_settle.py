@@ -1,20 +1,20 @@
-"""The full-edit dropdown's settle: it books the entry sum (production row 2231's $31.02), flushes
+"""A Save that asks for Paid: it books the entry sum (production row 2231's $31.02), flushes
 its field writes inside the exception net, takes back on revert what the settle derived, and
 refuses a settled status that contradicts the row's type.
+
+A window of today asks by its button (``routes._popup_act``) and a page drawn before step#7758
+by the Status box it had, and one rule answers both.  What is posted here is the box's.
 """
 
 from decimal import Decimal
-
-import pytest
 
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import entry_service, status_seam, transaction_service
+from app.services import entry_service, status_seam
 from app.services.cash_ledger import amounts_by_key
 from app.services.row_valuation import settled_contribution, settled_figure
-from app.services.state_machine import allowed_transitions
 from app.utils.dates import display_today
 from tests._events import events_of, purchases_of
 from tests._test_helpers import (
@@ -427,100 +427,31 @@ class TestARevertTakesBackWhatTheSettleDerived:
             )
 
 
-class TestASettledStatusMustMatchTheRowsType:
-    """Income settles as Received, an expense as Paid -- never the other one."""
+def test_an_expense_asked_to_settle_as_received_is_refused(
+    app, auth_client, seed_user, seed_periods_today,
+):
+    """The state machine admits it; the type rule does not.
 
-    def test_an_expense_asked_to_settle_as_received_is_refused(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """The state machine admits it; the type rule does not.
+    ``state_machine``'s transaction map allows Projected -> Received
+    because it grades the STATUS and never sees ``transaction_type_id``.
+    Without this refusal the verb would substitute Paid silently and the
+    row would land in a status the user did not pick.
 
-        ``state_machine``'s transaction map allows Projected -> Received
-        because it grades the STATUS and never sees ``transaction_type_id``.
-        Without this refusal the verb would substitute Paid silently and the
-        row would land in a status the user did not pick.
+    Shown to FIRE: deleting the refusal returns 200 with the row Paid.
+    """
+    with app.app_context():
+        txn = _gas_envelope(seed_user, seed_periods_today[3])
+        txn_id = txn.id
 
-        Shown to FIRE: deleting the refusal returns 200 with the row Paid.
-        """
-        with app.app_context():
-            txn = _gas_envelope(seed_user, seed_periods_today[3])
-            txn_id = txn.id
+        resp = _full_edit_save(
+            auth_client, txn, ref_cache.status_id(StatusEnum.RECEIVED),
+        )
 
-            resp = _full_edit_save(
-                auth_client, txn, ref_cache.status_id(StatusEnum.RECEIVED),
-            )
-
-            assert resp.status_code == 400
-            assert b"settles as Paid" in resp.data
-            db.session.expire_all()
-            reloaded = db.session.get(Transaction, txn_id)
-            assert reloaded.status_id == ref_cache.status_id(
-                StatusEnum.PROJECTED,
-            )
-            assert status_seam.recorded_settlement(reloaded) is None
-
-    @pytest.mark.usefixtures("auth_client")
-    def test_the_narrowing_removes_exactly_the_type_mismatch(
-        self, app, seed_user, seed_periods_today,
-    ):
-        """The offer set is the state machine's answer minus ONE status.
-
-        The narrowing exists to drop the settled status this row's TYPE does
-        not take -- ``Received`` on an expense -- and nothing else.  Asserting
-        the WHOLE difference rather than one membership is what catches an
-        over-broad subtraction, which is the defect this case was written for.
-
-        **The defect it was written for was shipped and caught by review**: a
-        first draft subtracted the whole settled BAND, which also removed
-        ``Settled`` -- the ARCHIVE -- from every row's dropdown, silently
-        retiring the only control that offered it while ``state_machine`` still
-        called ``Paid -> Settled`` legal.  Plan step **balance:X-am** has since
-        deleted that status, so the specimen is gone; the over-broad
-        subtraction is not, because the band still has two members and dropping
-        both would leave a Projected expense unable to be marked Paid at all.
-
-        **Asked of a PROJECTED row, and that is where the narrowing bites.**
-        From Paid the state machine offers only ``{Paid, Projected}``, so the
-        subtraction is empty there and the case would grade nothing -- the
-        state machine is keyed on the STATUS and admits BOTH settled statuses
-        only from Projected, which is the exact blindness this narrowing
-        exists to cover.
-        """
-        with app.app_context():
-            txn = _gas_envelope(seed_user, seed_periods_today[3])
-            db.session.expire_all()
-            projected = db.session.get(Transaction, txn.id)
-            assert projected.is_expense
-
-            offerable = transaction_service.offerable_status_ids(projected)
-            legal = allowed_transitions(projected)
-            names = {ref_cache.status_id(m): m.value for m in StatusEnum}
-            shown = (
-                f"status={names[projected.status_id]} "
-                f"legal={sorted(names[i] for i in legal)} "
-                f"offered={sorted(names[i] for i in offerable)}"
-            )
-
-            assert legal == {ref_cache.status_id(m) for m in StatusEnum}, shown
-            assert legal - offerable == {
-                ref_cache.status_id(StatusEnum.RECEIVED),
-            }, shown
-
-    @pytest.mark.usefixtures("auth_client")
-    def test_the_dropdown_does_not_offer_the_mismatched_status(
-        self, app, seed_user, seed_periods_today,
-    ):
-        """The pre-hint disables what the refusal would reject.
-
-        Grid audit D2's rule ("options the state machine would reject render
-        disabled, so an illegal transition cannot be picked instead of failing
-        as a 400 after Save"), completed: the state machine's own answer is
-        type-blind, so Received was offered on every expense row.
-        """
-        with app.app_context():
-            txn = _gas_envelope(seed_user, seed_periods_today[3])
-            offerable = transaction_service.offerable_status_ids(txn)
-
-            assert ref_cache.status_id(StatusEnum.DONE) in offerable
-            assert ref_cache.status_id(StatusEnum.RECEIVED) not in offerable
-            assert ref_cache.status_id(StatusEnum.CANCELLED) in offerable
+        assert resp.status_code == 400
+        assert b"settles as Paid" in resp.data
+        db.session.expire_all()
+        reloaded = db.session.get(Transaction, txn_id)
+        assert reloaded.status_id == ref_cache.status_id(
+            StatusEnum.PROJECTED,
+        )
+        assert status_seam.recorded_settlement(reloaded) is None

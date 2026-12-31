@@ -73,7 +73,7 @@ class TransferPage(AppWindow):
         )].every((one) => one.closest('.d-none') === null || one.matches(':disabled'))""")
 
     def opens(self, xfer: Transfer) -> None:
-        """Open *xfer*'s popup from the budget page: its cell, or on a phone its card."""
+        """Open *xfer*'s window from the budget page, by its cell or its card, then Edit."""
         self.visit("/grid")
         if self.page.viewport_size == COMPUTER:
             self.page.locator(f'.grid-table [data-xfer-id="{xfer.id}"]:visible').first.click()
@@ -81,7 +81,7 @@ class TransferPage(AppWindow):
             self.page.locator(f'[data-mobile-leg^="{xfer.id}-"]:visible').first.click()
             self.page.wait_for_timeout(500)
             self.page.locator(f'.txn-expand-btn[data-xfer-id="{xfer.id}"]:visible').first.click()
-        self.page.wait_for_selector("#txn-popover form[hx-patch]")
+        self.page.locator("#txn-popover button:visible", has_text="Edit").click()
         self.settle()
 
     def heights(self) -> list[float]:
@@ -260,7 +260,7 @@ def test_the_popup(form, made):
     if form.page.viewport_size == _PHONE:
         assert min(form.heights()) >= _TOUCH
     form.types("Roof", "75.00")
-    form.page.locator("#txn-popover button:has-text('Save')").click()
+    form.page.locator("#txn-popover button:visible:has-text('Save')").click()
     form.settle()
     db.session.expire_all()
 

@@ -4,11 +4,11 @@ Shekel Budget App -- every Paid door dates a bill on the card like Credit (task#
 **ruling#3225**: on a bill that lives on the card, Paid with its card
 picked records the day ``transaction_service.credit_day`` gives -- the bill's
 date, or today while that date is still ahead -- at every Paid door: the
-popover's Paid, the cell's check (which the keyboard and the palette click),
-the phone's Mark Paid, the Status dropdown and the companion page.  Paid with
-checking picked is dated today, as any checking row is.  And Credit there
-offers only another card: none on the owner's only card, the other one beside
-a second.
+window's Paid, the cell's check (which the keyboard and the palette click),
+the phone's Mark Paid, a page open since the window had a Status box and the
+companion page.  Paid with checking picked is dated today, as any checking row
+is.  And the window offers only another card to put it on: none on the owner's
+only card, the other one, by name, beside a second.
 
 **The example**: $800.00 of groceries dated Jan 3 in the Jan 2 paycheck,
 living on the Visa, whose books open before any fixture day
@@ -29,12 +29,12 @@ from tests._cards import DRAWN_CREDIT, DRAWN_PAID, add_card
 from tests._events import events_of, payment_of
 from tests._form_controls import press
 from tests._test_helpers import add_txn, generate_row_of, make_expense_template
+from tests.test_routes._undo_button import said
 from tests.test_routes.test_a_row_on_the_card_is_drawn_as_credit import _popover, _the_save
 
 _EIGHT_HUNDRED = Decimal("800.00")
 _JAN_3 = date(2026, 1, 3)
-_PAID_ARIA = 'aria-label="Mark as paid"'
-_CREDIT_ARIA = 'aria-label="Mark as credit card"'
+_FROM_VISA = "Paid from Visa"
 
 
 def _bill(seed_user, period, account):
@@ -85,16 +85,15 @@ class TestEveryPaidDoor:
         assert _payment(row.id)[1] == (card.id, _JAN_3)
 
     def test_the_popovers_paid_with_the_card_picked(self, auth_client, seed_user, seed_periods):
-        """The popover's Paid, its "Paid from" showing the Visa: Jan 3 on the Visa."""
+        """The window's Paid, which names the Visa, its box showing it: Jan 3 on the Visa."""
         card = add_card(seed_user)
         row = _bill(seed_user, seed_periods[0], card)
         html = _popover(auth_client, row.id)
-        assert _PAID_ARIA in html
         assert f'<option value="{card.id}" selected>Visa</option>' in html, (
-            "precondition: Paid from shows the Visa"
+            "precondition: the box shows the Visa"
         )
 
-        response = press(html, "Paid").send(auth_client)
+        response = press(html, _FROM_VISA).send(auth_client)
 
         assert response.status_code == 200
         assert _payment(row.id)[1] == (card.id, _JAN_3)
@@ -102,13 +101,13 @@ class TestEveryPaidDoor:
     def test_the_popovers_paid_with_checking_picked_is_today(
         self, auth_client, seed_user, seed_periods,
     ):
-        """Checking picked under "Paid from": paid from checking today, drawn Paid."""
+        """Checking picked in the box: paid from checking today, drawn Paid."""
         card = add_card(seed_user)
         checking = seed_user["account"]
         row = _bill(seed_user, seed_periods[0], card)
 
         response = press(
-            _popover(auth_client, row.id), "Paid", tender_account_id=str(checking.id),
+            _popover(auth_client, row.id), _FROM_VISA, tender_account_id=str(checking.id),
         ).send(auth_client)
 
         assert response.status_code == 200
@@ -116,8 +115,8 @@ class TestEveryPaidDoor:
         assert payment == (checking.id, display_today())
         assert drawn_status(row) == DRAWN_PAID
 
-    def test_the_status_dropdown(self, auth_client, seed_user, seed_periods):
-        """The popover's Save with Status set to Paid, every other control as drawn: Jan 3."""
+    def test_an_older_pages_status_box(self, auth_client, seed_user, seed_periods):
+        """A Save that posts Status as Paid, every other control as drawn: Jan 3."""
         card = add_card(seed_user)
         row = _bill(seed_user, seed_periods[0], card)
         payload = _the_save(_popover(auth_client, row.id))
@@ -153,30 +152,29 @@ class TestEveryPaidDoor:
 class TestCreditOffersAnotherCard:
     """On a bill that lives on a card, Credit means one of the owner's other cards."""
 
-    def test_on_the_only_card_the_popover_draws_paid_and_no_credit(
+    def test_on_the_only_card_the_window_draws_paid_and_no_other_card(
         self, auth_client, seed_user, seed_periods,
     ):
-        """The Visa alone: Paid, and no Credit button, sentence or "Money moved on" box for it."""
+        """The Visa alone: Paid from it, and nothing to put the bill on."""
         card = add_card(seed_user)
         row = _bill(seed_user, seed_periods[0], card)
 
         html = _popover(auth_client, row.id)
 
-        assert _PAID_ARIA in html
-        assert _CREDIT_ARIA not in html
-        assert f'id="credit-press-{row.id}"' not in html
+        assert _FROM_VISA in said(html)
+        assert "Put on" not in said(html)
 
-    def test_beside_another_card_the_popover_names_it(self, auth_client, seed_user, seed_periods):
-        """The bill on the Amex, the Visa beside it: Credit puts it on the Visa, with no pick."""
-        add_card(seed_user)
+    def test_beside_another_card_the_window_names_it(self, auth_client, seed_user, seed_periods):
+        """The bill on the Amex, the Visa beside it: one press puts it on the Visa."""
+        visa = add_card(seed_user)
         amex = add_card(seed_user, name="Amex")
         row = _bill(seed_user, seed_periods[0], amex)
 
         html = _popover(auth_client, row.id)
 
-        assert _CREDIT_ARIA in html
-        assert "Credit puts this on Visa on the day shown." in html
-        assert f'id="credit-card-{row.id}"' not in html
+        assert f'id="credit-card-{row.id}"' not in html, "nothing to pick"
+        assert press(html, "Put on Visa").send(auth_client).status_code == 200
+        assert _payment(row.id)[1] == (visa.id, _JAN_3)
 
     def test_a_press_on_the_only_card_is_refused_in_words(
         self, auth_client, seed_user, seed_periods,

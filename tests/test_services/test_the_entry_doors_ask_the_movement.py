@@ -275,8 +275,8 @@ class TestTheAdviceIsTheParentsOwn:
                 "written when that transfer was marked paid."
             ), message
             assert (
-                'change it on the transfer itself, through its "Money moved '
-                f'on" day for {seed_user["account"].name} and its "Amount moved"'
+                "change it on the transfer itself, where Edit holds its day for "
+                f'{seed_user["account"].name} and its "Amount moved"'
             ) in message
             assert "purchases" not in message
             assert "settle day" not in message
@@ -304,4 +304,4 @@ class TestTheAdviceIsTheParentsOwn:
                 "It is not a purchase: change its day, its amount or its account on "
                 "the row itself, which shows them while it is marked paid."
             ), message
-            assert "Money moved on" not in message
+            assert "under Edit" not in message and "Amount moved" not in message

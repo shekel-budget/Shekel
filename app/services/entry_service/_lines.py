@@ -38,6 +38,7 @@ from app.services.plan_parts import PartKey, PlanPart
 from app.services.planned_and_spent import PlannedAndSpent
 
 from ._controls import PurchaseControls, purchase_controls
+from ._sums import pct_complete
 
 
 @dataclass(frozen=True)
@@ -95,8 +96,8 @@ class PurchaseList:
 
     Attributes:
         lines: The purchases, by the day each was made and then the order recorded.
-        remaining: What was planned less everything recorded under it, a payment as well
-            as a purchase (**ruling#6878**), below zero where more was spent than planned.
+        money: What was planned and everything recorded under it in this paycheck, a payment
+            as well as a purchase (**ruling#6878**).
         accounts: The accounts "Paid from" offers a NEW purchase, the row's own first
             (:func:`~app.services.movement_account.purchase_choices`).  The
             popup's form draws its picker for two or more; a phone's offers the first
@@ -115,12 +116,22 @@ class PurchaseList:
     """
 
     lines: list[PurchaseLine]
-    remaining: Decimal
+    money: PlannedAndSpent
     accounts: tuple[Account, ...]
     tick_cards: tuple[Account, ...]
     owner_viewing: bool
     closed: str | None
     card_item: CardItemWords | None
+
+    @property
+    def remaining(self) -> Decimal:
+        """What is left of the plan, below zero where more was spent than planned."""
+        return -self.money.variance
+
+    @property
+    def used_pct(self) -> Decimal:
+        """How much of the plan is used, from 0 to 100, for the bar under its figure."""
+        return pct_complete(self.money.used, self.money.planned)
 
     @property
     def own_is_card(self) -> bool:
@@ -213,7 +224,7 @@ def entry_list_view(
             )
             for share in part.purchases
         ],
-        remaining=-part.against(money).variance,
+        money=part.against(money),
         accounts=choices.accounts,
         tick_cards=choices.cards if controls.card_item is None else (),
         owner_viewing=controls.owner_viewing,

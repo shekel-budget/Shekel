@@ -1,0 +1,19 @@
+{#- **Closing an envelope, saying what the close records** (step#7758's decision): with
+    purchases, what they add up to, and the rest goes back; with none, its whole plan as
+    spent, on the day and from the account given here. -#}
+{% set close = acts.find('close') %}
+{% if amount_correctable %}
+<div class="item-window__pair">
+  {% call field("moved-on-" ~ txn.id, 'Paid on') %}
+  {{ moved_on_box("moved-on-" ~ txn.id, today, today, settle_day_min, changed_day_records_nothing) }}
+  {% endcall %}
+  {% if picks_account %}
+  {% call field("tender-" ~ txn.id, 'From') %}
+  {{ account_picker("tender-" ~ txn.id, tender_accounts, tender_account_id) }}
+  {% endcall %}
+  {% endif %}
+</div>
+{% endif %}
+<button type="submit" name="act" value="paid" class="item-window__item">
+  {{- 'All spent, nothing to list' if amount_correctable else 'Close it now' }}<small>{{ close.does }}</small>
+</button>

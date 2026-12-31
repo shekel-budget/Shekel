@@ -2,8 +2,9 @@
 
 ruling#2033 (step#6230).  The case: checking opens at $1,000.00, and Groceries plans
 $100.00 this paycheck and holds a $40.00 purchase.  Cancelling says nothing will be spent
-on Groceries, which the purchase says is not so.  Two presses of the popup cancel a row:
-its Cancel button, and Save with Status set to Cancelled.
+on Groceries, which the purchase says is not so.  The window's "Skip it this time" says so
+in its place; graded here are the doors a page from before the purchase, or from before the
+window, may still press: the skip's own, and a Save that posts Status as Cancelled.
 """
 
 from decimal import Decimal
@@ -27,6 +28,7 @@ from tests._test_helpers import (
     leftover_answer_for,
     one_off_row_of,
 )
+from tests.test_routes._undo_button import why_not
 
 #: This paycheck in ``seed_periods_today``.
 _NOW = 4
@@ -58,20 +60,19 @@ def _spent(groceries, *amounts, **where):
 
 
 def _by_the_button(client, row):
-    """Press the popup's Cancel button."""
+    """Press "Skip it this time", as a window drawn before the purchase does."""
     return client.post(f"/transactions/{row.id}/cancel")
 
 
-def _by_the_status_box(client, row):
-    """Pick Cancelled in the popup's Status box and press Save."""
-    return press(
-        bills_popup(client, row), "Save",
-        status_id=str(ref_cache.status_id(StatusEnum.CANCELLED)),
-    ).send(client)
+def _by_an_older_page(client, row, **typed):
+    """Save with Status set to Cancelled and *typed* beside it, as an older page posts it."""
+    saved = press(bills_popup(client, row), "Save", **typed)
+    saved.posted["status_id"] = [str(ref_cache.status_id(StatusEnum.CANCELLED))]
+    return saved.send(client)
 
 
 _EITHER_WAY = pytest.mark.parametrize(
-    "cancel", [_by_the_button, _by_the_status_box], ids=["Cancel", "Status box"],
+    "cancel", [_by_the_button, _by_an_older_page], ids=["the skip", "an older page"],
 )
 
 
@@ -150,11 +151,7 @@ class TestTheCancelIsRefused:
         _spent(groceries, "40.00")
         amount = groceries.estimated_amount
 
-        response = press(
-            bills_popup(auth_client, groceries), "Save",
-            status_id=str(ref_cache.status_id(StatusEnum.CANCELLED)),
-            estimated_amount="250.00",
-        ).send(auth_client)
+        response = _by_an_older_page(auth_client, groceries, estimated_amount="250.00")
 
         assert response.status_code == 400
         assert _HOLDS_ONE in response.get_data(as_text=True)
@@ -162,6 +159,17 @@ class TestTheCancelIsRefused:
         assert db.session.get(
             Transaction, groceries.id,
         ).estimated_amount == amount
+
+
+def test_the_skip_of_an_envelope_that_holds_a_purchase(auth_client, groceries):
+    """The refusal's own words, before anything is pressed."""
+    assert why_not(bills_popup(auth_client, groceries), "Skip it this time") is None
+
+    _spent(groceries, "40.00")
+
+    assert why_not(
+        bills_popup(auth_client, groceries), "Skip it this time",
+    ) == _HOLDS_ONE
 
 
 class TestWhatTheWordsSayToDo:
@@ -192,13 +200,12 @@ class TestWhatTheWordsSayToDo:
         _spent(groceries, "40.00")
         held = purchases_of(groceries)
 
-        paid = press(bills_popup(auth_client, groceries), "Paid").send(auth_client)
+        paid = press(bills_popup(auth_client, groceries), "Close it now").send(auth_client)
 
         assert paid.status_code == 200
         assert _is(groceries, StatusEnum.DONE)
         assert purchases_of(groceries) == held
         assert _checking(seed_user) == Decimal("960.00")
-
 
     def test_mark_it_paid_where_its_item_takes_no_purchases(
         self, auth_client, seed_user, seed_periods_today,
@@ -227,7 +234,9 @@ class TestWhatTheWordsSayToDo:
         assert not groceries.tracks_purchases, "precondition: a bill holding a purchase"
 
         refused = _by_the_button(auth_client, groceries)
-        paid = press(bills_popup(auth_client, groceries), "Paid").send(auth_client)
+        paid = press(
+            bills_popup(auth_client, groceries), "Paid from Checking",
+        ).send(auth_client)
 
         assert refused.status_code == 400
         assert _HOLDS_ONE in refused.get_data(as_text=True)
@@ -255,7 +264,7 @@ class TestARowCancelledByHand:
         cancelled_by_hand(db.session, groceries)
 
         response = press(
-            bills_popup(auth_client, groceries), "Undo cancel",
+            bills_popup(auth_client, groceries), "Put it back",
         ).send(auth_client)
 
         assert response.status_code == 200

@@ -254,7 +254,7 @@ class TestItsPopup:
 
         day = order.payday.strftime("%-m/%-d")
         assert self._panel(auth_client, unplanned) == (
-            "Put $250.00 back Cancel this envelope Set aside $350.00 Came out of it $80.00 "
+            "Put $250.00 back Set aside $350.00 Came out of it $80.00 "
             f"Bought straight from it $20.00 Left $250.00 Came out of it Order {day} $80.00"
         )
 
@@ -286,7 +286,7 @@ class TestItsPopup:
 
         says = self._panel(auth_client, ahead)
 
-        assert says.startswith("Cancel this envelope Set aside $350.00")
+        assert says.startswith("Set aside $350.00")
         assert "Once this paycheck begins, any one-time expense you add or import will." in says
 
     def test_put_it_back(self, auth_client, seed_user, unplanned):
@@ -345,7 +345,9 @@ class TestItsPopup:
         popup = bills_popup(auth_client, groceries)
 
         assert "unplanned-" not in popup
-        assert press(popup, "Paid").send(auth_client).status_code == 200
+        assert press(
+            popup, "All spent, nothing to list",
+        ).send(auth_client).status_code == 200
 
 
 class TestAPurchaseStraightFromIt:

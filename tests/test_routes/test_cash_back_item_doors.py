@@ -262,12 +262,12 @@ class TestTheFullEditCard:
             assert row.is_placed is True
 
             html = _full_edit(auth_client, row)
-            assert "Make this repeat" not in html
+            assert "Make it repeat" not in html
             assert f"/templates/{item.id}/edit" not in html
 
             plain = _one_off(seed_user, period)
             html = _full_edit(auth_client, plain)
-            assert "Make this repeat" in html
+            assert "Make it repeat" in html
 
 
 def _paid_rows(seed_user, periods):
@@ -439,8 +439,6 @@ class TestARowHoldingARedemption:
         ) in said(html)
         assert "reopen the envelope first" not in said(html)
         assert "To change these, reopen the envelope first." in said(control)
-        assert "without reopening" not in said(html)
-        assert "add or correct a purchase here without reopening" in said(control)
         assert "Redemptions" in html
         assert "Purchases" not in html
         assert "Purchases" in control

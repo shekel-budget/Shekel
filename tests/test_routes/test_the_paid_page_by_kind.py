@@ -1,8 +1,9 @@
-"""step#6229, ruling#6495: a paid item's page opens on its payment's boxes, with one Undo button.
+"""step#6229, ruling#6495: a paid item's window has one Undo button, and Edit corrects it.
 
-The five kinds of paid item and what each page draws, as the spec's table has
-it: a bill paid from a bank account, one paid on a card, money that came in, an
-envelope closed from its purchases, and a transfer.  Each reads the page and
+What happened heads it, and its payment's boxes are behind Edit (step#7758's decision, which
+departs from ruling#6495 there).  The five kinds of paid item: a bill paid from a bank
+account, one paid on a card, money that came in, an envelope closed from its purchases, and
+a transfer.  Each reads the page and
 posts what the page emits, by its Undo (``_undo_button``) or its Save
 (``_statement_forms.form_fields``); what an Undo does with what is typed is
 ``test_an_undo_saves_what_the_page_holds``'s.
@@ -84,27 +85,41 @@ def _asked(kind, day):
 
 
 _BUTTONS = {
-    "bill": "Undo payment", "card": "Undo payment", "deposit": "Undo deposit",
-    "envelope": "Reopen", "transfer": "Undo payment",
+    "bill": "Undo", "card": "Undo", "deposit": "Undo", "envelope": "Reopen", "transfer": "Undo",
 }
-#: The boxes open at once, in the order they are drawn, each label with the name it posts.
+#: What each window says happened, above every box: the day filled in by :func:`_happened`.
+_HAPPENED = {
+    "bill": "$120.00 planned $115.00 Paid {day}",
+    "card": "$120.00 planned $115.00 On your credit card {day}",
+    "deposit": "$2,015.40 planned $2,000.00 Received {day}",
+    "envelope": "$351.20 spent, $48.80 under plan",
+    "transfer": "$500.00 Paid {day}",
+}
+#: The boxes Edit opens, in the order they are drawn, each label with the name it posts.
 _BOXES = {
     "bill": [
-        ("Amount paid", "settled_amount"), ("Paid from", "tender_account_id"),
-        ("Money moved on", "settled_on"),
+        ("Amount paid", "settled_amount"), ("Paid on", "settled_on"),
+        ("From", "tender_account_id"),
     ],
     "deposit": [
-        ("Amount received", "settled_amount"), ("Received into", "tender_account_id"),
-        ("Money moved on", "settled_on"),
+        ("Amount received", "settled_amount"), ("Received on", "settled_on"),
+        ("Into", "tender_account_id"),
     ],
     "envelope": [("Closed on", "settled_on")],
     "transfer": [
         ("Amount moved", "settled_amount"),
-        ("Money moved on, Checking", "settled_on_from"),
-        ("Money moved on, Savings", "settled_on_to"),
+        ("Left Checking on", "settled_on_from"),
+        ("Reached Savings on", "settled_on_to"),
     ],
 }
 _BOXES["card"] = _BOXES["bill"]
+
+
+def _edit_of(page):
+    """The part of a window its Edit opens, and all that is drawn above it."""
+    above, opens, edit = page.partition('-edit" data-fold-body hidden>')
+    assert opens, "the window has no Edit"
+    return edit, above
 
 
 class TestEachKindsPage:
@@ -128,13 +143,12 @@ class TestEachKindsPage:
         assert button.values["version_id"] == str(item.version_id)
 
     @pytest.mark.parametrize("kind", KINDS)
-    def test_the_boxes_open_at_once(
+    def test_it_says_what_happened_and_edit_corrects_it(
         self, auth_client, seed_user, seed_periods_today, kind,
     ):
-        """Each box in the table, live and in order, above More options; no Status box.
+        """The amount and the day head it as words; each box in the table is behind Edit.
 
-        A second bank account stands beside each item, so "Paid from" has a
-        choice to draw.
+        A second bank account stands beside each item, so the account has a choice to draw.
         """
         item = one_paid(kind, seed_user, seed_periods_today)
         if kind != "transfer":
@@ -142,13 +156,16 @@ class TestEachKindsPage:
             db.session.commit()
 
         page = page_of(auth_client, item)
-        above, _sep, _more = page.partition("More options")
+        edit, above = _edit_of(page)
 
-        drawn = said(above)
+        assert _HAPPENED[kind].format(
+            day=payday_of(seed_periods_today).strftime("%b %-d"),
+        ) in said(above)
+        drawn = said(edit)
         places = [drawn.index(label) for label, _name in _BOXES[kind]]
         assert places == sorted(places)
         for _label, name in _BOXES[kind]:
-            assert f'name="{name}"' in above
+            assert f'name="{name}"' in edit and f'name="{name}"' not in above
             assert not field_is_disabled(page, name)
         for other in {"settled_amount", "tender_account_id"} - {
             name for _label, name in _BOXES[kind]
@@ -171,11 +188,11 @@ class TestEachKindsPage:
     def test_its_plan_is_text_and_says_how_to_change_it(
         self, auth_client, seed_user, seed_periods_today, kind,
     ):
-        """Planned, Due and Paycheck in More options, and no box for any of them."""
+        """Planned, Due and Paycheck behind Edit, and no box for any of them."""
         item = one_paid(kind, seed_user, seed_periods_today)
 
         page = page_of(auth_client, item)
-        more = said(page.partition("More options")[2])
+        more = said(_edit_of(page)[0])
 
         planned = {
             "deposit": "$2,000.00", "envelope": "$400.00", "transfer": "$500.00",
@@ -261,27 +278,16 @@ class TestWhatAnEnvelopeSays:
     def test_one_closed_at_its_budget_holds_a_payment(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """No purchase recorded: marked paid it books its $400.00, which Undo payment removes."""
+        """No purchase recorded: closed it books its $400.00, which Undo removes."""
         row = mark_paid(
             envelope_with(seed_user, seed_periods_today, ()), payday_of(seed_periods_today),
         )
 
         page = page_of(auth_client, row)
 
-        assert undo_button(page).words == "Undo payment"
+        assert undo_button(page).words == "Undo"
         assert "The $400.00 paid on " in undo_button(page).question
         assert "Amount paid" in said(page)
-        assert "without reopening" not in said(page)
-
-    def test_its_list_says_a_purchase_needs_no_reopening(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
-        """Under the Purchases heading of one closed from its purchases."""
-        row = one_paid("envelope", seed_user, seed_periods_today)
-
-        assert (
-            "Purchases You can add or correct a purchase here without reopening."
-        ) in said(page_of(auth_client, row))
 
     def test_reopening_a_carried_one_takes_its_money_back_out(
         self, auth_client, seed_user, seed_periods_today,
@@ -321,11 +327,12 @@ class TestACloseAtNothing:
         button = undo_button(page)
 
         assert "Closed on" in said(page)
-        assert "Money moved on" not in said(page)
+        assert "Closed at $0.00" in said(page)
+        assert "Paid on" not in said(page)
         assert press(page, "Save").posted["settled_on"] == [
             payday_of(seed_periods_today).isoformat(),
         ]
-        assert button.words == "Undo payment"
+        assert button.words == "Undo"
         assert button.question == (
             "Undo this payment? Electric was closed at $0.00, and it is waiting to be "
             "paid again at its planned $115.00."
@@ -377,7 +384,7 @@ class TestACloseAtNothing:
 
 
 class TestATransfersOwnWords:
-    """Its two days, its context line, and the cell its page was opened from."""
+    """Its two days, what heads it, and the cell its page was opened from."""
 
     def test_two_days_are_both_named(self, auth_client, seed_user, seed_periods_today):
         """It left Checking three days before the payday and reached Savings on it."""
@@ -393,15 +400,18 @@ class TestATransfersOwnWords:
             "is waiting to be paid again."
         )
 
-    def test_its_context_line(self, auth_client, seed_user, seed_periods_today):
-        """What moved where, the paycheck, the status and the due date."""
-        payday = payday_of(seed_periods_today)
+    @pytest.mark.parametrize("name, goes", [
+        ("Checking to Savings", ""), ("For the roof", "Checking to Savings "),
+    ])
+    def test_where_it_goes_is_said_once(
+        self, auth_client, seed_user, seed_periods_today, name, goes,
+    ):
+        """Under its name, unless that is its name already."""
         xfer = one_paid("transfer", seed_user, seed_periods_today)
+        xfer.name = name
+        db.session.commit()
 
-        assert (
-            f"Checking to Savings · {derived_span(seed_periods_today[NOW]).label} · Paid "
-            f"· Due {payday.strftime('%-m/%-d')}"
-        ) in said(page_of(auth_client, xfer))
+        assert said(page_of(auth_client, xfer)).startswith(f"{name} {goes}$500.00 Paid ")
 
     @pytest.mark.parametrize("side", ["from_account_id", "to_account_id"])
     def test_from_a_grid_cell_the_answer_is_that_cell(
@@ -446,16 +456,16 @@ class TestARepeatingBill:
 
 
 class TestAnItemNotPaid:
-    """No Undo button, and the Status box a planned one always had.
+    """No Undo button, and the one that pays it.
 
     A cancelled one's card is ``test_a_cancelled_items_card``'s (ruling#6686).
     """
 
     @pytest.mark.parametrize("kind", ["bill", "transfer"])
-    def test_its_status_box_stays(
+    def test_it_is_offered_its_payment_again(
         self, auth_client, seed_user, seed_periods_today, kind,
     ):
-        """Planned again: the Status box, live, and no button."""
+        """Planned again: its main act, and nothing to undo."""
         item = one_paid(kind, seed_user, seed_periods_today)
         assert undo_button(page_of(auth_client, item)).press(auth_client).status_code == 200
         assert fresh(item).status_id == status_id_of(StatusEnum.PROJECTED)
@@ -463,7 +473,8 @@ class TestAnItemNotPaid:
         page = page_of(auth_client, item)
 
         assert undo_button(page) is None
-        assert not field_is_disabled(page, "status_id")
+        says = {"bill": "Paid from Checking", "transfer": "Mark paid"}[kind]
+        assert press(page, says).posted["act"] == ["paid"]
 
 
 class TestAnUndoThatWouldBeRefused:

@@ -21,6 +21,7 @@ from app.models.mixins import is_out_of_date
 from app.models.transaction import Transaction
 from app.routes._mobile_card import render_mobile_card
 from app.routes._purchase_form import compose_the_amount, pair_the_posting_day
+from app.routes._purchase_list import purchase_list_of
 from app.routes._refused_press import answer_a_vanished_row
 from app.enums import CardItemKindEnum
 from app.routes._render_helpers import (
@@ -28,7 +29,6 @@ from app.routes._render_helpers import (
     paycheck_shown,
     refresh_after,
     render_changed_cells,
-    what_is_drawn,
 )
 from app.schemas.validation import (
     EntryCreateSchema,
@@ -38,9 +38,7 @@ from app.services import entry_service
 from app.services.balance_at import BalanceContext
 from app.services.card_cash_back import short_after_the_press
 from app.services.card_item import item_kind_of_row
-from app.services.cash_ledger import money_by_key
 from app.services.grid_view_service import card_dom_id
-from app.services.movement_account import owner_accounts, purchase_choices
 from app.services.money_moved import Share, recorded_for
 from app.services.unplanned_paycheck import unplanned_paycheck
 from app.exceptions import MatchedToABankLine, NotFoundError, ValidationError
@@ -147,7 +145,7 @@ def _render_entry_list(
     """Render the entry list partial for a transaction.
 
     What the envelope has in one paycheck
-    (:func:`~app.routes._render_helpers.what_is_drawn`): what was bought there and
+    (:func:`~app.routes._purchase_list.purchase_list_of`): what was bought there and
     what is left.
 
     Args:
@@ -188,21 +186,6 @@ def _render_entry_list(
     # transaction.
     if read_pass is None:
         read_pass = fragment_pass(txn)
-    # The accounts a new purchase may name (plan step credit_card:CC-5-2) and
-    # the cards its CC tick offers (task#2930): the row's own plus
-    # every account of the OWNER's that holds cash (ruling#3227), and the
-    # owner's cards, by the row's owner for
-    # the pass's reason -- the purchase door gates against ``txn.user_id``
-    # (ruling R-CC11), so a companion's refresh carries the owner's picker.
-    # The match naming each purchase, and whether the session's user may be shown it
-    # (ruling **R-CC132**), read off the same row the list is.
-    purchase_list = entry_service.entry_list_view(
-        what_is_drawn(txn, read_pass).part,
-        money_by_key([txn], read_pass.amounts())[txn.id],
-        read_pass.calendar(),
-        purchase_choices(txn, owner_accounts(txn.user_id)),
-        entry_service.purchase_controls([txn], current_user.id)[txn.id],
-    )
     return render_template(
         "grid/_transaction_entries.html",
         txn=txn,
@@ -217,7 +200,7 @@ def _render_entry_list(
         editing_id=editing_id,
         entry_list_host=host,
         entry_list_host_id=_entry_list_host_id(txn.id, host),
-        purchase_list=purchase_list,
+        purchase_list=purchase_list_of(txn, read_pass),
         **({notice.name: notice.value} if notice is not None else {}),
     )
 

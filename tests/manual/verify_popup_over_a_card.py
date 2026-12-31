@@ -76,7 +76,7 @@ _READ = """() => {
         open: !popup.classList.contains('d-none'),
         slid: popup.style.transform,
         reason: reason ? reason.textContent.trim() : '',
-        reasonSeen: seen(reason) && seen(popup.querySelector('.btn-close')),
+        reasonSeen: seen(reason) && seen(popup.querySelector('[data-action="close-popover"]')),
         warned: document.querySelectorAll(
             '.grid-table .bi-exclamation-octagon, .grid-table .bi-exclamation-triangle').length,
         left: document.querySelectorAll('body > .d-none:not([id])').length,
@@ -190,8 +190,8 @@ class Grid:
         self._wait_for_the_popup()
 
     def _wait_for_the_popup(self) -> None:
-        """Wait for the popup's form, and for what draws it to end."""
-        self.page.wait_for_selector("#txn-popover form[hx-patch]")
+        """Wait for the window, and for what draws it to end."""
+        self.page.wait_for_selector("#txn-popover [data-item-name]")
         self.page.wait_for_timeout(300)
 
     def type(self, box: str, value: str) -> None:
@@ -202,6 +202,11 @@ class Grid:
         """Press the popup's button that says *says*."""
         self.page.locator("#txn-popover button:visible", has_text=says).first.click()
         self.settle()
+
+    def press_in_the_menu(self, says: str) -> None:
+        """Open the three dots and press the one that says *says*."""
+        self.press("More")
+        self.press(says)
 
     def confirm(self) -> None:
         """Say yes to the page's own question, whose first button says no."""
@@ -313,7 +318,7 @@ def _change_it_elsewhere(client: FlaskClient, bill: Transaction) -> None:
 class TestOpenedFromACard:
     """A phone's popup: its page is read again, and its refusals are said in it."""
 
-    @pytest.mark.parametrize("button", ["Save", "Paid"])
+    @pytest.mark.parametrize("button", ["Only change the plan", "Paid"])
     def test_a_change_is_shown_everywhere(self, phone, bill, button):
         """``$64.12`` over ``$50.00``: the card, the Plan tab and the totals, on one read."""
         phone.visit()
@@ -328,7 +333,7 @@ class TestOpenedFromACard:
         assert "$935.88" in now["summary"]
         phone.says_what_is_stored()
 
-    @pytest.mark.parametrize("button", ["Save", "Paid"])
+    @pytest.mark.parametrize("button", ["Only change the plan", "Paid"])
     def test_a_transfers_change_is_shown_everywhere(self, phone, xfer, button):
         """The same of a transfer, whose Paid read the page again already."""
         phone.visit()
@@ -342,18 +347,21 @@ class TestOpenedFromACard:
         phone.says_what_is_stored()
 
     @pytest.mark.parametrize("button, card_says", [
-        ("Credit", "Water CC $50"), ("Cancel this", "Water Cancelled"), ("Delete", ""),
+        ("Put on credit card", "Water CC $50"), ("Skip it", "Water Cancelled"), ("Delete it", ""),
     ])
     def test_a_press_that_read_the_page_already_reads_it_once(
         self, phone, bill, seed_user, button, card_says,
     ):
-        """Credit, Cancel and Delete are answered with a page read, and closing asks for none."""
+        """The card, Skip and Delete are answered with a page read, and closing asks for none."""
         add_card(seed_user)
         db.session.commit()
         phone.visit()
         phone.open_from_card(bill)
-        phone.press(button)
-        if button == "Delete":
+        if button == "Put on credit card":
+            phone.press(button)
+        else:
+            phone.press_in_the_menu(button)
+        if button == "Delete it":
             phone.confirm()
 
         now = phone.says()
@@ -362,12 +370,12 @@ class TestOpenedFromACard:
         phone.says_what_is_stored()
 
     def test_an_undone_payment_is_planned_again(self, phone, bill):
-        """Undo payment on a paid bill: its card is a planned one again, on one read."""
+        """Undo on a paid bill: its card is a planned one again, on one read."""
         paid(bill)
         db.session.commit()
         phone.visit()
         phone.open_from_card(bill)
-        phone.press("Undo payment")
+        phone.press("Undo")
         phone.confirm()
         assert (phone.reads, phone.says()["open"], phone.marked) == (1, False, [True])
         phone.says_what_is_stored()
@@ -442,14 +450,27 @@ class TestOpenedFromACard:
         assert phone.page.input_value('#txn-popover [name="amount"]') == "64.12"
         assert phone.reads == 0
 
-    def test_a_refused_cancel_is_said(self, phone, groceries):
-        """Cancel on an envelope holding a purchase, which the grid's cell alone said."""
+    def test_a_skip_that_must_wait_says_why_and_sends_nothing(self, phone, groceries):
+        """An envelope holding a purchase: the reason opens under the act that was pressed."""
         bought(groceries, Decimal("40.00"), display_today())
         db.session.commit()
         phone.visit()
         phone.open_from_card(groceries)
-        phone.page.evaluate("document.getElementById('txn-popover').scrollTop = 60")
-        phone.press("Cancel this")
+        phone.press_in_the_menu("Skip it")
+
+        assert phone.page.get_by_text("Groceries holds 1 purchase ($40.00)").is_visible()
+        assert (phone.says()["open"], phone.marked) == (True, [])
+
+    def test_a_refused_skip_is_said(self, phone, groceries):
+        """The purchase made elsewhere since the window opened: refused, at the window's top.
+
+        The menu stands at its foot, scrolled to, so the answer brings the top into view.
+        """
+        phone.visit()
+        phone.open_from_card(groceries)
+        bought(groceries, Decimal("40.00"), display_today())
+        db.session.commit()
+        phone.press_in_the_menu("Skip it")
 
         now = phone.says()
         assert now["open"] and now["reasonSeen"]
@@ -535,17 +556,17 @@ class TestOpenedFromACard:
         assert (phone.reads, phone.says()["open"]) == (1, False)
 
     def test_a_save_and_a_cancel_at_once_read_once(self, phone, bill):
-        """Cancel answers "read the page again" with the Save unanswered: the read waits.
+        """Skip answers "read the page again" with the Save unanswered: the read waits.
 
-        The Save reaches a bill cancelled since, so it is refused, and the popup stays to
+        The Save reaches a bill skipped since, so it is refused, and the popup stays to
         say so; the one read follows its X.
         """
         phone.visit()
         phone.open_from_card(bill)
         phone.type("estimated_amount", "64.12")
         phone.holding = True
-        phone.press("Save")
-        phone.press("Cancel this")
+        phone.press("Only change the plan")
+        phone.press_in_the_menu("Skip it")
         phone.answer_the_last_held()
         assert (phone.reads, phone.says()["open"]) == (0, True)
 
@@ -574,7 +595,7 @@ class TestOpenedFromACard:
         phone.open_from_card(bill)
         phone.type("estimated_amount", "64.12")
         phone.page.set_viewport_size(PHONE_ON_ITS_SIDE)
-        phone.press("Save")
+        phone.press("Only change the plan")
         assert (phone.reads, phone.says()["open"], phone.marked) == (1, False, [True])
         phone.says_what_is_stored()
 
@@ -587,7 +608,7 @@ class TestOpenedFromTheTable:
         computer.visit()
         computer.open_from_cell(bill)
         computer.type("estimated_amount", "64.12")
-        computer.press("Save")
+        computer.press("Only change the plan")
 
         now = computer.says()
         assert (computer.reads, now["open"], computer.marked) == (0, False, [False])
@@ -614,7 +635,7 @@ class TestOpenedFromTheTable:
         computer.open_from_cell(bill)
         computer.type("estimated_amount", "64.12")
         computer.holding = True
-        computer.press("Save")
+        computer.press("Only change the plan")
         computer.page.mouse.click(5, 300)
         assert not computer.says()["open"]
         computer.open_from_cell(rent)
@@ -645,7 +666,7 @@ class TestOpenedFromTheTable:
         assert (computer.reads, computer.says()["open"]) == (0, True)
         assert computer.page.input_value('#txn-popover [name="estimated_amount"]') == "210.00"
 
-        computer.press("Save")
+        computer.press("Only change the plan")
         assert (computer.reads, computer.says()["open"]) == (1, False)
         assert "$740" in computer.says()["foot"]
         computer.says_what_is_stored()

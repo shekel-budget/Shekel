@@ -1,0 +1,24 @@
+{#- **What happened to a paid bill or deposit**: the amount, the day, and the account where it
+    is not the item's own (step#7758).  It is corrected under Edit.
+
+    A row put on a card is stored Paid and drawn as on the card (task#3054), which names the
+    card where the owner has two or more. -#}
+{% set on_a_card = drawn_status(txn).on_card %}
+{% set recorded = settled[txn.id] %}
+{% set payment = undo.payment %}
+<div class="item-window__amount{{ '' if on_a_card else ' item-window__amount--done' }}">
+  <span class="item-window__figure">{{ money(recorded) }}</span>
+  {% if recorded != figures.planned %}<small>planned {{ money(figures.planned) }}</small>{% endif %}
+</div>
+<div class="item-window__said{{ ' item-window__said--card' if on_a_card else '' }}">
+  <i class="bi {{ 'bi-credit-card' if on_a_card else 'bi-check-circle-fill' }}" aria-hidden="true"></i>
+  <span>
+    {%- if not payment %}Closed at $0.00
+    {%- elif on_a_card %}On {{ payment.account_name if credit_cards | length > 1 else 'your credit card' }}
+    {%- else %}{{ 'Received' if txn.is_income else 'Paid' }}
+    {%- endif %}
+    {%- if undo.day %} {{ undo.day.strftime('%b %-d') }}{% endif %}
+    {%- if payment and not on_a_card and payment.account_name != txn.account.name %} {{ 'into' if txn.is_income else 'from' }} {{ payment.account_name }}{% endif %}
+    {%- if undo.matches %}, matched to your bank{% endif -%}
+  </span>
+</div>

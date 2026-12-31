@@ -497,7 +497,7 @@ class TestTheTransferDoorsServeTheLeg:
     def test_the_popover_from_a_leg_carries_the_leg_back_on_every_door(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """The form, which Paid is a submit of, and Cancel target the leg's cell and name it."""
+        """The form, which "Mark paid" is a submit of, and the skip target the leg's cell."""
         with app.app_context():
             savings = _create_savings(seed_user)
             xfer = _create_transfer(seed_user, seed_periods_today[4], savings)
@@ -507,7 +507,7 @@ class TestTheTransferDoorsServeTheLeg:
             ).get_data(as_text=True)
             target = f'hx-target="#{_leg_id(xfer, checking_id)}"'
         assert html.count(target) == 2, html.count(target)
-        for says in ("Save", "Paid"):
+        for says in ("Save", "Mark paid"):
             assert press(html, says).posted["leg_account_id"] == [str(checking_id)]
         assert html.count(f'hx-vals=\'{{"leg_account_id": "{checking_id}"}}\'') == 1
         assert 'name="amount_as_rendered"' in html

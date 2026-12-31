@@ -47,7 +47,7 @@ from app.routes.transactions._field_updates import (
 )
 from app.routes.transactions._gates import (
     _reject_leftovers_on_income,
-    _place_a_day_changed_beside_credit,
+    _place_the_day_moved,
     _reject_generated_due_date_edit,
     _reject_remaking_a_card_item,
     _resolve_status_change,
@@ -109,7 +109,7 @@ def _apply_regular_update(txn, data, *, target_period, asked: Asked):
 
     **The popup's Credit lands here too** (step#5160): its boxes are saved as a
     Save's are and ``transaction_service.mark_as_credit`` then puts the row on
-    the card, where a Save applies the Status box.  One press and one commit, so
+    the card, where Paid settles it.  One press and one commit, so
     a refusal of either saves nothing.  The boxes go first, so the figure is the
     one typed: ``$64.12`` over ``$50.00`` puts ``$64.12`` on the card.  It
     answers ``gridRefresh``, as Credit's own door does.
@@ -121,7 +121,7 @@ def _apply_regular_update(txn, data, *, target_period, asked: Asked):
 
     **This handler does not know what a status change means, and that is plan
     step X-ap.**  It used to call the status SEAM -- the mechanics primitive --
-    so picking Paid in the popover's Status dropdown flipped an envelope-tracked
+    so a Save that asked for Paid flipped an envelope-tracked
     row into the settled band without ever consulting its purchases: a `$25`
     purchase against a `$400` estimate booked `$400` here and `$25` through the
     grid's own Mark Paid button, from two controls in the same card (finding
@@ -181,8 +181,8 @@ def _apply_regular_update(txn, data, *, target_period, asked: Asked):
         or _reject_leftovers_on_income(txn, data)
         # Gate 5: a card's Cash back row is its redemptions (step#1038).
         or _reject_remaking_a_card_item(txn, data)
-        # Gate 6: a day changed beside Credit is the payment's (step#5160).
-        or _place_a_day_changed_beside_credit(txn, data)
+        # Gate 6: a day typed for a payment is the payment's (step#5160).
+        or _place_the_day_moved(txn, data, asked.day)
     )
     if refusal is not None:
         return refusal
@@ -291,9 +291,9 @@ def _apply_regular_update(txn, data, *, target_period, asked: Asked):
     # Visa left that cell reading `$800` under a payment of `$0` (measured
     # 2026-12-23, step#5160); and an undone envelope takes back what it carried
     # into a later paycheck.  So does a row that starts or stops being
-    # cancelled, by the Status box or by Undo cancel (step#6583): it leaves or
+    # cancelled, as "Put it back" stops it (step#6583): it leaves or
     # joins the forecast a card's worked-out payment is priced from.  The
-    # Cancel button's own door reloads too.  Asked BEFORE any write, as
+    # skip's own door reloads too.  Asked BEFORE any write, as
     # ``period_changed`` is: each reads what the row was.
     reloads = (
         period_changed
@@ -460,15 +460,14 @@ def update_transaction(txn, _target):
     Returns the updated cell fragment.  Sends an HX-Trigger header
     to refresh the balance row.
 
-    **The popup's Paid and Received are this door too** (step#5160): submits of
-    the popup's one form, so what is typed in it is saved and the row settles in
-    one commit, as a Save with Status set to Paid does.  The button names its
-    act and that picks the status (:func:`~app.routes._popup_act.take_act`).
-    **So is its Credit**, which saves the boxes and then puts the row on the
-    card, on the day and the card of the two boxes beside it
-    (:func:`~app.routes.transactions._press.take_credit`).  **So is a paid
-    row's Undo payment, Undo deposit and Reopen** (step#6229): the payment goes,
-    with whatever was typed over it, and the item's own boxes are saved.
+    **The window's Paid and Received are this door too** (step#5160): submits of
+    the window's one form, so what is typed in it is saved and the row settles in
+    one commit.  The button names its act and that picks the status
+    (:func:`~app.routes._popup_act.take_act`).  **So is "Put on credit card"**,
+    which saves the boxes and then puts the row on the card, on the day and the
+    card the window names (:func:`~app.routes.transactions._press.read_asked`).
+    **So is a paid row's Undo and Reopen** (step#6229): the payment goes, with
+    whatever was typed over it, and the item's own boxes are saved.
 
     Optimistic locking (commit C-18 / F-010) operates in two layers:
 

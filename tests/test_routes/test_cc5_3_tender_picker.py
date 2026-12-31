@@ -7,7 +7,8 @@ under the row may have moved through (ruling#3227, which replaced
 cash, never a card; on money coming in, "Received into", the cards after the
 cash, ruling#3310; drawn only when there is a choice, **R-CC34**),
 preselected from what the row RECORDS (**R-CC42**); its Paid / Received
-buttons and its Save are submits of the one form it is in (step#5160), so each
+buttons, which name the account the payment moves through (ruling#7757), and
+its Save are submits of the one form it is in (step#5160), so each
 carries it through the PATCH door.  What is graded here is what the template
 EMITS -- a route test posts what a browser would -- and what each door does
 with it: a settle on another cash account, a refund received onto the card, a
@@ -50,6 +51,10 @@ from tests._test_helpers import (
 
 _PICKER = re.compile(
     r'<select name="tender_account_id" id="tender-(\d+)".*?</select>', re.S,
+)
+#: What stands over it, on a bill and on money coming in.
+_FROM, _INTO = (
+    re.compile(rf'<label for="tender-\d+">{says}</label>') for says in ("From", "Into")
 )
 _OPTION = re.compile(r'<option value="(\d+)"( selected)?>([^<]*)</option>')
 
@@ -103,7 +108,7 @@ def _picker(html):
     ]
 
 
-def _paid_posts_the_picker(html, says="Paid"):
+def _paid_posts_the_picker(html, says="Paid from Checking"):
     """Whether pressing Paid (or Received) sends the picker, once, as drawn."""
     return len(press(html, says).posted.get("tender_account_id", [])) == 1
 
@@ -167,12 +172,12 @@ class TestThePickerRendersOnlyWhereThereIsAChoice:
                 (savings.id, False, savings.name),
             ]
             assert _paid_posts_the_picker(html)
-            assert "Paid from" in html
+            assert _FROM.search(html)
 
     def test_money_coming_in_offers_the_cash_and_the_cards(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """ruling#3310: a refund's "Received into" lists Checking, the card and Savings, A to Z."""
+        """ruling#3310: a refund's "Into" lists Checking, the card and Savings, A to Z."""
         with app.app_context():
             checking = seed_user["account"]
             card = _card(seed_user)
@@ -184,8 +189,8 @@ class TestThePickerRendersOnlyWhereThereIsAChoice:
                 (card.id, False, card.name),
                 (savings.id, False, savings.name),
             ]
-            assert _paid_posts_the_picker(html, "Received")
-            assert "Received into" in html
+            assert _paid_posts_the_picker(html, "Received in Checking")
+            assert _INTO.search(html)
 
     def test_a_bill_paid_from_savings_preselects_savings(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -207,7 +212,7 @@ class TestThePickerRendersOnlyWhereThereIsAChoice:
     def test_a_paid_bill_offers_the_cash_and_the_cards(
         self, app, auth_client, seed_user, seed_periods_today, on_the_card,
     ):
-        """ruling#6496: a paid bill's "Paid from" lists the card, wherever its payment is.
+        """ruling#6496: a paid bill's "From" lists the card, wherever its payment is.
 
         Checking and a card alone are a choice there, where they are none on the
         bill waiting to be paid.  A bill on the card drew no box until
@@ -228,7 +233,7 @@ class TestThePickerRendersOnlyWhereThereIsAChoice:
                 (checking.id, not on_the_card, checking.name),
                 (card.id, on_the_card, card.name),
             ]
-            assert "Paid from" in html
+            assert _FROM.search(html)
 
     def test_an_undone_bill_preselects_its_own_account(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -328,7 +333,7 @@ class TestThePickerRendersOnlyWhereThereIsAChoice:
             db.session.commit()
             html = _popover(auth_client, txn.id)
             assert _picker(html) is None
-            assert not _paid_posts_the_picker(html)
+            assert not _paid_posts_the_picker(html, "Close it now")
 
     def test_a_cancelled_row_renders_no_picker(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -354,7 +359,8 @@ class TestThePopoversPaidTakesTheTender:
             savings = add_savings(seed_user)
             txn = _bill(seed_user, seed_periods_today[4])
             response = press(
-                _popover(auth_client, txn.id), "Paid", tender_account_id=str(savings.id),
+                _popover(auth_client, txn.id), "Paid from Checking",
+                tender_account_id=str(savings.id),
             ).send(auth_client)
             assert response.status_code == 200
             payment = _payment(txn.id)
@@ -372,7 +378,7 @@ class TestThePopoversPaidTakesTheTender:
         with app.app_context():
             card = _card(seed_user)
             txn = _bill(seed_user, seed_periods_today[4])
-            asked = press(_popover(auth_client, txn.id), "Paid")
+            asked = press(_popover(auth_client, txn.id), "Paid from Checking")
             asked.posted["tender_account_id"] = [str(card.id)]
             response = asked.send(auth_client)
             assert response.status_code == 400
@@ -390,7 +396,8 @@ class TestThePopoversPaidTakesTheTender:
             card = _card(seed_user)
             txn = _refund(seed_user, seed_periods_today[4])
             response = press(
-                _popover(auth_client, txn.id), "Received", tender_account_id=str(card.id),
+                _popover(auth_client, txn.id), "Received in Checking",
+                tender_account_id=str(card.id),
             ).send(auth_client)
             assert response.status_code == 200
             db.session.expire_all()
@@ -411,7 +418,7 @@ class TestThePopoversPaidTakesTheTender:
             )
             db.session.commit()
             txn = _bill(seed_user, seed_periods_today[4])
-            asked = press(_popover(auth_client, txn.id), "Paid")
+            asked = press(_popover(auth_client, txn.id), "Paid from Checking")
             asked.posted["tender_account_id"] = [str(theirs.id)]
             response = asked.send(auth_client)
             assert response.status_code == 404
@@ -432,7 +439,7 @@ class TestThePopoversPaidTakesTheTender:
             )
             db.session.commit()
             txn = _bill(seed_user, seed_periods_today[4])
-            asked = press(_popover(auth_client, txn.id), "Paid")
+            asked = press(_popover(auth_client, txn.id), "Paid from Checking")
             asked.posted["tender_account_id"] = [str(retirement.id)]
             response = asked.send(auth_client)
             assert response.status_code == 400
@@ -485,10 +492,10 @@ class TestTheOneClickNamesNoAccount:
 class TestThePatchDoorTakesTheTender:
     """The popover's Save, posting exactly what the form renders."""
 
-    def test_settling_from_the_status_dropdown_books_on_the_picked_account(
+    def test_an_older_pages_paid_books_on_the_picked_account(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """Status = Paid beside 'Paid from' = Savings: one Save, the movement on Savings."""
+        """Status = Paid beside "Paid from" = Savings, as a page open since before posts it."""
         with app.app_context():
             savings = add_savings(seed_user)
             txn = _bill(seed_user, seed_periods_today[4])
@@ -588,7 +595,7 @@ class TestThePatchDoorTakesTheTender:
     def test_a_revert_with_the_picker_untouched_proceeds(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """The documented unlock path: Status = Projected, the picker echoing the tender.
+        """An older page's undo: Status = Projected, the picker echoing the tender.
 
         Re-expressed by ruling#3104 (:func:`tests._cards.add_savings`): a Savings bill
         paid from Checking, where it was a Checking bill paid from the card,

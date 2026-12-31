@@ -379,7 +379,7 @@ class TestWhatIsRefused:
 
         assert str(refused.value) == (
             f"Pharmacy is already paid from {accounts[was].name}. If it was paid from "
-            f'{accounts[pressed].name}, change "Paid from" on it.'
+            f"{accounts[pressed].name}, change its account under Edit."
         )
         _assert_unmoved(row.id, accounts[was])
 

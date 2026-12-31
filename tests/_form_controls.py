@@ -213,7 +213,8 @@ class _Presses(HTMLParser):
     request, and checks none of its boxes.  A button's form is the one its
     ``form`` attribute names, else the one it stands in.  A disabled one is left
     out, as a browser presses none.  A submit with ``formnovalidate`` is never
-    held for what a box holds.  A button of an icon alone says its ``aria-label``.
+    held for what a box holds.  A button of an icon alone says its ``aria-label``.  What
+    stands under a button's name in a ``<small>`` says what it does, and is not its name.
     """
 
     def __init__(self):
@@ -221,10 +222,12 @@ class _Presses(HTMLParser):
         self.found: "list[dict]" = []
         self._form = None
         self._open = None
+        self._explains = False
 
     def handle_starttag(self, tag, attrs):
         """Follow the form a button stands in, and open a submit."""
         attributes = dict(attrs)
+        self._explains = self._explains or tag == "small"
         if tag == "form":
             self._form = attributes.get("id")
         elif tag == "button" and "disabled" not in attributes:
@@ -242,12 +245,14 @@ class _Presses(HTMLParser):
 
     def handle_data(self, data):
         """Add to what the open button says."""
-        if self._open is not None:
-            self._open["says"] = f"{self._open['says']} {data}".strip()
+        if self._open is not None and not self._explains:
+            self._open["says"] = " ".join(f"{self._open['says']} {data}".split())
 
     def handle_endtag(self, tag):
-        """Close a button or a form."""
-        if tag == "button":
+        """Close a button, what it explains, or a form."""
+        if tag == "small":
+            self._explains = False
+        elif tag == "button":
             if self._open is not None:
                 self._open["says"] = self._open["says"] or self._open["label"]
             self._open = None
@@ -260,13 +265,11 @@ class _Held:
 
     Attributes:
         boxes: Each box that is ``required`` or has bounds, by name, as it was drawn.
-        paid: What Status posts for Paid, or ``None`` in a popup that has none to turn.
     """
 
     def __init__(self):
         """Start with no box read."""
         self.boxes: "dict[str, dict[str, str | None]]" = {}
-        self.paid: "str | None" = None
         #: The answers that wait for Paid, and the Yeses that are one.
         self._waits_for_paid: "set[str]" = set()
         self._marks_paid: "set[tuple[str, str]]" = set()
@@ -277,23 +280,19 @@ class _Held:
             self._waits_for_paid.add(attributes["name"])
         if "data-marks-paid" in attributes:
             self._marks_paid.add((attributes["name"], attributes["value"]))
-        self.paid = attributes.get("data-paid", self.paid)
         if attributes.keys() & {"required", "min", "max"}:
             self.boxes[attributes["name"]] = attributes
 
-    def yeses(self, controls):
-        """The answers in *controls* that mark the transfer Paid."""
-        return [(name, says) for name, says in self._marks_paid if says in controls.get(name, [])]
+    def marks_paid(self, controls):
+        """Whether an answer in *controls* is a Yes that marks the transfer Paid."""
+        return any(says in controls.get(name, []) for name, says in self._marks_paid)
 
     def hold(self, controls, pressed):
         """Refuse to send *controls* where a browser would ask for a box to be put right.
 
         *pressed* is the value of the button pressed.
         """
-        pays = bool(
-            pressed == "paid" or self.yeses(controls)
-            or (self.paid and controls.get("status_id") == [self.paid])
-        )
+        pays = pressed == "paid" or self.marks_paid(controls)
         required = {name for name, box in self.boxes.items() if "required" in box}
         required = (required - self._waits_for_paid) | (self._waits_for_paid if pays else set())
         empty = {name for name in required if not any(controls.get(name, []))}
@@ -328,12 +327,13 @@ class _Fieldsets:
         #: The ids of those a Change button read so far opens.
         self._changeable: "set[str | None]" = set()
 
-    def enter(self, attributes, is_opened):
-        """Go into one, *is_opened* saying whether a script has opened it by what is typed."""
+    def enter(self, attributes, is_opened, *, gives_way):
+        """Go into one, saying whether what is typed has a script open it, or shut it."""
         behind_change = "id" in attributes and attributes["id"] in self._changeable
         follows = attributes.keys() & {"data-shown-by", "data-asks-payer"}
         self._here.append((
-            bool(follows or "disabled" in attributes) and not behind_change and not is_opened,
+            gives_way
+            or bool(follows or "disabled" in attributes) and not behind_change and not is_opened,
             behind_change,
         ))
 
@@ -367,10 +367,11 @@ class _PopupControls(EnabledFormControls):
     the paying account while the day in the box it names is by that account's balance.
     The script also makes an answer required while the box it names holds another amount.
 
+    The window's own box for the day is there until that amount opens the question.
+
     **And what ``static/js/opening_question.js`` does** (step#7251): an answer that waits for
-    Paid is required while the press is one, by its button, by Status or by a Yes that marks
-    the transfer Paid; that Yes, about an opening, turns Status to Paid; and a question shut
-    behind a Change button opens for a test that types in it.
+    Paid is required while the press is one, by its button or by a Yes that marks the transfer
+    Paid; and a question shut behind a Change button opens for a test that types in it.
     """
 
     def __init__(self, form_id, typed):
@@ -390,7 +391,10 @@ class _PopupControls(EnabledFormControls):
             self.form = attributes if self._inside else self.form
             return
         if tag == "fieldset":
-            self._fieldsets.enter(attributes, self._opens(attributes))
+            self._fieldsets.enter(
+                attributes, self._opens(attributes),
+                gives_way=self._types_another(attributes.get("data-gives-way-to-amount")),
+            )
             return
         if (
             self._fieldsets.shut(attributes) or tag == "button"
@@ -467,10 +471,6 @@ class _PopupControls(EnabledFormControls):
                 f"the popup's {name!r} offers {pickable}, not {values}"
             )
             controls[name] = values
-        if self.held.paid and "status_id" not in self.typed and any(
-            name.startswith("opening_answer_") for name, _ in self.held.yeses(controls)
-        ):
-            controls["status_id"] = [self.held.paid]
         return controls
 
 
@@ -483,7 +483,7 @@ def press(html, says, **typed):
 
     Args:
         html: The rendered popup.
-        says: The button's words, "Paid"; or ``None`` for Enter in a box of
+        says: The button's words, "Mark paid"; or ``None`` for Enter in a box of
             Save's form, which presses that form's first submit in the page.
         **typed: What a person put in each named box: its value, or every value
             a ticked box posts with its hidden "false".

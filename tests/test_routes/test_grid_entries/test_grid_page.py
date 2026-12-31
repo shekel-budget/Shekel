@@ -2,6 +2,7 @@
 from entry_list_view everywhere, and no cell template reads the amount column.
 """
 
+import re
 from datetime import timedelta
 from decimal import Decimal
 from types import SimpleNamespace
@@ -154,10 +155,14 @@ class TestTheAmountFenceIsGone:
         "grid/_mobile_plan.html",
         "grid/_mobile_card_single.html",
         "grid/_transaction_quick_edit.html",
-        "grid/_transaction_full_edit.html",
-        # The full edit's delete control, moved out of it whole
-        # (task#3957): its confirm question reads ``budgets`` and ``settled``.
-        "grid/_transaction_full_edit_delete.html",
+        # Every part of an item's window that says a figure of the row.
+        "item_window/_row.html",
+        "item_window/_row_planned_face.html",
+        "item_window/_row_paid_face.html",
+        "item_window/_purchases.html",
+        "item_window/_close.html",
+        "item_window/_row_edit.html",
+        "item_window/_delete.html",
     )
 
     @staticmethod
@@ -197,11 +202,11 @@ class TestTheAmountFenceIsGone:
         """
         for name in self._CELL_TEMPLATES:
             for line in self._source(app, name).splitlines():
-                if "estimated_amount" not in line:
+                read = re.sub(r'name="estimated_amount(?:_as_rendered)?"', "", line)
+                if "estimated_amount" not in read:
                     continue
                 assert (
-                    'name="estimated_amount"' in line
-                    or "``" in line
+                    "``" in line
                     or "{#" in line
                     or "#}" in line
                     or not ("{{" in line or "{%" in line)

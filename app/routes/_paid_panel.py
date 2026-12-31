@@ -1,21 +1,21 @@
 """
 Shekel Budget App -- What a paid item's page says of undoing it (step#6229).
 
-A paid item's page opens on its payment's own boxes, with one button above them
-that takes the payment back (ruling#6495): Undo payment, Undo deposit or
-Reopen.  The button asks first, and the question names what goes and what the
-item is afterwards.  This module reads those facts, for the transaction's page
-and the transfer's; ``templates/_paid_item_macros.html`` puts them in words.
+A paid item's window says what happened, with one button at its foot that takes the
+payment back (ruling#6495): Undo, or Reopen.  The button asks first, and the question
+names what goes and what the item is afterwards.  This module reads those facts, for the
+transaction's window and the transfer's; ``templates/_paid_item_macros.html`` puts them in
+words.
 
-**Where the undo would be refused there is no button**, and the reason stands in
-its place: :attr:`RowUndo.refusal` / :attr:`TransferUndo.refusal`
+**Where the undo would be refused the button says why, and asks nothing**
+(``services.item_acts``): :attr:`RowUndo.refusal` / :attr:`TransferUndo.refusal`
 (``status_seam.undo_refusal``, the doors' own answer), or the bank line the
 payment is matched to.
 
 **A payment matched to a bank line is the bank's until the match is undone**
 (**ruling#563**): its amount, its day, its account and its being there at all.
-So each box stays where it is, turned off, there is no Undo and no Delete, and
-one line at the top says which bank line and leads to the match, where it is
+So each box stays where it is, turned off, and the line over them, Undo and Delete
+each say which bank line it is and lead to the match, where it is
 undone (**ruling#7314**, **ruling#7558**; :attr:`RowUndo.matches` /
 :attr:`TransferUndo.matches`).
 

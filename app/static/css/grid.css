@@ -737,85 +737,9 @@ thead .sticky-col {
   color: var(--shekel-accent);
 }
 
-/* =============================================
-   FULL EDIT POPOVER (TIER 2)
-   ============================================= */
-.txn-full-edit-popover {
-  width: 300px;
-  /* Cap height to what is left under the top bar, so a very tall popover
-     (e.g., a transaction with many individual-purchase entries) cannot run
-     behind the bar or off the bottom of the window.  grid_edit.js's
-     positioner states the limit and clamps to it, and this keeps the content
-     scrollable internally in the worst case. */
-  max-height: calc(100vh - var(--popover-top-limit, 8px) - 8px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  background: var(--shekel-surface);
-  /* Anchored action card chrome (rebuild decision 2): the accent
-     border marks it as the selection-anchored surface. */
-  border: 1px solid var(--shekel-accent);
-  border-radius: 10px;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.38);
-  padding: 12px;
-  /* Fixed positioning escapes the grid-scroll-wrapper's overflow:auto
-     clipping.  The popover is now a sibling of the wrapper, not a child,
-     so it cannot be obscured by the sticky tfoot.  Its place is clamped to the
-     window, not to the page under the header, so it is drawn over the sticky
-     header too (Bootstrap's 1020; 1030 is its layer for fixed elements): under
-     it, a tall card lost its title and what a refusal said (step#6528). */
-  position: fixed;
-  z-index: 1030;
-}
-
-/* The card's small print: the context line under the transaction name, and the
-   words beside the Due Date box's name. */
+/* Small print: the words beside a name, a day beside a purchase. */
 .txn-card-meta {
   font-size: 0.72rem;
-  color: var(--shekel-text-muted);
-}
-
-.txn-card-more-toggle {
-  font-size: 0.78rem;
-  text-decoration: none;
-}
-
-/* Status action buttons inside the card track the money-state tokens
-   instead of Bootstrap's stock green/yellow, so "Paid" is the same
-   green as a paid chip. */
-.txn-full-edit-popover .btn-success {
-  --bs-btn-bg: var(--shekel-done);
-  --bs-btn-border-color: var(--shekel-done);
-  --bs-btn-hover-bg: color-mix(in srgb, var(--shekel-done) 80%, #000);
-  --bs-btn-hover-border-color: color-mix(in srgb, var(--shekel-done) 80%, #000);
-}
-
-.txn-full-edit-popover .btn-warning {
-  --bs-btn-bg: var(--shekel-credit);
-  --bs-btn-border-color: var(--shekel-credit);
-  --bs-btn-hover-bg: color-mix(in srgb, var(--shekel-credit) 80%, #000);
-  --bs-btn-hover-border-color: color-mix(in srgb, var(--shekel-credit) 80%, #000);
-}
-
-.txn-full-edit-popover .btn-outline-warning {
-  --bs-btn-color: var(--shekel-credit);
-  --bs-btn-border-color: var(--shekel-credit);
-  --bs-btn-hover-bg: var(--shekel-credit);
-  --bs-btn-hover-border-color: var(--shekel-credit);
-}
-
-.txn-full-edit-popover .btn-outline-danger {
-  --bs-btn-color: var(--shekel-danger);
-  --bs-btn-border-color: var(--shekel-danger);
-  --bs-btn-hover-bg: var(--shekel-danger);
-  --bs-btn-hover-border-color: var(--shekel-danger);
-}
-
-.txn-full-edit-popover .form-control-sm,
-.txn-full-edit-popover .form-select-sm {
-  font-size: 13px;
-}
-
-.txn-full-edit-popover .form-label {
   color: var(--shekel-text-muted);
 }
 
@@ -868,10 +792,11 @@ thead .sticky-col {
    render inside grid.html's d-none d-md-block wrapper, so below md
    they are display:none and need no rules here; these blocks style
    only what actually renders on mobile: the anchor display, the
-   card view, the bottom sheet, and the fullscreen modal.)
+   card view and the fullscreen modal; the item window's sheet is
+   item_window.css's.)
    ============================================= */
 @media (max-width: 767.98px) {
-  /* Touch target: extra-small buttons (status actions in full-edit popover) */
+  /* Touch target: extra-small buttons */
   .btn-xs {
     padding: 0.4rem 0.6rem;
     font-size: 0.8rem;
@@ -886,13 +811,6 @@ thead .sticky-col {
     justify-content: center;
   }
 
-  /* Touch target: form controls inside full-edit popover */
-  .txn-full-edit-popover .form-control-sm,
-  .txn-full-edit-popover .form-select-sm {
-    min-height: 44px;
-    font-size: 16px; /* Prevents iOS Safari zoom on input focus */
-  }
-
   /* Touch target: mobile-grid tab pills (This Period / Plan).  Bootstrap's
      default nav-link is 0.5rem + 0.5rem + 1.5rem = 40px tall, 4px short of
      the WCAG 2.5.5 / Apple HIG 44 px floor.  Flexbox centers the label
@@ -902,70 +820,6 @@ thead .sticky-col {
     display: flex;
     align-items: center;
     justify-content: center;
-  }
-
-  /* Bottom sheet: full-edit popover becomes a bottom-anchored panel on mobile.
-     transform: translateY(0) gives the drag-to-dismiss handler (grid_edit.js)
-     an explicit baseline to interpolate from; the transition animates the
-     snap-back on a partial drag.  .dragging below disables the transition so
-     the sheet tracks the finger one-to-one during the gesture. */
-  .txn-full-edit-popover {
-    position: fixed !important;
-    width: 100% !important;
-    left: 0 !important;
-    bottom: 0 !important;
-    top: auto !important;
-    right: 0 !important;
-    max-height: 70vh;
-    overflow-y: auto;
-    border-radius: 12px 12px 0 0;
-    padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
-    box-shadow: 0 -4px 24px rgba(0, 0, 0, 0.3);
-    transform: translateY(0);
-    transition: transform 200ms ease-out;
-  }
-
-  .txn-full-edit-popover.dragging {
-    transition: none;
-  }
-
-  /* 32 x 4 px drag handle pill centered at the top of the bottom sheet.
-     touch-action: none prevents the browser from claiming the gesture for
-     vertical scroll while the drag-to-dismiss handler is tracking it. */
-  .txn-full-edit-popover .bottom-sheet-handle {
-    width: 32px;
-    height: 4px;
-    background: var(--bs-secondary-bg);
-    border-radius: 2px;
-    margin: 8px auto;
-    cursor: grab;
-    touch-action: none;
-  }
-
-  /* Backdrop behind the bottom sheet */
-  .bottom-sheet-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.4);
-    z-index: 99;
-  }
-
-  /* A bottom sheet's Save and Close: at its foot as it scrolls, above the
-     iOS keyboard and, by the safe-area inset, the home indicator; a thumb's
-     size, 12px apart with the row's own gap (ruling#7431).  A computer's
-     popover is short, so it has no rule. */
-  .popover-action-footer {
-    position: sticky;
-    bottom: 0;
-    padding: 8px 16px;
-    padding-bottom: calc(8px + env(safe-area-inset-bottom));
-    background: var(--bs-body-bg);
-    border-top: 1px solid var(--bs-border-color);
-  }
-
-  .popover-action-footer .btn {
-    min-height: 44px;
-    margin: 0 4px;
   }
 }
 

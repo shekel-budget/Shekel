@@ -1,64 +1,7 @@
 {% from "_money_macros.html" import money %}
-{% from "_match_macros.html" import padlock %}
-{#- **What a paid item's page says of its payment, on a bill's page and a
-    transfer's** (step#6229, the panel of ruling#6495): the button that takes
-    the payment back, the question it asks first, the bank line the payment is
-    matched to, which locks all of it (ruling#7558), and the plan's facts an undo
-    opens.  `undo` is `routes._paid_panel`'s `RowUndo` or `TransferUndo`. -#}
-
-{#- **The Undo button, or why there is none.**  One button, alone in its row, in
-    the words `status_seam.undo_act` gives.  Where the undo would be refused the
-    reason stands in its place, so no press meets a refusal the page already
-    knew: the item's own, or the bank line the payment is matched to, which is
-    the caller's block, since a bill and a transfer say it differently.
-
-    **It is a press of the page's one form** (step#5160's rule), naming its act
-    as Paid and Credit do: the item's boxes are saved with it, and the server
-    drops what is typed over the payment, which goes whole
-    (`schemas.validation`).  Not a submit, unlike those two: its question would
-    then be the form's, asked at every Save.  So it sends the form's values
-    itself, which htmx does for a button of a form, and no box holds it: the
-    browser checks boxes only for a submit. -#}
-{% macro undo_control(undo, question, url, target_id, form_id) %}
-{%- if undo.matches %}
-<div class="alert alert-secondary py-1 px-2 mb-2 small" role="status" id="{{ matched_note_id(form_id) }}">
-  {{ padlock() }} {{ caller() }}
-</div>
-{%- endif %}
-{%- if undo.refusal is not none or undo.is_offered %}
-{{- way_back(undo.refusal, undo.act.button, "act", "undo", url, target_id, form_id, question) }}
-{%- endif %}
-{%- endmacro %}
-
-{#- The id of that sentence, which each box the line locks names. -#}
-{% macro matched_note_id(form_id) -%}
-matched-{{ form_id }}
-{%- endmacro %}
-
-{#- That button and that reason, for any item with one way back to planned: a
-    paid one's undo, above, and a cancelled one's
-    (`_cancelled_item_macros.html`, step#6583), which asks no question.  The
-    press posts `value` under `name` beside the form's boxes. -#}
-{% macro way_back(refusal, says, name, value, url, target_id, form_id, question=none) %}
-{%- if refusal is not none %}
-<div class="alert alert-secondary py-1 px-2 mb-2 small" role="status">
-  <i class="bi bi-lock-fill"></i> {{ refusal }}
-</div>
-{%- else %}
-<div class="d-flex gap-1 flex-wrap mb-2">
-  <button type="button" form="{{ form_id }}" name="{{ name }}" value="{{ value }}"
-          class="btn btn-xs btn-outline-secondary flex-grow-1"
-          hx-patch="{{ url }}"
-          hx-target="#{{ target_id }}" hx-swap="innerHTML"
-          hx-disabled-elt="#{{ form_id }} button[type=submit], button[form='{{ form_id }}']"
-          {%- if question is not none %}
-          hx-confirm="{{ question | trim }}"
-          {%- endif %}>
-    <i class="bi bi-arrow-counterclockwise"></i> {{ says }}
-  </button>
-</div>
-{%- endif %}
-{% endmacro %}
+{#- **What a paid item's window says of its payment, on a bill's and a transfer's**
+    (step#6229): the question its Undo asks first, and the plan's facts an undo opens.
+    `undo` is `routes._paid_panel`'s `RowUndo` or `TransferUndo`. -#}
 
 {#- **What pressing Undo on a paid row does, as its question says it.**  Plain
     text: it fills a dialog.  The payment that goes and the plan the row goes
@@ -110,7 +53,7 @@ Undo this payment?
 {#- **The plan an undo opens, as text**: the amount, due date and paycheck the
     item was planned at, which its payment did not change.  `undo` says how
     they are changed, and nothing where the item itself refuses the undo, whose
-    reason stands above, or the undo would leave it cancelled (`leaves_it`, a transfer's
+    reason its Undo gives, or the undo would leave it cancelled (`leaves_it`, a transfer's
     alone), which opens none of them.  `due_is_its_repeats`: the date comes from how the item
     repeats, so no undo opens it. -#}
 {% macro plan_facts(undo, planned, due_date, period_label, due_is_its_repeats, carried=none) %}
@@ -126,7 +69,7 @@ Undo this payment?
 {% endmacro %}
 
 {#- The three facts of a plan, as text: a paid item's, above, and a cancelled
-    one's (`_cancelled_item_macros.html`). -#}
+    one's. -#}
 {% macro plan_list(planned, due_date, period_label, carried=none) %}
   <dl class="row gx-2 gy-0 mb-1">
     <dt class="col-4 fw-normal text-muted">Planned</dt>

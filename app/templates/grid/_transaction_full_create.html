@@ -1,4 +1,5 @@
-{# Full create popover -- renders inside #txn-popover container.
+{# The window that adds an item, opened from an empty cell's small box, in the frame of every
+   item's window (`static/css/item_window.css`).
    Contains all editable fields for creating a new transaction.
    Form submits via HTMX POST to the inline create endpoint.
 
@@ -22,14 +23,11 @@
 #}
 {% from "_leftover_macros.html" import leftover_select with context %}
 {% from "grid/_unplanned_answer_macros.html" import asked_again %}
-<div class="txn-full-edit-content">
-  <div class="d-flex justify-content-between align-items-center mb-2">
-    <small class="fw-semibold text-truncate mw-px-200"
-           title="{{ category.display_name }}">
-      New: {{ category.item_name }}
-    </small>
-    <button type="button" class="btn-close btn-close-sm" aria-label="Close"
-            data-action="close-popover"></button>
+{% from "item_window/_macros.html" import field %}
+<div class="txn-full-edit-content item-window" data-item-name="New: {{ category.item_name }}">
+  <div class="item-window__top mb-2">
+    <h2 class="item-window__name">New: {{ category.item_name }}</h2>
+    <button type="button" class="item-window__shut" aria-label="Close" data-action="close-popover"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
   </div>
 
   <form hx-post="{{ url_for('transactions.create_inline') }}"
@@ -48,12 +46,11 @@
     <input type="hidden" name="transaction_type_id" value="{{ transaction_type_id }}">
 
     {# Estimated amount #}
-    <div class="mb-2">
-      <label class="form-label mb-0 small">Estimated</label>
-      <input type="number" step="0.01" inputmode="decimal" name="estimated_amount"
-             class="form-control form-control-sm"
-             placeholder="Estimated amount">
-    </div>
+    {% call field("create_amount", "Estimated") %}
+    <input type="number" step="0.01" inputmode="decimal" name="estimated_amount" id="create_amount"
+           class="form-control form-control-sm"
+           placeholder="Estimated amount">
+    {% endcall %}
     {% call asked_again("change from:#create_account_id") %}
     {% include "grid/_unplanned_answer.html" %}
     {% endcall %}
@@ -62,14 +59,13 @@
         line's selected.  The create door refuses a foreign or loan account as
         it always has; no refusal is added here. -#}
     {%- if accounts|length > 1 %}
-    <div class="mb-2">
-      <label class="form-label mb-0 small" for="create_account_id">Account</label>
-      <select id="create_account_id" name="account_id" class="form-select form-select-sm" required>
-        {% for acct in accounts|sort(attribute='name') %}
-        <option value="{{ acct.id }}" {{ 'selected' if acct.id == account_id else '' }}>{{ acct.name }}</option>
-        {% endfor %}
-      </select>
-    </div>
+    {% call field("create_account_id", "Account") %}
+    <select id="create_account_id" name="account_id" class="form-select form-select-sm" required>
+      {% for acct in accounts|sort(attribute='name') %}
+      <option value="{{ acct.id }}" {{ 'selected' if acct.id == account_id else '' }}>{{ acct.name }}</option>
+      {% endfor %}
+    </select>
+    {% endcall %}
     {%- endif %}
 
     {# No Actual box: a new transaction is born Projected, and a row records
@@ -84,12 +80,11 @@
        seam. #}
 
     {# Notes #}
-    <div class="mb-2">
-      <label class="form-label mb-0 small">Notes</label>
-      <input type="text" name="notes"
-             class="form-control form-control-sm"
-             placeholder="Notes">
-    </div>
+    {% call field("create_notes", "Notes") %}
+    <input type="text" name="notes" id="create_notes"
+           class="form-control form-control-sm"
+           placeholder="Notes">
+    {% endcall %}
 
     {# What happens to money left over (step#6530): an expense's alone, and
        nothing picked, so the owner chooses each time (ruling#6635). #}
@@ -104,20 +99,9 @@
       </label>
     </div>
 
-    {# Create / Cancel buttons -- wrapped in .popover-action-footer so
-       the primary form-submit actions stay pinned above the iOS
-       on-screen keyboard on mobile.  The sticky rule lives inside the
-       < 768 px @media block in grid.css; desktop is unaffected. #}
-    <div class="popover-action-footer">
-      <div class="d-flex gap-1 mb-2">
-        <button type="submit" class="btn btn-sm btn-primary flex-grow-1">
-          <i class="bi bi-plus"></i> Create
-        </button>
-        <button type="button" class="btn btn-sm btn-outline-secondary"
-                data-action="close-popover">
-          <i class="bi bi-x"></i> Cancel
-        </button>
-      </div>
+    <div class="item-window__pair mb-2">
+      <button type="submit" class="item-window__act item-window__act--save">Create</button>
+      <button type="button" class="item-window__act" data-action="close-popover">Cancel</button>
     </div>
   </form>
 </div>

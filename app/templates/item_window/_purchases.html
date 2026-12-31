@@ -1,0 +1,26 @@
+{#- **An envelope's own part of its window**: what is left of it, and what was bought.
+
+    A skipped envelope takes no purchase, so one that holds none has nothing here.  One that
+    holds some was skipped before the skip of an envelope holding any was refused
+    (step#6230): it lists them, since they count. -#}
+{% if not cancelled and not unplanned and not card_item %}
+{% set recorded = settled[txn.id] %}
+{% if undo %}
+<div class="item-window__amount item-window__amount--done">
+  <span class="item-window__figure">{{ money(recorded) }}</span>
+  <small>spent{% if figures.over > 0 %}, {{ money(figures.over) }} over plan{% elif figures.left > 0 %}, {{ money(figures.left) }} under plan{% endif %}</small>
+</div>
+{% else %}
+<div class="item-window__amount{{ ' item-window__amount--over' if figures.over > 0 else '' }}">
+  <span class="item-window__figure">{{ money(figures.over if figures.over > 0 else figures.left) }}</span>
+  <small>{{ 'over' if figures.over > 0 else 'left of' }} {{ money(figures.planned) }}</small>
+</div>
+{% endif %}
+{% endif %}
+{% if purchase_list.lines or not cancelled %}
+<h3 class="item-window__heading">{{ card_item.entries|capitalize if card_item else 'Purchases' }}</h3>
+<div hx-get="{{ url_for('entries.list_entries', txn_id=txn.id) }}"
+     hx-trigger="load" hx-target="this" hx-swap="outerHTML" id="entry-list-{{ txn.id }}">
+  <span class="spinner-border spinner-border-sm" role="status"></span>
+</div>
+{% endif %}

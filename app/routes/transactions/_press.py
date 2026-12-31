@@ -6,9 +6,9 @@ shape :mod:`._gates` took at X-au-j.  What it holds is the designed error
 fragment of the cell a refused save targeted (:func:`_refused`), a refused
 delete's call of the ONE decision both route packages share
 (:func:`app.routes._refused_press.answer_refused_press`), with the transaction
-popover's redraw (:func:`~app.routes.transactions.forms.redraw_full_edit`),
-the sentence a popup press on a deleted row is refused with
-(:func:`_popup_press_on_a_gone_row`), and what the popup's Credit and Undo ask
+window's redraw (:func:`~app.routes.transactions._item_window.redraw_window`),
+the sentence a window's press on a deleted row is refused with
+(:func:`_popup_press_on_a_gone_row`), and what its "Put on credit card" and Undo ask
 for (:func:`read_asked`).
 """
 
@@ -17,7 +17,7 @@ from functools import partial
 from typing import NamedTuple
 
 from app.exceptions import NotFoundError
-from app.routes._popup_act import pressed_a_payment
+from app.routes._popup_act import pressed_a_payment, take_day
 from app.routes._refused_press import answer_refused_press
 from app.schemas.validation import PopupAct
 from app.services import status_seam
@@ -25,9 +25,8 @@ from app.routes.transactions._helpers import (
     _deleted_row_change_refusal,
     _error_transaction_response,
 )
-from app.routes.transactions.forms import redraw_full_edit
+from app.routes.transactions._item_window import redraw_window
 from app.utils.error_fragments import ROW_NO_LONGER_EXISTS_MSG
-from app.utils.rendered_figure import as_rendered_field
 
 
 def _refused(txn_id, exc):
@@ -63,7 +62,7 @@ def _refused_delete(txn_id, exc, *, from_popup: bool):
     """
     return answer_refused_press(
         exc, from_popup=from_popup,
-        redraw=partial(redraw_full_edit, txn_id),
+        redraw=partial(redraw_window, txn_id),
         refuse=lambda: _refused(txn_id, exc),
         gone_says=ROW_NO_LONGER_EXISTS_MSG,
     )
@@ -90,13 +89,14 @@ def _popup_press_on_a_gone_row(gone):
 
 
 class CreditPress(NamedTuple):
-    """What the popup's Credit says beside the boxes every button saves.
+    """What "Put on credit card" says beside the boxes every button saves.
 
     Attributes:
-        card_account_id: The card picked, or ``None`` where the popup drew no
+        card_account_id: The card picked, or ``None`` where the window drew no
             picker (one card) or none was picked.
-        day: The day shown in its "Money moved on" box, or ``None`` when the
-            box was emptied.
+        day: The day typed for the payment, or ``None`` where nobody typed one,
+            which puts the bill on the card on the day it has of its own
+            (``transaction_service.mark_as_credit``).
     """
 
     card_account_id: int | None
@@ -104,72 +104,44 @@ class CreditPress(NamedTuple):
 
 
 class Asked(NamedTuple):
-    """What a popup's button asks for beside saving its boxes, for the save to do.
+    """What a window's button asks for beside saving its boxes, for the save to do.
 
     Paid and Received are not here: each is a status, and the payload names it
     (:func:`app.routes._popup_act.take_act`).
 
     Attributes:
-        undoes: Whether it is a paid row's Undo payment, Undo deposit or Reopen.
-        credit: What Credit asks for, or ``None`` for any other button.
+        undoes: Whether it is a paid row's Undo or Reopen.
+        credit: What "Put on credit card" asks for, or ``None`` for any other button.
+        day: The day typed for the payment another button records, or ``None``
+            (:func:`._gates._place_the_day_moved`).
     """
 
     undoes: bool
     credit: CreditPress | None
+    day: date | None
 
 
 def read_asked(data: dict, act: PopupAct | None) -> Asked:
     """Return what the pressed button asks the save for, taking its boxes out of *data*.
 
-    Args:
-        data: The schema-loaded payload, the act already taken out
-            (:func:`app.routes._popup_act.take_act`).  Changed in place.
-        act: The act the button named, or ``None`` for Save.
+    Every press of the form posts the day and the card (step#5160).  The card says which
+    one "Put on credit card" uses, so any other button drops it.
 
-    Returns:
-        The :class:`Asked`, both of whose answers are "no" for Save and Paid.
-    """
-    return Asked(undoes=act is PopupAct.UNDO, credit=take_credit(data, act))
-
-
-def take_credit(data: dict, act: PopupAct | None) -> CreditPress | None:
-    """Take the two boxes beside Credit out of a popup's payload.
-
-    Every press of the form posts them (step#5160).  Credit reads both.  On any
-    other act:
-
-    * **the day is dropped unless somebody CHANGED it.**  Untouched it is the
-      bill's due date, which says nothing about a payment from checking.  The
-      popup posts the day it drew beside the box's, and the two are compared
-      (ruling **R-JR**): the bill's day worked out again here would read a
-      popup left open past midnight as changed.  A changed one stays in *data*
-      for :func:`._gates._place_a_day_changed_beside_credit`, which knows
-      whether the save records a payment;
-    * **the card is dropped**: it says which card Credit puts the row on, and
-      Credit asks again.
-
-    **On Credit, two boxes the others read are dropped instead.**  Status,
-    because the button outranks it, as Paid does; and "Paid from", because
-    Credit names its own account and the picker posts the row's whether it was
-    touched or not.
+    **On that button two boxes the others read are dropped instead.**  Status, because
+    the button outranks it, as Paid does; and the account a payment comes from, because
+    the button names its own and the picker posts the row's whether it was touched or not.
 
     Args:
         data: The schema-loaded payload, the act already taken out
             (:func:`app.routes._popup_act.take_act`).  Changed in place.
-        act: The act the button named, or ``None`` for Save.
-
-    Returns:
-        The :class:`CreditPress`, or ``None`` for any other button, which
-        leaves a changed day in *data* under ``credit_on``.
+        act: The act the button named, or ``None`` for Save and Move.
     """
     card_account_id = data.pop("credit_card_account_id", None)
-    drawn = data.pop(as_rendered_field("credit_on"), None)
+    day = take_day(data)
     if act is not PopupAct.CREDIT:
-        if data.get("credit_on") == drawn:
-            data.pop("credit_on", None)
-        return None
+        return Asked(undoes=act is PopupAct.UNDO, credit=None, day=day)
     data.pop("status_id", None)
     data.pop("tender_account_id", None)
-    return CreditPress(
-        card_account_id=card_account_id, day=data.pop("credit_on", None),
+    return Asked(
+        undoes=False, credit=CreditPress(card_account_id=card_account_id, day=day), day=None,
     )

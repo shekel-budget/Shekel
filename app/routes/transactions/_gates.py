@@ -29,7 +29,7 @@ is this module's whole membership test.
 
 Boundary discipline: these read the request's already-schema-loaded ``data`` and
 the loaded row, and write nothing to the row.  Two rewrite the payload: the
-stale-form check pops its pins, and :func:`_place_a_day_changed_beside_credit`
+stale-form check pops its pins, and :func:`_place_the_day_moved`
 hands a day to the box that dates a payment.
 """
 
@@ -42,8 +42,8 @@ from app.services.card_item import CARD_ITEM_WORDS, item_kind_of_row
 from app.services.card_today import a_save_may_date
 from app.services.transaction_service import verify_requested_status
 
+from app.routes._popup_act import changed_day_records_nothing
 from app.routes.transactions._helpers import (
-    _changed_day_records_nothing,
     _error_transaction_response,
     _stale_transaction_response,
 )
@@ -67,10 +67,9 @@ def _resolve_status_change(txn, data):
     single source of truth -- this early call exists purely for error
     precedence.
 
-    **The posted status is a stored one**, for every row: the Status
-    dropdown's options are ``ref.statuses`` rows, and a row put on the card,
-    drawn Credit, posts the Paid it is stored as for staying as it is
-    (ruling#5810).  Only a refusal speaks as the row is drawn
+    **The status is a stored one**, for every row: what the button pressed asks for
+    (``routes._popup_act``), or the Projected that "Put it back" posts on a skipped
+    item.  Only a refusal speaks as the row is drawn
     (``transaction_service.verify_requested_status``, task#3057).
 
     Args:
@@ -266,41 +265,37 @@ def _reject_remaking_a_card_item(txn, data):
     )
 
 
-def _place_a_day_changed_beside_credit(txn, data):
-    """Make a day changed beside Credit the payment's, or refuse it where there is none.
+def _place_the_day_moved(txn, data, day):
+    """Make the day typed for a payment the payment's, or refuse it where there is none.
 
-    step#5160's two Decisions.  The box is "Money moved on", and a day changed
-    in it is the day the money moved whichever button records the payment: it
-    goes on under the name the paid bill's own box has, ``settled_on``, and is
-    bounded as that one is.  Save on a bill it leaves unpaid records none, and
-    dropping the day there left a later Paid to be dated the day it was
-    pressed, not the day typed.
+    step#5160's two Decisions.  The day is the one the money moved whichever button
+    records the payment: it goes on under the name the paid row's own box has,
+    ``settled_on``, and is bounded as that one is.  A save that leaves the row unpaid
+    records none, and dropping the day there left a later Paid to be dated the day it
+    was pressed, not the day typed.
 
-    **The popup holds that Save before it is sent** (``static/js/popup_form.js``),
+    **The window holds that press before it is sent** (``static/js/popup_form.js``),
     so nothing else typed in it is lost.  The refusal here is for a page whose
     script did not load, where the day would otherwise go with no word.
 
     **Only that box's day.**  A bare ``settled_on`` beside a status that settles
-    nothing is still dropped by the status seam (ruling **R-EG**): the day a
-    paid row had, posted back beside Status set to Projected.
+    nothing is still dropped by the status seam (ruling **R-EG**).
 
     Args:
         txn: The Transaction being edited.
-        data: The schema-loaded PATCH payload, after ``take_act`` and
-            ``take_credit``: ``status_id`` is what the button asks for, and
-            ``credit_on`` is there only for a changed day beside a button that
-            is not Credit.  It never leaves here in *data*, being no column.
+        data: The schema-loaded PATCH payload, after ``take_act``: ``status_id`` is
+            what the button asks for.
+        day: The day typed (:func:`._press.read_asked`), or ``None``.
 
     Returns:
         A designed 400 response tuple, or ``None`` when the edit may proceed.
     """
-    day = data.pop("credit_on", None)
     if day is None:
         return None
     if data.get("status_id", txn.status_id) in settled_status_ids():
         data["settled_on"] = day
         return None
-    return _error_transaction_response(txn.id, _changed_day_records_nothing(txn))
+    return _error_transaction_response(txn.id, changed_day_records_nothing(txn.name))
 
 
 def _stale_form_conflict(txn, data):

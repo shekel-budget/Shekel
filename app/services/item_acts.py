@@ -30,6 +30,7 @@ from enum import Enum, StrEnum
 from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
+from app.services.account_projection import is_revolving
 from app.services.entry_service import PurchaseList
 from app.services.money_moved import NamedMatch
 from app.services.planned_and_spent import PlannedAndSpent
@@ -264,8 +265,11 @@ def row_acts(txn: Transaction, reads: RowReads) -> ItemActs:
     if is_cancelled(txn):
         acts = (_put_back(reads.set_back_refusal), _EDIT, _delete(txn, reads))
     elif reads.paid is not None:
+        # The money set aside for one-time expenses, once closed, holds no payment to
+        # correct: what it was closed at is what was bought from it (ruling#7572).
+        edit = () if reads.unplanned is not None else (_EDIT,)
         acts = (
-            *_buy(reads), _EDIT, _undo(txn, reads.paid), *_repeat(txn, reads),
+            *_buy(reads), *edit, _undo(txn, reads.paid), *_repeat(txn, reads),
             _delete(txn, reads),
         )
     else:
@@ -359,7 +363,11 @@ def _settles(txn: Transaction, reads: RowReads) -> tuple[ItemAct, ...]:
 
 
 def _credit(txn: Transaction, reads: RowReads) -> ItemAct:
-    """Return "Put on credit card", or why there is nothing to put it on or to put there."""
+    """Return "Put on credit card", or why there is nothing to put it on or to put there.
+
+    A bill that lives on one card can go on the owner's others alone, so there "credit card"
+    would not say which: the one it can go on is named.
+    """
     why_not = None
     if not reads.credit_cards:
         why_not = WhyNot(
@@ -370,8 +378,11 @@ def _credit(txn: Transaction, reads: RowReads) -> ItemAct:
             f"{txn.name} is $0.00, so there is nothing to put on the card. "
             "Type what it cost first."
         )
+    onto_another = is_revolving(txn.account) and len(reads.credit_cards) == 1
     return ItemAct(
-        ActKey.CREDIT, ActPlace.SECOND, "Put on credit card", why_not=why_not,
+        ActKey.CREDIT, ActPlace.SECOND,
+        f"Put on {reads.credit_cards[0].name}" if onto_another else "Put on credit card",
+        why_not=why_not,
     )
 
 
@@ -516,10 +527,16 @@ def _why(refusal: str | None) -> WhyNot | None:
 
 
 def _matched_payment(paid: PaidReads | None) -> WhyNot | None:
-    """Return why a payment the bank has is left alone, or ``None`` where it has none."""
+    """Return why a payment the bank has is left alone, or ``None`` where it has none.
+
+    A bill's one line may be matched to more than this payment, and undoing the match frees
+    them all, so what else it holds is said.  A transfer's two lines are named alone.
+    """
     if paid is None or not paid.matches:
         return None
-    return WhyNot(f"{_the_banks_lines(paid.matches)} matched to this.", paid.matches)
+    beside = paid.matches[0].others if len(paid.matches) == 1 else 0
+    also = f" and {beside} other item{'' if beside == 1 else 's'}" if beside else ""
+    return WhyNot(f"{_the_banks_lines(paid.matches)} matched to this{also}.", paid.matches)
 
 
 def _the_banks_lines(matches: tuple[NamedMatch, ...]) -> str:

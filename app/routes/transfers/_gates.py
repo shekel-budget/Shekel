@@ -1,11 +1,11 @@
 """
-Shekel Budget App -- Transfer route package: three of the edit door's refusals.
+Shekel Budget App -- Transfer route package: four of the edit door's refusals.
 
 **Split out of :mod:`.mutations` at task#3699**, whose refusal of a typed
 $0.00 would have pushed that module past ``max-module-lines``: the transfer twin
 of ``routes/transactions/_gates``, cut at the same seam.  Each refusal here
 reads the edit's schema-loaded payload and the loaded transfer, writes nothing
-to either, and answers ``(xfer, data, ...) -> response | None``, ``None``
+to either but the day it places, and answers ``(xfer, data, ...) -> response | None``, ``None``
 meaning *this one passes*, so :func:`.mutations.update_transfer` chains them
 through one error exit and stays inside pylint's return-count limit.
 
@@ -19,6 +19,8 @@ its own:
   recurrence and carry-forward paths are unaffected.
 * :func:`_reject_generated_due_date_edit` is the crafted-request and stale-form
   BACKSTOP: the popover offers no date box where it refuses.
+* :func:`_place_the_day_moved` is what stands behind the window's own hold of a day
+  typed with nothing to record (step#7758), and names the day's side where there is.
 
 **The door's other refusals stay in :mod:`.mutations`**: the schema's 422, the
 stale-form 409, the category's 404, and ``_grade_submitted_side_days``, which
@@ -26,15 +28,21 @@ shares the chain but RESOLVES each side's day into the payload the service
 reads, where these only refuse.
 """
 
+from datetime import date
+
 from flask.typing import ResponseReturnValue
 
+from app import ref_cache
+from app.enums import StatusEnum
 from app.extensions import db
 from app.models.ref import Status
 from app.models.transfer import Transfer
 from app.services.card_today import a_save_may_date
 from app.services.state_machine import PlanFact
 from app.services.status_seam import locked_edit_refusal
+from app.utils.balance_predicates import settled_status_ids
 from app.utils.error_fragments import flatten_schema_errors
+from app.routes._popup_act import changed_day_records_nothing
 from app.routes.transfers._helpers import _error_transfer_response
 
 #: What a typed transfer amount of $0.00 is told, in the words the edit's
@@ -229,3 +237,39 @@ def _reject_a_typed_amount_of_nothing(
     return _error_transfer_response(
         xfer.id, TYPED_AMOUNT_MUST_BE_ABOVE_ZERO, status=422,
     )
+
+
+def _place_the_day_moved(
+    xfer: Transfer, data: dict[str, object], day: date | None,
+) -> ResponseReturnValue | None:
+    """Make the day typed for a payment the payment's, or refuse it where there is none.
+
+    ``routes/transactions/_gates._place_the_day_moved``'s twin, for a transfer still
+    planned: its one day is the day the money left the paying account, and the other
+    account's follows it until somebody gives that one a day of its own (ruling
+    **R-BAL108**).  A transfer already paid has a box for each account.
+
+    **A Yes about what an account was opened with is a Paid too**, which the service
+    makes it (``transfer_service.update_transfer``).  It is said here already beside a day,
+    which is graded by the status the save leaves before the service hears the Yes.
+
+    Args:
+        xfer: The Transfer being edited.
+        data: The schema-loaded payload, after ``take_act``: ``status_id`` is what the
+            button asks for.  The day goes in as ``settled_on_from``, and Paid with it
+            beside a Yes.
+        day: The day typed (:func:`app.routes._popup_act.take_day`), or ``None``.
+
+    Returns:
+        A designed 400 response tuple, or ``None`` when the edit may proceed.
+    """
+    if day is None:
+        return None
+    if any(answer.already_in for answer in data.get("opening_answers", ())):
+        data.setdefault("status_id", ref_cache.status_id(StatusEnum.DONE))
+    if data.get("status_id", xfer.status_id) not in settled_status_ids():
+        return _error_transfer_response(
+            xfer.id, changed_day_records_nothing(xfer.name or "Transfer"),
+        )
+    data["settled_on_from"] = day
+    return None

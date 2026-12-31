@@ -1,0 +1,472 @@
+/* =============================================
+   item_window.css -- the one small window a grid item opens (step#7758, ruling#7757):
+   a bill's, an envelope's, a deposit's and a transfer's, and the one that adds an item.
+   Beside its cell on a computer, a sheet at the screen's foot on a phone.
+   Markup: templates/item_window/; place and folds: js/item_window.js, js/popup_form.js.
+   ============================================= */
+
+/* --- The box itself --- */
+.txn-full-edit-popover {
+  width: 330px;
+  /* No taller than where it stands leaves room for (item_window.js says how much):
+     longer than that it scrolls inside. */
+  max-height: var(--item-window-room, calc(100vh - 16px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* What is scrolled into view stops above the foot, which stays over the last of it. */
+  scroll-padding-bottom: 3.5rem;
+  background: var(--shekel-surface);
+  border: 1px solid var(--shekel-border-strong);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+  padding: 14px 16px 6px;
+  font-size: 0.92rem;
+  /* Fixed to the screen, so the table's own scroll box cannot clip it.  It is drawn over
+     the sticky header too (Bootstrap's 1020; 1030 is its layer for fixed elements): under
+     it, a tall one lost its name and what a refusal said (step#6528).  A phone turned on
+     its side with one open has no cell for it to stand beside: it takes the corner. */
+  position: fixed;
+  right: 8px;
+  bottom: 8px;
+  z-index: 1030;
+}
+
+/* It takes the keyboard itself where no box does; its frame says it is open already. */
+.txn-full-edit-popover:focus {
+  outline: none;
+}
+
+.txn-full-edit-popover :focus-visible {
+  outline: 2px solid var(--shekel-accent-light);
+  outline-offset: 2px;
+}
+
+/* The cell it was opened from. */
+.grid-table td.item-window-open {
+  outline: 2px solid var(--shekel-accent);
+  outline-offset: -2px;
+}
+
+/* --- Its top: the name, when it is due, and the one way to close --- */
+.item-window__top {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.item-window__name {
+  flex: 1;
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.item-window__when {
+  display: block;
+  margin-top: 1px;
+  color: var(--shekel-text-muted);
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+.item-window__shut {
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--shekel-text-muted);
+  font-size: 1.15rem;
+  line-height: 1;
+  padding: 4px 6px;
+  margin: -4px -6px 0 0;
+}
+
+.item-window__shut:hover {
+  color: var(--shekel-text-primary);
+}
+
+/* --- The amount: what the window was opened to see --- */
+.item-window__amount {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  margin: 10px 0 12px;
+}
+
+.item-window__amount small {
+  color: var(--shekel-text-muted);
+}
+
+.item-window__figure,
+.item-window__typed {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 1.75rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.item-window__figure {
+  color: var(--shekel-number-ink);
+}
+
+.item-window__amount--done .item-window__figure {
+  color: var(--shekel-done);
+}
+
+.item-window__amount--over .item-window__figure {
+  color: var(--shekel-danger);
+}
+
+/* A figure he may type over: a broken line under it, whole while he is on it. */
+.item-window__typed {
+  display: flex;
+  align-items: baseline;
+  border-bottom: 1px dashed var(--shekel-border-strong);
+  color: var(--shekel-text-muted);
+  cursor: text;
+}
+
+.item-window__typed:hover,
+.item-window__typed:focus-within {
+  border-bottom: 1px solid var(--shekel-accent);
+}
+
+.item-window__typed input {
+  width: 8.2ch;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--shekel-number-ink);
+  font: inherit;
+  letter-spacing: inherit;
+  appearance: textfield;
+}
+
+/* The line under it says where the keyboard is. */
+.txn-full-edit-popover .item-window__typed input:focus-visible {
+  outline: none;
+}
+
+.item-window__typed input::-webkit-inner-spin-button {
+  display: none;
+}
+
+/* What happened to it, under the amount: "Paid Dec 22". */
+.item-window__said {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 4px;
+  color: var(--shekel-text-secondary);
+}
+
+.item-window__said .bi {
+  color: var(--shekel-done);
+}
+
+.item-window__said--card .bi,
+.item-window__card {
+  color: var(--shekel-credit);
+}
+
+/* --- What can be done with it --- */
+.item-window__acts {
+  display: grid;
+  gap: 8px;
+}
+
+.item-window__act {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  border: 1px solid var(--shekel-border-strong);
+  border-radius: 8px;
+  padding: 6px 12px;
+  background: transparent;
+  color: var(--shekel-text-primary);
+  font-weight: 600;
+}
+
+/* A button is hidden by its attribute, which `display: flex` would undo. */
+.item-window__act[hidden] {
+  display: none;
+}
+
+.item-window__act:hover {
+  background: var(--shekel-row-hover);
+}
+
+.item-window__act:disabled {
+  opacity: 0.65;
+}
+
+.item-window__act--go {
+  border-color: var(--shekel-done);
+  background: var(--shekel-done);
+  color: #08130A;
+}
+
+.item-window__act--go:hover {
+  background: color-mix(in srgb, var(--shekel-done) 82%, #000);
+}
+
+.item-window__act--save {
+  border-color: var(--shekel-accent);
+  background: var(--shekel-accent);
+  color: #0C0E11;
+}
+
+.item-window__act--save:hover {
+  background: color-mix(in srgb, var(--shekel-accent) 84%, #000);
+}
+
+[data-bs-theme="light"] .item-window__act--go,
+[data-bs-theme="light"] .item-window__act--save {
+  color: #FFF;
+}
+
+.item-window__link {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: none;
+  color: var(--shekel-accent);
+  padding: 6px 0;
+  font-size: 0.85rem;
+  text-align: center;
+  text-decoration: none;
+}
+
+.item-window__link:hover {
+  text-decoration: underline;
+}
+
+.item-window__link--start {
+  text-align: start;
+  margin-bottom: 6px;
+}
+
+/* --- A part folded away, and what stands in one --- */
+.item-window__fold {
+  border-top: 1px solid var(--shekel-border-subtle);
+  margin: 12px -16px 0;
+  padding: 12px 16px 4px;
+}
+
+.item-window__why {
+  color: var(--shekel-text-secondary);
+  padding: 2px 0 6px;
+}
+
+.item-window__heading {
+  color: var(--shekel-text-muted);
+  font-size: 0.8rem;
+  margin-bottom: 2px;
+}
+
+.item-window__pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 8px;
+}
+
+/* One box alone in a row of two takes the row. */
+.item-window__pair > :only-child {
+  grid-column: 1 / -1;
+}
+
+.item-window__field {
+  min-width: 0;
+  margin-bottom: 10px;
+}
+
+.item-window__field > label,
+.item-window__field > span {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--shekel-text-muted);
+  font-size: 0.78rem;
+}
+
+/* A fact where a box would be, for one that is not changed here. */
+.item-window__fact {
+  padding: 7px 0;
+}
+
+.item-window__matched {
+  margin-bottom: 10px;
+  color: var(--shekel-text-secondary);
+  font-size: 0.85rem;
+}
+
+.txn-full-edit-popover .form-control-sm,
+.txn-full-edit-popover .form-select-sm {
+  min-height: 38px;
+  border-color: var(--shekel-border-strong);
+  border-radius: 7px;
+  font-size: 0.92rem;
+}
+
+.txn-full-edit-popover .form-label {
+  color: var(--shekel-text-muted);
+}
+
+/* One line of a list of acts, pressed whole. */
+.item-window__item {
+  display: block;
+  width: calc(100% + 20px);
+  margin: 0 -10px;
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: none;
+  color: var(--shekel-text-primary);
+  text-align: start;
+  text-decoration: none;
+}
+
+.item-window__item:is(button, a):hover,
+.item-window__item[aria-expanded="true"] {
+  background: var(--shekel-surface-raised);
+}
+
+.item-window__item small {
+  display: block;
+  color: var(--shekel-text-muted);
+}
+
+.item-window__item--danger {
+  color: var(--shekel-danger);
+}
+
+/* --- Its foot: the rest, one press away, in view however long the window is --- */
+.item-window__foot {
+  display: flex;
+  gap: 2px;
+  position: sticky;
+  bottom: -6px;
+  margin: 12px -16px 0;
+  border-top: 1px solid var(--shekel-border-subtle);
+  padding: 6px 10px;
+  background: var(--shekel-surface);
+}
+
+.item-window__foot-act {
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--shekel-text-secondary);
+  padding: 7px 10px;
+  font-size: 0.86rem;
+}
+
+.item-window__foot-act:hover,
+.item-window__foot-act[aria-expanded="true"] {
+  background: var(--shekel-surface-raised);
+  color: var(--shekel-text-primary);
+}
+
+.item-window__foot-act--end {
+  margin-left: auto;
+}
+
+/* Status colours of the buttons the window borrows (a purchase's, a question's): the
+   app's own money colours, not Bootstrap's stock ones. */
+.txn-full-edit-popover .btn-success {
+  --bs-btn-bg: var(--shekel-done);
+  --bs-btn-border-color: var(--shekel-done);
+  --bs-btn-hover-bg: color-mix(in srgb, var(--shekel-done) 80%, #000);
+  --bs-btn-hover-border-color: color-mix(in srgb, var(--shekel-done) 80%, #000);
+}
+
+.txn-full-edit-popover .btn-outline-danger {
+  --bs-btn-color: var(--shekel-danger);
+  --bs-btn-border-color: var(--shekel-danger);
+  --bs-btn-hover-bg: var(--shekel-danger);
+  --bs-btn-hover-border-color: var(--shekel-danger);
+}
+
+/* --- A phone: a sheet at the screen's foot --- */
+@media (max-width: 767.98px) {
+  /* `transform: translateY(0)` is what the finger's drag starts from (item_window.js);
+     the transition puts a short drag back. */
+  .txn-full-edit-popover {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    max-height: 86vh;
+    border-width: 1px 0 0;
+    border-radius: 16px 16px 0 0;
+    padding: 6px 18px calc(6px + env(safe-area-inset-bottom));
+    transform: translateY(0);
+    transition: transform 200ms ease-out;
+  }
+
+  .txn-full-edit-popover.dragging {
+    transition: none;
+  }
+
+  /* `touch-action: none` keeps the browser from taking the drag for a scroll. */
+  .bottom-sheet-handle {
+    width: 36px;
+    height: 4px;
+    margin: 4px auto 10px;
+    border-radius: 2px;
+    background: var(--shekel-border-strong);
+    cursor: grab;
+    touch-action: none;
+  }
+
+  .bottom-sheet-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.45);
+    z-index: 1029;
+  }
+
+  /* A thumb's size, and 16px in a box, under which iOS zooms the page. */
+  .item-window__act {
+    min-height: 50px;
+    font-size: 1.02rem;
+  }
+
+  .txn-full-edit-popover .form-control-sm,
+  .txn-full-edit-popover .form-select-sm {
+    min-height: 46px;
+    font-size: 16px;
+  }
+
+  .item-window__item {
+    padding: 12px 10px;
+  }
+
+  .item-window__link {
+    padding: 10px 0;
+  }
+
+  .item-window__shut {
+    padding: 10px;
+  }
+
+  .item-window__fold {
+    margin: 12px -18px 0;
+    padding: 12px 18px 4px;
+  }
+
+  .item-window__foot {
+    bottom: calc(-6px - env(safe-area-inset-bottom));
+    margin: 12px -18px 0;
+    padding-bottom: calc(6px + env(safe-area-inset-bottom));
+  }
+
+  .item-window__foot-act {
+    padding: 12px 14px;
+  }
+}

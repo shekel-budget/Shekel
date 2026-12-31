@@ -1,0 +1,88 @@
+{#- **Everything else the item says of itself**, behind Edit (step#7758): of its payment where
+    it is paid, of the item, and Save.  Included by `_row.html` inside the form.
+
+    **A paid item's payment is what the bank did** (developer ruling, 2026-08-17;
+    ruling#6496 for the account), corrected here when the statement disagrees; the plan's
+    amount, day and paycheck are the owner's decisions, which a payment must not rewrite, so
+    they are words that say how they are changed.  Matched to a bank line, the payment is
+    the bank's until its match is undone (ruling#563): each box stays, turned off behind a
+    padlock (ruling#7314), and the line at the top leads to the match.  A box turned off
+    posts nothing, which every door reads as "leave it alone". -#}
+{% from "_match_macros.html" import padlock, undo_the_match %}
+{% set match = undo.matches[0] if undo and undo.matches else none %}
+{% set match_note = card_id ~ '-matched' if match else none %}
+{% set date_is_its_own = not txn.recurs or date_left_by_a_move %}
+{% if match %}
+<div class="item-window__matched" id="{{ match_note }}">
+  {{ padlock() }} Matched to the bank's {{ line_figures(match, signed=false) }}{% if match.others %}, which it shares with {{ other_items(match) }}{% endif %}. To change what is locked here, {{ undo_the_match(match) }} first.
+</div>
+{% endif %}
+
+{% if planned and txn.tracks_purchases %}
+<div class="item-window__pair">
+  {% call field("amount-" ~ txn.id, "Planned") %}
+  <input type="number" step="0.01" min="0" inputmode="decimal" name="estimated_amount"
+         id="amount-{{ txn.id }}" value="{{ own_budgets[txn.id] }}" class="form-control form-control-sm"
+         {%- if carried_in[txn.id] %} aria-describedby="carried-in-{{ txn.id }}"{% endif %}>
+  <input type="hidden" name="estimated_amount_as_rendered" value="{{ own_budgets[txn.id] }}">
+  {% if carried_in[txn.id] %}<div class="form-text" id="carried-in-{{ txn.id }}">{{ carried_in_lines(carried_in[txn.id]) }}</div>{% endif %}
+  {% endcall %}
+  {{ paycheck_box(card_id ~ '-paycheck', periods, txn.pay_period_id) }}
+</div>
+{{ due_box("due-" ~ txn.id, txn, date_is_its_own, the_date_must_stay) }}
+{% elif planned %}
+<div class="item-window__pair">
+  {{ paycheck_box(card_id ~ '-paycheck', periods, txn.pay_period_id) }}
+  {{ due_box("due-" ~ txn.id, txn, date_is_its_own, the_date_must_stay) }}
+</div>
+{% elif undo %}
+<div class="item-window__pair">
+  {#- Drawn where the settle would honour them: an envelope closed from its purchases records
+      their sum, and each names its own account.  The amount is prefilled from what the row
+      records, so an untouched Save writes nothing (`status_seam.correction_record`). -#}
+  {% if amount_correctable %}
+  {% call field("settled-amount-" ~ txn.id, 'Amount received' if txn.is_income else 'Amount paid') %}
+  <input type="number" step="0.01" min="0" max="10000000" inputmode="decimal" name="settled_amount"
+         id="settled-amount-{{ txn.id }}" value="{{ settled[txn.id] }}"
+         {%- if match %} class="form-control form-control-sm bank-locked" disabled aria-describedby="{{ match_note }}"
+         {%- else %} class="form-control form-control-sm"{% endif %}>
+  {% endcall %}
+  {% endif %}
+  {#- The day files its money on the grid.  An empty box leaves it alone. -#}
+  {% call field("settled-on-" ~ txn.id, ('Received on' if txn.is_income else 'Paid on') if undo.payment else 'Closed on') %}
+  <input type="date" name="settled_on" id="settled-on-{{ txn.id }}"
+         value="{{ undo.day.isoformat() if undo.day is not none else '' }}"
+         min="{{ settle_day_min.isoformat() }}" max="{{ today.isoformat() }}"
+         {%- if match %} class="form-control form-control-sm bank-locked" disabled aria-describedby="{{ match_note }}"
+         {%- else %} class="form-control form-control-sm"{% endif %}>
+  {% endcall %}
+</div>
+{% if picks_account %}
+{% call field("tender-" ~ txn.id, 'Into' if txn.is_income else 'From') %}
+{{ account_picker("tender-" ~ txn.id, tender_accounts, tender_account_id, locked_by=match_note) }}
+{% endcall %}
+{% endif %}
+{#- What the card keeps if the payment leaves it by another account picked; the Undo's
+    question says it for the undo (task#3095, ruling#3955). -#}
+{% if left_in_credit and not match %}
+<p class="form-text mt-0" id="left-in-credit-{{ txn.id }}">Without this payment {{ left_in_credit.card.name }} is {{ money(left_in_credit.figure) }} in credit.</p>
+{% endif %}
+{% endif %}
+
+{% if txn.is_placed and not cancelled %}{% include "item_window/_row_item_fields.html" %}{% endif %}
+{% if not cancelled %}{% include "item_window/_row_leftover.html" %}{% endif %}
+{% if cancelled %}
+<div class="small text-body-secondary mb-2">
+  {{ plan_list(own_budgets[txn.id], txn.due_date, period.label, carried_in_lines(carried_in[txn.id])) }}
+</div>
+{% endif %}
+{{ notes_box("notes-" ~ txn.id, txn.notes) }}
+{% if undo %}
+{{ plan_facts(undo, own_budgets[txn.id], txn.due_date, period.label,
+              due_is_its_repeats=not date_is_its_own,
+              carried=carried_in_lines(carried_in[txn.id])) }}
+{% endif %}
+{% if planned and acts.find('recurring') %}
+<a class="item-window__link item-window__link--start" href="{{ item_url }}">Change how it repeats</a>
+{% endif %}
+<button type="submit" class="item-window__act item-window__act--save">Save</button>

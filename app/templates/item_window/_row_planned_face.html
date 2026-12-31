@@ -1,0 +1,66 @@
+{#- **What a planned bill or deposit was opened for**: its amount, a press away from another,
+    and the button that says it is paid, naming the account.  Included by `_row.html` inside
+    the form.
+
+    The amount is the row's OWN, what was carried into it said beside it (ruling#3978), and
+    what the box was drawn with is posted beside it, by which the door tells a figure
+    somebody typed from one left alone (ruling **R-JR**, finding N-248).
+
+    **"Only change the plan" stands there once the amount is another** (ruling#7757,
+    `static/js/item_window.js`): the green button pays what the box says. -#}
+{% set pay = acts.main %}
+{% set pay_id = card_id ~ '-pay' %}
+{% set carried = carried_in[txn.id] %}
+{% set on_card = acts.find('credit') %}
+<div class="item-window__amount">
+  <label class="item-window__typed">
+    <span aria-hidden="true">$</span>
+    <input type="number" step="0.01" min="0" inputmode="decimal" name="estimated_amount"
+           id="amount-{{ txn.id }}" value="{{ own_budgets[txn.id] }}" aria-label="Amount" data-amount
+           {%- if carried %} aria-describedby="carried-in-{{ txn.id }}"{% endif %}>
+  </label>
+  <input type="hidden" name="estimated_amount_as_rendered" value="{{ own_budgets[txn.id] }}">
+  {% if carried %}<small id="carried-in-{{ txn.id }}">{{ carried_in_lines(carried) }}</small>{% endif %}
+</div>
+<div class="item-window__acts">
+  <button type="submit" name="act" value="paid" class="item-window__act item-window__act--go">
+    <span>{{ pay.says }} <span data-tender-name>{{ pay.account }}</span></span>
+  </button>
+  {% if on_card and on_card.why_not %}
+  {% call fold_button(card_id ~ '-why-credit', "item-window__act") %}<i class="bi bi-credit-card item-window__card" aria-hidden="true"></i> {{ on_card.words }}{% endcall %}
+  {% call fold(card_id ~ '-why-credit', "item-window__why") %}{{ why_it_waits(on_card.why_not) }}{% endcall %}
+  {% elif on_card %}
+  <button type="submit" name="act" value="credit" class="item-window__act">
+    <i class="bi bi-credit-card item-window__card" aria-hidden="true"></i> {{ on_card.words }}
+  </button>
+  {#- None is chosen for him (ruling#2888): a press that picks none is told to. -#}
+  {% if credit_cards | length > 1 %}
+  {% call field("credit-card-" ~ txn.id, "Which card") %}
+  <select name="credit_card_account_id" id="credit-card-{{ txn.id }}" class="form-select form-select-sm">
+    <option value="" selected>Pick one</option>
+    {% for card in credit_cards|sort(attribute='name') %}
+    <option value="{{ card.id }}">{{ card.name }}</option>
+    {% endfor %}
+  </select>
+  {% endcall %}
+  {% endif %}
+  {% endif %}
+  <button type="submit" class="item-window__act item-window__act--save" data-amount-only hidden>Only change the plan</button>
+</div>
+{% call fold_button(pay_id, "item-window__link") %}{{ 'Another day or account' if picks_account else 'Another day' }}{% endcall %}
+{% call fold(pay_id) %}
+<div class="item-window__pair">
+  {% call field("moved-on-" ~ txn.id, 'Came in on' if txn.is_income else 'Paid on') %}
+  {{ moved_on_box("moved-on-" ~ txn.id, none if late_on_a_card else today, today, settle_day_min, changed_day_records_nothing,
+                  "late-on-a-card-" ~ txn.id if late_on_a_card else none) }}
+  {% endcall %}
+  {% if picks_account %}
+  {% call field("tender-" ~ txn.id, 'Into' if txn.is_income else 'From') %}
+  {{ account_picker("tender-" ~ txn.id, tender_accounts, tender_account_id) }}
+  {% endcall %}
+  {% endif %}
+</div>
+{% if late_on_a_card %}
+<p class="form-text mt-0" id="late-on-a-card-{{ txn.id }}">Left empty: its due day, {{ late_on_a_card.strftime('%b %-d') }}, on a credit card, and today from any other account.</p>
+{% endif %}
+{% endcall %}

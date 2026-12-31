@@ -579,14 +579,11 @@ def _reject_another_tender_on_a_paid_row(txn: Transaction, tender: int) -> None:
     if payment is None:
         return
     recorded = db.session.get(Account, payment.side.account_id).name
-    was, box = (
-        ("received into", "Received into") if txn.is_income
-        else ("paid from", "Paid from")
-    )
+    was = "received into" if txn.is_income else "paid from"
     named = db.session.get(Account, tender).name
     raise ValidationError(
         f"{txn.name} is already {was} {recorded}. If it was {was} {named}, "
-        f'change "{box}" on it.'
+        "change its account under Edit."
     )
 
 

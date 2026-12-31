@@ -56,7 +56,7 @@ def _money(planned="120.00", spent="0.00", taken="0.00"):
 def _purchases(row, *lines, closed=None, card_item=None):
     """An envelope's purchase list holding *lines*, of which the acts ask only whether any is."""
     return PurchaseList(
-        lines=list(lines), remaining=Decimal("0.00"), accounts=(row.account,),
+        lines=list(lines), money=_money(), accounts=(row.account,),
         tick_cards=(), owner_viewing=True, closed=closed, card_item=card_item,
     )
 
@@ -211,6 +211,17 @@ class TestPuttingABillOnACard:
         assert acts.main.words == "Paid from Visa"
         assert acts.find("credit") is None
 
+    def test_a_bill_that_lives_on_a_card_names_the_other(self, seed_user):
+        """"Credit card" would not say which, its own being one; two others are picked from."""
+        visa, amex, store = (add_card(seed_user, name=name) for name in ("Visa", "Amex", "Store"))
+        row = a_plan(seed_user, "Music", "11.00", account=visa)
+        db.session.commit()
+
+        assert [
+            item_acts.row_acts(row, _reads(credit_cards=others)).find("credit").words
+            for others in ((amex,), (amex, store))
+        ] == ["Put on Amex", "Put on credit card"]
+
 
 class TestClosingAnEnvelope:
     """Its line says what the close records, worked by hand."""
@@ -275,14 +286,14 @@ class TestTheMoneySetAsideForOneTimeExpenses:
         assert acts.find("close") is None
 
     def test_once_closed(self, unplanned):
-        """It reopens as any envelope does."""
+        """It reopens as any envelope does, and nothing on it is left to edit."""
         paid(unplanned)
         db.session.commit()
 
         acts = self._acts(unplanned, is_open=False)
 
         assert acts.main.words == "Add a purchase"
-        assert [act.words for act in acts.foot] == ["Edit", "Reopen"]
+        assert [act.words for act in acts.foot] == ["Reopen"]
 
 
 class TestAPaidItem:

@@ -8,7 +8,7 @@ module deliberately -- their service-update + commit + stale/cell response code
 is near-identical parallel code; co-locating it keeps that intentional
 parallelism intra-file (R0801 is cross-file only) rather than re-surfacing the
 duplication the monolith hid.  Every URL and endpoint name is preserved
-verbatim from the pre-split ``app/routes/transfers.py``.  Three of the edit
+verbatim from the pre-split ``app/routes/transfers.py``.  Four of the edit
 door's refusals are :mod:`._gates`'s (task#3699), which names the ones that
 stay here.
 """
@@ -50,7 +50,7 @@ from app.routes._authored_figure import (
     figure_was_authored,
     keep_only_a_typed_due_date,
 )
-from app.routes._popup_act import take_act
+from app.routes._popup_act import take_act, take_day
 from app.routes._refused_press import (
     PICK_NO_LONGER_EXISTS_MSG,
     answer_refused_press,
@@ -60,6 +60,7 @@ from app.routes._render_helpers import render_transfer_cell, transfer_side_boxes
 from app.utils.rendered_figure import as_rendered_field
 from app.routes.transfers._bp import transfers_bp
 from app.routes.transfers._gates import (
+    _place_the_day_moved,
     _reject_a_typed_amount_of_nothing,
     _reject_finalised_transfer_edit,
     _reject_generated_due_date_edit,
@@ -149,6 +150,7 @@ def update_transfer(xfer_id):
     undoes = PopupAct.UNDO is take_act(
         data, settled_status_id=ref_cache.status_id(StatusEnum.DONE),
     )
+    day_moved = take_day(data)
 
     conflict = _stale_form_conflict(xfer, data)
     if conflict is not None:
@@ -279,6 +281,7 @@ def update_transfer(xfer_id):
         _reject_a_typed_amount_of_nothing(
             xfer, data, amount_authored=amount_authored,
         )
+        or _place_the_day_moved(xfer, data, day_moved)
         or _grade_submitted_side_days(xfer, data)
         # BEFORE the finalised lock, and the order is stated rather than
         # incidental: ``due_date`` IS one of ``_LOCKED_EDIT_FIELDS``, and a paid
@@ -308,7 +311,7 @@ def update_transfer(xfer_id):
     # every other transfer of a one-time item with it, and a status change, so
     # the other side's cell is redrawn (step#5160: Save with Status set to Paid
     # left it saying Projected).  The status is compared with what the save left: a
-    # Yes marks the payment Paid whatever its Status box says (ruling#6698), and an
+    # Yes marks the payment Paid whichever button it goes with (ruling#6698), and an
     # undo posts no status.  Any other edit only needs balances recomputed
     # (gridRefresh reloads the page via app.js).  Both cell paths carry the
     # same trigger here -- it is the edit, not the cell kind, that decides

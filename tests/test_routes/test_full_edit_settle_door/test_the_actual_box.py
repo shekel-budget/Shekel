@@ -21,6 +21,7 @@ from tests._test_helpers import (
     priced_alone,
     leftover_answer_for,
 )
+from tests.test_routes._undo_button import said
 
 from ._helpers import _gas_envelope, _full_edit_save
 
@@ -45,7 +46,9 @@ class TestTheActualBoxExistsOnlyWhereTheSettleHonoursIt:
 
             assert resp.status_code == 200
             assert b'name="settled_amount"' not in resp.data
-            assert b"Actual comes from the purchases below" in resp.data
+            assert "Close it now $31.02 goes back to Checking." in said(
+                resp.get_data(as_text=True),
+            ), "what the close records is the $48.98 bought"
 
     def test_the_box_appears_only_once_there_is_a_figure_to_correct(
         self, app, auth_client, seed_user, seed_periods_today,

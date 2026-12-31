@@ -251,7 +251,7 @@ class TestOneOffFlagUI:
                 seed_user, seed_periods_today[0], companion_visible=False,
                 name="Private",
             )
-            box = re.compile(r'<input[^>]*id="companion_visible"[^>]*>')
+            box = re.compile(r'<input[^>]*type="checkbox"[^>]*name="companion_visible"[^>]*>')
 
             resp = auth_client.get(f"/transactions/{visible.id}/full-edit")
             assert resp.status_code == 200

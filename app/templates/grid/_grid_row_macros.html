@@ -752,7 +752,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
 
          Per-host id namespacing: the inline entries list and the
          full-edit bottom-sheet popover's lazy-loaded list
-         (``_transaction_full_edit.html``) both render
+         (``item_window/_purchases.html``) both render
          ``_transaction_entries.html`` for the same txn, so both would
          otherwise emit ``id="entry-list-<txn.id>"`` and an entries-CRUD
          swap would hit the first match in DOM order (the wrong list).

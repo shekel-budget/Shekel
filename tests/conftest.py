@@ -46,6 +46,7 @@ import pytest
 
 from scripts.desktop_cores import leave_cores_free
 from tests._fixture_profile import _FIXTURE_PROFILE_ENABLED, _profile_print_summary
+from tests._machine_room import size_of, take_room
 from tests._machine_slots import slots_folder, take_slot
 from tests._shard import SHARD_ENV, apply_shard, parse_shard
 from tests._worker_count import workers_for
@@ -71,7 +72,7 @@ from tests._worker_database import (
 # here too: the app reads it at each call, and a session's first owner may be
 # built before any one test's fixtures run.
 #
-# So the three modules imported above import nothing from ``app``, and every
+# So the modules imported above import nothing from ``app``, and every
 # fixture module (:data:`_FIXTURE_MODULES`), which may, is loaded by
 # :func:`pytest_configure`.
 
@@ -116,6 +117,9 @@ _SLOTS = slots_folder()
 
 #: Where a process keeps the slot it holds while it starts and collects.
 _START_SLOT = pytest.StashKey[IO[bytes]]()
+
+#: Where a run's first process keeps its place among the runs that are open.
+_ROOM = pytest.StashKey[IO[bytes]]()
 
 #: Every module that defines the suite's fixtures.  Each imports ``app``.
 _FIXTURE_MODULES = (
@@ -192,6 +196,19 @@ def pytest_xdist_auto_num_workers(config):
     if config.option.numprocesses != "auto":
         return None
     return workers_for(config.args, config.invocation_params.dir)
+
+
+@pytest.hookimpl(tryfirst=True, optionalhook=True)
+def pytest_xdist_setupnodes(config):
+    """Take this run's place among those open on the computer, before its first worker starts.
+
+    A run's memory is its workers', so it may start them only where there is room
+    (:mod:`tests._machine_room`).  pytest-xdist calls this once a run, in the process that hands
+    tests out, and never for a run that has no workers or only collects.  The place is held to
+    that process's end.  First, so that a run that waits says so before xdist's own hook says its
+    workers are created.
+    """
+    config.stash[_ROOM] = take_room(size_of(config.args, config.invocation_params.dir), _SLOTS)
 
 
 @pytest.hookimpl(wrapper=True)

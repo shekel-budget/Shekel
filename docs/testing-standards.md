@@ -163,7 +163,8 @@ it where many tests write the same rows, not where a few do.
   **Quote none of these without its date**: the count grows with every card. The wrapper's own
   output is the current measurement.
 
-- **Runs at once share twelve slots, and need no coordination** (step#7589).
+- **Runs at once share twelve slots and the memory, and need no coordination** (step#7589,
+  step#7843).
   - **Correctness is structural** since `balance:X-br-4`: each run has a cluster of its own, so none
     can restart another's or meet it on a database name. It deleted `scripts/suite_slot.sh`, one
     lock a run took by hand for its whole length.
@@ -190,8 +191,24 @@ it where many tests write the same rows, not where a few do.
     costs a run about 5%: 3,825 tests took 93 s at the mean of three runs, against 89. Ten slots in
     place of twelve gave the program 10.8 ms and took 97 s. All measured 2026-12-29. A computer of
     fewer than eight cores, as CI's runners are, leaves none.
-  - The wrapper names the other runs it can see, with their folders. A tree from before the slots
-    takes none, and runs beside the twelve.
+  - **The memory is shared by the run.** A worker keeps what it loaded until its run ends, whether
+    it holds a slot or not, so twelve slots bound no memory: on 2026-12-30 six full runs held over
+    50 GB, and the kernel killed the databases of all six. So a run takes a place of its size before
+    its first worker (`tests/_machine_room.py`), and waits, in the order asked, while none is free.
+    Two runs that name up to 750 test functions may be open (about 1,000 tests; 4.3 GB each at the
+    most), one that names up to 4,500 (about 6,000 tests; 6 GB) and one that names more (10.8 GB).
+    Each size has a line of its own, so a small run never waits for a large one. A run in one
+    process, as ten tests or fewer are, takes no place and holds about 0.5 GB.
+  - **What a full run's worker holds**, measured 2026-12-31: 157 MB once the app is loaded, 505 once
+    it has collected 32,234 tests, and 750 to 810 at the end. That last growth is SQLAlchemy's cache
+    of compiled statements. A smaller one is no saving: 100 statements in place of 500 gave back 45
+    MB for 5% more processor time, and with 25 the time more than doubled.
+  - **What the lines cost**, by a replay of the 13,777 runs sessions made from 12-23 to 12-31: a run
+    of up to 1,000 tests waits under a minute at the most, one of 1,000 to 6,000 about a minute on
+    average, and a full run ends in 13 minutes on average where it took 15 beside the others. All
+    tests together held 23 GB at the most, against 75.
+  - The wrapper names the other runs it can see, with their folders. A tree from before the slots or
+    the sizes takes none, and runs beside the others.
 
 - **A suite runs what its tree's lock names** (ruling#2828). Each lane has its own venv: `lane`
   builds it as each session starts, and where the tree holds `uv.lock`, outside CI, the wrapper

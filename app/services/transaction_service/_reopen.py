@@ -8,14 +8,19 @@ reopens one.
 
 **The rule is one sentence: a row closed the way their own press closes one.**
 Who closed a row is not stored, and need not be, because what a close leaves on
-the row says which act it was.  Their close links the row to no other,
-books on the row's own account the figure the app prices, and books nothing
-beside purchases.  A row that says anything else was closed by an act they do not
-have, and closed again by them it would not come out as it was.  Worked, for the
+the row says which act it was.  Their close links the row to no other.  It closes an
+envelope on its purchases, and books one with none at the figure the app prices, on the
+row's own account.  A row that says anything else was closed by an act they do not
+have, and their closing it again would not put it back.  Worked, for the
 leftover the owner carried: $100.00 planned, $40.00 spent, $60.00 carried into a
 next envelope planned at $100.00.  Reopened and marked paid again by a companion,
 that next one stays at $100.00 where it was $160.00, since only Carry Forward
 carries.
+
+**The same rule says which amounts a companion's own purchase may take the place of**
+(step#6239): an envelope closed at one amount gives it up to the first purchase added, and
+a companion adds one only where they could have taken the amount off themselves
+(``entry_service.amount_stays_refusal``).
 
 **One rule, read twice**: the card draws its Undo, or says why there is none,
 from :func:`companion_reopen_refusals`, and the door asks
@@ -29,7 +34,7 @@ from collections.abc import Iterable, Mapping
 
 from app.exceptions import ValidationError
 from app.models.transaction import Transaction
-from app.services.money_moved import explained, payment_of
+from app.services.money_moved import explained, movement_figure_for, payments_of
 from app.services.planned_and_spent import PlannedAndSpent
 from app.services.status_seam import (
     reject_an_undo_of_nothing,
@@ -95,6 +100,9 @@ def companion_reopen_refusal(txn: Transaction, money: PlannedAndSpent) -> str | 
 def _payment_refusal(txn: Transaction, money: PlannedAndSpent) -> str | None:
     """Return what *txn*'s payment says that a companion's press cannot, or ``None``.
 
+    **More than one is the owner's**: their press books one, for the whole of what is left, and
+    says nothing of which to take back.
+
     Their press names no account and no amount, and shows them no bank balance and
     no statement line.  Undone, each of these facts would go with the payment and
     their next press would not put it back:
@@ -114,17 +122,15 @@ def _payment_refusal(txn: Transaction, money: PlannedAndSpent) -> str | None:
     Returns:
         The clause that follows the row's name, or ``None`` for a row holding no
         payment or one a companion's press could have made.
-
-    Raises:
-        ValueError: From :func:`~app.services.money_moved.payment_of`, on a row
-            holding two payments.
     """
-    payment = payment_of(txn)
-    if payment is None:
-        return None
+    payments = payments_of(txn)
+    if len(payments) != 1:
+        return "was paid in more than one payment" if payments else None
+    (payment,) = payments
     if payment.side.account_id != txn.account_id:
         return "was paid from another account"
-    if money.spent != money.planned:
+    # The payment's own figure: purchases an item holds as well stay when it is undone.
+    if movement_figure_for(txn, payment.amount) != money.planned:
         return "was closed at an amount somebody entered"
     if payment.side.balance_id is not None:
         return "is counted in a bank balance the account owner typed"

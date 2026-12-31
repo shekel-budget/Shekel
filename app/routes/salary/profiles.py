@@ -21,7 +21,6 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.salary_profile import SalaryProfile
 from app.models.transaction_template import TransactionTemplate
-from app.models.category import Category
 from app.models.ref import (
     CalcMethod,
     FilingStatus,
@@ -32,6 +31,7 @@ from app.enums import LeftoverAnswerEnum, RecurrenceUnitEnum, TxnTypeEnum
 from app.schemas.validation import state_certificate_refusal
 from app.services import (
     account_service,
+    category_service,
     pay_list_service,
     recurrence_engine,
     salary_pay_period,
@@ -42,7 +42,7 @@ from app.services import (
 )
 from app.services import pay_schedule_service, pay_stub_service
 from app.services.balance_at import BalanceContext
-from app.services.obligations_aggregator import todays_price
+from app.services.definition_price import todays_price
 from app.services.pay_calendar import cadence_on, calendar_at_schedule
 from app.services.payroll_basis import PayrollBasis
 from app.services.recurrence import RecurrenceSpec, author_rule
@@ -149,37 +149,6 @@ def new_profile():
             _NC4_STATE, today.year,
         ),
     )
-
-
-def _salary_category(user_id: int) -> Category:
-    """Return this owner's ``Income: Salary`` category, creating it if absent.
-
-    Every salary profile files its paycheck under one category, and a new owner
-    has none until their first profile is created -- so the read and the create
-    are one operation rather than a caller's two-step.
-
-    Args:
-        user_id: The owner.
-
-    Returns:
-        The persisted :class:`~app.models.category.Category`, flushed when
-        newly created so it carries an id the caller can link.
-    """
-    existing = (
-        db.session.query(Category)
-        .filter_by(user_id=user_id, group_name="Income", item_name="Salary")
-        .first()
-    )
-    if existing:
-        return existing
-    category = Category(
-        user_id=user_id,
-        group_name="Income",
-        item_name="Salary",
-    )
-    db.session.add(category)
-    db.session.flush()
-    return category
 
 
 def _paycheck_starts_on(created_on: date, first_payday: date) -> date:
@@ -322,7 +291,9 @@ def create_profile():
         ), "danger")
         return redirect(url_for("salary.cockpit"))
 
-    salary_category = _salary_category(current_user.id)
+    salary_category = category_service.category_named(
+        current_user.id, "Income", "Salary",
+    )
 
     # Get the default deposit account -- a NON-LOAN (non-amortizing) account
     # that is not a credit card either.
@@ -656,7 +627,7 @@ def delete_profile(profile_id):
     # (plan step X-bp, an edge case decided under R-BAL207): the template's
     # price history opens at it below, because the Recurring and savings
     # pages already show it as the definition's figure
-    # (``obligations_aggregator.todays_price``), so the archive moves no
+    # (``definition_price.todays_price``), so the archive moves no
     # figure there.  It opened at the stored ``default_amount`` until X-bp,
     # the paycheck as of the last salary save, which a raise whose date has
     # passed since then is missing from.  Before the freeze and the flag,

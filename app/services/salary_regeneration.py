@@ -24,7 +24,7 @@ date had passed since the last salary save was missing from the series it
 opened.  The archive prices today's paycheck instead since that step
 (``routes/salary/profiles.delete_profile``), as the Recurring and savings
 pages and the template's edit page already did
-(``obligations_aggregator.todays_price``).  A salary profile's template owns
+(``definition_price.todays_price``).  A salary profile's template owns
 no stated amount, so the write door now refuses one
 (``template_amount_service.set_amount``).
 

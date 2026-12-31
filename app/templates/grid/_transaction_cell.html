@@ -1,5 +1,5 @@
 {% from "_money_macros.html" import money %}
-{% from "grid/_grid_row_macros.html" import bill_detail, bill_words, payment_markers, says_its_paycheck, set_aside_detail, set_aside_figure, set_aside_words %}
+{% from "grid/_grid_row_macros.html" import bill_detail, bill_words, figure_markers, how_many, says_its_paycheck, set_aside_detail, set_aside_figure, set_aside_words %}
 {# Transaction cell -- displays amount with status badge.
    Clicking anywhere in its cell but the check opens its action card.
 
@@ -24,8 +24,9 @@
                  Transaction or the TransferLeg; what was recorded, the due
                  caption and the maps of what is DRAWN go by the part, a
                  price by the item.
-     entry_sums -- `{part.key: what an envelope's purchases come to here}`,
-                 from `entry_service.build_entry_sums_dict`.
+     entry_sums -- `{part.key: what an envelope's purchases, or an unpaid
+                 bill's payments, come to here}`, from
+                 `entry_service.build_entry_sums_dict`.
      credit_opens_popover -- `{cell_key(item): none, true or false}`, from
                  `transaction_service.credit_opens_the_popover_by_key` (
                  task#3114): none where Credit is not offered, true where
@@ -34,11 +35,11 @@
                  Jinja's default `Undefined` answers a bare variable silently
                  when a surface forgets to publish it.  Same rule as `budgets`
                  below.
-     payment_notes -- `{cell_key(item): the notes saying why a card
-                 payment asks for more or less}`, from
-                 `card_payment_notes.payment_notes_by_key`.
-                 REQUIRED, and a MAP, as `credit_opens_popover` is; read for a
-                 transfer's side alone, the only item that can carry one.
+     figure_notes -- `{cell_key(item): the notes on its figure}`, why a
+                 card payment asks for more or less, or that a tax return is
+                 not worked out yet, from `figure_notes.figure_notes_by_key`.
+                 REQUIRED, and a MAP, as `credit_opens_popover` is; read for
+                 every item not cancelled, a row as much as a transfer's side.
      bill_marks -- `{part.key: its mark}` for each bill its owner pays by
                  hand, from `hand_paid_bills.marks_by_part` (step#7066):
                  amber to pay, red once late, dashed once sent.  REQUIRED,
@@ -105,9 +106,10 @@
    shows its plan. #}
 {% set recorded = part.settled %}
 {% set display_amount = recorded if recorded is not none else est_display %}
-{#- A card's payoff row with nothing to pay draws no figure
-    (task#3698): `grid_view_service.draws_blank`, asked by the mobile card and
-    the Plan row too. -#}
+{#- A card's payoff row with nothing to pay draws no figure (task#3698), nor
+    does a tax return's that comes to nothing or is not worked out (step#7648):
+    `grid_view_service.draws_blank`, asked by the mobile card and the Plan row
+    too. -#}
 {% set blank = draws_blank(t, display_amount) %}
 {% set es = entry_sums.get(part.key) if entry_sums is defined else none %}
 {#- The money set aside for one-time expenses, drawn in words of its own, open or
@@ -168,7 +170,7 @@
      ONCE (polyglot audit TPLB/TPL-10).  aria-label additionally prefixes
      the txn name for screen readers, and the two conflict prefixes differ
      only in punctuation, so those stay inline. #}
-  {% set detail %}{% if line %}{{ set_aside_detail(line, recorded) }}{% if drawn %} -- {{ drawn.name }}{% endif %}{% if t.notes %} -- {{ t.notes }}{% endif %}{% elif show_progress %}{{ money(es.total) }} / {{ money(es.budget) }} -- {% if over_budget %}{{ money(es.over) }} over{% else %}{{ money(es.left) }} remaining{% endif %} -- {{ es.count }} entr{{ 'ies' if es.count != 1 else 'y' }}{% if es.credit > 0 %} -- includes {{ money(es.credit) }} on CC{% endif %}{% else %}{{ money(display_amount) }}{% if recorded is not none and recorded != est_display %} (est: {{ money(est_display) }}){% endif %}{% if drawn %} -- {{ drawn.name }}{% endif %}{% if t.notes %} -- {{ t.notes }}{% endif %}{% endif %}{% if mark %} -- {{ bill_detail(mark) }}{% elif due %} -- due {{ due.strftime('%-m/%-d') }}{% endif %}{% endset %}
+  {% set detail %}{% if line %}{{ set_aside_detail(line, recorded) }}{% if drawn %} -- {{ drawn.name }}{% endif %}{% if t.notes %} -- {{ t.notes }}{% endif %}{% elif show_progress %}{{ money(es.total) }} / {{ money(es.budget) }} -- {% if over_budget %}{{ money(es.over) }} over{% else %}{{ money(es.left) }} remaining{% endif %} -- {{ how_many(es) }}{% if es.credit > 0 %} -- includes {{ money(es.credit) }} on CC{% endif %}{% else %}{{ money(display_amount) }}{% if recorded is not none and recorded != est_display %} (est: {{ money(est_display) }}){% endif %}{% if drawn %} -- {{ drawn.name }}{% endif %}{% if t.notes %} -- {{ t.notes }}{% endif %}{% endif %}{% if mark %} -- {{ bill_detail(mark) }}{% elif due %} -- due {{ due.strftime('%-m/%-d') }}{% endif %}{% endset %}
   {#- What the C key and the palette's Credit do here: the route's answer,
       `none` where Credit is not offered (task#3114). -#}
   {% set opens_popover = credit_opens_popover[key] %}
@@ -188,7 +190,7 @@
        aria-label="Edit conflict"></i>
     {% endif %}
 
-    {# Entry progress display for tracked transactions.
+    {# How much of an envelope is spent, or of an unpaid bill is paid.
 
        **Every figure below goes through ``money``** (gate B7, ruling
        **bank_import:R-IM**, plan step ``bank_import:X-gj-2b-3``).  Four of them were raw ``"{:,.0f}".format``
@@ -219,8 +221,8 @@
       </span>
       <span class="fw-semibold font-mono">{{ money(recorded, cents=false) }}</span>
     {% elif blank %}
-      {# **A card's payoff row with nothing to pay draws no figure, and keeps
-         the space of one** (task#3698).  Its `$0` is drawn
+      {# **A card's payoff row with nothing to pay, or a tax return's at nothing,
+         draws no figure and keeps the space of one** (task#3698).  Its `$0` is drawn
          ``invisible`` (visibility: hidden), so ``.txn-open`` keeps the width
          a click needs (finding N-344, in the arm below) and the cell does not
          shift its column, while its ``aria-label`` and ``title`` above still
@@ -229,8 +231,8 @@
       <span class="font-mono invisible" aria-hidden="true">{{ money(est_display, cents=false) }}</span>
     {% else %}
       {# **A ZERO renders, and until plan step ``bank_import:X-gb`` it did
-         not** -- finding **N-344**'s second limb, for every zero but a blank
-         payoff row's (the arm above).  The suppression came from a
+         not** -- finding **N-344**'s second limb, for every zero but the
+         blank ones (the arm above).  The suppression came from a
          2026-06 layout commit with no rationale beyond tidiness, and its cost
          is that a `$0.00` row draws NOTHING inside ``.txn-open``: an
          inline-flex element with no content is zero pixels wide, so the row is
@@ -271,10 +273,11 @@
     {% endif %}
   </span>
 
-  {#- Why a card payment asks for more or less (`payment_markers`).  Beside the
+  {#- What the cell says of its figure (`figure_markers`): why a card payment asks
+      for more or less, or that a tax return is not worked out yet.  Beside the
       opener, not in it, so a tap reads the tip and opens no edit card; on a
-      blank cell too, where it says why there is nothing to pay. -#}
-  {% if is_leg and not cancelled %}{{ payment_markers(payment_notes[key]) }}{% endif %}
+      blank cell too, where it says why there is no figure. -#}
+  {% if not cancelled %}{{ figure_markers(figure_notes[key]) }}{% endif %}
 
   {# One-click mark-paid (rebuild decision 1, audit A1): for projected
      transactions only -- the exact precondition of the projected ->
@@ -304,7 +307,7 @@
 {% endif %}
 
 {# Envelope progress underline (cell hierarchy, audit B2): a thin bar
-   under the amount for tracked rows.  Width set at runtime by
+   under the amount, a part-paid bill's too.  Width set at runtime by
    progress_bar.js from data-progress-pct (CSP forbids inline style). #}
 {% if show_progress %}
 <div class="progress progress-h-4 env-progress">

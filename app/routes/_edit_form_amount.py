@@ -29,9 +29,9 @@ from app.routes._redirect_target import RedirectTarget
 from app.services import template_amount_service
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import is_card_payment_definition
+from app.services.definition_price import todays_price
 from app.services.generation_schedule import TakesEffect
 from app.services.line_start import price_those_taken_from
-from app.services.obligations_aggregator import todays_price
 from app.utils.dates import display_today
 
 
@@ -60,7 +60,16 @@ _CARD_WORKS_IT_OUT = _WorkedOutWords(
     ),
 )
 
-#: The words for each kind of worked-out definition, keyed by its model.  A
+#: The words for a tax return's item: a year's refund, or the tax owed (step#7648).
+_TAXES_TAB_WORKS_IT_OUT = _WorkedOutWords(
+    source="Your Taxes tab works out this amount.",
+    refusal=(
+        "Your Taxes tab works out this amount, so it cannot be typed here. If you "
+        "know what one year really comes to, type over that one on the grid."
+    ),
+)
+
+#: The words for each other kind of worked-out definition, keyed by its model.  A
 #: transaction template that does not own its amount is a salary profile's; a
 #: transfer template that does not is a loan payment in derive mode, or a
 #: card's payment (:func:`_worked_out_words`;
@@ -94,6 +103,8 @@ def _worked_out_words(template) -> _WorkedOutWords:
     """
     if is_card_payment_definition(template):
         return _CARD_WORKS_IT_OUT
+    if template_amount_service.is_tax_return_template(template):
+        return _TAXES_TAB_WORKS_IT_OUT
     return _WORKED_OUT_WORDS[type(template)]
 
 
@@ -120,14 +131,21 @@ class EditFormAmount:
             ``None`` only for an empty history, which no door writes.  For a
             worked-out one, the figure its rows are priced at on the read
             pass's day, the Recurring page's
-            (``obligations_aggregator.todays_price``).
+            (``definition_price.todays_price``).
         worked_out_by: ``None`` for a definition that owns its price;
             otherwise the line naming what works the amount out, shown with
             *today* in place of the box.
+        next_on: For a tax return's item, the day of the refund, or tax owed, that
+            *today* is: its next one, a different figure each year (step#7648).
+            ``None`` with none to come, and for every other definition.
+        is_worked_out: ``False`` where *today* is the ``$0.00`` of a tax year that
+            cannot be worked out, which the form says in its place.
     """
 
     today: Decimal | None
     worked_out_by: str | None
+    next_on: date | None = None
+    is_worked_out: bool = True
 
 
 def edit_form_amount(
@@ -161,7 +179,7 @@ def edit_form_amount(
 
     Raises:
         AmountUnresolvable: A worked-out definition its rows' rule cannot
-            price today, from :func:`~app.services.obligations_aggregator.todays_price`,
+            price today, from :func:`~app.services.definition_price.todays_price`,
             exactly where the Recurring page would refuse it too.
     """
     if template_amount_service.owns_its_amount(template):
@@ -169,10 +187,16 @@ def edit_form_amount(
             today=template_amount_service.amount_as_of(template, today),
             worked_out_by=None,
         )
+    # A set of one: the form prices the definition it edits (task#4236).
+    price = todays_price([template], ctx)[template]
     return EditFormAmount(
-        # A set of one: the form prices the definition it edits (task#4236).
-        today=todays_price([template], ctx)[template].amount,
+        today=price.amount,
         worked_out_by=_worked_out_words(template).source,
+        next_on=(
+            price.next_row_on
+            if template_amount_service.is_tax_return_template(template) else None
+        ),
+        is_worked_out=price.is_worked_out,
     )
 
 

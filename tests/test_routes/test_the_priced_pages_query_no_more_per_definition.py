@@ -2,7 +2,7 @@
 
 Plan step X-bp (step#1045), task#2733: Review A of task#2686, finding 2.
 Both pages price every definition on the read pass's day through
-``obligations_aggregator.todays_price`` (ruling#2693), which reads a
+``definition_price.todays_price`` (ruling#2693), which reads a
 definition's price history (``amount_versions``) and whether it owns its price:
 a transaction definition's salary link (``salary_profiles``), a transfer's
 loan-payment settings (``settings``).  All three are lazy relationships, so a

@@ -22,6 +22,7 @@ from tests._ledger_reads import (
     budgeted_nets_by_period,
     ledger_net,
 )
+from tests._popup_presses import dialog_delete_values
 from tests._test_helpers import (
     add_txn,
     cancelled_by_hand,
@@ -491,6 +492,7 @@ class TestHardDeletedTransactionReconcilesAtZero:
             # Hard delete (ad-hoc row): the row goes, and its movement with it.
             assert auth_client.delete(
                 f"/transactions/{txn_id}",
+                query_string=dialog_delete_values(auth_client, txn_id),
             ).status_code == 200
 
             # The row is gone with its movement, so nothing of it is booked.

@@ -8,8 +8,8 @@ in the same request never meets one that is gone.
 a plan, so no delete of a plan, single or in bulk, can take money with it.  An event goes
 whole, its sides and its share with it.
 
-**It says nothing of the plan.**  Whether a bill stays, goes or waits to be paid again is
-its caller's.
+**It says nothing of the plan, and refuses to leave one paid with a payment gone** (step#6239):
+whether a bill stays, goes or waits to be paid again is its caller's, which writes it first.
 """
 
 from collections.abc import Collection
@@ -19,6 +19,7 @@ from app.models.financial_event import EventSide, FinancialEvent
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.cash_ledger import account_opening_fact
+from app.utils.balance_predicates import settled_status_ids
 
 from ._matched import BanksWord, reject_unsaying_the_bank
 from ._records import raise_plans_version, records
@@ -40,7 +41,8 @@ def remove(
 
     Raises:
         MatchedToABankLine: When a bank line is matched to one of them.  Nothing is written.
-        ValueError: When handed one side of a transfer without the other: a programming error.
+        ValueError: When handed one side of a transfer without the other, or the payment of a
+            plan that would stay paid without it: a programming error.
     """
     reject_unsaying_the_bank(side_ids, BanksWord.PLACE)
     for event in _whole_events(records(side_ids)):
@@ -84,13 +86,27 @@ def _take_off_its_plan(
 ) -> None:
     """Take *event*'s share off its plan's list, a payment's raising the plan's version.
 
+    **Taking a payment back opens its plan** (a Decision on step#6239).  The database holds
+    that a paid plan has a payment or says the day it was closed, and one that has another
+    payment passes it: a ``$120.00`` bill paid ``$70.00`` and ``$50.00`` would read paid with
+    the ``$50.00`` gone.
+
     Args:
         event: The event about to be deleted.
         plans_leaving: As :func:`remove` takes it.
+
+    Raises:
+        ValueError: When the plan is still paid, and says no day it was closed: a programming
+            error, since the act that takes a payment writes what becomes of the plan first.
     """
     for share in event.shares:
         plan = share.transaction
-        if plan.holds_payments and plan not in plans_leaving:
+        if not share.is_purchase and plan not in plans_leaving:
+            if plan.status_id in settled_status_ids() and plan.closed_on is None:
+                raise ValueError(
+                    f"Transaction {plan.id} would stay paid with payment {share.id} taken "
+                    "back. Open it, or write the day it was closed, first."
+                )
             raise_plans_version(plan)
         plan.shares.remove(share)
 

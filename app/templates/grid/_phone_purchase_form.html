@@ -22,7 +22,7 @@
 #}
 {% set own = purchase_list.accounts[0] %}
 {% set cards = purchase_list.tick_cards %}
-{% set others = purchase_list.accounts[1:] if purchase_list.owner_viewing else () %}
+{% set others = purchase_list.accounts[1:] if purchase_list.controls.owner_viewing else () %}
 {% set one_card = cards|length == 1 and not purchase_list.own_is_card %}
 
 {% macro pay_button(account, label, icon, picked=false) %}

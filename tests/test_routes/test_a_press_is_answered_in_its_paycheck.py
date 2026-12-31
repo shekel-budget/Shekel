@@ -252,7 +252,7 @@ class TestThePopupLandsInTheCellThatOpenedIt:
         """
         answer = auth_client.delete(
             f"/transactions/{world.groceries.id}"
-            f"?shown_lines=&shown_purchases=&shown_in={world.after}",
+            f"?shown_lines=&shown_money=&shown_in={world.after}",
         )
 
         assert answer.status_code == 400

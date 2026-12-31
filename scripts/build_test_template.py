@@ -99,7 +99,7 @@ from app.migration_runner import upgrade_to_head
 from app.sighting_infrastructure import apply_sighting_infrastructure
 from app.pay_stub_infrastructure import apply_pay_stub_infrastructure
 from app.pay_entry_infrastructure import apply_pay_entry_infrastructure
-from app.event_infrastructure import apply_event_infrastructure
+from app.event_infrastructure import apply_event_infrastructure, apply_paid_plan_rule
 from app.extensions import db
 from app.opening_infrastructure import ALL_ARMS, apply_opening_infrastructure
 from app.ref_seeds import seed_reference_data
@@ -316,7 +316,8 @@ def _populate_template(app: Flask) -> None:
        ``apply_pay_entry_infrastructure``: a salary profile holds at least
        one pay entry (task#3167), the same contract.
     9. ``apply_event_infrastructure``: what no key can hold of money that
-       moved (step#7254), and ``apply_card_only_rule``: a card
+       moved (step#7254), ``apply_paid_plan_rule``: a plan that is paid holds a
+       payment or says when it was closed (step#6239), and ``apply_card_only_rule``: a card
        payment's card, and a Cash back item's, is a credit card (plan step
        credit_card:CC-6, step#1038), the same contract.  Steps 4-9 are each a rule
        a FIXTURE can trip -- steps 4-6, 8 and 9 refuse a write, step 7
@@ -430,10 +431,10 @@ def _populate_template(app: Flask) -> None:
 
         # What no key can hold of money that moved (step#7254): idempotent
         # re-application, same contract, and rules a FIXTURE can trip -- one
-        # that stores money for no plan, or on no day.
-        apply_event_infrastructure(
-            lambda statement: db.session.execute(db.text(statement))
-        )
+        # that stores money for no plan, or on no day, or marks a bill paid with
+        # nothing paid (step#6239).
+        for apply_rules in (apply_event_infrastructure, apply_paid_plan_rule):
+            apply_rules(lambda statement: db.session.execute(db.text(statement)))
         db.session.commit()
 
         # A card payment's card, and a Cash back item's, is a credit card

@@ -509,6 +509,11 @@ class MatchCandidates:
         is right: either period's bank line may be the movement that settled
         it.
 
+        **A tax return's row is in every period of the year it is filed in, for
+        a line moving its way** (step#7648).  A charge's card would otherwise
+        list the year's refund from January until it came.  The search reaches
+        it from any line, as it does every row.
+
         Args:
             scope: The pass's scope, for the calendar.
             review: The pass.
@@ -537,6 +542,10 @@ class MatchCandidates:
                 if row.expected_window is not None
                 and row.expected_window[0] <= period.end_date
                 and row.expected_window[1] >= period.start_date
+                and (
+                    row.open_year is None
+                    or is_inflow(row.cash_amount) == is_inflow(line.amount)
+                )
             ),
         )
 

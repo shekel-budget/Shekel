@@ -107,6 +107,17 @@ data-sort-monthly="{{ row.equivalent.monthly if row.equivalent.monthly is not no
 data-sort-next="{{ row.next_date.isoformat() if row.next_date else '' }}"
 {% endmacro %}
 
+{# A row's Amount: its figure, or that there is none yet, for a tax return's item
+   whose next year cannot be worked out (step#7648).  A bill's or an income's alone:
+   a transfer's always is one. #}
+{% macro amount_cell(row) -%}
+{%- if row.price.is_worked_out -%}
+<span class="font-mono">{{ money(row.amount) }}</span>
+{%- else -%}
+<span class="text-muted">Not worked out yet</span>
+{%- endif -%}
+{%- endmacro %}
+
 {# Income and expense sections: category context, transaction-template action
    URLs, the companion badge, and under an expense's name what happens to its
    money left over (step#6530). #}
@@ -150,7 +161,7 @@ data-sort-next="{{ row.next_date.isoformat() if row.next_date else '' }}"
             {% endif %}
           </td>
           <td>{{ t.category.display_name if t.category else '--' }}</td>
-          <td class="text-end font-mono">{{ money(row.amount) }}</td>
+          <td class="text-end">{{ amount_cell(row) }}</td>
           <td>{{ recurrence_cell(row.recurrence) }}</td>
           <td class="text-end">
             <span class="font-mono">{{ equiv(row.equivalent, show_pp) }}</span>

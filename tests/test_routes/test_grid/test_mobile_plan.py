@@ -335,6 +335,7 @@ class TestMobilePlanTab:
                 entry_sums={},
                 bill_marks={},
                 budgets={txn_exp.id: txn_exp.estimated_amount},
+                figure_notes={txn_exp.id: ()},
                 plan_columns={
                     period.period_id: balance_at.GridColumn(
                         balance=Decimal("3000.00"),
@@ -406,6 +407,7 @@ class TestMobilePlanTab:
                 entry_sums={},
                 bill_marks={},
                 budgets={txn_inc.id: txn_inc.estimated_amount},
+                figure_notes={txn_inc.id: ()},
                 plan_columns={
                     period.period_id: balance_at.GridColumn(
                         balance=Decimal("3000.00"),
@@ -487,6 +489,7 @@ class TestMobilePlanTab:
                     txn_a.id: txn_a.estimated_amount,
                     txn_b.id: txn_b.estimated_amount,
                 },
+                figure_notes={txn_a.id: (), txn_b.id: ()},
                 plan_columns={
                     period.period_id: balance_at.GridColumn(
                         balance=Decimal("3000.00"),

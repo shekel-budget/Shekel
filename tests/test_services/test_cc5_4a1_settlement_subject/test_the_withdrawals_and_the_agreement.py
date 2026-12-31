@@ -159,14 +159,17 @@ class TestABillWhosePaymentIsMatchedOnAnotherAccountIsNotDeleted:
 
             [match] = matches()
 
+            named = transaction_service.preview_deletion(txn).named
             with pytest.raises(MatchedToABankLine, match="undo the match first"):
-                transaction_service.delete_transaction(txn, seed_user["user"].id)
+                transaction_service.delete_transaction(txn, seed_user["user"].id, named=named)
             db.session.rollback()
             assert matches() == (match,)
             assert _payment(txn).side.account_id == card.id
 
             unmatched(match)
-            outcome = transaction_service.delete_transaction(txn, seed_user["user"].id)
+            outcome = transaction_service.delete_transaction(
+                txn, seed_user["user"].id, named=named,
+            )
             db.session.commit()
 
             assert outcome.is_remembered is False

@@ -1,7 +1,7 @@
-"""The salary schema's lookups: paycheck line kinds, withholding taxes, tax and deduction methods.
+"""The salary and tax lookups: paycheck lines, withholding taxes, tax returns, tax methods.
 
 Split out of the flat ``app/enums.py`` at plan step **credit_card:CC-6** (see
-:mod:`app.enums` for why).  Every class below stands exactly as it stood there.
+:mod:`app.enums` for why).
 """
 
 import enum
@@ -72,6 +72,25 @@ class WithholdingKindEnum(enum.Enum):
     STATE_INCOME = "state_income"
     SOCIAL_SECURITY = "social_security"
     MEDICARE = "medicare"
+
+
+class TaxReturnKindEnum(enum.Enum):
+    """WHICH TAX RETURN an item of the plan is the refund of, or the tax owed on (step#7648).
+
+    Values match ``ref.tax_return_kinds.name``, the catalogue behind
+    ``budget.transaction_templates.tax_return_kind_id``::
+
+        FEDERAL -- the return filed with the IRS
+        STATE   -- the return filed with the filer's state
+
+    **Not** :class:`WithholdingKindEnum`: Social Security and Medicare are
+    withheld on a paycheck and settled there, so neither has a return, and an
+    item naming one would be an item nothing can price.  Each member here is a
+    figure :class:`app.services.tax_refund.RefundEstimate` works out.
+    """
+
+    FEDERAL = "federal"
+    STATE = "state"
 
 
 class CalcMethodEnum(enum.Enum):

@@ -92,14 +92,14 @@ def holds_nothing():
 
 @dataclass(frozen=True)
 class HeldMovements:
-    """What a set of unpaid rows holds that keeps it: purchases, carried money.
+    """What a set of unpaid rows holds that keeps it: purchases, payments, carried money.
 
     The answer of the ``*_holding_movements`` family, carrying what each
     door's sentence needs beyond yes / no, so the flash names what the owner
     recorded (ruling **R-CC66**, "Name what it holds") rather than calling an
-    unpaid envelope's purchase payment history.  **A payment is never one of
-    them** (step#6229): only a paid row holds a payment, and every door asks
-    its settled question first.  A CARRY is no movement: it is an earlier
+    unpaid envelope's purchase payment history.  A paid row's payment is never one of
+    them, since every door asks its settled question first; what was paid of a bill
+    still open is (step#6239).  A CARRY is no movement: it is an earlier
     envelope's unspent budget, rolled into the row (:func:`holds_a_carry`).
 
     Attributes:
@@ -107,32 +107,42 @@ class HeldMovements:
         live_rows: How many of the holding rows are NOT soft-deleted -- the
             rows a fallback archive leaves on the owner's budget.
         carry: A row holds money carried from another paycheck.
+        payment: A row holds part of what it is to be paid.
     """
 
     purchase: bool
     live_rows: int
     carry: bool = False
+    payment: bool = False
 
     def __bool__(self) -> bool:
         """Whether anything is held at all."""
-        return self.purchase or self.carry
+        return self.purchase or self.payment or self.carry
 
     @property
     def noun(self) -> str:
-        """The sentence's object: 'a recorded purchase', and the carried money."""
-        return self._kinds("a recorded purchase")
+        """The sentence's object: 'a recorded purchase', and each other kind held."""
+        return self._kinds(
+            "a recorded payment and purchase", "a recorded payment", "a recorded purchase",
+        )
 
-    def _kinds(self, purchase: str) -> str:
-        """Return what is held, in the caller's words for the purchases.
+    def _kinds(self, both: str, payment: str, purchase: str) -> str:
+        """Return what is held, in the caller's words for the payments and purchases.
 
         Args:
-            purchase: The words for a purchase, or for several.
+            both: The words for a payment and a purchase together.
+            payment: The words for payments alone.
+            purchase: The words for purchases alone.
 
         Returns:
-            Those words where a purchase is held, with the carried money said
-            after them.
+            Those words, with the carried money said after them.
         """
-        said = [purchase] if self.purchase else []
+        said = []
+        if self.payment or self.purchase:
+            said.append(
+                both if self.payment and self.purchase
+                else payment if self.payment else purchase
+            )
         if self.carry:
             said.append("money carried from another paycheck")
         return " and ".join(said)
@@ -158,10 +168,10 @@ class HeldMovements:
         if self.live_rows == 1:
             what = self.noun if named else "it"
             return f"the row holding {what} stays on your budget"
-        return (
-            f"the {self.live_rows} rows holding "
-            f"{self._kinds('recorded purchases')} stay on your budget"
+        what = self._kinds(
+            "recorded payments and purchases", "recorded payments", "recorded purchases",
         )
+        return f"the {self.live_rows} rows holding {what} stay on your budget"
 
 
 def rows_holding_movements(*row_scope: ColumnElement) -> HeldMovements:
@@ -169,7 +179,7 @@ def rows_holding_movements(*row_scope: ColumnElement) -> HeldMovements:
 
     The body of the ``*_holding_movements`` family, and the archives' own
     receipt (what :func:`holds_nothing` kept): one aggregate over every
-    matching row that holds something, so the three facts come back
+    matching row that holds something, so the four facts come back
     together.  ``bool_or`` over nothing is NULL, read as ``False``.
 
     Args:
@@ -180,11 +190,12 @@ def rows_holding_movements(*row_scope: ColumnElement) -> HeldMovements:
     Returns:
         The rows' :class:`HeldMovements`.
     """
-    purchase, carried, live_rows = (
+    purchase, payment, carried, live_rows = (
         db.session.query(Transaction)
         .filter(*row_scope, ~holds_nothing())
         .with_entities(
-            db.func.bool_or(holds_money(Transaction)),
+            db.func.bool_or(holds_money(Transaction, purchases=True)),
+            db.func.bool_or(holds_money(Transaction, purchases=False)),
             db.func.bool_or(holds_a_carry()),
             db.func.count(Transaction.id).filter(
                 Transaction.is_deleted.is_(False),
@@ -194,6 +205,7 @@ def rows_holding_movements(*row_scope: ColumnElement) -> HeldMovements:
     )
     return HeldMovements(
         purchase=bool(purchase), live_rows=live_rows, carry=bool(carried),
+        payment=bool(payment),
     )
 
 

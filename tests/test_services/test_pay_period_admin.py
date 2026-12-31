@@ -40,7 +40,6 @@ from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.models.transfer import Transfer
 from app.services import (
-    money_writer,
     pay_period_admin,
     pay_period_gates,
     pay_period_locks,
@@ -51,7 +50,7 @@ from app.services.pay_period_locks import PeriodLockReason
 from app.services.recurrence import RecurrenceSpec, author_rule
 from app.utils.dates import display_today
 from tests._empty import EMPTY_DICT
-from tests._events import event_of, payment_of
+from tests._events import event_of, paid
 from tests._repo_root import REPO_ROOT
 from tests._test_helpers import (
     add_txn,
@@ -194,19 +193,18 @@ class TestClassifyPeriodLock:
             assert _lock(periods[1], display_today()) is None
 
     def test_soft_deleted_settled_not_locked(self, app, seed_user):
-        """A soft-deleted settled row does not lock -- the user removed it."""
+        """A hidden settled row does not lock: it holds no money.
+
+        The Rent was closed at $0.00, so it says the day and holds no payment.  A row hidden
+        holding one cannot be stored (ruling **R-CC92**, the next case).
+        """
         with app.app_context():
             periods = _make_future_periods(db.session, seed_user)
             deleted = add_txn(
                 db.session, seed_user, periods[1], "Rent", "1200.00",
-                status_enum=StatusEnum.DONE,
+                status_enum=StatusEnum.PROJECTED,
             )
-            # The state the delete door leaves (ruling R-CC75): its payment
-            # taken off through the one removal act, then the row hidden --
-            # in that order, because the database refuses a payment written
-            # under a hidden row (R-CC89) and a row hidden holding one
-            # (R-CC92).  Rule-5 re-expressions, developer-confirmed 2026-09-23.
-            money_writer.remove([payment_of(deleted).ref])
+            assert paid(deleted, amount=Decimal("0.00")) is None
             deleted.is_deleted = True
             assert _lock(periods[1], display_today()) is None
 

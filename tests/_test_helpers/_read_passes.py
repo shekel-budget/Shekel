@@ -445,16 +445,36 @@ class PlantedPricing:
             "a derivation."
         )
 
+    def refund_of(self, kind, year):
+        """REFUSE: a planted basis cannot work out a tax year.
+
+        :meth:`contract_of`'s twin, for ``AmountBasis.tax_years``: mirrors
+        :meth:`~app.services.tax_refund.TaxYears.refund_of`.
+
+        Args:
+            kind: The tax return.
+            year: The tax year.
+
+        Raises:
+            AssertionError: Always.
+        """
+        raise AssertionError(
+            f"A planted basis cannot work out {kind}'s return for {year}: "
+            "PlantedPricing stands in for the SALARY derivation only, so the "
+            "case needs a real basis (amount_basis) over a seeded job."
+        )
+
 
 def planted_basis(*rows, overrides=None):
     """An :class:`~app.services.cash_ledger.AmountBasis` answering *overrides*.
 
     The basis a producer would hand a valuation rule, with the live salary
     derivation planted (:class:`PlantedPricing`) so no test of a reduction needs
-    a salary profile to reach the override seam.  The ``loans`` field is planted
-    with the same object, which prices no loan: the first thing ``derive_cash``
-    asks it is :meth:`PlantedPricing.contract_of`, which refuses, and a
-    reduction under test never gets there.
+    a salary profile to reach the override seam.  The ``loans`` and ``tax_years``
+    fields are planted with the same object, which prices neither: the first
+    thing each rule asks it (:meth:`PlantedPricing.contract_of`,
+    :meth:`PlantedPricing.refund_of`) refuses, and a reduction under test never
+    gets there.
 
     Args:
         rows: The rows this basis will price.  A basis was built OVER a row set
@@ -475,6 +495,7 @@ def planted_basis(*rows, overrides=None):
         scenario_id=getattr(rows[0], "scenario_id", 0) if rows else 0,
         salary=planted,
         loans=planted,
+        tax_years=planted,
     )
 
 

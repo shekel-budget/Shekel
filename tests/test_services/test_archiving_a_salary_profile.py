@@ -41,11 +41,12 @@ from app.tax_law import LAW
 from app.models.salary_pay_entry import SalaryPayEntry
 from app.services import salary_profile_service, status_seam, template_amount_service
 from app.services.balance_at import BalanceContext
-from app.services.obligations_aggregator import todays_price
+from app.services.definition_price import todays_price
 from app.services.cash_ledger import (
     derived_amount_basis,
     amounts_by_key,
-    contributions_by_key,
+    remaining_by_key,
+    settled_amounts_by_key,
 )
 from app.utils.dates import display_today
 from tests._events import paid
@@ -110,7 +111,7 @@ class TestArchivingFreezesWhatItWasPricing:
             basis = derived_amount_basis(seed_user["user"].id, seed_user["scenario"].id)
             before = amounts_by_key(rows, basis)
             before_total = sum(
-                contributions_by_key(rows, basis).values(),
+                remaining_by_key(rows, basis).values(),
             )
             assert all(
                 figure > _VESTIGIAL for figure in before.values()
@@ -122,7 +123,7 @@ class TestArchivingFreezesWhatItWasPricing:
                 seed_user["user"].id, seed_user["scenario"].id,
             )
             assert sum(
-                contributions_by_key(rows, after_basis).values(),
+                remaining_by_key(rows, after_basis).values(),
             ) == before_total
             for row in rows:
                 db.session.refresh(row)
@@ -206,26 +207,18 @@ class TestArchivingFreezesWhatItWasPricing:
             db.session.commit()
             basis = derived_amount_basis(seed_user["user"].id, seed_user["scenario"].id)
             planned = amounts_by_key([settled], basis)[settled.id]
-            recorded = sum(contributions_by_key([settled], basis).values())
 
             archive_profile(auth_client, profile)
             db.session.refresh(settled)
 
             assert settled.estimated_amount == planned
             assert planned > _VESTIGIAL
-            # The RECORD, two ways: what its payment records, and what a balance
-            # actually folds for the row.
+            # The RECORD, two ways: what its payment records, and what the row is
+            # counted at.
             assert status_seam.recorded_settlement(settled) == status_seam.Settlement(
                 Decimal("4000.00"),
             )
-            assert sum(
-                contributions_by_key(
-                    [settled],
-                    derived_amount_basis(
-                        seed_user["user"].id, seed_user["scenario"].id,
-                    ),
-                ).values(),
-            ) == recorded
+            assert settled_amounts_by_key([settled]) == {settled.id: Decimal("4000.00")}
 
     def test_a_profile_with_no_template_freezes_nothing(self, app, seed_user):
         """The totality arm: a profile that prices nothing is a no-op.
@@ -474,7 +467,7 @@ class TestTheArchiveOpensTheSeriesAtTodaysPaycheck:
     paycheck as of the last salary save, which a pay change dated since
     then is missing from.  It is today's paycheck, priced while the profile
     still prices it, the figure those pages already show for it
-    (``obligations_aggregator.todays_price``), so the archive moves no
+    (``definition_price.todays_price``), so the archive moves no
     figure there.
     """
 

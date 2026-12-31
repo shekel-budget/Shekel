@@ -17,7 +17,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services import template_amount_service as tas
 from app.services.balance_at import BalanceContext
-from app.services.obligations_aggregator import todays_price
+from app.services.definition_price import todays_price
 from app.utils.dates import display_today
 from tests._empty import EMPTY_LIST
 from tests._test_helpers import (

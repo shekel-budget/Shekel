@@ -16,6 +16,7 @@ from flask_login import current_user
 
 from app.services import grid_view_service
 from app.services.entry_service import (
+    ListViewer,
     PurchaseList,
     build_entry_lists_dict,
 )
@@ -174,7 +175,7 @@ def _build_entry_lists(
         # The OWNER is looking: the grid is owner-only, so its purchase
         # lists name the owner's bank lines (plan step
         # ``credit_card:CC-5-4a-5``).
-        current_user.id,
+        ListViewer(current_user.id),
     )
 
 

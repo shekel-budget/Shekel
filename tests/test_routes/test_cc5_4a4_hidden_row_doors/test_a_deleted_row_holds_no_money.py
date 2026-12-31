@@ -34,8 +34,9 @@ from tests._test_helpers import make_every_period_rule
 from tests._cards import add_card
 
 from ._helpers import (
-    _archived, _deleted, _holds_nothing_and_locks_nothing, _is_gone_and_locks_nothing, _occurrence,
-    _popover_form, _settle, _the_groceries, _the_hotel, _the_paid_hotel_deleted_under_a_form,
+    _archived, _delete, _deleted, _holds_nothing_and_locks_nothing, _is_gone_and_locks_nothing,
+    _occurrence, _popover_form, _settle, _the_groceries, _the_hotel,
+    _the_paid_hotel_deleted_under_a_form,
 )
 
 
@@ -280,7 +281,7 @@ class TestTheDialogPromisesWhatTheDeleteDoes:
                 "To bring it back, open Hotel from the Recurring page."
             ) in question
             assert "un-archiving" not in question
-            assert auth_client.delete(f"/transactions/{row.id}").status_code == 200
+            _delete(auth_client, row.id)
             _archived(auth_client, template)
             assert auth_client.post(f"/templates/{template.id}/unarchive").status_code == 302
             db.session.expire_all()
@@ -332,7 +333,7 @@ class TestAnEnvelopeAStatementMadeGoesWithItsMatch:
             with pytest.raises(MatchedToABankLine, match="undo the match first"):
                 transaction_service.delete_transaction(
                     envelope, seed_user["user"].id,
-                    purchases_named=preview.purchase_ids,
+                    named=preview.named,
                 )
             db.session.rollback()
             assert preview.is_remembered is True

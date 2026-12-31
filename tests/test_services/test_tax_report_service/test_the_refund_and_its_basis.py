@@ -8,8 +8,10 @@ from decimal import Decimal
 
 from app.enums import WithholdingKindEnum
 from app.extensions import db
-from app.services.tax_report_service import MeasuredFrom, TaxReport, compute_tax_report
+from app.services.tax_refund import MeasuredFrom
+from app.services.tax_report_service import TaxReport
 from tests._empty import EMPTY_TUPLE
+from tests._tax_reports import report_on
 from tests._test_helpers import (
     add_test_pay_stub,
     make_full_year_periods,
@@ -61,7 +63,7 @@ class TestWithholdingBasis:
     def _bases(self, seed_user):
         """The report's per-job withholding bases for 2026, today 2026-03-01."""
         db.session.commit()
-        report = compute_tax_report(seed_user["user"].id, 2026, date(2026, 3, 1))
+        report = report_on(seed_user["user"].id, 2026, date(2026, 3, 1))
         return report.withholding.bases
 
     def test_the_formulas_then_the_stub(self, seed_user):
@@ -181,7 +183,7 @@ class TestSingleProfileFullyModeled:
         periods = paychecks_of(seed_user["user"].id)
         db.session.commit()
 
-        report = compute_tax_report(
+        report = report_on(
             seed_user["user"].id, 2026, date(2026, 3, 1),
         )
         oracle = _project_sum(profile, 2026, periods)
@@ -292,7 +294,7 @@ class TestActcDrivesFederalRefund:
         make_full_year_periods(seed_user["user"])
         db.session.commit()
 
-        report = compute_tax_report(
+        report = report_on(
             seed_user["user"].id, 2026, date(2026, 3, 1),
         )
 
@@ -325,7 +327,7 @@ class TestThe2025WithholdingDocumentsLeaveARefund:
         )
         make_full_year_periods(seed_user["user"], start=date(2025, 1, 3))
         db.session.commit()
-        return compute_tax_report(seed_user["user"].id, 2025, date(2025, 3, 1))
+        return report_on(seed_user["user"].id, 2025, date(2025, 3, 1))
 
     def test_no_child_the_new_deduction_is_the_refund(self, seed_user):
         """The 1,500 the law added, at 12%, comes back: 179.94.
@@ -402,7 +404,7 @@ class TestAStubsYearToDateMovesRefundByDelta:
         db.session.commit()
 
         # Fully-modeled baseline (no stub yet).
-        base = compute_tax_report(seed_user["user"].id, 2026, date(2026, 8, 1))
+        base = report_on(seed_user["user"].id, 2026, date(2026, 8, 1))
 
         # Independent oracle over the elapsed subset (i=0..12) and the stub's
         # own paycheck (i=12).
@@ -434,7 +436,7 @@ class TestAStubsYearToDateMovesRefundByDelta:
         })
         db.session.commit()
 
-        report = compute_tax_report(
+        report = report_on(
             seed_user["user"].id, 2026, date(2026, 8, 1),
         )
 

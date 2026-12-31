@@ -45,7 +45,7 @@ from app.services.cash_flow_set import (
     load_plan_items,
 )
 from app.services.money_moved import (
-    payments_of,
+    payments_of_each,
     recorded_for,
     recorded_load,
     spent_from,
@@ -53,6 +53,7 @@ from app.services.money_moved import (
 )
 from app.services.pay_calendar import DerivedPeriod
 from app.services.transfer_legs import PlanItem, TransferLeg, parent_of
+from app.utils.balance_predicates import settled_status_ids
 from app.utils.dates import pay_period_range_label
 from app.utils.money import CENTS, HUNDRED, ZERO
 
@@ -392,7 +393,7 @@ def signed_pct(numerator: Decimal, base: Decimal) -> Decimal | None:
 
 
 def payment_timeliness_from_txns(txns: list[PlanItem]) -> dict | None:
-    """Return how many of the items holding a payment were paid by their due date.
+    """Return how many of the paid items holding a payment were paid by their due date.
 
     A bill's payment or a transfer's, and an envelope's only where it was closed on one
     (**ruling#6877**): an envelope closed from its purchases was paid on no one day, and the
@@ -400,7 +401,11 @@ def payment_timeliness_from_txns(txns: list[PlanItem]) -> dict | None:
     no payment (rulings **R-BAL82**, **R-BAL90**), and one with no due date, which a transfer
     may lack, has nothing to be on time for.
 
-    An item was paid on the day its payment happened, so the days early are
+    **One paid in parts was paid on the day of its last payment** (a Decision on step#6239):
+    $70.00 of a $120.00 bill on the 10th and $50.00 on the 20th is a bill due on the 15th paid
+    five days late.  Until it is finished it is not paid, so it is counted nowhere.
+
+    An item was paid on the day that payment happened, so the days early are
     ``due date - that day``: three for a bill due on the 15th and paid on the 12th, minus two
     for one paid on the 17th.  Zero or more is on time.
 
@@ -414,9 +419,10 @@ def payment_timeliness_from_txns(txns: list[PlanItem]) -> dict | None:
         ``None`` when no item holds a payment and a due date.
     """
     days_early = [
-        (item.due_date - payment.happened.day).days
-        for item, payment in zip(txns, payments_of(txns), strict=True)
-        if item.due_date is not None and payment is not None
+        (item.due_date - payments[-1].happened.day).days
+        for item, payments in zip(txns, payments_of_each(txns), strict=True)
+        if item.due_date is not None and payments
+        and parent_of(item).status_id in settled_status_ids()
     ]
     if not days_early:
         return None

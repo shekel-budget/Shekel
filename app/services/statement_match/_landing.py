@@ -361,11 +361,11 @@ def corrected_figure(
     cash leg unsigned** (ruling **R-BAL81**, plan step ``balance:X-bi-4a``):
     a settled row is worth what its payment moves and a projected
     one what settling it would book, signed by the transaction TYPE
-    (:func:`~app.services.cash_ledger.cash_leg_of`), and no row this arm
-    prices holds a purchase -- a row settling from its purchases is worth
-    ``0`` to the offer and is not a candidate, and a stated figure beside
-    purchases is unrepresentable (ruling **R-BAL78**).  So the inversion is
-    ``|bank|``.  Through ``X-bi-4a``'s first cut it was ``|bank| +
+    (:func:`~app.services.cash_ledger.cash_leg_of`).  Each is ONE payment's
+    figure, and what else the row holds is in neither (step#6239): a row
+    settling from its purchases is worth ``0`` to the offer and is no
+    candidate, and what settling a bill would book is what is left of it.  So
+    the inversion is ``|bank|``.  Through ``X-bi-4a``'s first cut it was ``|bank| +
     off_statement_sum``, the inverse of a row leg that subtracted card and
     posted purchases, and that term met a settled row's own
     payment -- summed as a posted purchase by a reader that walked the
@@ -373,10 +373,8 @@ def corrected_figure(
     to the bank's `-178.29` re-recorded its movement at `356.61` and the
     post-apply check refused the act (finding **BAL-523**, measured on
     production's own release 2026-09-18 and confirmed by the developer on the
-    reconcile screen the same evening).  The sum reads the row's purchases
-    now, which is ``0`` for every row here by construction, and the term is
-    deleted rather than kept at zero: a dead term under a live docstring is
-    the shape ``cash_leg_of`` shed in the same step.
+    reconcile screen the same evening).  The term
+    is deleted: a purchase is money beside a payment and never part of it.
 
     **A PURCHASE stores its figure directly** -- its cash is its stored
     amount in its PARENT's direction

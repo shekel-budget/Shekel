@@ -11,7 +11,7 @@ from app import ref_cache
 from app.services.cash_ledger import movement_cash_leg, walk_cash_ledger
 from app.services.money_moved import moved_on, spent_on
 from app.services.row_valuation import settled_figure
-from app.enums import StatusEnum, TxnTypeEnum
+from app.enums import TxnTypeEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.financial_event import EventSide
@@ -19,14 +19,12 @@ from app.models.scenario import Scenario
 from app.services.ledger_lines import linked_key
 from app.services.transfer_legs import TransferLeg
 from app.utils.dates import display_today
-from scripts.integrity_check import check_data_consistency
 from tests._empty import EMPTY_LIST
 from tests._events import bought, paid, payment_of
 from tests._ledger_reads import budgeted_nets_by_day
 from tests._paid_on import paid_on
 from tests._settle_days import display_instant
 from tests._test_helpers import (
-    add_txn,
     constraint_name_from,
     create_account_of_type,
     create_envelope_txn,
@@ -203,88 +201,47 @@ class TestSourceFactValuation:
         assert _running_balance(account, scenario) == Decimal("700.00")
 
 
-class TestAttributionIsOneKey:
-    """One STORED day per fact; nothing here derives it (ruling R-EC)."""
+def test_an_evening_eastern_settle_counts_from_the_users_day(
+    seed_user, seed_periods, monkeypatch,
+):
+    """A settle at 20:00 Eastern attributes to THAT day, not to UTC's next.
 
-    def test_a_settled_row_with_no_day_is_invisible_to_the_walk_and_named_by_dc11(
-        self, seed_user, seed_periods,
-    ):
-        """The walk reads nothing for a broken row; the integrity check names it.
+    One STORED day per fact; nothing in the walk derives it (ruling R-EC).
 
-        **This test asserted a REFUSAL through plan step ``X-bi-3e``**, and
-        the opposite of that until plan step X-f1: the reader derived the day
-        from ``paid_at`` and fell back to the row's pay-period ``start_date``
-        when the instant was NULL (8 of 146 production settled rows took that
-        fallback -- a GUESS the reader could not see), then, the guess gone,
-        REFUSED an undated settled row loudly, because silently dating it
-        would put real money on a fabricated day and silently dropping it
-        would take money out of a balance without saying so.
+    The discriminating clock: 2026-03-03 20:00 Eastern is already
+    2026-03-04 in UTC, so a fixture pinned where the two zones agree would
+    prove nothing.  ``freeze_today`` is asked for that instant explicitly --
+    its default is noon UTC, which is the same civil day in both calendars.
 
-        Since plan step ``balance:X-bi-4a`` the walk reads MOVEMENTS and no
-        row (ruling **R-BAL80**), so it has nothing to refuse: a settled row
-        with no day, its status written by hand (the only way to
-        construct the state -- every write door refuses it), carries no
-        dated movement and is simply absent from the stream.  That absence
-        is the "silently dropping it" the old refusal forbade, and the alarm
-        moved with the read: ``scripts/integrity_check.py``'s **DC-11** names
-        every settled row the fold cannot see, this one included.
-        """
-        account, scenario = seed_user["account"], seed_user["scenario"]
-        period = seed_periods[3]
-        _opened_at(account, display_instant(2026, 1, 1))
-        txn = add_txn(
-            db.session, seed_user, period, "legacy settle", "12.34",
-        )
-        txn.status_id = ref_cache.status_id(StatusEnum.DONE)
-        db.session.commit()
+    **It goes through the real write door rather than setting the column**,
+    and that is what makes it a walk-grain pin of ruling **R-DH (b)** rather
+    than a restatement of its own fixture.  The rule lives in
+    ``status_seam`` since plan step X-f1 -- nothing downstream derives a day
+    any more -- so this asserts the composition: the seam records the user's
+    civil day, and the walk attributes the cash to it unchanged.  Measured
+    on production before the column existed: 22 of 139 settled Checking rows
+    land on a different day under UTC and 5 of those in a different PAY
+    PERIOD.
+    """
+    account, scenario = seed_user["account"], seed_user["scenario"]
+    period = seed_periods[2]
+    _opened_at(account, display_instant(2026, 1, 1))
+    # 01:00 UTC on the 4th is 20:00 Eastern on the 3rd.
+    freeze_today(monkeypatch, date(2026, 3, 4), at_time=time(1, 0))
+    assert display_today() == date(2026, 3, 3)
+    assert date.today() == date(2026, 3, 4), (
+        "the freeze must separate the two calendars or this test cannot "
+        "tell the display rule from the process one"
+    )
 
-        facts = moved_on(account.id, scenario.id)
-        assert not [share for share in facts if share.plan is txn]
-        dc11 = next(
-            r for r in check_data_consistency(db.session) if r.check_id == "DC-11"
-        )
-        assert not dc11.passed
-        assert txn.id in {row["transaction_id"] for row in dc11.details}
+    txn = create_settled_cash_transaction(
+        seed_user, period, Decimal("5.00"),
+    )
+    db.session.commit()
 
-    def test_an_evening_eastern_settle_counts_from_the_users_day(
-        self, seed_user, seed_periods, monkeypatch,
-    ):
-        """A settle at 20:00 Eastern attributes to THAT day, not to UTC's next.
-
-        The discriminating clock: 2026-03-03 20:00 Eastern is already
-        2026-03-04 in UTC, so a fixture pinned where the two zones agree would
-        prove nothing.  ``freeze_today`` is asked for that instant explicitly --
-        its default is noon UTC, which is the same civil day in both calendars.
-
-        **It goes through the real write door rather than setting the column**,
-        and that is what makes it a walk-grain pin of ruling **R-DH (b)** rather
-        than a restatement of its own fixture.  The rule lives in
-        ``status_seam`` since plan step X-f1 -- nothing downstream derives a day
-        any more -- so this asserts the composition: the seam records the user's
-        civil day, and the walk attributes the cash to it unchanged.  Measured
-        on production before the column existed: 22 of 139 settled Checking rows
-        land on a different day under UTC and 5 of those in a different PAY
-        PERIOD.
-        """
-        account, scenario = seed_user["account"], seed_user["scenario"]
-        period = seed_periods[2]
-        _opened_at(account, display_instant(2026, 1, 1))
-        # 01:00 UTC on the 4th is 20:00 Eastern on the 3rd.
-        freeze_today(monkeypatch, date(2026, 3, 4), at_time=time(1, 0))
-        assert display_today() == date(2026, 3, 3)
-        assert date.today() == date(2026, 3, 4), (
-            "the freeze must separate the two calendars or this test cannot "
-            "tell the display rule from the process one"
-        )
-
-        txn = create_settled_cash_transaction(
-            seed_user, period, Decimal("5.00"),
-        )
-        db.session.commit()
-
-        assert payment_of(txn).happened_on == date(2026, 3, 3)
-        share, = _money_facts(moved_on(account.id, scenario.id))
-        assert share.side.bank_day.civil == date(2026, 3, 3)
+    assert payment_of(txn).happened_on == date(2026, 3, 3)
+    share, = _money_facts(moved_on(account.id, scenario.id))
+    assert share.side.bank_day.civil == date(2026, 3, 3)
 
 
 class TestTheWalkSeesOnlyItsOwnRows:

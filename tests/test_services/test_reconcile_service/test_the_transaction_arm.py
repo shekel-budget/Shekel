@@ -16,6 +16,7 @@ from app.utils.dates import display_today
 from tests._empty import EMPTY_DICT, EMPTY_TUPLE
 from tests._events import payment_of
 from tests._reconcile_ticks import OBSERVED_ON, balance_typed_for, panel_typed_for
+from tests._shown_amounts import shown_on
 from tests._test_helpers import capture_sql_statements, outstanding_set_of
 from tests._test_helpers import generate_row_of, last_covered_day, make_expense_template
 
@@ -469,6 +470,7 @@ class TestTheTransactionArm:
                     transaction_ids={txn.id},
                     corrections={},
                     transfer_ids=set(), transfer_corrections={},
+                    shown=shown_on(panel_typed_for(seed_user)),
                 ),
             ) == 0
 
@@ -513,6 +515,7 @@ class TestTheTransactionArm:
                     transaction_ids={txn.id},
                     corrections={},
                     transfer_ids=set(), transfer_corrections={},
+                    shown=shown_on(panel_typed_for(seed_user)),
                 ),
             ) == 0
 
@@ -624,7 +627,7 @@ class TestTheTransactionArm:
                     statement,
                     reconcile_service.Ticks(
                         entry_ids=set(), transaction_ids=set(), corrections={},
-                        transfer_ids=set(), transfer_corrections={},
+                        transfer_ids=set(), transfer_corrections={}, shown={},
                     ),
                 ),
             )

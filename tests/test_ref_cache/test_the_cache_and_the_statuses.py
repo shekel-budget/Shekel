@@ -21,7 +21,7 @@ from app.enums import (
     TxnTypeEnum,
 )
 from app.models.ref import Status, TransactionType
-from app.services.cash_ledger import contributions_by_key
+from app.services.cash_ledger import remaining_by_key
 from app.services.row_valuation import settled_contribution
 from tests._empty import EMPTY_LIST
 from tests._events import paid
@@ -337,12 +337,9 @@ class TestEffectiveAmount:
         below asks and a raw column read would not.
 
         Asked of the AMOUNT MODEL since plan step X-bx: a Projected row has not
-        settled, so what it contributes is
-        :func:`~app.services.cash_ledger._amount_source._contribution_of` and never the
+        settled, so what is still to come of it is ``remaining_by_key``'s and never the
         settled-only accessor its two siblings above use.  Same figure, same
         rule; the accessor simply no longer answers for this row (**BAL-465**).
-        It is asked of the set door, ``contributions_by_key``, with the row a
-        set of one since step#4093 (ruling#4123).
         """
         with app.app_context():
             expense_type = (
@@ -363,7 +360,7 @@ class TestEffectiveAmount:
             db.session.flush()
 
             assert priced_alone(
-                contributions_by_key, txn, amount_basis_for(txn),
+                remaining_by_key, txn, amount_basis_for(txn),
             ) == Decimal("500.00")
 
 

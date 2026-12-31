@@ -91,7 +91,7 @@ def _ticked(*purchases, left_out=()):
     return Ticked(
         ticks=Ticks(
             entry_ids=set(purchases), transaction_ids=set(), corrections={},
-            transfer_ids=set(), transfer_corrections={},
+            transfer_ids=set(), transfer_corrections={}, shown={},
         ),
         left_out=frozenset(left_out),
     )

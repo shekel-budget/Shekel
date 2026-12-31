@@ -129,11 +129,13 @@ def save_answer(definition: TransactionTemplate, save: AnswerSave) -> None:
     Raises:
         ValidationError: Where the save would make a bill of a row that must stay an
             envelope, naming the paycheck and the first one the answer can start
-            from; and where it
+            from; where it would turn money paid into money received
+            (:func:`_refuse_another_type_over_a_payment`); and where it
             would leave a one-time item due twice on one day.
     """
     before = definition.leftover_setting
     after = setting_after(definition, save)
+    _refuse_another_type_over_a_payment(definition, save)
     _refuse_a_bill_where_an_envelope_holds(definition, before, after, save)
     turned = _turned_rows(definition, before, after, save)
     _refuse_two_on_one_day(definition, turned)
@@ -379,6 +381,48 @@ def what_only_an_envelope_holds(row: Transaction) -> HeldByAnEnvelope | None:
     if row.carried_from and not plans_nothing(row):
         return _CARRIED_MONEY
     return None
+
+
+def _refuse_another_type_over_a_payment(
+    definition: TransactionTemplate, save: AnswerSave,
+) -> None:
+    """Refuse turning a bill into income, or income into a bill, that is paid in part.
+
+    **What was recorded for a row is money out where it is an expense and money in where it is
+    income** (step#6239): $70.00 paid of a $120.00 bill would read as $70.00 received, and
+    the balance be $140.00 too high.  An unpaid row takes its item's type; a paid one keeps
+    the type it was paid as.
+
+    Args:
+        definition: The stored item.
+        save: The save, for the type it asks.
+
+    Raises:
+        ValidationError: Naming the last such paycheck and the way out.
+    """
+    if save.type_id == definition.transaction_type_id:
+        return
+    held = (
+        db.session.query(Transaction)
+        .join(PayPeriod, PayPeriod.id == Transaction.pay_period_id)
+        .filter(
+            Transaction.template_id == definition.id,
+            is_projected_clause(Transaction),
+            holds_money(Transaction, purchases=False),
+        )
+        .order_by(PayPeriod.start_date.desc(), Transaction.id)
+        .first()
+    )
+    if held is None:
+        return
+    made, other, wanted = (
+        ("a deposit", "an expense", "expense") if held.is_income
+        else ("a payment", "income", "income")
+    )
+    raise ValidationError(
+        f'"{definition.name}" holds {made} in the {day_with_year_if_not_this(held.payday)} '
+        f"paycheck, so it can't become {other}. Add the {wanted} as an item of its own."
+    )
 
 
 def _refuse_a_bill_where_an_envelope_holds(

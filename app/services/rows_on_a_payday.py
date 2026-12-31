@@ -18,11 +18,12 @@ put in its paycheck by hand, and one paid already that waits for the next payday
 
 **A one-time row stays in the paycheck its owner put it in.**
 
-**A row a typed balance has counted keeps its day** where the balance lies between the two
-(:mod:`app.services.typed_between`).  What says so afterwards is the day it came onto its card,
-for a charge kept later than its payday, since a card dates nothing before that day; for any
-other unpaid row it is the mark of a row changed by hand, which holds each later save of its
-item off its date.
+**A row keeps its day where a typed balance lies between the two**
+(:mod:`app.services.typed_between`).  Moved earlier, a balance typed without it would be read as
+holding it, and nothing would plan to pay it; moved later, one that holds it would have it owed
+again.  What says so afterwards is the day it came onto its card, for a charge kept later than
+its payday, since a card dates nothing before that day; for any other unpaid row it is the mark
+of a row changed by hand, which holds each later save of its item off its date.
 
 **Every later paycheck's rows are asked, not the moved one's alone.**  Under a limit of so many
 a month, a payday moved into another month changes which paydays after it an item falls on.  Its

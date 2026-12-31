@@ -839,13 +839,13 @@ def _street(
 
     **A bill is in the box of the day its money moves** (:mod:`app.utils.money_day`,
     ruling#7744), as it is on the calendar: one due on Saturday comes out on Monday, and is in
-    Monday's box with its due date under it.  Where that day is outside the period, as a late
+    Monday's box with its due date over it.  Where that day is outside the period, as a late
     bill carried into it is, it is in the period's first or last box
     (:meth:`~app.services.pay_calendar.DerivedPeriod.attribution_day`).
     (The calendar draws a card's bill dated outside its period on
     its due date itself, a day the street has no box for.)  Bills in one box can then
-    have different due dates, so they are grouped by theirs, and the page says a date that is
-    not the box's own.  Of those due one day, the ones their owner pays by hand stand apart
+    have different due dates, so they are grouped by theirs, and where one is not the box's
+    own the page says each.  Of those due one day, the ones their owner pays by hand stand apart
     (:func:`_call_out_order`): "overdue" is said once, over the late ones alone (step#7066).
 
     An item with no due date is in no box: only an ad-hoc transfer's leg has none

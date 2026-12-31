@@ -145,6 +145,11 @@
       <span class="street__date">
         {%- if box.is_today %}<span class="text-nowrap">Today,</span> {% endif -%}
         <span class="text-nowrap">{{ box.day.strftime('%a %-d') }}</span></span>
+      {# A bill stands in the box of the day it comes out (ruling#7744), which is not the day
+         it is due where the bank is closed then, and one dated outside this period stands in
+         the first or the last box.  Where any does, every date in the box is said: over the
+         others alone, it read as the date of the box's own too. #}
+      {% set says_dates = box.due | map('first') | rejectattr('due_date', 'equalto', box.day) | list %}
       {% for bills in box.due %}
       {# Only a bill its owner pays by hand is called out, as on the grid (step#7066):
          amber until it is paid, red once late. #}
@@ -157,10 +162,7 @@
         {% elif mark %}
         <span class="visually-hidden">to pay</span>
         {% endif %}
-        {# A bill stands in the box of the day it comes out (ruling#7744), which is not the
-           day it is due where the bank is closed then, and one dated outside this period
-           stands in the first or the last box: each says the date that is not the box's. #}
-        {% if bills[0].due_date != box.day %}
+        {% if says_dates %}
         <span class="street__own-date">due {{ bills[0].due_date.strftime('%b %-d') }}</span>
         {% endif %}
         {% for bill in bills %}

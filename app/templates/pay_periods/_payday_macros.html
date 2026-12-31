@@ -1,0 +1,27 @@
+{# What the window that changes one payday is drawn from (step#7747, ruling#7814). #}
+
+{%- macro payday_button(period_id, words) -%}
+{#- A paycheck's date, which opens the window on it (payday_window.js), with a dotted line
+    under it so that it reads as a thing to press. -#}
+<button type="button" class="payday-btn" title="Change this payday"
+        data-payday-window="{{ url_for('pay_periods.payday_form', period_id=period_id) }}">
+  {{- words -}}
+</button>
+{%- endmacro -%}
+
+{%- macro payday_save(can_save=false, oob=false) -%}
+{#- The window's Save.  Off until the list says what the day picked would do, and off again as
+    another is picked (payday_window.js): each answer sends it again as it is to be. -#}
+<button type="submit" id="payday-save" class="item-window__act item-window__act--save"
+        {%- if oob %} hx-swap-oob="true"{% endif %}{% if not can_save %} disabled{% endif %}>Save</button>
+{%- endmacro -%}
+
+{%- macro listed(heading, rows) -%}
+{#- One list of the window: what its rows have in common, then each, drawn by the caller. -#}
+<h3 class="small fw-semibold mb-0">{{ heading }}</h3>
+<ul class="list-unstyled small mb-2">
+  {% for row in rows %}
+  <li class="d-flex justify-content-between gap-3 py-1 border-bottom">{{ caller(row) }}</li>
+  {% endfor %}
+</ul>
+{%- endmacro -%}

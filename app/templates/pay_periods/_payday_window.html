@@ -1,0 +1,51 @@
+{# The window that puts one payday on another day (step#7747, ruling#7814).
+
+   Drawn inside #txn-popover, the app's one small window (item_window.js) and in its form,
+   opened by payday_window.js from the paycheck's date on the Budget page or from "Change day"
+   beside it in Settings.
+
+   Picking a day asks what it would do, and the answer is drawn under the box.  Save stands
+   outside that part, so what has the keyboard's focus is never drawn away: each answer sends
+   it by itself (payday_save).
+
+   Expected context:
+     window -- payday_window.PaydayWindow: the day it has, its usual one, the days open. #}
+{% from "item_window/_macros.html" import field %}
+{% from "pay_periods/_payday_macros.html" import payday_save %}
+{% set usual = window.usual|day_with_year_if_not_this %}
+<div class="txn-full-edit-content item-window" data-item-name="{{ usual }} paycheck">
+  <div class="item-window__top mb-2">
+    <h2 class="item-window__name">{{ usual }} paycheck</h2>
+    <button type="button" class="item-window__shut" aria-label="Close" data-action="close-popover"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+  </div>
+  <form hx-post="{{ url_for('pay_periods.put_payday', period_id=window.period_id) }}"
+        hx-target="#payday-moves" hx-swap="innerHTML"
+        hx-disabled-elt="find #payday-save" hx-disinherit="hx-disabled-elt">
+    {% call field("payday-day", "Paid on") %}
+    <input type="date" class="form-control form-control-sm" id="payday-day" name="day" required
+           value="{{ window.payday.isoformat() }}"
+           min="{{ window.days.first.isoformat() }}" max="{{ window.days.last.isoformat() }}"
+           aria-describedby="payday-usual"
+           hx-post="{{ url_for('pay_periods.payday_preview', period_id=window.period_id) }}"
+           hx-trigger="input delay:400ms" hx-sync="this:replace"
+           hx-indicator="#payday-wait, #payday-moves">
+    <div class="d-flex justify-content-between form-text mt-1">
+      <span id="payday-usual">Usually {{ window.usual|weekday_name }}, {{ usual }}.</span>
+      <span id="payday-wait" class="htmx-indicator">Working it out...</span>
+    </div>
+    {% endcall %}
+    <div id="payday-moves" aria-live="polite">
+      {% include "pay_periods/_payday_prompt.html" %}
+    </div>
+    <div class="item-window__foot payday-foot">
+      {{ payday_save() }}
+      {% if window.payday != window.usual %}
+      <button type="button" class="item-window__foot-act"
+              hx-post="{{ url_for('pay_periods.put_payday', period_id=window.period_id) }}"
+              hx-vals='{"day": "{{ window.usual.isoformat() }}"}'
+              hx-disabled-elt="this">Put back to {{ usual }}</button>
+      {% endif %}
+      <button type="button" class="item-window__foot-act" data-action="close-popover">Cancel</button>
+    </div>
+  </form>
+</div>

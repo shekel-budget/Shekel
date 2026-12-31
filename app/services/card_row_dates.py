@@ -144,18 +144,20 @@ class RowDates(NamedTuple):
         return self.due_date if is_another_day else occurs_on
 
     def put_on(
-        self, row: Transaction | Transfer, occurs_on: date, pay_period_id: int,
+        self, row: Transaction | Transfer, occurs_on: date | None, pay_period_id: int,
     ) -> None:
         """Write *row* onto the date its schedule now gives it, in that date's paycheck.
 
         The one write of a schedule re-dating a row (**ruling#5682**), whether an edit
         of the schedule or a rebuilt pay calendar moved the date.  A bill's goes through
         :func:`re_date_a_bill` and a transfer's through
-        :func:`~app.services.transfer_service.re_date`, which move its accounts with it.
+        :func:`~app.services.transfer_service.re_date`, which move its accounts with it.  A
+        payday put on another day writes it alone on the rows whose accounts are settled: one
+        paid, hidden or put elsewhere by its owner (:mod:`app.services.rows_on_a_payday`).
 
         Args:
-            row: The row, unpaid and live.  Written through the ORM and not flushed.
-            occurs_on: The date it answers from now on.
+            row: The row.  Written through the ORM and not flushed.
+            occurs_on: The date it answers from now on, ``None`` for one answering none.
             pay_period_id: The saved paycheck that funds that date.
         """
         row.occurs_on = occurs_on
@@ -441,6 +443,35 @@ class RowDating:
             on.came_on_by(day, accounts_on(row).destination_id, row.on_card_from),
             day, day, day,
         )
+
+    def of_a_row_on_its_payday(
+        self, row: Transaction | Transfer, placement: OccurrencePlacement, was_due: date,
+    ) -> RowDates:
+        """Return the dates of unpaid *row* once a payday is put on another day (step#7747).
+
+        :meth:`of_a_re_dated_row`'s, but for a row that came onto its card on the payday, as
+        one a pass adds late does.  That day is a copy of the payday too and moves with it: kept,
+        a payday corrected from Dec 31 to Dec 30 would leave the row due on Dec 31.  It is no
+        day somebody put the row on the card, so today does not cap it either: a payday put on
+        a day still ahead by mistake, and back, leaves the row as it was.
+
+        Args:
+            row: The row, before any write.
+            placement: The date it answers now, its place, and its paycheck.
+            was_due: The day its schedule gave it until now.
+
+        Returns:
+            Its :class:`RowDates`.
+        """
+        dates = self.of_a_re_dated_row(row, placement)
+        day = dates.first_due_on
+        came_on_with_it = (
+            row.on_card_from == was_due
+            and accounts_on(row).destination_id == self.accounts.on(day).account_id
+        )
+        if dates.on_card_from is None or not came_on_with_it:
+            return dates
+        return _dates_since(day, day, day, day)
 
     def of_one_brought_back(
         self, placement: OccurrencePlacement, on_card: int | None, saved: date | None,

@@ -1,0 +1,69 @@
+{# What the day picked would do, in the window that changes one payday (step#7747): the inside
+   of #payday-moves, and Save, put in its own place as it is to be.
+
+   Expected context, one of these or none, where no day is picked:
+     moves   -- payday_window.WhatMoves, read off the change made and undone; none for the day
+                the paycheck has now.
+     refusal -- why the paycheck cannot be put on that day. #}
+{% from "_money_macros.html" import money %}
+{% from "pay_periods/_payday_macros.html" import listed, payday_save %}
+{% if refusal is defined %}
+<div class="alert alert-danger small py-2 px-3 mb-2" role="alert">{{ refusal }}</div>
+{% elif moves is not defined %}
+{% include "pay_periods/_payday_prompt.html" %}
+{% elif moves is none %}
+<p class="small text-body-secondary mb-2">That is the day Shekel has now.</p>
+{% else %}
+{% set day = moves.moving.now %}
+{% if moves.dated or moves.starts %}
+{% call(it) listed("Moves to " ~ day|weekday_and_day, moves.dated + moves.starts) %}
+<span>{{ it.name }}</span>
+{% if it.what is defined and it.what %}
+<span class="text-end">{{ it.what }}</span>
+{% elif it.due is defined and it.due != day %}
+<span class="text-nowrap">due {{ it.due|day_with_year_if_not_this }}</span>
+{% endif %}
+{% endcall %}
+{% endif %}
+{% for payday, rows in moves.filed %}
+{% set heading = "No longer planned" if payday is none
+   else ("Comes into this paycheck" if payday == day
+   else "Goes to the " ~ payday|day_with_year_if_not_this ~ " paycheck") %}
+{% call(it) listed(heading, rows) %}
+<span>{{ it.now.name }}</span>
+<span class="text-end">due {{ it.now.due|day_with_year_if_not_this }}
+  {%- if it.was is not none and it.was.due != it.now.due %}, was {{ it.was.due|day_with_year_if_not_this }}{% endif %}</span>
+{% endcall %}
+{% endfor %}
+{% if moves.shorter is not none %}
+{% set here = moves.shorter.payday == day %}
+{% call(it) listed(
+  "Stays in this paycheck" if here
+  else "Stays in the " ~ moves.shorter.payday|day_with_year_if_not_this ~ " paycheck",
+  moves.shorter.rows + moves.shorter.purchases) %}
+{% if it.envelope is defined %}
+<span>{{ it.name }}, in {{ it.envelope }}</span>
+<span class="text-nowrap">{{ it.day|day_with_year_if_not_this }}, <span class="font-mono">{{ money(it.amount) }}</span></span>
+{% else %}
+<span>{{ it.name }}</span>
+<span class="text-nowrap">due {{ it.due|day_with_year_if_not_this }}</span>
+{% endif %}
+{% endcall %}
+<p class="small text-body-secondary mb-2">
+  {%- if here %}Recorded in this paycheck, on a day before it starts now.
+  {%- else %}Recorded in that paycheck, on a day that is in this one now.{% endif %}</p>
+{% endif %}
+{% if moves.amounts %}
+{% call(new) listed("New amounts", moves.amounts) %}
+<span>{{ new.now.name }}, {{ new.now.payday|day_with_year_if_not_this }} paycheck</span>
+<span class="text-end text-nowrap"><span class="font-mono">{{ money(new.now.amount) }}</span>, was
+  <span class="font-mono">{{ money(new.was.amount) }}</span></span>
+{% endcall %}
+<p class="small text-body-secondary mb-2">Worked out again for the new day.</p>
+{% endif %}
+<p class="small text-body-secondary mb-2">
+  {%- if moves.before_ends is not none -%}
+  The {{ moves.before_ends[0]|day_with_year_if_not_this }} paycheck will end {{ moves.before_ends[1]|day_with_year_if_not_this }}. {% endif -%}
+  Every other payday stays where it is.</p>
+{% endif %}
+{{ payday_save(can_save=moves is defined and moves is not none, oob=true) }}

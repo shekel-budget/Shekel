@@ -41,7 +41,7 @@ from app.services import (
 )
 from app.services import mfa_service, passkey_service, sign_in_service
 from app.services.auth_service import hash_password
-from app.services.pay_calendar import calendar_at_schedule
+from app.services.pay_calendar import calendar_at_schedule, planned_payday
 from app.utils.dates import display_today
 from app.utils.log_events import AUTH, EVT_MFA_RESET, log_event
 
@@ -308,6 +308,8 @@ def _load_pay_periods_context(user_id):
             )
             period_rows.append({
                 "period": period,
+                # The day its rhythm pays it: another where its owner moved it (step#7747).
+                "usual": planned_payday(calendar, period.start_date),
                 "locked": reason is not None,
                 "badge_label": badge_label,
                 "badge_class": badge_class,

@@ -26,6 +26,7 @@ from tests._plans import a_plan, day_of
 from tests._popup_presses import delete_values, refused
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import generate_row_of, make_expense_template
+from tests._the_only import the_only
 from tests.figures.page import parsed
 from tests.test_routes._undo_a_match import UNPAID, ask_to_undo
 from tests.test_routes._undo_button import undo_button, why_not
@@ -142,7 +143,7 @@ class TestItsWindow:
         db.session.commit()
 
         page = _popover(auth_client, electric.id)
-        [state] = parsed(page).inside("item-window__said")
+        state = the_only(list(parsed(page).inside("item-window__said")))
         assert state.text() == f"Closed {_day(day_of(seed_user, 6))}"
         button = undo_button(page)
         assert button.words == "Reopen"

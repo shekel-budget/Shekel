@@ -23,6 +23,7 @@ from tests._empty import EMPTY_TUPLE
 from tests._events import Kind, event_of, payment_of, purchases_of, shown, unmatched
 from tests._popups import bills_popup
 from tests._test_helpers import one_off_row_of, leftover_answer_for
+from tests._the_only import the_only
 from tests.figures.page import parsed
 from tests.test_routes._undo_button import undo_button
 
@@ -166,7 +167,8 @@ def test_the_window_is_drawn_again_whole(app, auth_client, seed_user, seed_perio
         assert undo_button(window).words == "Reopen"
         assert row.version_id > drawn_at
         assert f'name="version_id" value="{row.version_id}"' in window
-        assert f'hx-get="/transactions/{row.id}/entries?editing={purchases_of(row)[0].ref}"' in window
+        listed = the_only(purchases_of(row)).ref
+        assert f'hx-get="/transactions/{row.id}/entries?editing={listed}"' in window
         assert f'id="txn-cell-{row.id}-{row.pay_period_id}" hx-swap-oob="true"' in window
 
 
@@ -178,8 +180,8 @@ def test_no_page_says_anything_of_it(app, auth_client, seed_user, seed_periods):
         page = bills_popup(auth_client, row)
 
         assert f'hx-post="/transactions/{row.id}/entries"' in page
-        [window] = parsed(page).inside("item-window")
-        [part] = [one for one in window.children if "data-purchases" in one.attributes]
+        window = the_only(list(parsed(page).inside("item-window")))
+        part = the_only([one for one in window.children if "data-purchases" in one.attributes])
         assert "$100.00" not in part.text()
         assert not list(part.inside("item-window__why"))
 

@@ -47,7 +47,13 @@ from app.services.statement_match import (
 )
 from app.services.transfer_legs import TransferLeg, cell_key
 from app.tax_law import name_states
-from app.utils.dates import day_with_year_if_not_this, month_name, to_display_tz
+from app.utils.dates import (
+    day_with_year_if_not_this,
+    month_name,
+    to_display_tz,
+    weekday_and_day,
+    weekday_name,
+)
 
 # Months in a year -- named so the year conversion is not a bare literal.
 _MONTHS_PER_YEAR = 12
@@ -299,6 +305,8 @@ def register_template_filters(app: Flask) -> None:
     app.add_template_filter(months_to_years, "months_to_years")
     app.add_template_filter(month_name, "month_name")
     app.add_template_filter(day_with_year_if_not_this, "day_with_year_if_not_this")
+    app.add_template_filter(weekday_and_day, "weekday_and_day")
+    app.add_template_filter(weekday_name, "weekday_name")
     app.add_template_filter(reviewed_token, "reviewed_token")
     app.add_template_filter(reviewed_line_token, "reviewed_line_token")
     # Registered as itself: it already returns the form value.

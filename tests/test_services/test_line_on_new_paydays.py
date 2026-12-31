@@ -19,7 +19,6 @@ from app.services import pay_period_admin
 from app.services.line_on_new_paydays import EnvelopesMoved, restated
 from app.services.pay_calendar import PayCalendar
 from app.services.pay_rhythm import Era, FixedDays, Monthly, Rhythm, SemiMonthly
-from app.services.payday_move import PaydayMove
 from app.services.recurrence import (
     NEVER_ENDS,
     AuthoredLine,
@@ -38,6 +37,7 @@ from tests._test_helpers import (
     make_expense_template,
     make_flat_paycheck_line,
     make_salary_profile,
+    paydays_changed,
     rhythm_of,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
@@ -98,7 +98,7 @@ class TestARhythmCountedByTheMonth:
 
     def _moved(self, spec, starts_on, after):
         """Where the line of *starts_on*, place 3, starts once *after* replaces the plan."""
-        move = PaydayMove(
+        move = paydays_changed(
             before=_calendar(spec, [_JUN_15, _JUL_15], (_JUN_15, Monthly(15), _NONE)),
             after=after, kept=frozenset({_JUN_15}),
         )
@@ -136,7 +136,7 @@ class TestARhythmCountedByTheMonth:
     def test_twice_a_month_made_once(self, every_paycheck):
         """Paid the 1st and 15th, then the 15th alone: a line from Aug 1 starts Aug 15."""
         jul_1, aug_1 = date(2026, 7, 1), date(2026, 8, 1)
-        move = PaydayMove(
+        move = paydays_changed(
             before=_calendar(every_paycheck, [jul_1], (jul_1, SemiMonthly((1, 15)), _NONE)),
             after=_calendar(
                 every_paycheck, [jul_1, _JUL_15],
@@ -165,7 +165,7 @@ class TestALineWithNothingToMove:
             (date(2026, 2, 2), FixedDays(14), _NONE),
         )
         spec = _starting(every_paycheck, date(2026, 1, 2), 1, end=date(2026, 1, 20))
-        assert _restated(spec, PaydayMove(
+        assert _restated(spec, paydays_changed(
             before=before, after=after,
             kept=frozenset({date(2026, 1, 2), date(2026, 1, 16)}),
         )) == spec
@@ -181,7 +181,7 @@ class TestALineItsEndHasStopped:
         """``(start, place, end)`` once *rebuilt* are the paydays after Jan 16."""
         kept = [date(2026, 1, 2), date(2026, 1, 16)]
         first = (date(2026, 1, 2), FixedDays(14), _NONE)
-        new = _restated(_starting(spec, date(2026, 2, 13), 5, end=end), PaydayMove(
+        new = _restated(_starting(spec, date(2026, 2, 13), 5, end=end), paydays_changed(
             before=_calendar(
                 spec, [*kept, date(2026, 1, 30), date(2026, 2, 13)], first,
             ),
@@ -218,13 +218,14 @@ class TestAScheduleWipedWhole:
     def test_a_start_moved_past_its_end(self, every_paycheck, place, start):
         """From Feb 13 through Feb 14, the paydays wiped and recorded from Feb 2."""
         end = date(2026, 2, 14)
-        new = _restated(_starting(every_paycheck, date(2026, 2, 13), place, end=end), PaydayMove(
+        move = paydays_changed(
             before=None, kept=frozenset(),
             after=_calendar(
                 every_paycheck, [date(2026, 2, 2), date(2026, 2, 16)],
                 (date(2026, 2, 2), FixedDays(14), _NONE),
             ),
-        ))
+        )
+        new = _restated(_starting(every_paycheck, date(2026, 2, 13), place, end=end), move)
         assert (new.stated_day, new.starts_at_place, new.end_bound.end_date) == (
             start, place, end,
         )
@@ -240,7 +241,7 @@ class TestAScheduleWipedWhole:
         self, every_paycheck, stated, stored,
     ):
         """Its place stays the one it had."""
-        move = PaydayMove(
+        move = paydays_changed(
             before=None, kept=frozenset(),
             after=_calendar(
                 every_paycheck, [date(2026, 2, 2), date(2026, 2, 16)],
@@ -272,7 +273,7 @@ class TestADayItsOwnerTyped:
         """
         paydays = [date(2026, 1, 2), date(2026, 1, 16), date(2026, 1, 30), date(2026, 2, 13)]
         first = (paydays[0], FixedDays(14), _NONE)
-        new = _restated(spec, PaydayMove(
+        new = _restated(spec, paydays_changed(
             before=_calendar(spec, paydays, first),
             after=_calendar(
                 spec, [*paydays[:kept], *rebuilt], first, (rebuilt[0], FixedDays(14), _NONE),
@@ -358,7 +359,7 @@ class TestADayItsOwnerTyped:
 
     def test_a_reset_reads_no_old_paycheck(self, every_paycheck):
         """Paydays recorded from Feb 2 with none kept: the first on or after Feb 4, Feb 16."""
-        new = _restated(_starting(every_paycheck, date(2026, 2, 4), 1), PaydayMove(
+        new = _restated(_starting(every_paycheck, date(2026, 2, 4), 1), paydays_changed(
             before=None, kept=frozenset(),
             after=_calendar(
                 every_paycheck, [date(2026, 2, 2), date(2026, 2, 16)],
@@ -385,7 +386,7 @@ class TestAMonthlyLimit:
         weekly = (date(2025, 12, 12), FixedDays(7), _NONE)
         kept = [date(2025, 12, 12), date(2025, 12, 19), date(2025, 12, 26), date(2026, 1, 2)]
         assert self._moved(
-            _starting(every_paycheck, date(2025, 12, 19), 1), 2, PaydayMove(
+            _starting(every_paycheck, date(2025, 12, 19), 1), 2, paydays_changed(
                 before=_calendar(every_paycheck, kept, weekly),
                 after=_calendar(
                     every_paycheck, [date(2025, 12, 5), *kept],
@@ -400,7 +401,7 @@ class TestAMonthlyLimit:
         first, kept = date(2025, 12, 4), [date(2025, 12, 4), date(2025, 12, 18)]
         jan_1 = date(2026, 1, 1)
         assert self._moved(
-            _starting(every_paycheck, jan_1, 1), 2, PaydayMove(
+            _starting(every_paycheck, jan_1, 1), 2, paydays_changed(
                 before=_calendar(every_paycheck, [*kept, jan_1], (first, FixedDays(14), _NONE)),
                 after=_calendar(
                     every_paycheck, [*kept, date(2025, 12, 31)],
@@ -420,7 +421,7 @@ class TestAMonthlyLimit:
         """Jan 2 is Dec 30 and none is kept, at most 1 a month from the first paycheck."""
         jan_2, dec_30 = date(2026, 1, 2), date(2025, 12, 30)
         assert self._moved(
-            _starting(every_paycheck, jan_2, 1), 1, PaydayMove(
+            _starting(every_paycheck, jan_2, 1), 1, paydays_changed(
                 before=_calendar(
                     every_paycheck, [jan_2], (jan_2, FixedDays(14), _NONE), started=started,
                 ),
@@ -435,7 +436,7 @@ class TestAMonthlyLimit:
         """Jan 16's was January's, and Jan 2 is its first payday now: due Jan 2, not Feb 13."""
         jan_2, jan_16 = date(2026, 1, 2), date(2026, 1, 16)
         assert self._moved(
-            _starting(every_paycheck, jan_16, 1), 1, PaydayMove(
+            _starting(every_paycheck, jan_16, 1), 1, paydays_changed(
                 before=_calendar(every_paycheck, [jan_16], (jan_16, FixedDays(14), _NONE)),
                 after=_calendar(every_paycheck, [jan_2, jan_16], (jan_2, FixedDays(14), _NONE)),
                 kept=frozenset(),
@@ -451,7 +452,7 @@ class TestAMonthlyLimit:
         same = _calendar(every_paycheck, [jan_2], (jan_2, FixedDays(14), _NONE))
         assert self._moved(
             _starting(every_paycheck, date(2026, 1, 30), 1), 1,
-            PaydayMove(before=same, after=same, kept=frozenset()),
+            paydays_changed(before=same, after=same, kept=frozenset()),
         ) == (date(2026, 2, 13), 1)
 
     def test_a_month_paid_before_the_first_paycheck(self, every_paycheck):
@@ -462,7 +463,7 @@ class TestAMonthlyLimit:
         """
         jan_2, jan_16, started = date(2026, 1, 2), date(2026, 1, 16), date(2025, 6, 1)
         assert self._moved(
-            _starting(every_paycheck, jan_16, 1), 2, PaydayMove(
+            _starting(every_paycheck, jan_16, 1), 2, paydays_changed(
                 before=_calendar(
                     every_paycheck, [jan_2, jan_16], (jan_2, FixedDays(14), _NONE),
                     started=started,
@@ -513,7 +514,7 @@ class TestOlderTerms:
     def _rebuilt(self, line, first, *rebuilt):
         """*line* with the paydays after the first *first* of them now *rebuilt*."""
         user, kept = line.newest, self._PAYDAYS[:first]
-        return restated(line, PaydayMove(
+        return restated(line, paydays_changed(
             before=_calendar(user, self._PAYDAYS, self._BIWEEKLY),
             after=_calendar(
                 user, [*kept, *rebuilt], self._BIWEEKLY, (rebuilt[0], FixedDays(14), _NONE),
@@ -533,7 +534,7 @@ class TestOlderTerms:
         Left at place 1, the older set would name four places from Jan 30: two bills more.
         """
         kept = self._PAYDAYS[removed:]
-        new = restated(line(), PaydayMove(
+        new = restated(line(), paydays_changed(
             before=_calendar(line().newest, self._PAYDAYS, self._BIWEEKLY),
             after=_calendar(line().newest, kept, (kept[0], FixedDays(14), _NONE)),
             kept=frozenset(kept),
@@ -560,7 +561,7 @@ class TestOlderTerms:
     ])
     def test_every_payday_is_replaced(self, line, opens, older, newest):
         """Counted from a paycheck both schedules have; none before it comes back."""
-        new = restated(line(), PaydayMove(
+        new = restated(line(), paydays_changed(
             before=_calendar(line().newest, self._PAYDAYS, self._BIWEEKLY),
             after=_calendar(line().newest, [opens], (opens, FixedDays(14), _NONE)),
             kept=frozenset(),
@@ -571,7 +572,7 @@ class TestOlderTerms:
     def test_a_schedule_the_app_could_not_read(self, line):
         """With no old paydays to say which paycheck they were in, the older four go."""
         opens = date(2026, 1, 5)
-        new = restated(line(), PaydayMove(
+        new = restated(line(), paydays_changed(
             before=None, kept=frozenset(),
             after=_calendar(line().newest, [opens], (opens, FixedDays(14), _NONE)),
         ))
@@ -586,7 +587,7 @@ class TestOlderTerms:
         )
         kept = self._PAYDAYS[2:]
 
-        new = restated(replace(line(), newest=monthly), PaydayMove(
+        new = restated(replace(line(), newest=monthly), paydays_changed(
             before=_calendar(every_paycheck, self._PAYDAYS, self._BIWEEKLY),
             after=_calendar(every_paycheck, kept, (kept[0], FixedDays(14), _NONE)),
             kept=frozenset(kept),
@@ -636,7 +637,7 @@ class TestAnEndWhereTheRhythmChanges:
             _starting(every_paycheck, jan_2, 1, end=date(2026, 6, 29)), end_from_place=14,
         ))
 
-        new = restated(ended, PaydayMove(
+        new = restated(ended, paydays_changed(
             before=_calendar(
                 every_paycheck, [*kept, *later, date(2026, 6, 30)], biweekly,
                 (date(2026, 6, 30), FixedDays(14), _NONE),
@@ -658,7 +659,7 @@ class TestAnEndWhereTheRhythmChanges:
 
         new = restated(
             AuthoredLine(_starting(every_paycheck, jan_2, 1, end=date(2026, 3, 31))),
-            PaydayMove(
+            paydays_changed(
                 before=_calendar(every_paycheck, [jan_2], (jan_2, FixedDays(14), _NONE)),
                 after=after, kept=frozenset(),
             ),

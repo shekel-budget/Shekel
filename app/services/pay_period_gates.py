@@ -12,10 +12,10 @@ C3-a moved the read-only lock classifier into
 destructive writers are two concerns"; the same sentence separates *deciding*
 that a schedule may change from *orchestrating* the change.  What stays in
 ``pay_period_admin`` is the doors -- extend, add-earlier, remove-earlier,
-truncate, regenerate, reset; what lives here is every gate they consult before
-touching a row.  Remove-earlier's (:func:`gate_removable_head`, plan step
-``pay_calendar:C21``) is the one that asks what a paycheck HOLDS rather than
-how it is locked.
+truncate, regenerate, reset, and the correction of one payday; what lives here is
+every gate they consult before touching a row.  Remove-earlier's
+(:func:`gate_removable_head`, plan step ``pay_calendar:C21``) is the one that asks
+what a paycheck HOLDS rather than how it is locked.
 
 **Why it happened when it did, stated rather than left to git blame.**
 ``pay_period_admin`` stood at 996 of pylint's 1,000-line ceiling, and
@@ -62,10 +62,16 @@ from app.models.pay_stub import PayStub
 from app.models.salary_profile import SalaryProfile
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.services import pay_period_discards, pay_period_locks, pay_period_service
+from app.services import (
+    pay_period_discards,
+    pay_period_locks,
+    pay_period_service,
+    pay_schedule_service,
+)
 from app.services._recurrence_common import log_resource_access_denied
 from app.services.leftover_setting_service import (
-    rebuild_refusal,
+    PaydaysMovedBy,
+    made_a_bill_refusal,
     what_only_an_envelope_holds,
 )
 from app.services.loan_loaders import load_standing_loan_assertions
@@ -74,6 +80,7 @@ from app.services.pay_calendar import DerivedPeriod, PayCalendar, PeriodWindow
 from app.services.pay_period_lines import LinesPlan
 from app.services.pay_period_locks import PeriodLockReason
 from app.services.scenario_resolver import get_baseline_scenario
+from app.utils.dates import day_with_year_if_not_this
 from app.utils.log_events import ACCESS, EVT_RESOURCE_NOT_FOUND, log_event
 
 logger = logging.getLogger(__name__)
@@ -268,8 +275,8 @@ def gate_lost_items(
         raise PayPeriodDiscardRequired(lost)
 
 
-def gate_envelopes_made_bills(lines: LinesPlan) -> None:
-    """Refuse a rebuild that would make a bill of a row only an envelope can be.
+def gate_envelopes_made_bills(lines: LinesPlan, change: PaydaysMovedBy) -> None:
+    """Refuse a change of the paydays that would make a bill of a row only an envelope can be.
 
     **The third door of one rule** (a Decision on step#6852): saving an item's answer and
     moving its row by hand refuse this too.  Paid on the bill would record the money carried
@@ -277,7 +284,8 @@ def gate_envelopes_made_bills(lines: LinesPlan) -> None:
     a wrong amount, so it is refused, where a lost item is asked about.
 
     Args:
-        lines: What the rebuild does to the owner's recurring definitions.
+        lines: What the change does to the owner's recurring definitions.
+        change: Which change it is, for the sentence.
 
     Raises:
         ValidationError: Naming the first such row by its new paycheck, and the way out.
@@ -285,7 +293,9 @@ def gate_envelopes_made_bills(lines: LinesPlan) -> None:
     for bill in sorted(lines.made_bills(), key=lambda bill: (bill.payday, bill.row.id)):
         held = what_only_an_envelope_holds(bill.row)
         if held is not None:
-            raise ValidationError(rebuild_refusal(bill.row, held, bill.payday))
+            raise ValidationError(
+                made_a_bill_refusal(bill.row, held, bill.payday, change),
+            )
 
 
 def gate_removable_head(
@@ -533,24 +543,83 @@ def _reject_dated_money(
         PayPeriodRemovalRefused: A settle day or a recorded balance falls in
             the span.
     """
-    low = pay_period_service.recordable_floor(head[0].start_date, as_of)
-    high = pay_period_service.recordable_floor(first_kept.start_date, as_of)
-    if low >= high:
+    dated = _earliest_dated_money(
+        user_id, head[0].start_date, first_kept.start_date, as_of,
+    )
+    if dated is None:
         return
-    dated = [
-        found for found in (ask(user_id, low, high) for ask in _DATED_MONEY)
-        if found is not None
-    ]
-    if not dated:
-        return
-    # The earliest day; on a tie, the first arm asked, so the naming never
-    # turns on how two descriptions happen to sort.
-    day, what = min(dated, key=lambda found: found[0])
+    day, what = dated
     period = next(p for p in head if p.covers(day))
     raise PayPeriodRemovalRefused(
         f"{what} {day.isoformat()}, inside the paychecks you would remove, and "
         f"money can't be dated before your schedule starts. Start from "
         f"{period.start_date.isoformat()} or earlier."
+    )
+
+
+def gate_a_new_start(calendar: PayCalendar, now: date, as_of: date) -> None:
+    """Refuse a first payday its owner's schedule cannot start on (step#7747).
+
+    The first saved payday is where the schedule starts, so what the doors beside this one
+    say of a start holds here: no payday comes before the day saved as when the paychecks
+    started, as "Add earlier paychecks" says (ruling **pay_calendar:R-PC104**), and no money is
+    dated before the schedule, as :func:`gate_removable_head` says.
+
+    Args:
+        calendar: The owner's calendar as it stands.
+        now: The day its first payday is put on.
+        as_of: The owner's civil day.
+
+    Raises:
+        ValidationError: *now* is before that saved day, or after a settle day or a recorded
+            balance.
+    """
+    started = calendar.history_opens_on
+    if pay_schedule_service.record_below_history(now, started):
+        raise ValidationError(
+            f"{day_with_year_if_not_this(now)} is before "
+            f"{day_with_year_if_not_this(started)}, the day you saved as when your "
+            f"paychecks started. Change that date first."
+        )
+    dated = _earliest_dated_money(
+        calendar.user_id, calendar.opening_bound(), now, as_of,
+    )
+    if dated is None:
+        return
+    day, what = dated
+    raise ValidationError(
+        f"{what} {day_with_year_if_not_this(day)}, and money can't be dated before your "
+        f"schedule starts. Your first paycheck can be paid on that day or earlier."
+    )
+
+
+def _earliest_dated_money(
+    user_id: int, starts: date, starts_now: date, as_of: date,
+) -> "tuple[date, str] | None":
+    """Return the first money recorded on a day a later start of the schedule leaves out.
+
+    Args:
+        user_id: The owning user's id.
+        starts: The schedule's first payday as it stands.
+        starts_now: Its first payday afterwards.
+        as_of: The owner's civil day.
+
+    Returns:
+        ``(the day, what was recorded)``, or ``None`` for none between the two floors
+        (:func:`~app.services.pay_period_service.recordable_floor`).
+    """
+    low = pay_period_service.recordable_floor(starts, as_of)
+    high = pay_period_service.recordable_floor(starts_now, as_of)
+    if low >= high:
+        return None
+    # The earliest day; on a tie, the first arm asked, so the naming never
+    # turns on how two descriptions happen to sort.
+    return min(
+        (
+            found for found in (ask(user_id, low, high) for ask in _DATED_MONEY)
+            if found is not None
+        ),
+        key=lambda found: found[0], default=None,
     )
 
 

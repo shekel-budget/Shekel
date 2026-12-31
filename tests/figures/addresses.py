@@ -57,6 +57,7 @@ LEFT_OUT: "Mapping[str, str]" = {
     "/grid/unplanned": "it is /grid's own cells, drawn by the same function",
     "/grid/waiting-payments": "it is /grid's own note, drawn by the same function",
     "/mfa/setup": "it starts a two-factor setup",
+    "/pay-periods/<int:period_id>/day": "it is the days a payday can go to, and holds no amount",
     "/reauth": "it asks for a password",
     "/templates/preview-recurrence": "it answers a repeat rule being typed, in days",
     "/transactions/empty-cell": "it is a blank form for a plan not made yet",

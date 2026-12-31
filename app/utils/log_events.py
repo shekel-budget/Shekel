@@ -436,6 +436,10 @@ EVT_PAY_PERIODS_GENERATED = _register(
     "Pay-period service created one or more new pay periods on the owner's "
     "stated rhythm.",
 )
+EVT_PAYDAY_MOVED = _register(
+    "payday_moved", BUSINESS,
+    "One saved payday was put on another day, the day the owner was paid.",
+)
 
 
 # ── Business events: the salary profile lifecycle ──────────────────

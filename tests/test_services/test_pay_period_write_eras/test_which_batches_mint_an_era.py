@@ -12,6 +12,7 @@ from app.enums import BusinessDayShiftEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.services import pay_period_admin, pay_period_write, pay_schedule_service
+from app.services.pay_period_change import owner_paydays
 from app.services.pay_rhythm import FixedDays
 from app.utils.business_days import shortest_collision_free_cadence
 from tests._empty import EMPTY_LIST
@@ -82,9 +83,7 @@ class TestABatchMintsAnEraWhenItStatesOne:
             db.session.commit()
             doomed = {
                 period_id
-                for period_id, payday in pay_period_write._owner_paydays(  # pylint: disable=protected-access
-                    user_id,
-                )
+                for period_id, payday in owner_paydays(user_id)
                 if payday >= date(2026, 1, 30)
             }
 
@@ -266,9 +265,7 @@ class TestAMintRetiresWhatItSupersedes:
             db.session.commit()
             doomed = {
                 period_id
-                for period_id, payday in pay_period_write._owner_paydays(  # pylint: disable=protected-access
-                    user_id,
-                )
+                for period_id, payday in owner_paydays(user_id)
                 if payday >= date(2026, 2, 20)
             }
 
@@ -307,9 +304,7 @@ class TestAMintRetiresWhatItSupersedes:
             db.session.commit()
             doomed = {
                 period_id
-                for period_id, payday in pay_period_write._owner_paydays(  # pylint: disable=protected-access
-                    user_id,
-                )
+                for period_id, payday in owner_paydays(user_id)
                 if payday >= date(2026, 2, 20)
             }
 
@@ -379,9 +374,7 @@ class TestAMintRetiresWhatItSupersedes:
             db.session.commit()
             doomed = {
                 period_id
-                for period_id, payday in pay_period_write._owner_paydays(  # pylint: disable=protected-access
-                    user_id,
-                )
+                for period_id, payday in owner_paydays(user_id)
                 if payday >= date(2026, 2, 20)
             }
 

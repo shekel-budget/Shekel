@@ -462,6 +462,30 @@ def follow_its_paycheck(xfer: Transfer, pay_period_id: int) -> None:
     xfer.pay_period_id = pay_period_id
 
 
+def follow_its_payday(
+    xfer: Transfer, occurs_on: date | None, pay_period_id: int, dates: RowDates, *,
+    held: bool,
+) -> None:
+    """Date *xfer* again as its payday is put on another day, and change nothing it paid.
+
+    The writer of every transfer that act dates but the ones its schedule speaks for, which
+    :func:`re_date` moves onto their accounts of the day: one paid, cancelled or hidden is on
+    the accounts it was on and for the goals it was for, and one its owner put elsewhere, or a
+    typed balance holds to its day, is on its own (:mod:`app.services.rows_on_a_payday`).  A
+    paid one's money moved when it did: its event is not asked.
+
+    Args:
+        xfer: The transfer, in any state.  Written through the ORM under its version counter;
+            nothing is flushed here.
+        occurs_on: The date it answers from now on, ``None`` for one answering none.
+        pay_period_id: The paycheck it is in from now on.
+        dates: Its :class:`~app.services.card_row_dates.RowDates`.
+        held: Whether to mark it as changed by hand.  One marked already stays so.
+    """
+    dates.put_on(xfer, occurs_on, pay_period_id)
+    xfer.is_override = xfer.is_override or held
+
+
 def restate_definition_price(
     xfer: Transfer, updates: dict[str, object], *, placed: bool, due: date | None,
 ) -> None:

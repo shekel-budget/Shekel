@@ -19,6 +19,8 @@ from app.services import (
     pay_period_write,
     pay_schedule_service,
 )
+from app.services.pay_calendar import PayCalendar
+from app.services.payday_move import PaydayMove
 
 from ._users_and_eras import rhythm_of
 from ._anchors import _governing_opening_day
@@ -36,6 +38,28 @@ def paycheck_holding(periods, day):
         day: The civil day.
     """
     return [period for period in periods if period.start_date <= day][-1]
+
+
+def paydays_changed(before, after, *, kept=()):
+    """The change from *before* to *after* that keeps the rows of *kept* and records the rest.
+
+    **A payday recorded again is another row**, on its old day too, as every door that rebuilds
+    paydays deletes and inserts them: the calendars a test numbers from 1 each say otherwise.
+
+    Args:
+        before: The calendar as it stands, or ``None`` where the application can read none.
+        after: The calendar the change leaves, its ids not read.
+        kept: The paydays of both whose rows stay.
+    """
+    stored = {} if before is None else {day: row_id for row_id, day in before.paydays}
+    next_id = max(stored.values(), default=0) + 1
+    return PaydayMove(before=before, after=PayCalendar.from_paydays(
+        paydays=[
+            (stored[day] if day in kept else next_id + n, day)
+            for n, (_row_id, day) in enumerate(after.paydays)
+        ],
+        eras=after.eras, user_id=after.user_id, history_opens_on=after.history_opens_on,
+    ))
 
 
 def open_owner_calendar(user_id, first_payday, num_periods=1, cadence_days=14):

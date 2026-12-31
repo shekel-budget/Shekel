@@ -6,7 +6,7 @@ from datetime import date
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import TxnTypeEnum
+from app.enums import PeriodPlacementEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
@@ -15,6 +15,8 @@ from app.models.transfer_template import TransferTemplate
 from app.services import recurrence_engine, transfer_recurrence
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import amounts_by_key
+from app.services.definition_accounts import NO_GOALS, accounts_of, moved, write_accounts
+from app.services.definition_goals import goals_of
 from app.services.generation_schedule import GenerationSchedule
 from app.services.recurrence import authored_line
 from tests._card_payments import generated_on_a_fresh_pass
@@ -168,6 +170,24 @@ def fund_from(template, placement):
         BalanceContext.build(template.user_id).scenario_id,
     )
     db.session.commit()
+
+
+def on_another_account(seed_user, item, *, since):
+    """Put *item* on another account from *since* on, its rows written again and committed.
+
+    Returns:
+        The accounts it was on, and those it is on from *since*.
+    """
+    other = empty_savings(seed_user, name="Credit union").id
+    stood = accounts_of(item)
+    side = "account_id" if stood.newest.account_id else "to_account_id"
+    write_accounts(
+        item, moved(stood, stood.newest._replace(**{side: other}), since),
+        goals_of(item) if isinstance(item, TransferTemplate) else NO_GOALS,
+    )
+    db.session.commit()
+    fund_from(item, PeriodPlacementEnum.CONTAINING_DATE)
+    return stood.newest, stood.newest._replace(**{side: other})
 
 
 def row_answering(template, occurs_on):

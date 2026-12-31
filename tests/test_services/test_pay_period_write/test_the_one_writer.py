@@ -1,5 +1,5 @@
 """The ONE writer (C3-b): a write touches no row it did not name (C4-c), only ``pay_period_write``
-constructs or deletes a pay period, the ids it takes are scoped to the owner (C2-f3b), the
+constructs, moves or deletes a pay period, the ids it takes are scoped to the owner (C2-f3b), the
 owner-id reader, and the retired count is the intersection.
 """
 
@@ -11,6 +11,7 @@ from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.models.transaction import Transaction
 from app.services import pay_period_admin, pay_period_write
+from app.services.pay_period_change import one_payday_moved, owner_period_ids
 from tests._repo_root import REPO_ROOT
 from tests._test_helpers import (
     rhythm_of,
@@ -24,7 +25,7 @@ from ._helpers import _paydays
 
 
 class TestAWriteTouchesNoRowItDidNotName:
-    """Recording a payday INSERTs one row; retiring one DELETEs it.  Nothing else.
+    """Recording a payday INSERTs one row; retiring one DELETEs it; moving one UPDATEs it.
 
     **This class replaced ``TestItMaterialisesTheWholeDerivation`` at plan step
     ``pay_calendar:C4-c``, and the replacement is that step in one sentence.**
@@ -38,9 +39,10 @@ class TestAWriteTouchesNoRowItDidNotName:
     writing a stored end BELOW the next payday, and there is no stored end.
 
     What replaces them is the property the deletion BUYS, which is stronger
-    than any of them and is not vacuous: a write to ``budget.pay_periods``
-    issues no ``UPDATE`` at all, so no row the operation did not name can move.
-    Graded as a statement census rather than argued.
+    than any of them and is not vacuous: a write to ``budget.pay_periods`` that
+    records or retires paydays issues no ``UPDATE`` at all, and the one that moves a
+    payday (step#7747) one, of the row it names, so no row the operation did not name
+    can move.  Graded as a statement census rather than argued.
     """
 
     def test_recording_a_payday_issues_no_update(self, app, bare_user):
@@ -129,6 +131,40 @@ class TestAWriteTouchesNoRowItDidNotName:
                 if text.lstrip().upper().startswith("UPDATE BUDGET.PAY_PERIODS")
             ]
             assert not updates
+
+    def test_moving_a_payday_updates_its_row_alone(self, app, bare_user):
+        """The one act that writes a payday in place names its row, and writes no other."""
+        with app.app_context():
+            user_id = bare_user["user"].id
+            created = pay_period_write.record_paydays(
+                user_id=user_id, first_payday=date(2026, 1, 2),
+                num_periods=3, rhythm=rhythm_of(14),
+            )
+            db.session.commit()
+            middle = created[1].id
+
+            _done, statements = capture_sql_statements(
+                lambda: pay_period_write.move_payday(
+                    one_payday_moved(user_id, middle, date(2026, 1, 15)),
+                ),
+            )
+            db.session.commit()
+
+            writes = [
+                (text.split()[0].upper(), sorted(map(str, params.values())))
+                for text, params in statements
+                if "BUDGET.PAY_PERIODS" in text.upper()
+                and text.split()[0].upper() in {"INSERT", "UPDATE", "DELETE"}
+            ]
+            assert writes == [
+                ("UPDATE", sorted([str(user_id), str(middle), "2026-01-15"])),
+            ]
+            # The paycheck before it ends the day before the new day, and no other changes.
+            assert _paydays(user_id) == [
+                (date(2026, 1, 2), date(2026, 1, 14), 0),
+                (date(2026, 1, 15), date(2026, 1, 29), 1),
+                (date(2026, 1, 30), date(2026, 2, 12), 2),
+            ]
 
     def test_an_existing_period_keeps_its_id_and_its_transactions(
         self, app, seed_user, seed_periods,
@@ -377,10 +413,8 @@ class TestTheOwnerIdReader:
             )
             db.session.flush()
 
-            mine = pay_period_write.owner_period_ids(user_id)
-            theirs = pay_period_write.owner_period_ids(
-                seed_second_periods[0].user_id,
-            )
+            mine = owner_period_ids(user_id)
+            theirs = owner_period_ids(seed_second_periods[0].user_id)
             assert {period.id for period in created} <= mine
             assert mine & theirs == set()
             assert theirs == {period.id for period in seed_second_periods}
@@ -388,9 +422,7 @@ class TestTheOwnerIdReader:
     def test_an_owner_with_no_schedule_gets_an_empty_set(self, app, bare_user):
         """Empty is a legal answer, so reset can run on a schedule-less owner."""
         with app.app_context():
-            assert pay_period_write.owner_period_ids(
-                bare_user["user"].id,
-            ) == set()
+            assert owner_period_ids(bare_user["user"].id) == set()
 
     def test_it_reads_no_column_a_derivation_could_move(self, app, seed_user):
         """The identity read is a bare id query, not a calendar.
@@ -407,7 +439,7 @@ class TestTheOwnerIdReader:
             db.session.flush()
 
             ids, statements = capture_sql_statements(
-                lambda: pay_period_write.owner_period_ids(user_id),
+                lambda: owner_period_ids(user_id),
             )
             assert ids
             assert len(statements) == 1

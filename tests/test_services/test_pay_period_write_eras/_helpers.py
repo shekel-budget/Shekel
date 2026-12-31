@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from sqlalchemy import text
 
-from app.services import pay_period_write
+from app.services.pay_period_change import owner_period_ids
 
 
 def _eras(session, user_id):
@@ -31,4 +31,4 @@ def _paydays(session, user_id):
 
 def _all_period_ids(user_id):
     """Every period id the owner holds, for a whole-schedule replacement."""
-    return pay_period_write.owner_period_ids(user_id)
+    return owner_period_ids(user_id)

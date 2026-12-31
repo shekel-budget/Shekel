@@ -704,6 +704,21 @@ def day_with_year_if_not_this(value: date) -> str:
     return f"{in_words}, {value.year}"
 
 
+def weekday_and_day(value: date) -> str:
+    """Return *value* in words with its weekday before it (``"Wed, Dec 30"``).
+
+    How a sentence names the day a paycheck comes on, which people know by its weekday.
+
+    Args:
+        value: Any date.
+
+    Returns:
+        ``Ddd, Mon D``, with the year where it is not this year
+        (:func:`day_with_year_if_not_this`).
+    """
+    return f"{weekday_name(value)[:3]}, {day_with_year_if_not_this(value)}"
+
+
 def day_pair_labels(first: date, second: date) -> tuple[str, str]:
     """Return two days' NARROW labels, with their years where the years differ.
 

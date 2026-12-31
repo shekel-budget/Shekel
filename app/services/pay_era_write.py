@@ -47,7 +47,7 @@ from app.models.pay_era import PayEra
 from app.services import pay_schedule_service
 from app.services.pay_calendar import (
     cadence_steps_to,
-    first_payday_of,
+    matched_planned,
     nominal_payday,
     opening_rephase,
     validate_eras,
@@ -532,6 +532,12 @@ def eras_describing(
     continued, and the ceiling (``pay_period_batch.reject_skipped_paycheck``)
     had no plan to read.  They continue their era now, as every other owner.
 
+    **Which era the last surviving payday is of is the readers' own match**
+    (:func:`~app.services.pay_calendar.matched_planned`), since a payday can be put on the day
+    it came (step#7747): weekly pay from Feb 2 whose first paycheck came on Jan 31 stands
+    where that paycheck does.  Compared with the era's first payday as a day, that paycheck
+    came before it, so a rebuild retired the rhythm it was paid on.
+
     Args:
         stored: The owner's schedule facts before the batch, or ``None``.
         surviving_paydays: The paydays the batch leaves standing.
@@ -542,11 +548,8 @@ def eras_describing(
     """
     if stored is None or not surviving_paydays:
         return ()
-    latest = max(surviving_paydays)
-    return tuple(
-        era for index, era in enumerate(stored.eras)
-        if index == 0 or first_payday_of(era) <= latest
-    )
+    index, _step = matched_planned(stored.eras, max(surviving_paydays))
+    return stored.eras[:index + 1]
 
 
 def era_to_mint(

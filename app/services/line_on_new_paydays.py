@@ -328,11 +328,12 @@ def _first_from(
 
     Returns:
         The first whose paycheck stands (:attr:`PaydayMove.standing`), and which its monthly
-        limit counts as before where it has bills (:func:`_counted_as_before`), or that is in
-        or after the paycheck positions are counted from (:attr:`PaydayMove.same_paycheck`),
-        the last kept one where there is one.  Its day is the one the rule stores where it is
-        the start, which an envelope is not due on.  ``None`` with none through *through*, or
-        before the application's calendar ends.
+        limit counts as before where it has bills (:func:`_counted_as_before`), or whose
+        paycheck is on another day now (:attr:`PaydayMove.kept`), or that is in or after the
+        paycheck positions are counted from (:attr:`PaydayMove.same_paycheck`), the last kept
+        one where there is one.  Its day is the one the rule stores where it is the start,
+        which an envelope is not due on.  ``None`` with none through *through*, or before the
+        application's calendar ends.
     """
     start = resolve(spec, move.before).newest.starts_on
     starts_in, since = payday_covering(move.before, start), move.same_paycheck[0]
@@ -342,7 +343,7 @@ def _first_from(
         payday = payday_covering(move.before, occurrence.day)
         if occurrence.day > since or (
             not has_bills or _counted_as_before(payday, move, spec.max_per_month)
-            if payday in move.standing else payday == since
+            if payday in move.standing else payday == since or payday in move.kept
         ):
             day = start if payday == starts_in else occurrence.day
             return occurrence._replace(day=_day_after(day, move, spec.max_per_month))
@@ -425,12 +426,13 @@ def _from_the_record(
 def _counted_as_before(payday: date, move: PaydayMove, limit: int | None) -> bool:
     """Whether a monthly limit lets the same bills come from *payday* on in its month.
 
-    **Only the month the schedule opens in is ever counted afresh**: by a paycheck added or
-    taken below the first one, and by the day the owner says their paychecks started.  With
-    at most one a month, Jan 16 is January's first payday until Jan 2's paycheck is added,
-    and its second from then.  A bill it had stays, dated by its own row, and the line goes
-    on from Feb 13 with the place that has: its place given to Feb 13 would leave
-    February's never owed.
+    **A month is counted afresh where a payday comes into it or leaves it before the first
+    bill**: the month the schedule opens in, by a paycheck added or taken below the first one
+    and by the day the owner says their paychecks started, and one that a single payday is
+    moved into or out of (step#7747).  With at most one a month, Jan 16 is January's first
+    payday until Jan 2's paycheck is added, and its second from then.  A bill it had stays,
+    dated by its own row, and the line goes on from Feb 13 with the place that has: its place
+    given to Feb 13 would leave February's never owed.
 
     Args:
         payday: A payday the change leaves as it is.

@@ -139,6 +139,27 @@ class ByDay(Generic[Answer]):
                 begins = until_day + _ONE_DAY
         yield begins, self.newest
 
+    def starting(self, day_taking: Callable[[date], date]) -> ByDay[Answer]:
+        """Return the same with each answer but the first starting on the day it is given.
+
+        **The latest first, and one that would start on or after the next one does goes**: the
+        next is what holds from there on, and the days before it are the answer's before both.
+
+        Args:
+            day_taking: Called with the first day each answer but the first holds; returns
+                the first day it holds afterwards.
+
+        Returns:
+            The :class:`ByDay`, answers that agree joined (:meth:`of`).
+        """
+        latest_first: list[tuple[date, Answer]] = []
+        for until_day, answer in reversed(self.ended):
+            last = day_taking(until_day + _ONE_DAY) - _ONE_DAY
+            if latest_first and last >= latest_first[-1][0]:
+                last = latest_first.pop()[0]
+            latest_first.append((last, answer))
+        return ByDay.of(self.newest, reversed(latest_first))
+
     def map(self, make: Callable[[Answer], Made]) -> ByDay[Made]:
         """Return what *make* says of each answer, for the days that answer holds.
 

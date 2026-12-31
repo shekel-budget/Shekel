@@ -1,0 +1,35 @@
+{# Which side of its paycheck's Unplanned money the purchase is on, in one line of words, with
+   a button to put it on the other (step#7085).  The side is what adding it for real would
+   give it, unless he pressed the button: then the form carries his answer.  Draws nothing
+   where that paycheck has no such money open.
+
+   Context:
+     unplanned -- services.unplanned_answer.UnplannedAnswer, or none
+     today -- the owner's day #}
+{% from "_money_macros.html" import money %}
+{% if unplanned %}
+{% set there = unplanned.money %}
+{% set whose = "this paycheck's" if there.payday <= today
+   else "the " ~ there.payday.strftime('%b %-d') ~ " paycheck's" %}
+{% set comes_out = unplanned.answer_id == ONE_TIME_COMES_OUT %}
+<div class="d-flex flex-wrap align-items-baseline column-gap-2 small text-body-secondary pb-3">
+  {% if there.room == 0 %}
+  <span>Nothing is left of {{ whose }} {{ unplanned.name }} money, so all of this counts.</span>
+  {% else %}
+  <span>
+    {%- if comes_out -%}
+    It comes out of {{ whose }} {{ unplanned.name }} money, {{ money(there.room) }} left.
+    {%- else -%}
+    It's on top of {{ whose }} {{ unplanned.name }} money.
+    {%- endif -%}
+  </span>
+  <button type="submit" class="btn btn-sm btn-link p-0" formnovalidate name="switch_to"
+          value="{{ ONE_TIME_ON_TOP if comes_out else ONE_TIME_COMES_OUT }}">
+    {{- "Count it on top instead" if comes_out else "Take it from " ~ unplanned.name ~ " instead" -}}
+  </button>
+  {% endif %}
+  {% if unplanned.answer_id != unplanned.drawn_id %}
+  <input type="hidden" name="one_time_answer_id" value="{{ unplanned.answer_id }}">
+  {% endif %}
+</div>
+{% endif %}

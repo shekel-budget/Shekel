@@ -25,6 +25,13 @@ what keeps R-G and why.  Checking and every other account land exactly as they d
 purchase the bank has not been seen to take is inside none until it is ticked or
 its posting day recorded (:attr:`OwnDatedItem.counts_on_top`).
 
+**A purchase the owner is trying is money spent on its own day**
+(:mod:`app.services.tried_purchase`, step#7085), so the plan of the account it would be
+bought from holds it as a kind of its own.  On a card it counts as one nobody has seen
+post.  On checking it is the one item ruling R-G does not move to tomorrow: bought today,
+it is gone today, as a bill marked paid today is, and a day the account would be short is
+not hidden by it.
+
 **A payment into the card is inside no balance until it is marked paid**
 (ruling#6503, ruling#6516).  Whether the card had it when a balance was typed is a
 thing only the owner knows, so the save that types the balance asks him, and one he
@@ -54,6 +61,7 @@ from app.services.cash_ledger import (
 from app.services.money_moved import Share, on_its_way, own_date_on_a_card
 from app.services.pay_calendar import DerivedPeriod, FiledRow, PayCalendar
 from app.services.transfer_legs import PlanItem, PlanParent, TransferLeg, parent_of
+from app.services.tried_purchase import TriedPurchase
 from app.services.unpaid_item import UnpaidSide
 from app.utils.books_boundary import books_hold, first_movement_day
 from app.utils.money import ZERO
@@ -67,8 +75,10 @@ if TYPE_CHECKING:
     # (``_context``'s docstring, task#4520).
     from ._context import BalanceContext
 
-#: One plan item: the account's side of something unpaid, or money on its way.
-_PlanItem = UnpaidSide | Share
+#: One plan item: the account's side of something unpaid, money on its way, or the purchase
+#: the owner is trying.  A reader that asks which kind it holds answers for all three: read as
+#: a bill, a purchase being tried would be inside a balance typed today and so cost nothing.
+_PlanItem = UnpaidSide | Share | TriedPurchase
 
 #: What the day rules are asked of: a plan item, or a stored row whatever its status.
 _DatedItem = _PlanItem | PlanItem
@@ -79,6 +89,18 @@ def is_a_transfers_side(item: _DatedItem) -> bool:
     if isinstance(item, UnpaidSide):
         return item.item.is_transfer
     return isinstance(item, TransferLeg)
+
+
+def _bought_on(item: _DatedItem) -> "date | None":
+    """Return the day *item* was bought where it is a purchase nobody has seen post.
+
+    One on its way (ruling **R-BAL77**), or the one the owner is trying, which is dated and
+    counted as one on its way is.  ``None`` for everything else a plan holds, which its own
+    row dates.
+    """
+    if isinstance(item, Share):
+        return item.happened.day
+    return item.day if isinstance(item, TriedPurchase) else None
 
 
 @dataclass(frozen=True)
@@ -106,7 +128,7 @@ class OwnDatedItem:
     ledger (:func:`~._card_books.card_books`).
 
     Attributes:
-        item: An unpaid bill or income, or a purchase in flight.
+        item: An unpaid bill or income, a purchase in flight, or one being tried.
         day: The day the card counts it from (:func:`own_day_on_a_card`).
         net: What it moves the card by, signed into the account: negative for
             a purchase, positive for a refund.
@@ -123,7 +145,8 @@ class OwnDatedItem:
         What a recorded movement's ledger lines take as their parent
         (``ledger_lines.purchase_target``), so the item's counter is the one its
         movement takes once recorded: a row's category, or a purchase's envelope's
-        (task#4583).
+        (task#4583).  A purchase being tried is booked under nothing, so asking this of
+        one fails: no ledger may be read off a pass that holds one.
         """
         return self.item.plan
 
@@ -152,16 +175,17 @@ class OwnDatedItem:
         True for a purchase or a refund the bank has not been seen to take, which no
         balance typed for the card is taken to hold until it is ticked or its
         posting day recorded; it is then a recorded movement and no plan item.
+        True for one the owner is trying, which no balance typed can hold yet.
         False for a bill on the card, which a balance typed on or after its day
         holds, marked or not (ruling#2926).
         """
-        return isinstance(self.item, Share)
+        return _bought_on(self.item) is not None
 
     def as_line(self) -> CardLine:
         """Return it as the line of the card's books it is (:class:`~._assertions.CardLine`)."""
         return CardLine(
             day=self.day, net=self.net, counts_on_top=self.counts_on_top,
-            movement_id=self.item.side.id if self.counts_on_top else None,
+            movement_id=self.item.side.id if isinstance(self.item, Share) else None,
             name=self.item.name,
         )
 
@@ -173,8 +197,9 @@ class HeldItem:
     One element of :attr:`_CashPlan.held`.
 
     Attributes:
-        item: The account's side of something unpaid, or a purchase in flight; never
-            a card's worked-out payment, which is priced off this very running total.
+        item: The account's side of something unpaid, a purchase in flight, or one
+            being tried; never a card's worked-out payment, which is priced off this
+            very running total.
         held_from: The day the running total takes it in: the day it lands
             (ruling R-G, :attr:`_CashPlan.by_day`), or on a card the day it
             counts from by its own date (:attr:`OwnDatedItem.day`).
@@ -202,10 +227,12 @@ class _CashPlan:
         rows: The account's side of everything unpaid (:func:`~._unpaid.unpaid`), its
             own bills and income by row id and then its transfers, and after them one
             :class:`~app.services.money_moved.Share` per un-dated
-            purchase on the account (ruling **R-BAL77**).
+            purchase on the account (ruling **R-BAL77**), and last the purchase
+            the owner is trying from it, on a pass that holds one.
         by_day: The same items keyed by the day each LANDS on (ruling R-G's
-            clamp; a movement in flight's floor is the day it happened) --
-            the cash clock.  Empty when the account has no plan.  **A card's
+            clamp; a movement in flight's floor is the day it happened, and a
+            purchase being tried is on its own day) -- the cash clock.  Empty when
+            the account has no plan.  **A card's
             worked-out payments are NOT here** (plan step ``credit_card:CC-6``):
             their price is worked out off this very running total, so valuing
             them with the rest would have the assembly ask itself.  **Nor are
@@ -378,6 +405,11 @@ def _cash_plan(
     no due date and no period to clamp into, held from tomorrow and never
     from before it was made.  Its BUDGET column stays its parent's.
 
+    **A purchase being tried lands on its own day, today too** (step#7085).  R-G moves
+    a plan because it has not happened; this is what the account holds if it had.  With
+    $40.00 in checking today and pay coming tomorrow, $60.00 spent today moved to
+    tomorrow read as fine on both days, where checking is $20.00 short today.
+
     **What is unpaid is the read pass's one answer** (:func:`~._unpaid.unpaid`,
     step#5219): the account's side of each item, which says its due date and the
     paycheck it was planned for, on the pass's derived calendar.  A transfer is one
@@ -439,6 +471,8 @@ def _cash_plan(
     rows = [
         *unpaid(ctx).on(account.id), *on_its_way(account.id, basis.scenario_id),
     ]
+    if ctx.tried is not None and ctx.tried.account.id == account.id:
+        rows.append(ctx.tried)
     if not rows:
         return _CashPlan(
             rows=[], by_day={}, basis=basis, worked_out=[], on_their_dates={},
@@ -461,7 +495,8 @@ def _cash_plan(
             if counted.own.moves:
                 on_their_dates[counted.own.day].append(item)
             continue
-        by_day[landing_day(counted.day, as_of)].append(item)
+        spent = isinstance(item, TriedPurchase)
+        by_day[counted.day if spent else landing_day(counted.day, as_of)].append(item)
     return _CashPlan(
         rows=rows, by_day=dict(by_day), basis=basis, worked_out=worked_out,
         on_their_dates=dict(on_their_dates), card_opened_on=card_opened_on,
@@ -543,7 +578,8 @@ def _own_date(item: _DatedItem) -> "date | None":
 
     The DATE half of :func:`own_day_on_a_card`, whose bullets say why each kind
     has the date it has: a row and a dated transfer their ``due_date``, a swipe or
-    a refund in flight the day it happened, and an envelope's unspent budget and an
+    a refund in flight the day it happened, a purchase being tried the day it would be
+    bought, and an envelope's unspent budget and an
     undated transfer none.  A row or transfer of a definition always shows a day
     (:attr:`~app.models._due_date.DueDatedMixin.due_date`), so the ``None`` date is an
     ad-hoc transfer's.
@@ -556,8 +592,9 @@ def _own_date(item: _DatedItem) -> "date | None":
     Returns:
         That date, or ``None`` where the item has none of its own.
     """
-    if isinstance(item, Share):
-        return item.happened.day
+    bought_on = _bought_on(item)
+    if bought_on is not None:
+        return bought_on
     due_date, tracks_purchases = (
         (item.item.days.due_date, item.item.tracks_purchases)
         if isinstance(item, UnpaidSide) else (item.due_date, item.tracks_purchases)
@@ -642,7 +679,7 @@ class OwnDay:
         """
         if day is None:
             return None
-        if isinstance(item, Share):
+        if _bought_on(item) is not None:
             return cls(purchase_day_on_a_card(day, opened_on), moves=True)
         return cls(day, books_hold(opened_on, day))
 
@@ -686,7 +723,7 @@ def own_day_on_a_card(item: _DatedItem, opened_on: date) -> "OwnDay | None":
       every recorded movement of that day is (ruling R-FL).  The cost: a purchase
       the typed balance did hold is counted twice until it is ticked.
       Bought by the day the card's books opened, it counts from the day after
-      (:meth:`OwnDay.on_books_from`).
+      (:meth:`OwnDay.on_books_from`).  A purchase being tried is counted the same way.
     * **An envelope's unspent budget keeps R-G**, decided under R-BAL207: money not
       yet spent has no day it was spent on, so a true-up cannot hold it.  Its swipes
       are the in-flight items above.  The cost: left open past its paycheck, the
@@ -799,9 +836,10 @@ def _planned_day(item: _DatedItem, calendar: PayCalendar) -> date:
     """Return the day *item* is dated, before ruling R-G's clamp.
 
     The attribution day of the paycheck it was planned for; a movement in
-    flight has no due date and no attribution clamp, so it is dated the day it
-    happened (ruling **R-BAL77**).  **One statement**, for the clamp above and,
-    on a card, for an item with no date of its own (:func:`dated_on_a_card`):
+    flight, and a purchase being tried, has no due date and no attribution clamp, so it
+    is dated the day it was bought (ruling **R-BAL77**).  **One statement**, for the
+    clamp above and, on a card, for an item with no date of its own
+    (:func:`dated_on_a_card`):
     every other item on a card is dated by its own date, which can fall outside
     its paycheck.
 
@@ -815,8 +853,9 @@ def _planned_day(item: _DatedItem, calendar: PayCalendar) -> date:
     Raises:
         RuntimeError: Its parent names a pay period *calendar* does not hold.
     """
-    if isinstance(item, Share):
-        return item.happened.day
+    bought_on = _bought_on(item)
+    if bought_on is not None:
+        return bought_on
     due_date = item.item.days.due_date if isinstance(item, UnpaidSide) else item.due_date
     return _paycheck_of(item, calendar).attribution_day(due_date)
 

@@ -28,12 +28,12 @@ from app.services.planned_and_spent import PlannedAndSpent, planned_amounts
 from app.services.transfer_legs import PlanItem
 from app.utils.dates import display_today
 
+from app.routes._low_balance import low_balance_threshold
 from app.routes.grid._items import load_grid_items
 from app.routes.grid._rows import _build_plan_view
 from app.routes.grid._shared import (
     _accrual_row_label,
     _build_grid_view,
-    _resolve_low_balance_threshold,
 )
 
 
@@ -164,7 +164,7 @@ def _phone_figures(
         "period_row_flags": figures.view.row_flags([period]),
         # ONE label for the table's footer, This Period and the Plan recap (rulings R-AI, R-P).
         "accrual_label": _accrual_row_label(figures.account),
-        "low_balance_threshold": _resolve_low_balance_threshold(),
+        "low_balance_threshold": low_balance_threshold(),
         **_build_plan_view(
             figures.balance_ctx, current_period, figures.parts, figures.view,
             figures.categories,

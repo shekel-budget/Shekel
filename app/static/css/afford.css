@@ -1,0 +1,109 @@
+/* =============================================
+   CAN I AFFORD IT? (afford/afford.html, step#7085)
+   Shares the band vocabulary (.pulse-canvas / .pulse-sky / .pulse-statrow /
+   .pulse-chip* / .pulse-chart from dashboard.css, and a chip's caption line
+   from card.css); the afford-* classes below add only what is new here: the
+   page's width, the verdict, the words beside the chips, the key of the
+   chart's two lines and the line under it.  .afford-ask is the dashboard's
+   box, which opens the page (dashboard/_pulse.html, ruling#7679).
+   ============================================= */
+.afford {
+  max-width: 70rem;
+  margin: 0 auto;
+}
+
+/* Clear of the bar at the top of the page, which stays put, when Check brings the
+   page back at the answer. */
+#afford-answer {
+  scroll-margin-top: 4.5rem;
+}
+
+.afford-words {
+  flex: 1 1 26rem;
+  max-width: 38rem;
+}
+
+/* The answer is the page's hero, so it is the size of a figure. */
+.afford-verdict {
+  font-size: clamp(1.75rem, 3.2vw, 2.4rem);
+  font-weight: 700;
+  line-height: 1.15;
+  margin: 0.125rem 0 0.375rem;
+}
+
+.afford-verdict .bi {
+  font-size: 0.85em;
+}
+
+.afford-verdict--yes {
+  color: var(--shekel-done);
+}
+
+.afford-verdict--low {
+  color: var(--shekel-warning);
+}
+
+.afford-verdict--no {
+  color: var(--shekel-danger);
+}
+
+/* At the band's right edge, however many there are. */
+.afford-chips {
+  flex: 0 1 auto;
+  margin-left: auto;
+}
+
+.afford-key {
+  display: flex;
+  gap: 1.25rem;
+  padding: 0 1.375rem 0.375rem;
+  font-size: 0.75rem;
+  color: var(--shekel-text-secondary);
+}
+
+.afford-key span::before {
+  content: "";
+  display: inline-block;
+  width: 1.125rem;
+  border-top: 2px solid var(--shekel-accent);
+  vertical-align: middle;
+  margin-right: 0.375rem;
+}
+
+.afford-key .afford-key__without::before {
+  border-top: 2px dashed var(--shekel-text-muted);
+}
+
+.afford-ask {
+  width: 13.25rem;
+  border-color: var(--shekel-accent);
+}
+
+.afford-foot {
+  padding: 0.625rem 1.375rem;
+  border-top: 1px solid var(--shekel-border-subtle);
+  font-size: 0.8125rem;
+  color: var(--shekel-text-secondary);
+}
+
+@media (max-width: 767.98px) {
+  /* First of the row, and as wide as it. */
+  .afford-ask {
+    order: -1;
+    width: 100%;
+  }
+
+  .afford-chips {
+    flex-basis: 100%;
+  }
+
+  .afford-chips .pulse-chip {
+    flex: 1 1 calc(50% - 0.75rem);
+  }
+
+  .afford-key,
+  .afford-foot {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+}

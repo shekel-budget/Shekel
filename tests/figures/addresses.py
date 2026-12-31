@@ -50,6 +50,7 @@ from tests.figures.report_days import windows_over
 #: (``login_gate.PUBLIC_ENDPOINTS``) are left out too: they are the front door.
 LEFT_OUT: "Mapping[str, str]" = {
     "/": "it is /dashboard",
+    "/afford/unplanned": "it is /afford's own line, drawn by the same template",
     "/grid/phone": "it is /grid's own cards, totals and Plan tab, drawn by the same function",
     "/grid/table": "it is /grid's own totals and balances, drawn by the same function",
     "/grid/to-pay": "it is how many bills are to pay, and a day, and holds no amount",

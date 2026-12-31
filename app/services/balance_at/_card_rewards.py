@@ -45,8 +45,9 @@ but **a purchase in flight earns no earlier than the pass's tomorrow**.  The car
 owes it from the day it was made (ruling#2926), and the issuer pays its cash
 back when it posts, which nobody has seen it do, so its posting is still to
 happen, and a plan cannot have already happened (ruling R-G,
-:func:`app.utils.plan_landing.landing_day`).  Past the last saved paycheck, each
-occurrence a definition spends on the card (the fold's estimated tier,
+:func:`app.utils.plan_landing.landing_day`).  A purchase its owner is only trying
+(:mod:`app.services.tried_purchase`) earns as one in flight does.  Past the last
+saved paycheck, each occurrence a definition spends on the card (the fold's estimated tier,
 :meth:`~._cash_estimate.EstimatedCashTier.flows_through`): earned the day that
 tier lands it, at the rate of the day its row would be due.
 
@@ -106,6 +107,7 @@ from app.services.cash_ledger import CashLedgerWalk, CashOpeningFact
 from app.services.money_moved import Share
 from app.services.pay_calendar import PayCalendar
 from app.services.transfer_legs import TransferLeg
+from app.services.tried_purchase import TriedPurchase
 from app.utils.books_boundary import books_hold
 from app.utils.effective_dated import starts_on
 from app.utils.money import ZERO, round_money
@@ -653,9 +655,9 @@ def _planned(
     under the Interest or Fees item takes no step (the card's own items' rows
     are closed from birth, so each is in the plan only by such entries); any
     other item under an expense row earns at the rate of the day it is dated,
-    and a purchase in flight no earlier than *as_of*'s tomorrow (the module
-    docstring).  A payment, income and an item priced at $0.00 take no step; the
-    card's worked-out payments are in neither list.
+    and a purchase in flight, or one being tried, no earlier than *as_of*'s tomorrow
+    (the module docstring).  A payment, income and an item priced at $0.00 take no
+    step; the card's worked-out payments are in neither list.
 
     Args:
         plan: The card's plan.
@@ -681,8 +683,9 @@ def _planned(
         if kind is CardItemKindEnum.CASH_BACK:
             yield _redemption_step(day, net)
         elif kind is None and not spent_under.is_income:
+            yet_to_post = in_flight or isinstance(item, TriedPurchase)
             yield _Step(
-                landing_day(day, as_of) if in_flight else day,
+                landing_day(day, as_of) if yet_to_post else day,
                 _earned(versions, dated_on_a_card(item, calendar), -net),
                 redeems=False,
             )

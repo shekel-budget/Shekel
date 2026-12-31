@@ -18,20 +18,22 @@ from tests._test_helpers import (
 
 def set_aside(
     seed_user, *periods, name="Unplanned", left_over=LeftoverAnswerEnum.CARRIES_OVER,
+    amount="350.00",
 ):
-    """$350.00 on checking in every paycheck for one-time expenses, committed.
+    """*amount* on checking in every paycheck for one-time expenses, committed.
 
     Args:
         seed_user: The seeded user bundle.
         *periods: The saved paychecks it holds a row in.
         name: What its owner calls it.
         left_over: What happens to what is left when its paycheck ends.
+        amount: What it sets aside in each.
 
     Returns:
         ``(item, row of each of the periods)``.
     """
     item = make_expense_template(
-        db.session, seed_user, amount="350.00", name=name,
+        db.session, seed_user, amount=amount, name=name,
         category_key="Groceries", is_envelope=True,
     )
     item.leftover_answer_id = ref_cache.leftover_answer_id(left_over)

@@ -102,6 +102,21 @@ class TestADayThatIsAPayday:
         """Every three weeks from Jun 5: Jun 26 is no longer Jun 19's paycheck."""
         assert _rebuilt(_JUN_26, _JUL_17, days=21).day_taking(_JUN_19) == _JUN_19
 
+    def test_another_rhythm_leaves_the_day_its_first_paycheck_came(self):
+        """Weekly from Jun 19, whose paycheck came on Jun 18; now every two weeks again.
+
+        Jun 18 is before the weekly rhythm's first payday, and is on it all the same.
+        """
+        moved = paydays_changed(
+            before=_calendar(
+                (*_THROUGH_JUN_5, _JUN_18, _JUN_26, _JUL_3),
+                (_JAN_2, 14, _NONE), (_JUN_19, 7, _NONE),
+            ),
+            after=_EVERY_TWO_WEEKS,
+            kept=frozenset(_THROUGH_JUN_5),
+        )
+        assert moved.day_taking(_JUN_18) == _JUN_18
+
 
 class TestADayThatIsNoPayday:
     """Left there by a changed rhythm: the paycheck that reads it first says where it goes."""

@@ -30,7 +30,7 @@ from itertools import chain, islice, takewhile
 from app.services.pay_calendar import (
     DerivedPeriod,
     PayCalendar,
-    era_index_at,
+    cadence_on,
     payday_covering,
     payday_on_or_after,
     paydays_from,
@@ -258,7 +258,7 @@ def _step_to(calendar: PayCalendar, payday: date) -> object:
         The number of days for a fixed count of them; for a rhythm counted by the month,
         its kind, since moving the day of the month leaves one paycheck (or two) a month.
     """
-    cadence = calendar.eras[era_index_at(calendar.eras, payday)].rhythm.cadence
+    cadence = cadence_on(calendar, payday).cadence
     return cadence if isinstance(cadence, FixedDays) else type(cadence)
 
 

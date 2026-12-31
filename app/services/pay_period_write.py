@@ -157,6 +157,7 @@ from app.services.pay_period_change import (
     PaydayBatch,
     PaydayChange,
     owner_paydays,
+    with_days_given,
     with_its_lines,
 )
 from app.utils.log_events import (
@@ -273,6 +274,8 @@ def rebuild_paydays(
     a place in its schedule's line moves to the paycheck its date falls in afterwards,
     with whatever its owner did to it.  :mod:`app.services.pay_period_lines` holds where
     each one goes.  What has no place, an item entered by hand, goes with its paycheck.
+    A paycheck its owner had put on another day stays on it (step#7747;
+    :func:`~app.services.pay_period_change.with_days_given`).
 
     Args:
         user_id: The owning user's id.
@@ -382,16 +385,20 @@ def _record_batch(
     # pair, and re-judging it was the top-up's read-path 500 from /grid.
     if era is not None:
         pay_schedule_service.reject_shift_on_short_cadence(era.rhythm)
+    change = PaydayChange(
+        user_id=user_id,
+        retiring=retiring,
+        recording=new_paydays,
+        era=era,
+        eras_standing=tuple(e.effective_from for e in standing),
+    )
+    if approve is not None and retiring:
+        # After the floor and the ceiling, which are asked of the days payroll
+        # SCHEDULED: the first of them can really come a day earlier, inside the
+        # paycheck before it as it is planned.
+        change = with_days_given(change, current, stored)
     change = with_its_lines(
-        PaydayChange(
-            user_id=user_id,
-            retiring=retiring,
-            recording=new_paydays,
-            era=era,
-            eras_standing=tuple(e.effective_from for e in standing),
-        ),
-        current, stored,
-        keeps_bills=approve is not None,
+        change, current, stored, keeps_bills=approve is not None,
     )
     if approve is not None:
         approve(change.lines)

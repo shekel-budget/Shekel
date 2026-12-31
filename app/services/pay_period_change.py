@@ -17,9 +17,16 @@ from datetime import date
 from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.services import pay_era_write, pay_rhythm
-from app.services.pay_calendar import PayCalendar, PayCalendarError, schedule_for
+from app.services.pay_calendar import (
+    PayCalendar,
+    PayCalendarError,
+    planned_payday,
+    schedule_for,
+    scheduled_payday,
+)
 from app.services.pay_period_lines import LinesPlan, planned
 from app.services.pay_schedule_service import ScheduleFacts
+from app.services.payday_bounds import days_open_to
 from app.services.payday_move import PaydayMove
 
 
@@ -126,19 +133,28 @@ class PaydayChange:
     moving: OnePayday | None = None
     lines: LinesPlan = field(default_factory=LinesPlan)
 
-    def paydays_left(self, current: "list[tuple[int, date]]") -> "list[tuple[int, date]]":
-        """Return the owner's saved paydays that the change keeps, each on its day afterwards.
+    def keeps_a_paycheck(self, current: "list[tuple[int, date]]") -> bool:
+        """Whether any of *current*, the owner's ``(id, payday)`` pairs, stands afterwards."""
+        return any(period_id not in self.retiring for period_id, _payday in current)
+
+    def paydays_after(self, current: "list[tuple[int, date]]") -> "list[tuple[int, date]]":
+        """Return the owner's saved paydays once the change is applied.
+
+        A payday not saved yet is a paycheck the bills can go to, so it answers with an id;
+        below zero, no saved one can be mistaken for it, nor for the one it replaces
+        (:attr:`~app.services.payday_move.PaydayMove.kept`).
 
         Args:
             current: Their ``(id, payday)`` pairs as they stand.
 
         Returns:
-            The pairs, without the retired and before any it records.
+            The pairs it keeps, each on its day afterwards, then the ones it records.
         """
         moved = {} if self.moving is None else {self.moving.period_id: self.moving.now}
         return [
-            (period_id, moved.get(period_id, payday)) for period_id, payday in current
-            if period_id not in self.retiring
+            *((period_id, moved.get(period_id, payday)) for period_id, payday in current
+              if period_id not in self.retiring),
+            *((-n, payday) for n, payday in enumerate(self.recording, start=1)),
         ]
 
     def eras_after(
@@ -162,6 +178,45 @@ class PaydayChange:
             era for era in stored if era.effective_from in self.eras_standing
         )
         return standing if self.era is None else (*standing, self.era)
+
+
+def with_days_given(
+    change: PaydayChange, current: "list[tuple[int, date]]", facts: ScheduleFacts,
+) -> PaydayChange:
+    """Return *change* with each paycheck its owner had put on another day on that day still.
+
+    A rebuild states the days payroll SCHEDULED, and the day one of them really comes is
+    another fact (a Decision on step#7747): Dec 30, 2027's paycheck, put on Dec 29, is on Dec
+    29 when the paydays after it are built again.  It holds where the new schedule has the
+    paycheck of the same scheduled day, and the day given is one it can be put on
+    (:func:`~app.services.payday_bounds.days_open_to`); any other goes where the schedule puts
+    it.
+
+    Args:
+        change: The rebuild, which every refusal of its paydays has passed.
+        current: The owner's ``(id, payday)`` pairs as they stand.
+        facts: Their schedule as it stands.
+
+    Returns:
+        The change, its paydays recorded still ascending.
+    """
+    before = _calendar(change.user_id, facts, current, facts.eras)
+    given = {
+        scheduled_payday(before, payday): payday for period_id, payday in current
+        if period_id in change.retiring and payday != planned_payday(before, payday)
+    }
+    if not given:
+        return change
+    after = _calendar(
+        change.user_id, facts, change.paydays_after(current), change.eras_after(facts.eras),
+    )
+
+    def _day_of(payday: date) -> date:
+        """Return the day given for the paycheck planned on *payday*, or *payday*."""
+        day = given.get(scheduled_payday(after, payday), payday)
+        return day if day in days_open_to(after, payday) else payday
+
+    return replace(change, recording=[_day_of(payday) for payday in change.recording])
 
 
 def with_its_lines(
@@ -188,26 +243,16 @@ def with_its_lines(
         PayCalendarError: A change that keeps a paycheck or its bills, of a schedule the
             application cannot derive.
     """
-    surviving = change.paydays_left(current)
-    if not surviving and not change.recording:
+    paydays = change.paydays_after(current)
+    if not paydays:
         return change
-    # A payday not saved yet is a paycheck the bills can go to, so it answers with an id;
-    # below zero, no saved one can be mistaken for it, nor for the one it replaces
-    # (``PaydayMove.kept``).
-    recording = [(-n, payday) for n, payday in enumerate(change.recording, start=1)]
     eras = () if facts is None else facts.eras
-
-    def _calendar(paydays, of_eras):
-        """Return the owner's calendar of *paydays*, planned on *of_eras*."""
-        return PayCalendar.from_paydays(
-            paydays=paydays, eras=of_eras, user_id=change.user_id,
-            history_opens_on=None if facts is None else facts.history_opens_on,
-        )
-
     try:
-        before = _calendar(current, eras) if current else None
+        before = (
+            _calendar(change.user_id, facts, current, eras) if current else None
+        )
     except PayCalendarError:
-        if surviving or keeps_bills:
+        if change.keeps_a_paycheck(current) or keeps_bills:
             raise
         # A reset repairs a schedule the app cannot derive
         # (:func:`owner_period_ids`), and goes on without its old paydays.
@@ -216,10 +261,21 @@ def with_its_lines(
         change.user_id,
         PaydayMove(
             before=before,
-            after=_calendar([*surviving, *recording], change.eras_after(eras)),
+            after=_calendar(change.user_id, facts, paydays, change.eras_after(eras)),
         ),
         rebuilt=change.retiring if keeps_bills else (),
     ))
+
+
+def _calendar(
+    user_id: int, facts: "ScheduleFacts | None", paydays: "list[tuple[int, date]]",
+    eras: "tuple[pay_rhythm.Era, ...]",
+) -> PayCalendar:
+    """Return the calendar of *paydays* planned on *eras*, its paychecks started as *facts* say."""
+    return PayCalendar.from_paydays(
+        paydays=paydays, eras=eras, user_id=user_id,
+        history_opens_on=None if facts is None else facts.history_opens_on,
+    )
 
 
 def one_payday_moved(user_id: int, period_id: int, now: date) -> PaydayChange:

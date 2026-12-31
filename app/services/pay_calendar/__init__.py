@@ -113,6 +113,7 @@ from ._eras import (
     earlier_paydays,
     era_index_at,
     first_payday_of,
+    matched_planned,
     opening_rephase,
     payday_after,
     planned_paydays_after,
@@ -125,7 +126,13 @@ from ._loader import (
     calendar_for,
     schedule_for,
 )
-from ._paid_days import PaidDays, days_paid_for, previous_payday, scheduled_payday
+from ._paid_days import (
+    PaidDays,
+    days_paid_for,
+    planned_payday,
+    previous_payday,
+    scheduled_payday,
+)
 from ._refusal import no_period_refusal
 from ._rhythm import (
     cadence_on,
@@ -177,6 +184,7 @@ __all__ = [
     "first_paycheck_at",
     "first_payday_of",
     "latest_started_period",
+    "matched_planned",
     "no_period_refusal",
     "nominal_payday",
     "opening_payday",
@@ -189,6 +197,7 @@ __all__ = [
     "paydays_in_month_through",
     "payday_after",
     "paydays_in_year_before",
+    "planned_payday",
     "planned_paydays_after",
     "period_by_id",
     "previous_payday",

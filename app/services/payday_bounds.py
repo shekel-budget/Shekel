@@ -4,7 +4,9 @@ Shekel Budget App -- Which days one paycheck can be put on
 An employer pays one paycheck early or late, and its owner puts it on the day it came
 (step#7747); every other payday stays where it is.  How far it can go is one question, asked
 by the window that offers the days and by the act that takes one
-(:func:`~app.services.pay_period_admin.put_payday_on`).
+(:func:`~app.services.pay_period_admin.put_payday_on`), and by a rebuild of the schedule, which
+keeps the day given wherever it is one still
+(:func:`~app.services.pay_period_change.with_days_given`).
 
 **While it is still the same paycheck** (a Decision on the card): between the paydays either
 side of it, and nearer its own usual day than another paycheck's.  Every reader of the calendar
@@ -41,6 +43,10 @@ class DaysOpen:
     last: date
     before: date
     after: date
+
+    def __contains__(self, day: date) -> bool:
+        """Whether the paycheck can be put on *day*, and is the same paycheck still."""
+        return self.first <= day <= self.last
 
 
 def days_open_to(calendar: PayCalendar, payday: date) -> DaysOpen:
@@ -87,7 +93,7 @@ def reject_day_out_of_reach(calendar: PayCalendar, payday: date, now: date) -> N
             them, and the paycheck it would be nearer.
     """
     days = days_open_to(calendar, payday)
-    if days.first <= now <= days.last:
+    if now in days:
         return
     past, nearer = ("Before", days.before) if now < days.first else ("After", days.after)
     raise ValidationError(

@@ -99,13 +99,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from decimal import Decimal
 from functools import cached_property
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING
 
 from ._near import names_the_merchant
 from ._pairing import within_window
 from ._sign import is_inflow
-from ._sentence import listed
 from ._submission import as_reviewed
+from ._words import listed
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from ._cash_back_lines import CashBackLines
@@ -185,7 +185,7 @@ class HeldRows:
     """Every row the books hold that no accepted match claims, in offer order.
 
     Built once per pass (:func:`~._reads._held_rows`), so the rows a card
-    names, the rows its MATCH pane lists and the rows a rule withholds on come
+    names, the rows its match list holds and the rows a rule withholds on come
     from one list.
 
     **Two fields, because MATCH and the double-count question read different
@@ -302,7 +302,7 @@ class HeldRows:
 
         Args:
             held: One of :attr:`rows`.
-            line: The bank line whose MATCH pane it is.
+            line: The bank line whose match list it is.
 
         Returns:
             Whether no suggestion names the row, or another line's took it
@@ -362,7 +362,7 @@ class HeldRows:
         """Return every row the owner may match *line* against by hand.
 
         Args:
-            line: The bank line whose MATCH pane is being drawn.
+            line: The bank line whose match list is being drawn.
 
         Returns:
             Each row :meth:`_offers` answers for, in offer order.
@@ -390,7 +390,7 @@ class HeldRows:
         card names (item 4 of the card).  **A transfer that fits THIS line**:
         one side of a transfer, moving the line's way near its day
         (:func:`_could_be`, the test TRANSFER's own question asks), that the
-        line's MATCH pane offers.
+        line's match list offers.
 
         **One only planned must be planned in the line's own paycheck** (a
         Decision on step#5198).  A card is paid once a paycheck, so every
@@ -486,11 +486,6 @@ class AlreadyHeld:
     inside_destination: "tuple[CandidateRow, ...]"
     others_here: "tuple[HeldRow, ...]"
     on_other_accounts: "tuple[RowOnAnotherAccount, ...]"
-
-    #: Whose records these are, which opens the card's alert
-    #: (``books_already_hold``).  The template sets the count, the total and
-    #: the rows around it and chooses no word itself.
-    who_holds: ClassVar[str] = "Your records already hold"
 
     @property
     def suggested_elsewhere(self) -> "tuple[HeldRow, ...]":
@@ -608,27 +603,6 @@ class AlreadyHeld:
         return len(self._to_match) == len(self.rows)
 
     @property
-    def glyph_title(self) -> str:
-        """Return the warning glyph's title on the card's summary.
-
-        Returns:
-            One sentence, naming no figure: the opened card has those.  It says
-            how the rows were found, or, where any is on another account, which
-            accounts they are on: one there can be found by its amount alone.
-        """
-        what = "money arriving" if is_inflow(self.line.amount) else "spending"
-        where = self.home.glyph_where
-        if self.on_other_accounts:
-            places = dict.fromkeys(
-                place for _, place in self._placed_here + self._placed_elsewhere
-            )
-            where = f", {' or '.join(places)}"
-        return (
-            f"{self.who_holds} {what} near this line "
-            f"{self._nothing_explains}{where}."
-        )
-
-    @property
     def why_it_could_double_count(self) -> str:
         """Return the clause a withheld rule's sentence is built from.
 
@@ -700,9 +674,13 @@ class AlreadyHeld:
             each followed by what to do if the line is one of them.
         """
         if self._all_to_match:
+            is_it, to_it = (
+                ("that money", "that item") if len(self.rows) == 1
+                else ("any of those", "them")
+            )
             return (
-                "If this line is those, match it against them instead of "
-                "recording it here."
+                f"If this line is {is_it}, match it to {to_it} instead of "
+                f"recording it here."
             )
         matched = self._if_it_is(
             self._to_match, "match it to that item instead of recording it here",

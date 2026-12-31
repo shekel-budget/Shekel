@@ -1,27 +1,21 @@
-"""Which cards' MATCH panes the Reconcile page draws IN the document.
+"""Which lines' lists of his items the Reconcile page draws IN the document.
 
-A card's MATCH pane is a fragment htmx fetches when its tab is first shown, so a page draws
-none of them but these:
+What *On my grid already* shows is fetched when it is first opened, so a page draws none but
+these:
 
-* **the card** ``?open=<line_id>`` **names** (plan step ``bank_import:X-gi-1``, ruling
-  **bank_import:R-KA**), which is how the tab is reached with scripting off;
-* **a match the press just refused for want of something only its owner can say**.  One press
-  records many cards, so such a match is refused alone, and its card comes back open with what
-  was ticked, what was said, and what is still asked:
+* **the line** ``?open=<line_id>`` **names** (ruling **bank_import:R-KA**), which is how the list
+  is reached with scripting off;
+* **a match the press just refused for want of something only its owner can say**, whose line
+  comes back open with what was ticked, what was said, and what is still asked:
 
   * whether a card's balance already had a payment (ruling#6760);
-  * what to do with the difference, where its two sides do not agree (task#7669).  An edit
-    states a card's act (ruling#7666), so one left half done is submitted as an ordinary thing
-    and has to come back as it was left.  *It came back shut until then, by step#6528's
-    comments 4480 and 4539, which this departs from.*
+  * what to do with the difference, where its two sides do not agree (task#7669).
 
   One refused for anything else, a row that changed under the page or a pair the door would
-  never record, comes back as a fresh page draws it, and the receipt says why.
+  never record, comes back with the reason and its list shut.
 
-**Never every card's**: rendering them all was measured at 143,298 bytes of a 238,645-byte
-page (plan step ``bank_import:X-gj-1b``).
-
-Split out of :mod:`._reconcile` when the second kind arrived.
+**Never every line's**: drawing them all was measured at 143,298 bytes of a 238,645-byte page
+on 2026-08-30.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in, a frozen dataclass
 out, no Flask import.  It READS and never writes.
@@ -54,35 +48,28 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
 
 @dataclass(frozen=True)
 class OpenedPanes:
-    """The MATCH panes one render draws in the document.
+    """The lists of his items one render draws in the document.
 
     Attributes:
-        asked: The line ``?open=`` named, where this render draws its pane, which the
-            Apply form carries on in its address so a refused press comes back to it;
-            else ``None``.
-        panes: Every pane drawn, by bank line id.
-        came_back: The lines of those whose match the press just refused, which their
-            cards are told (:func:`~._card_sections.matches_came_back`).
+        panes: Every one drawn, by bank line id.
     """
 
-    asked: int | None
     panes: "Mapping[int, OpenedMatch]"
-    came_back: "frozenset[int]"
 
     def of(self, line_id: int) -> "OpenedMatch | None":
-        """Return the pane drawn for *line_id*'s card, or ``None`` for a card with none."""
+        """Return the list drawn under *line_id*, or ``None`` for a line with none."""
         return self.panes.get(line_id)
 
 
 #: A render that draws no pane.
-NO_PANES = OpenedPanes(asked=None, panes=MappingProxyType({}), came_back=frozenset())
+NO_PANES = OpenedPanes(panes=MappingProxyType({}))
 
 
 def opened_panes(
     scope: "ReviewScope", review: "ReviewSet",
     held: "Collection[int]", echo: "FormEcho",
 ) -> OpenedPanes:
-    """Return the MATCH panes this render draws in the document.
+    """Return the match lists this render draws in the document.
 
     **Only for a card this render holds**: a stale ``?open=``, an answered line and a card
     another list holds are one absence, and pricing a pane for any of them would be a read
@@ -99,7 +86,7 @@ def opened_panes(
         The :class:`OpenedPanes`.
     """
     held = frozenset(held)
-    panes, asked = {}, None
+    panes = {}
     if echo.opened is not None and echo.opened.line_id in held:
         # EVERY row, not the line's own pay period (developer, 2026-09-05): with
         # scripting off nothing can widen the list.
@@ -108,25 +95,20 @@ def opened_panes(
             MatchReach.EVERY_ROW,
         )
         if pane is not None:
-            asked = echo.opened.line_id
-            panes[asked] = pane
-    refused = set()
+            panes[echo.opened.line_id] = pane
     for match in echo.refused_matches:
-        refused |= match.line_ids
         for line_id in sorted(held.intersection(match.line_ids) - panes.keys()):
             pane = _pane(scope, review, line_id, match, echo.reach)
             if pane is not None and (pane.owes_an_answer or pane.owes_an_agreement):
                 panes[line_id] = pane
-    return OpenedPanes(
-        asked=asked, panes=panes, came_back=frozenset(refused & panes.keys()),
-    )
+    return OpenedPanes(panes=panes)
 
 
 def _pane(
     scope: "ReviewScope", review: "ReviewSet", line_id: int,
     submitted: "MatchSubmission | None", reach: MatchReach,
 ) -> "OpenedMatch | None":
-    """Return one card's MATCH pane, priced from what was submitted for it.
+    """Return one card's match list, priced from what was submitted for it.
 
     Args:
         scope: The pass's scope.

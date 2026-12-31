@@ -1,4 +1,4 @@
-"""The Books vs bank page and the Reconcile hero name a card's purchase waiting to post.
+"""The Books vs bank page and Reconcile's top line name a card's purchase waiting to post.
 
 Plan step **credit_card:CC-6**, its task#5379 (**ruling#5371**, answer A), on screen: the
 example of ``tests/test_services/test_books_vs_bank_names_what_waits.py``, a $55.00
@@ -14,6 +14,7 @@ from tests._books_and_bank import bank_line_on, charge_the_bank_has_not_shown
 from tests._events import matched
 from tests._statement_rows import seed_import
 from tests._test_helpers import freeze_today
+from tests._bank_page import BankPage
 
 _JAN_18 = date(2026, 1, 18)
 _JAN_22 = date(2026, 1, 22)
@@ -85,23 +86,24 @@ class TestTheBooksVersusBankPage:
         assert "waiting" not in said
 
 
-class TestTheReconcileHero:
-    """Off by $0.00 with -$55.00 waiting, and Done."""
+class TestTheReconcilePage:
+    """Nothing apart but the -$55.00 waiting, and nothing left to answer."""
 
-    def test_it_is_done_and_names_what_waits(
+    def test_it_is_caught_up_and_names_what_waits(
         self, auth_client, seed_user, seed_periods, monkeypatch,
     ):
-        """The bill's line matched: the hero names the purchase waiting and says Done."""
+        """The bill's line matched: the purchase waiting is all that sets the two apart.
+
+        The bank says $250.00 is owed on Jan 21, and his records 250 + 55 = $305.00.
+        """
         card, _movement, bill = charge_the_bank_has_not_shown("cc_tick", seed_user, seed_periods)
         matched(bank_line_on(card, date(2026, 1, 17)), bill)
         db.session.commit()
         freeze_today(monkeypatch, _JAN_22)
 
-        said = _said(auth_client, f"/accounts/{card.id}/statements/reconcile")
+        said = BankPage.opened(auth_client, card).named("bank-sums").text()
 
-        assert "with -$55.00 waiting to post" in said
-        assert "Done: your books and your bank agree" in said
-        assert (
-            "-$55.00 on the card has not posted at your bank yet, and is in your"
-            " books alone until it does."
-        ) in said
+        assert said == (
+            "All caught up Visa matches your bank, $250.00 owed on Jan 21, with $55.00 not"
+            " posted there yet"
+        )

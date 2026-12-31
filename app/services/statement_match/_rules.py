@@ -18,12 +18,8 @@ NAME, and whether it still may, is :mod:`._offerable`'s (step#1247).
 **Nothing here writes money, and nothing here CAN.**  A rule is read to
 SUGGEST; the only thing that records a purchase is an explicit destination
 submitted for one specific line (:mod:`._create`).  That separation is the
-developer's ruling of 2026-08-19 and it is what keeps ruling **R-FZ**'s *the
-destination select IS the tick* whole: the select still opens on *leave this
-line alone*, the rule is rendered beside it, and one sweep control -- the
-same shape the per-class proposal sweep already has -- is what turns
-suggestions into ticks.  A default that arrives pointing at money is exactly
-what R-FZ removed, and a remembered default would be one.
+developer's ruling of 2026-08-19: on the Reconcile page a rule's place is a
+button the owner presses for that line, and nothing is recorded until they do.
 
 **A rule resolves against the pass's own offer set, so it can never widen
 it.**  :func:`~._placement.placements_for` picks from
@@ -383,16 +379,6 @@ class StandingRule:
         return self.answer is RuleAnswer.NEW_ENVELOPE
 
     @property
-    def is_income_category(self) -> bool:
-        """Return whether this answer says what a DEPOSIT from here is.
-
-        Asked here for the reason :attr:`is_new_envelope` is: the screen's own
-        question, answered on the value that states it rather than inferred in
-        a Jinja condition from whether an id happens to be set.
-        """
-        return self.answer is RuleAnswer.INCOME_CATEGORY
-
-    @property
     def item_value(self) -> "str | None":
         """Return what a control submits for this answer, where it is a card's item.
 
@@ -713,11 +699,8 @@ def account_merchants(account_id: int) -> "dict[int, str]":
             statement here.
 
     Returns:
-        ``{merchant_id: name}``.  **In no stated order**, because both readers
-        index it and neither iterates: the order a screen shows merchants in is
-        :func:`~._section.merchant_section`'s, which sorts by name over a
-        NARROWER set and is graded there.  A promise of order here would be one
-        no caller keeps and no case could catch breaking.
+        ``{merchant_id: name}``.  **In no stated order**: a page that shows
+        merchants puts them in the order it needs.
     """
     rows = (
         db.session.query(Merchant.id, Merchant.name)

@@ -5,12 +5,15 @@ drew, sends exactly what a browser would, and checks the money the books then ho
 the line says of itself.
 """
 
+import logging
 from decimal import Decimal
 
 import pytest
 
 from app.enums import StatementSourceEnum
 from app.extensions import db
+from app.models.transaction import Transaction
+from app.utils.log_events import EVT_STATEMENT_BATCH_APPLIED
 from tests._card_items import CASH_BACK_ITEM_NAME
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import (
@@ -27,7 +30,7 @@ from tests._made_transfers import a_card, a_savings
 from tests._plans import a_plan
 from tests._statement_rows import a_bank_line, a_rule, an_import
 from tests._test_helpers import a_later_period
-from tests.test_routes._bank_page import BankPage
+from tests._bank_page import BankPage
 from tests.test_routes.test_the_reconcile_page._lines import (
     POSTED,
     a_bill_and_its_line,
@@ -104,6 +107,46 @@ class TestYes:
         assert "Lunches" in answer.row(line.id)
         (bought,) = all_events()
         assert (bought.kind, bought.amount) == (Kind.PURCHASE, Decimal("31.34"))
+
+
+    def test_a_rule_naming_an_envelope_of_another_paycheck_puts_it_in_this_one(
+        self, auth_client, seed_user,
+    ):
+        """He made Amazon once, for his first paycheck; the line is in the next one."""
+        first = a_one_off_envelope(seed_user, name="Amazon")
+        later = a_later_period(seed_user)
+        a_rule(seed_user, "Amazon", template_id=first.template_id)
+        line = a_line(seed_user, "Amazon", "-22.10", posted_on=later.start_date)
+        page = BankPage.opened(auth_client, seed_user["account"])
+        assert "Amazon" in page.row(line.id)
+
+        _pressed(page.press("Yes", line.id), line)
+
+        db.session.expire_all()
+        (placed,) = db.session.query(Transaction).filter_by(
+            template_id=first.template_id, pay_period_id=later.id,
+        )
+        assert [one.amount for one in purchases_of(placed)] == [Decimal("22.10")]
+        assert purchases_of(first) == EMPTY_TUPLE
+
+    def test_a_rule_says_what_kind_of_income_it_is(self, auth_client, seed_user):
+        """The rule files a dividend under Salary; without one the button says *no category*."""
+        account = seed_user["account"]
+        line = a_line(seed_user, "Dividend Paid", "15.00")
+        before = BankPage.opened(auth_client, account)
+        assert before.buttons(line.id) == ["Money in", "Skip"]
+        assert "no category" in before.says(line.id)
+        salary = seed_user["categories"]["Salary"]
+        a_rule(seed_user, "Dividend Paid", income_category_id=salary.id)
+        db.session.commit()
+        page = BankPage.opened(auth_client, account)
+        assert salary.display_name in page.row(line.id)
+
+        _pressed(page.press("Yes", line.id), line)
+
+        db.session.expire_all()
+        (item,) = db.session.query(Transaction).all()
+        assert item.category_id == salary.id
 
 
 class TestWhereItGoes:
@@ -287,3 +330,50 @@ class TestOnMyGridAlready:
         found = listed.look(line.id, typed={f"q-{line.id}": "stor"})
 
         assert list(found.items(line.id)) == ["Storage"]
+
+
+class TestWhatIsLogged:
+    """One entry a press, counting what it did."""
+
+    @staticmethod
+    def _counted(caplog):
+        """Return what the one entry counts: ``(answers, saved, refused, moved, cash back)``."""
+        (entry,) = [
+            one for one in caplog.records
+            if getattr(one, "event", None) == EVT_STATEMENT_BATCH_APPLIED
+        ]
+        assert (
+            entry.recorded_count, entry.deposited_count, entry.skipped_count,
+            entry.residual_count, entry.uncategorized_count,
+        ) == (0, 0, 0, 0, 0)
+        return (
+            entry.item_count, entry.applied_count, entry.refused_count,
+            entry.transferred_count, entry.redeemed_count,
+        )
+
+    def test_a_transfer(self, auth_client, seed_user, caplog):
+        """One answer, saved, and one transfer."""
+        savings = a_savings(seed_user)
+        line = a_line(seed_user, "Online Transfer", "-500.00")
+        page = BankPage.opened(auth_client, seed_user["account"])
+
+        with caplog.at_level(logging.INFO):
+            page.press("Transfer", line.id, typed={f"other_account-{line.id}": savings.id})
+
+        assert self._counted(caplog) == (1, 1, 0, 1, 0)
+
+    def test_cash_back(self, auth_client, seed_user, caplog):
+        """Money it moved is counted, though no envelope and no income has it."""
+        card = a_card(seed_user)
+        line = a_bank_line(
+            seed_user,
+            an_import(seed_user, card, source=StatementSourceEnum.CAPITAL_ONE_CARD_OFX),
+            amount="15.00", posted_on=POSTED, description="CASH BACK", merchant="CASH BACK",
+        )
+        db.session.commit()
+        page = BankPage.opened(auth_client, card)
+
+        with caplog.at_level(logging.INFO):
+            page.press("Cash back", line.id)
+
+        assert self._counted(caplog) == (1, 1, 0, 0, 1)

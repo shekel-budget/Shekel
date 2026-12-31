@@ -76,7 +76,7 @@ def a_submission(
             **R-BI14**): the day the bank says it was made, by the package's
             own :attr:`~app.utils.bank_line_days.BankDays.made_on` --
             the two-moment flow the rows already have.  A case about a day
-            RESTATED between render and Apply builds the submission first
+            RESTATED between render and press builds the submission first
             and moves the day afterwards, exactly as a screen would be
             stale.
         transactions: Transaction rows, each resolved to the subject the

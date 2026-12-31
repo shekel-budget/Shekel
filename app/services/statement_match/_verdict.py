@@ -251,9 +251,7 @@ def ruled(
 ) -> "tuple[CreatableLine, ...]":
     """Return this pass's creatable lines, each carrying what it is owed.
 
-    **A post-pass over the built list**, which is the shape
-    :func:`~._leftovers._marked_joining` already has one tier down and for the
-    same reason: the facts it needs -- what this pass PROPOSED, and what it
+    **A post-pass over the built list**: the facts it needs -- what this pass PROPOSED, and what it
     declined to conclude -- belong to the pass rather than to any one line, and
     the line values are built before either is known.
 

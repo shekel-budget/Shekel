@@ -1,7 +1,7 @@
 {% from "_money_macros.html" import money %}
 
-{# THE FORM OF EVERY PRESS THAT UNDOES MATCHES (step#7253): Undo on the Reconcile page's settled
-   tabs and on the statements page's list, Remove on one bank line, Delete on an import.
+{# THE FORM OF EVERY PRESS THAT UNDOES MATCHES (step#7253): Undo under the Reconcile page's
+   Done and on the statements page's list, Remove on one bank line, Delete on an import.
 
    THE PRESS ASKS AND THE SERVER ANSWERS WITH THE QUESTION, listing what will change
    (ruling#7558): `_undo_doors` runs the act and takes it back to know.  So the page works
@@ -9,7 +9,7 @@
    would be a second answer.  With htmx the question opens as a dialog over the page; without
    it the same post answers with a page.
 
-   THE ACTION CARRIES THE VIEW in its query string (the tab, the page of imports, the day), and
+   THE ACTION CARRIES THE VIEW in its query string (which answered lines are listed, the page of imports, the day), and
    the question posts to the same address, so each comes back to where it was pressed.
 
    The caller draws the button. #}
@@ -23,13 +23,10 @@
 </form>
 {% endmacro %}
 
-{# THE UNDO OF ONE ACCEPTED MATCH, for both pages that list them.
+{# THE UNDO OF ONE MATCH AN IMPORT FILED, on the statements page.
 
-   THE BUTTON SAYS WHICH ACT IT UNDOES, to anything that cannot see the row it sits in.  A
-   settled tab renders one of these per act -- 50 on the developer's bounded Explained tab and
-   221 unbounded -- and every one of them had the accessible name "Undo" and nothing else.
-   Named by adversarial review 2026-08-31.  The day and the figure are what the card itself
-   leads with, so the label names the same two facts. #}
+   THE BUTTON SAYS WHICH ACT IT UNDOES, to anything that cannot see the row it sits in: the
+   day and the figure the row leads with. #}
 {% macro undo_match(action, group) %}
 {% call undo_press(action, "match_id", group.match_id) %}
 <button type="submit"

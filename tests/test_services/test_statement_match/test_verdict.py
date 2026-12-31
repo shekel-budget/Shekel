@@ -24,7 +24,6 @@ from app.services.statement_match import (
     BankLine,
     CandidateRow,
     CreatableLine,
-    MerchantSection,
     NewEnvelope,
     Placement,
     PlacementKind,
@@ -115,13 +114,12 @@ def _row(kind=RowKind.TRANSACTION, row_id=ENVELOPE_ID, parent_id=None):
 
 def _proposal(row):
     """Return a proposal naming *row* for this line."""
-    return MatchProposal(line=_line(), rows=(row,), day_gap=0)
+    return MatchProposal(line=_line(), rows=(row,))
 
 
 def _bounds(**pass_facts):
     """Return the pass limits, publishing only what a case states."""
     return ReviewBounds(
-        calendar_opens=None,
         before_calendar_count=0,
         before_calendar_last_day=None,
         crowded_days=pass_facts.get("crowded_days", ()),
@@ -466,15 +464,14 @@ def _review(creatable):
         ),
         creatable=creatable, parked=(), add_shut=(),
         recordable_inflows=(),
-        merchants=MerchantSection(merchants=(), templates=()),
         bounds=_bounds(),
         # No proposal, so no line to turn one down for (step#7759).
         if_turned_down=nothing_to_turn_down(),
         # No account a transfer may name (task#5274): this helper exercises
         # no TRANSFER, so a pass with no other account is honest.
         transfer_ends=TransferEnds(
-            out_of_here=None, sources=(), destinations=(),
-            day_refusals={},
+            may_leave=True, sources=(), destinations=(),
+            takes_day={},
         ),
     )
 

@@ -3,7 +3,7 @@
 Ruling#5151, step#4856.  An exact figure is paired on the amount and the day
 alone, so a ``$50.00`` Shell charge takes the ``$50.00`` purchase written down
 for Food Lion.  The ``$54.12`` Food Lion charge was then told nothing, its
-MATCH pane could not show the row, and recording it left ``$104.12`` on the
+list of his items did not show the row, and recording it left ``$104.12`` on the
 books for one ``$54.12`` shop.
 
 **What each case below pins:**
@@ -13,7 +13,7 @@ books for one ``$54.12`` shop.
 * it counts by the NAME alone: not by the envelope it is in, not where it names
   both stores, and not beyond the day window, which for a plan is measured
   from its whole paycheck (ruling#7803);
-* that line's MATCH pane offers it, in the pass's own order, and MATCH opens on
+* that line's list offers it, in the pass's own order, and there is a list for
   it alone.
 
 Every case runs the real pass, and states first that the suggestion it is about
@@ -28,12 +28,8 @@ import pytest
 from app.services.statement_match import (
     MatchCandidates,
     RowKind,
-    Verb,
     review_set,
     DAY_WINDOW,
-)
-from app.services.statement_match._card_sections import (
-    to_explain_sections,
 )
 from tests._empty import EMPTY_TUPLE
 from tests._filed_lines import an_envelope
@@ -41,6 +37,8 @@ from tests._ledger_rows import a_purchase, a_transaction
 from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, a_rule, an_import
 from tests._test_helpers import a_later_period
+
+from ._the_page import waiting
 
 
 MERCHANT = "Food Lion"
@@ -231,7 +229,7 @@ class TestOnlyTheNameTakesARowBack:
         assert [held.row.row_id for held in review.held_rows.rows] == [bill.id]
 
 
-class TestTheMatchPaneOffersIt:
+class TestTheListOffersIt:
     """Where the warning sends the owner."""
 
     def test_the_line_it_names_may_take_it_and_the_search_finds_it(self, seed_user):
@@ -262,7 +260,7 @@ class TestTheMatchPaneOffersIt:
         assert [row.row_id for row in offered.matching("50.00")] == [logged.ref]
 
     def test_the_line_it_was_suggested_for_is_not_offered_it_again(self, seed_user):
-        """Its own pane draws the row ticked, from the suggestion."""
+        """Its own list draws the row ticked, from the suggestion."""
         logged = a_purchase(
             seed_user, an_envelope(seed_user), amount="50.00",
             description=MERCHANT,
@@ -282,17 +280,16 @@ class TestTheMatchPaneOffersIt:
             if row.kind is RowKind.PURCHASE
         }
 
-    def test_match_is_open_on_that_row_alone(self, seed_user):
-        """A bill is the only row the account holds, and Shell's charge took
-        it.  Food Lion's card was told there was nothing to match against."""
+    def test_there_is_a_list_for_that_row_alone(self, seed_user):
+        """A bill is the only item the account holds, and Shell's charge took
+        it.  Food Lion's line was told there was nothing to match against."""
         bill = a_transaction(seed_user, name=MERCHANT, amount="50.00")
         shell, food_lion = _two_charges(seed_user)
         review, _ = _the_line(seed_user, food_lion, taken_by=shell, row_id=bill.id)
         assert review.held_rows.unexplained == EMPTY_TUPLE
 
-        [card] = [
-            card for section in to_explain_sections(review)
-            for card in section.cards if card.line.line_id == food_lion.id
+        [drawn] = [
+            one for one in waiting(seed_user).lines if one.line.line_id == food_lion.id
         ]
 
-        assert card.panel.offer_for(Verb.MATCH).is_open
+        assert drawn.choices.on_the_grid

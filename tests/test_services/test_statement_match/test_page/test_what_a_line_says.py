@@ -24,7 +24,7 @@ from tests._made_transfers import a_card, a_transfer_line
 from tests._plans import a_plan, day_of
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import create_transfer
-from tests.test_services.test_statement_match.test_page._the_page import only_line
+from tests.test_services.test_statement_match._the_page import only_line
 
 
 def _said_of_one_line(seed_user):

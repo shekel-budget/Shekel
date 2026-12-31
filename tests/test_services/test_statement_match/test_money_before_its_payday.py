@@ -109,7 +109,7 @@ def _held_rows(seed_user, line, account=None):
 
 
 def _listed(seed_user, line):
-    """Return the ids of the rows *line*'s MATCH pane can reach."""
+    """Return the ids of the rows *line*'s match list can reach."""
     scope = a_scope(seed_user)
     review = review_set(scope)
     subject = review.card_subject(line.id)

@@ -15,9 +15,6 @@ POSTED = date(2024, 1, 7)
 #: How the page writes it.
 POSTED_SAID = "Jan 7, 2024"
 
-#: What a bank files a payment to a credit card under.
-CARD_PAYMENT = "Financial Services/Credit Card Payment"
-
 
 def a_line(seed_user, merchant, amount, *, account=None, posted_on=POSTED, **more):
     """Record one line of the bank's, as an import would, and commit it.

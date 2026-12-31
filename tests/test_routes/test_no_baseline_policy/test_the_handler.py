@@ -112,7 +112,7 @@ class TestTheHandlerItself:
 
         The raise comes from ``ReviewScope.build``.  Every door proves the
         account first (``load_cash_account_or_404``), which can 404 -- what
-        matters here is that the MATCH pane builds the scope BEFORE it looks
+        matters here is that the match list builds the scope BEFORE it looks
         the line up, which is why its case may name a line the world does not
         hold.  If that order ever inverted this would fail loudly with a 404
         rather than passing for a new reason.

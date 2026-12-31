@@ -111,8 +111,8 @@ def forget_merchants(account_id: int, merchant_ids: "list[int]") -> int:
     and restatable after its lines are gone, which is the property that retired
     ``statable_merchants``' second derivation.  **That reason is about
     ANSWERED merchants, and only those.**  A merchant with no surviving line
-    AND no stated answer preserves nothing -- ``merchant_section`` does not
-    render it, no rule is keyed on it, and nothing else can reach it.
+    AND no stated answer preserves nothing: no rule is keyed on it, and nothing
+    else can reach it.
 
     **Without this the table has no ceiling at all**, which is precisely the
     hazard ``_stating._refuse_unknown_merchants`` was written for and which

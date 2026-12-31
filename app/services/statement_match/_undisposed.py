@@ -134,17 +134,7 @@ def skipped_among(
     (:func:`~._resolve.load_line`) rather than in each of them:
     :func:`~._skipping.skip_line` refuses a line a live match answers, and
     without this the same line could be matched AFTER it was skipped and end
-    up carrying both answers -- a card on the Explained tab and a card on the
-    Skipped tab, for one line, with nothing raising.  *That last clause was
-    written at ``X-gj-4a`` and was FALSE until plan step
-    ``bank_import:X-gj-4c-2`` gave the Skipped tab the store to read*; it is
-    measured now by
-    ``test_reconcile.test_the_cards_and_skips.TestADoublyAnsweredLineIsTHECOSTTwoRefusalsBUY``,
-    which files the match through its real door and then inserts the skip row
-    directly -- one door bypassed, not two, and the resulting state one that
-    neither would admit.  The refusal itself never depended on it
-    -- ruling **R-HP** is the reason -- but a consequence nobody could observe
-    is not a reason a reader can check.
+    up carrying both answers, listed under Done twice with nothing raising.
 
     **Read per ACT and never cached on the pass**, as :func:`matched_among` is:
     a batch's fourth item has to see what its third item wrote, and a value read
@@ -203,8 +193,8 @@ class InboxPartition:
     inbox*, so the grid's badge and the Reconcile page cannot come to different
     answers about it.**  They did: measured 2026-09-05 at migration head on the
     developer's own Checking, ``awaiting_review_count`` read **27** and the page's
-    ``TO_EXPLAIN`` tab read **18**, the difference being the 9 parked card
-    payments worth `$7,412.94` that the page holds on its Transfers tab.  They
+    inbox read **18**, the difference being the 9 parked card
+    payments worth `$7,412.94` that the page holds apart from it.  They
     agreed only because the badge still opened the retiring review queue, which
     rendered all 27; plan step ``bank_import:X-gi-1`` repoints it at the
     Reconcile page, and that is the press that would have made the two numbers
@@ -240,7 +230,7 @@ class InboxPartition:
             of this account's sides of a transfer into a card or a loan: the
             app may hold no such transfer for it, or hold one the proposer
             does not pair it with.
-            Rendered on the Transfers tab, and still reachable by a
+            Rendered under *Paid to another account*, and still reachable by a
             hand-built group match (ruling **R-GJ** leaves that arm open);
             not counted as outstanding work.
         before_calendar: The lines older than the owner's first payday, which
@@ -253,7 +243,7 @@ class InboxPartition:
     which is plan step ``bank_import:X-gm``'s own lesson written into the
     shape: the member this partition replaced that WAS a bare count
     (``ReviewBounds.impossible_day_count``) named no line, and the lines it
-    named reached no card on any tab.  *Four when that was written; the fifth,
+    named reached no card on the page.  *Four when that was written; the fifth,
     :attr:`suggestions`, names its lines too.*
     """
 

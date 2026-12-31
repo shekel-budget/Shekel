@@ -15,9 +15,8 @@ DEC_23 = date(2026, 12, 23)
 def _bounds(**what):
     """What a review left out: nothing, but for *what*."""
     return ReviewBounds(**{
-        "calendar_opens": date(2026, 3, 26), "before_calendar_count": 0,
-        "before_calendar_last_day": None, "crowded_days": (), "unpriceable_count": 0,
-        "unpriceable_elsewhere_count": 0, "books": None,
+        "before_calendar_count": 0, "before_calendar_last_day": None, "crowded_days": (),
+        "unpriceable_count": 0, "unpriceable_elsewhere_count": 0, "books": None,
     } | what)
 
 

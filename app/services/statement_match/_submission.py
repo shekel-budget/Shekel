@@ -15,7 +15,7 @@ compared that with what the door was about to write.  ``resolve_rows``
 re-derives each named row's price per act (finding **N-309**'s remedy, correct
 in itself) and :func:`~._variance.corrected_figure` then wrote the bank's figure
 whatever the re-derived price was.  **Reproduced**: the row was edited to
-``500.00`` in another tab between render and Apply, and the door wrote a
+``500.00`` in another tab between render and press, and the door wrote a
 **``$321.71``** correction under a ``$0.03`` caption.
 
 **The exact tier never had this, and that is the shape of the regression
@@ -144,7 +144,7 @@ def spell_figure(value: Decimal) -> str:
     Two tokens spell a figure FOR THE WIRE and both come through here:
     :attr:`ReviewedRow.token`, and :attr:`ReviewedDifference.token`, which
     since plan step ``bank_import:X-gp`` is the one writer behind every
-    consent value a surface emits -- the MATCH pane's options, the hidden
+    consent value a surface emits -- the match list's options, the hidden
     field an agreeing match carries, and the difference a tier's unopened
     card states (:func:`app.jinja_filters.stated_difference`).
 
@@ -643,7 +643,7 @@ class ReviewedDifference:
     Plan step ``bank_import:X-gp``, ruling **R-BI2**, superseding **R-IV**.
 
     **The consent used to witness a PROJECTION of the act, and this is what
-    makes it witness the act.**  Until this step the MATCH pane drew TWO
+    makes it witness the act.**  Until this step the match list drew TWO
     controls for one decision: ``difference_on-<line>``, naming the member the
     gap belongs to, and ``residual-<line>``, a box whose value was the FIGURE
     and whose label was composed from the select at draw time.  The door
@@ -852,7 +852,7 @@ class MatchSubmission:
             is reconciled by
             :func:`~._resolve._reject_moved_since_review`, which compares each
             ROW against the state the screen described -- so no per-row figure
-            can drift between render and Apply.  The difference is a
+            can drift between render and press.  The difference is a
             subtraction OVER those rows, and no per-row guard can see that
             arithmetic being wrong: a page that says ``-0.06`` over a door
             that writes ``-1,006.00`` is finding **N-336** one tier up.
@@ -868,7 +868,7 @@ class MatchSubmission:
             row.
 
             **A ``None`` row inside it is what every surface but the Reconcile
-            card's MATCH pane sends, and it means what an absent attribution
+            card's match list sends, and it means what an absent attribution
             always meant**: a match naming ONE row is answered by ruling
             **R-GD(a)**'s determinacy, and a group naming no member takes
             **R-FN**'s ordinary accepted row.

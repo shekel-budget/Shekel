@@ -12,8 +12,8 @@ from app.extensions import db
 from app.services import balance_at, statement_match
 from app.services.balance_at import BalanceContext
 
-from tests._events import event, events_of, match_on, payment_of
-from tests._review_pass import a_scope, accepted_acts
+from tests._events import event, events_of, match_on, payment_of, undone_by
+from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, an_import
 
 from ._helpers import _closed_from_purchases, _record
@@ -185,6 +185,4 @@ class TestRecordingALineAddsTheMovement:
 
             after = statement_match.review_set(a_scope(seed_user))
             assert line.id not in {ln.line_id for ln in after.unmatched}
-            assert recorded.match_id in {
-                group.match_id for group in accepted_acts(seed_user)
-            }
+            assert undone_by(match_on(line.id)) == recorded.match_id

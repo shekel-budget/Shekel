@@ -184,7 +184,7 @@ class TestTheDifferenceTheOwnerAccepted:
         """A signed decimal, read into a ``Decimal`` for the door to compare.
 
         **Naming no member**, which is what *record it as a row with no
-        category* submits and what every surface but the MATCH pane submits.
+        category* submits and what every surface but the match list submits.
         """
         loaded = _load_one_card(_form([
             ("rows-11", "transaction:42:2473.38:1"),
@@ -569,7 +569,7 @@ class TestThePassIsBounded:
         with pytest.raises(ValidationError) as raised:
             _load(_form(pairs))
 
-        assert "600 things to apply" in str(raised.value)
+        assert "600 answers at once" in str(raised.value)
 
 
 #: Comfortably past the deleted ceiling, and past any real group: ruling
@@ -613,7 +613,7 @@ def test_a_match_naming_more_than_a_hundred_rows_loads():
 
     **And the cap had begun to contradict the screen**, which is what made it
     a defect rather than merely redundant: since plan step
-    ``bank_import:X-gi-1`` the scriptless MATCH pane offers EVERY unexplained
+    ``bank_import:X-gi-1`` the scriptless match list offers EVERY unexplained
     row on the account as a tickbox, so an account past 100 of them rendered
     controls this schema would refuse -- ruling **R-HW**'s *a control that
     cannot succeed*.

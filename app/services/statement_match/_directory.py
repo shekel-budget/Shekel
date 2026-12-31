@@ -8,17 +8,16 @@ for a merchant's standing answer.
 
 **What was wrong is that the question had three PARTIAL homes and no whole
 one.**  Measured 2026-08-31 on a migrated clone of the developer's own
-database, account 1: **62 merchants, 30 answered and 32 not**.
-:class:`~._section.MerchantSection` asks about a merchant only while this
-pass has an unexplained outflow for it AND nobody has answered -- **0 rows**
-that day.  The register showed the 30 answered, and went at plan step
-``bank_import:X-gi-3`` with the screen that rendered it -- which is what
-leaves THIS surface the only one that shows an answer.
-:func:`~._offered_rules.always_offers` offers a rule only for a merchant
-a press just filed spending for.  So **32 of 62 -- every unanswered one -- were
-on no surface at all**, and there was no way to say where ``Duke Energy`` (8
-lines, `$2,232.34`), ``T-Mobile`` (8 lines, `$540.00`) or ``Audible`` (7 lines,
-`$111.72`) goes without first finding an unexplained line from it.
+database, account 1: **62 merchants, 30 answered and 32 not**.  The review
+screen's own control asked about a merchant only while it had an unexplained
+outflow AND no answer, **0 rows** that day; the register showed the 30
+answered; and a press offered a rule only for a merchant it had just filed
+spending for.  So **32 of 62 -- every unanswered one -- were on no surface at
+all**, and there was no way to say where ``Duke Energy`` (8 lines,
+`$2,232.34`), ``T-Mobile`` (8 lines, `$540.00`) or ``Audible`` (7 lines,
+`$111.72`) goes without first finding an unexplained line from it.  The first
+two are gone since; the third is the Reconcile page's
+:func:`~._offered_rules.always_offers`.
 
 **One merchant is edited at a time, and that is structural rather than
 cosmetic** (developer, 2026-08-31).  The retired register submitted every
@@ -32,7 +31,7 @@ puts that whole class OUT OF REACH of the rendered page -- which is the honest
 claim, and not the "unconstructible" this said until an adversarial review
 built a two-merchant body and watched one land while the other was refused.
 The DOOR is shared with the surfaces that legitimately submit many merchants
-at once -- the Reconcile receipt's per-merchant offer, and the merchants list
+at once -- the Reconcile page's offer, and the merchants list
 itself -- so it reads every merchant a body names; what this page changes is
 what a browser can send from it.  *It said THREE surfaces until plan step
 ``bank_import:X-gi-3`` deleted the register's.*
@@ -53,8 +52,8 @@ Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in,
 frozen dataclasses out, no Flask import, no clock read.  It READS and never
 writes -- the door is
 :func:`~app.routes.accounts._statement_rules.record_submitted_rules`, which the
-review queue, the register and the Reconcile receipt already post to, so four
-surfaces keep ONE grader and ONE writer.
+Reconcile page's offer posts to as well, so the two keep ONE grader and ONE
+writer.
 """
 
 from __future__ import annotations
@@ -75,12 +74,7 @@ from ._section import MerchantSummary, merchant_summary, offered_answers
 
 #: How many rows one render of the directory may draw.
 #:
-#: **A different number from :data:`~._accepted_view.REGISTER_LIMIT` for a
-#: different reason**, which is the distinction
-#: :data:`~app.schemas.validation.merchant_rules._MAX_RULE_ITEMS` draws against
-#: the money batch's ceiling.  That one bounds VALUED acts -- each re-prices its
-#: member rows through :mod:`._undo_plan` -- so 50 is a cost
-#: bound.  A row here states a name, a phrase and two figures and costs no
+#: A row here states a name, a phrase and two figures and costs no
 #: derivation at all, so this bounds the PAGE: 200 rows is past any account
 #: today (62 on the developer's own) and still refuses to draw the 20,000
 #: ``_payload.MAX_LINES`` admits in one import.
@@ -136,8 +130,7 @@ class MerchantWanted(enum.Enum):
         """Return what the filter is called on the bar.
 
         Returns:
-            Its label.  **The service's and not the template's**, for the
-            reason :attr:`~._reconcile.Tab.label` is: a template restating a
+            Its label.  **The service's and not the template's**: a template restating a
             partition is a second place for it to be wrong.
         """
         return _WANTED_LABELS[self]
@@ -164,7 +157,7 @@ class MerchantWanted(enum.Enum):
 
 #: What each filter is called.  A mapping rather than a method body so
 #: :meth:`MerchantWanted.label` is total by construction: a member added
-#: without a label raises here rather than rendering an empty tab.
+#: without a label raises here rather than drawing a filter with no words.
 _WANTED_LABELS: "dict[MerchantWanted, str]" = {
     MerchantWanted.ALL: "All",
     MerchantWanted.UNANSWERED: "You have not said",
@@ -209,17 +202,12 @@ class MerchantEntry:
     """One merchant of the directory: the row, what it says, what it did.
 
     **It COMPOSES a** :class:`~._section.MerchantSummary` **rather than adding
-    fields to it**, which is the shape :class:`~._section.WaitingMerchant`
-    already takes and for the same reason: the summary is *which merchant, and
-    what did they say*, and it is shared by surfaces that do not share what
-    surrounds it.
+    fields to it**: the summary is *which merchant, and what did they say*,
+    and what is here is what the account's statements show of it.
 
     Attributes:
-        summary: The merchant and its stored answer, built by the one producer
-            BOTH surviving surfaces share
-            (:func:`~._section.merchant_summary`).  *That read "all four" while
-            the review queue and the register had controls of their own; plan
-            step ``bank_import:X-gi-3`` deleted the last of them.*
+        summary: The merchant and its stored answer
+            (:func:`~._section.merchant_summary`).
         says: Where the merchant's lines go, in words: what the stored answer
             says, :data:`NOT_SAID` without one, or the card's Cash back item for
             its cash back, whatever is answered (:func:`_goes_in`).
@@ -231,8 +219,7 @@ class MerchantEntry:
         activity: How much of the bank's record names this merchant
             (:class:`MerchantActivity`).
         is_open: Whether THIS row is the one whose control is showing.  **A
-            screen fact carried on the model**, exactly as
-            :class:`~._reconcile.Tab` is: which row is open decides which
+            screen fact carried on the model**: which row is open decides which
             markup the page draws, and a page deciding it for itself would be
             a second statement of what the request already said.
     """
@@ -714,8 +701,7 @@ def merchant_directory(
     :attr:`~._section.MerchantSummary.pays_an_account`, which the page renders
     only inside the OPEN row -- so on a plain list nothing displays it.
     Building it only when a row is open would put ``False`` on every other row,
-    which is a figure that is FALSE rather than absent and is the shape
-    :class:`~._section.WaitingMerchant` exists to refuse.  Priced on the
+    which is a figure that is FALSE rather than absent.  Priced on the
     developer's own account (378 lines, 62 merchants): **0.092 ms**, nine
     shared-buffer hits.  The trade is not worth a false field.
 

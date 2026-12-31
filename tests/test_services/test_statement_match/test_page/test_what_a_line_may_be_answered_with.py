@@ -5,24 +5,27 @@ first; *Another envelope* lists the ones he has made before that this paycheck h
 a choice no door would take is left out, with one line for a reason he can act on.
 """
 
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
 
+from app.enums import StatusEnum
 from app.extensions import db
 from app.services import transaction_service
+from app.services.pay_calendar import no_period_refusal
 from app.services.statement_match import NEW_ENVELOPE, PurchaseCreation, place_token
 from app.services.statement_match._came_back import FormEcho
 from app.services.statement_match._choices import EnvelopeChoice
 from app.services.statement_match._creations import NewEnvelope
 from tests._empty import EMPTY_TUPLE
 from tests._filed_lines import a_one_off_envelope, an_envelope
-from tests._ledger_rows import a_purchase
+from tests._ledger_rows import a_purchase, a_transaction
 from tests._made_transfers import a_card
 from tests._plans import a_plan, day_of
-from tests._statement_rows import a_bank_line, a_rule, an_import
+from tests._statement_rows import CARD_PAYMENT, a_bank_line, a_rule, an_import
 from tests._test_helpers import a_later_period
-from tests.test_services.test_statement_match.test_page._the_page import only_line
+from tests.test_services.test_statement_match._the_page import only_line, waiting
 
 
 def _line(seed_user, *, amount="-31.34", account=None, **more):
@@ -192,6 +195,37 @@ class TestWhatCannotBeAdded:
         assert not choices.on_the_grid
         assert choices.reasons == EMPTY_TUPLE
 
+    def test_a_purchase_the_bank_dates_after_it_took_the_money(self, seed_user):
+        """N-325: made Jan 9 and posted Jan 8, so it is no purchase, and it still needs him.
+
+        It may be an item he has, which is why it is not put aside for him.
+        """
+        a_purchase(seed_user, an_envelope(seed_user), amount="812.55")
+        posted = day_of(seed_user, 3)
+        _line(seed_user, posted_on=posted, transaction_on=posted + timedelta(days=1))
+
+        (line,) = waiting(seed_user).unanswered
+
+        assert line.choices.adding is None
+        assert line.choices.on_the_grid
+        (why,) = line.choices.reasons
+        assert "before it was spent" in why
+
+    def test_a_purchase_made_before_his_first_paycheck(self, seed_user):
+        """R-HW: posted on the day the paycheck starts, made three days before it.
+
+        The reason is the one the door would refuse it with.
+        """
+        an_envelope(seed_user)
+        starts = day_of(seed_user, 0)
+        made = starts - timedelta(days=3)
+        _line(seed_user, posted_on=starts, transaction_on=made)
+
+        choices = only_line(seed_user).choices
+
+        assert choices.adding is None
+        assert choices.reasons == (no_period_refusal(made, "this purchase"),)
+
     def test_no_other_account_leaves_transfer_out(self, seed_user):
         """Checking is his only account, until there is a card."""
         _line(seed_user)
@@ -201,6 +235,27 @@ class TestWhatCannotBeAdded:
 
         (other,) = only_line(seed_user).choices.transfer.accounts
         assert other.account_id == card.id
+
+
+@pytest.mark.parametrize("filed_as", [None, CARD_PAYMENT], ids=["a purchase", "a card payment"])
+def test_a_day_with_too_many_items_is_said_once(seed_user, filed_as):
+    """33 paid items on the line's day are too many to look for several that add up to it.
+
+    A line under *Paid to another account of yours* says it too, beside its heading (R-HB).
+    """
+    an_envelope(seed_user)
+    for number in range(33):
+        a_transaction(
+            seed_user, name=f"Bill {number}", amount=f"{number + 111}.00",
+            status=StatusEnum.DONE, settled_on=day_of(seed_user, 2),
+        )
+    _line(seed_user, posted_on=day_of(seed_user, 2), source_category=filed_as)
+
+    line = only_line(seed_user)
+
+    assert line.choices.pays_another is (filed_as is not None)
+    (why,) = line.choices.reasons
+    assert why.count("too many of your items fall on") == 1
 
 
 def test_a_line_whose_match_he_turns_down_offers_his_envelopes_too(seed_user):

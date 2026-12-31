@@ -48,11 +48,8 @@ below the three carries what that class was and what deleting it took:
 it is that step's own root cause.**  A line the bank dates MADE after it POSTED
 used to reach none of the three: :func:`_creatable_lines` dropped it before the
 split into ``ReviewBounds.impossible_day_count``, a number naming no line.  What
-that cost was not a count -- it was the line.  :func:`~._card_sections
-.to_explain_sections` builds the inbox from four lists and this was in none of
-them, so such a line reached NO CARD on the Reconcile page at all, on no tab,
-and survived only in :attr:`~._reads.ReviewSet.unmatched` for the workbench
-plan step ``bank_import:X-gi-2`` deletes.  It is a :class:`CreatableLine`
+that cost was not a count -- it was the line, which the Reconcile page drew
+nowhere.  It is a :class:`CreatableLine`
 carrying :attr:`CreatableLine.withheld` now -- the identical remedy an
 adversarial review applied on 2026-08-29 to a line no saved pay period covers,
 one refusal over (see :func:`_one_creatable`).  Finding **N-325**'s ruling is
@@ -91,7 +88,7 @@ writes.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING
 
@@ -99,7 +96,7 @@ from app.services.card_cash_back import RedeemedUnder, redeemed_under
 from app.services.status_seam import day_is_in_the_future
 
 from ._bars import CreationBars, MerchantAnswers, BarredLine
-from ._creations import PurchaseDestination, envelope_answer_key
+from ._creations import PurchaseDestination
 from ._offers import BankLine
 from ._placement import (
     InflowPlacement,
@@ -107,9 +104,8 @@ from ._placement import (
     inflow_placement_for,
     placement_for_line,
 )
-from ._rules import LinePipeline, RuleView, StandingRule, is_inflow
+from ._rules import LinePipeline, RuleView, is_inflow
 from ._scope import ReviewScope, impossible_days_refusal, no_period_refusal
-from ._section import MerchantSection, merchant_section
 
 if TYPE_CHECKING:  # pragma: no cover -- the edge back would be a cycle
     # :mod:`._verdict` imports THIS module, so the annotation is a forward
@@ -165,18 +161,13 @@ class CreatableLine:  # pylint: disable=too-many-instance-attributes
             said where this merchant goes -- which is a different answer from
             "they said never" and the screen says it differently.  Plan step
             ``bank_import:X-f6a-3d``.
-            **It is a SUGGESTION and never a tick**: the destination select
-            still opens on *leave this line alone*, and what turns a placement
-            into an act is the owner pressing the sweep.  A remembered
-            destination that arrived already selected would be a default
-            pointing at money, which is what ruling **R-FZ** removed.
+            **It is a SUGGESTION and never an answer**: the line says where
+            its rule would put it, and only the owner's press files it there.
         verdict: What ruling **R-GH**'s automatic door would do about this line
             (:class:`~._verdict.RuleVerdict`), or ``None`` where no stated rule
             names a destination for its merchant.  Set by
-            :func:`~._verdict.ruled` after the pass exists, exactly as
-            :attr:`~._placement.Placement.joins_new` is set by
-            :func:`_marked_joining` -- the facts it rests on belong to the PASS
-            and are not known when this value is built.
+            :func:`~._verdict.ruled` after the pass exists: the facts it rests
+            on belong to the PASS and are not known when this value is built.
         withheld: Why the create door would REFUSE this line, or ``None``
             when it would not (:func:`_add_refusal`): the account is archived,
             the bank contradicts itself, or no saved pay period covers the day
@@ -340,8 +331,9 @@ class _SplitLines:
     **A value and not a three-tuple**, which the second and third positions are
     what forces: ``parked`` and ``add_shut`` are both
     ``tuple[BarredLine, ...]``, so a caller that transposed them would type-check,
-    run, and put the owner's own answered lines under a chip that renders a
-    money MAGNITUDE -- the exact harm ruling **bank_import:R-JH** names.
+    run, and put the owner's own answered lines under *Paid to another
+    account*, a claim about their money -- the exact harm ruling
+    **bank_import:R-JH** names.
 
     **It held a fourth member until plan step ``bank_import:X-gm``** --
     ``impossible_day_count``, the lines this function declined for being dated
@@ -386,9 +378,8 @@ def _creatable_lines(
     ``entry_service.create_entry`` refuses a purchase whose money left before
     it was spent, so its destination chooser is a control whose submission can
     never succeed -- and this function used to answer that by DROPPING the line
-    into a count on :class:`ReviewBounds`.  Dropping it took the line off every
-    tab of the Reconcile page, not just out of one list, which the module
-    header states in full.  It is withheld per line now
+    into a count on :class:`ReviewBounds`, which took the line off the
+    Reconcile page altogether.  It is withheld per line now
     (:func:`_one_creatable`), which is the answer the identical case one
     refusal over already had.  The RULE is unchanged: clamping the purchase day
     to the earlier of the two was rejected, because it decides which day the
@@ -426,16 +417,9 @@ def _creatable_lines(
         the order the lines were given.
 
         **WHICH of the two a barred line goes to is decided HERE and not by
-        the screen**, and that placement is the substance of plan step
-        ``bank_import:X-gj-4c``.  It was ``_reconcile._parked_tab``, a
-        function that read one parked list and answered *Transfers or
-        Skipped*; ruling **R-JH** made the second answer wrong, and the
-        remedy is not to delete that arm but to move the decision, because a
-        line the owner has merely answered *never a purchase* for is INBOX
-        WORK.  Leaving it in ``parked`` and dropping the arm would total that
-        list on TRANSFERS, which counts a line's MAGNITUDE onto the hero's
-        Transfers chip -- a rendered money figure
-        over a line no source filed as a payment.
+        the screen** (ruling **bank_import:R-JH**): a line the owner has
+        merely answered *never a purchase* for is work the owner can still
+        finish, and one a source files as paying another account is not.
 
         **Both lists reach the INFLOW direction since plan step
         ``bank_import:X-gj-2b-2``**: a refund is a purchase, so a credit whose
@@ -457,7 +441,7 @@ def _creatable_lines(
     # dropped a line rather than routing it.  Deleting it is what makes the
     # routing below TOTAL over what it is given -- every line appends to
     # exactly one list -- and that totality is what lets the inbox be counted
-    # rather than summed (:func:`~._reconcile.reconcile_page`).
+    # rather than summed (:func:`~._undisposed.inbox_partition`).
     if not unmatched:
         return _SplitLines(creatable=(), parked=(), add_shut=())
     # ONE pass over the destinations, and ONE placement per line.  Both were
@@ -481,11 +465,7 @@ def _creatable_lines(
             # an account the owner holds is a HOLDING state whatever else they
             # said about it, because the money did move between two accounts
             # they hold; every other barred line is work whose ADD door is
-            # shut, and it stays in the inbox.  That is the same predicate
-            # ``_reconcile._parked_tab`` used to ask of one list, moved to the
-            # pass so the answer decides MEMBERSHIP rather than only a tab --
-            # see this function's ``Returns`` for why the weaker remedy prints
-            # a money figure over the wrong line.
+            # shut, and it still needs the owner.
             #
             # **The question is asked of ``answers`` and not of the value in
             # hand** (plan step ``bank_import:X-gm``).  Reading
@@ -493,7 +473,7 @@ def _creatable_lines(
             # the problem: it was a SECOND spelling of the test
             # :func:`~._undisposed.inbox_partition` asks to decide what the
             # grid's badge counts, so the two could drift and the badge would
-            # promise work this tab is holding.  ``CLAUDE.md`` rule 14: one
+            # promise work the page lists apart.  ``CLAUDE.md`` rule 14: one
             # producer, and every caller reaches it.
             if answers.is_a_holding_state(
                 amount=line.amount, merchant_id=line.merchant_id,
@@ -506,7 +486,7 @@ def _creatable_lines(
             line, scope, by_period, answers.view,
         ))
     return _SplitLines(
-        creatable=_marked_joining(creatable, answers.view.rules),
+        creatable=tuple(creatable),
         parked=tuple(parked),
         add_shut=tuple(add_shut),
     )
@@ -608,13 +588,13 @@ def _one_inflow(
         moving = "arriving" if is_inflow(line.amount) else "leaving"
         withheld = (
             f"Your bank dates this as {moving} on {line.posted_on}, which has "
-            f"not happened yet.  A row records the day its money moved, so "
-            f"there is nothing to record until then."
+            f"not happened yet.  There is nothing to record until the money "
+            f"moves."
         )
     elif pay_period_id is None:
         withheld = no_period_refusal(
             line.posted_on,
-            "this income row" if filed[1] is None else "this cash back",
+            "this income" if filed[1] is None else "this cash back",
         )
     else:
         withheld = None
@@ -625,79 +605,6 @@ def _one_inflow(
         line=line, pay_period_id=pay_period_id, withheld=withheld,
         placement=filed[0], redeemed_under=filed[1],
     )
-
-
-def _marked_joining(
-    creatable: "list[CreatableLine]", rules: "dict[int, StandingRule]",
-) -> "tuple[CreatableLine, ...]":
-    """Flag each line that would JOIN an envelope an earlier line creates.
-
-    **A press mints ONE envelope per answer per pay period**
-    (:class:`~._create.MintedEnvelopes`, finding **N-327**), so the second and
-    later lines of one new-envelope answer file into the first one's envelope
-    rather than making more beside it.  The screen has to say that BEFORE the
-    press, and this is the only reader that sees more than one line at a time
-    -- ``placement_for_line`` resolves one line against its own period and cannot
-    know what another line in the same pass will do.
-
-    Walked in the order the lines are given, which is the order the sweep
-    applies them, so under the SWEEP -- which ticks a whole class -- the line
-    left unflagged is the one that creates.
-
-    **It reads what is OFFERED, not what the owner will tick**, and the
-    distinction is real: every select opens on *leave this line alone*, so if
-    they hand-pick a flagged line and leave the unflagged one alone, the line
-    told "an earlier line here already creates it" is the line that creates.
-    The outcome is still one definition per answer, one row of it per period,
-    so no money turns on it; what the sentence can be wrong about is WHICH
-    line does the creating.  Named by two adversarial reviews 2026-08-20.
-
-    Args:
-        creatable: The pass's offerable outflows, in order.
-        rules: What the owner has answered, by merchant id.
-
-    Returns:
-        The same lines, with :attr:`~._placement.Placement.joins_new` set on
-        every one after the first for its answer, and on every PLACE line
-        after the first for its definition and paycheck.
-    """
-    creating: "set[tuple]" = set()
-    marked = []
-    for line in creatable:
-        placement = line.placement
-        if placement is None:
-            marked.append(line)
-            continue
-        if placement.creates or placement.places:
-            # The ANSWER alone for a creation since leaf 7b-3 of
-            # balance:X-bi-7b: a second line of it in ANY paycheck joins the
-            # definition the first mints (a row of it placed in that
-            # paycheck), not only one in the same period.  A PLACE line joins
-            # the ROW an earlier line places in the same paycheck, keyed as
-            # the registry keys it (``MintedEnvelopes.by_row``).
-            key = (
-                envelope_answer_key(placement.new_envelope)
-                if placement.creates
-                else (placement.definition_id, line.pay_period_id)
-            )
-            if key in creating:
-                line = replace(
-                    line, placement=replace(placement, joins_new=True),
-                )
-            creating.add(key)
-        elif placement.records_in:
-            # A NEW-ENVELOPE answer's first firing CONVERGED on a placed
-            # envelope of its name: the door then names that definition and
-            # the registry learns it (``CreatedPurchase.answer_named``), so
-            # a later line of the same answer joins it -- said here as the
-            # door will do it.  **The ANSWER is asked, not the envelope's own
-            # name**: a line another answer files into an envelope called
-            # Vacation teaches the registry nothing of a new one called that.
-            converged = rules[line.line.merchant_id].new_envelope
-            if converged is not None:
-                creating.add(envelope_answer_key(converged))
-        marked.append(line)
-    return tuple(marked)
 
 
 def _one_creatable(
@@ -719,7 +626,7 @@ def _one_creatable(
         Its :class:`CreatableLine`.  A line the create door would refuse gets no
         placement AND a :attr:`~CreatableLine.withheld` refusal
         (:func:`_add_refusal`), because a rule resolves into a destination and
-        the sweep presses whatever it resolved.  **Withholding the placement
+        its press files into whatever it resolved.  **Withholding the placement
         alone was not enough** (adversarial review 2026-08-29): the line stayed
         in ``creatable``, so a reader taking membership of that list as the
         door's answer offered a control ``ReviewScope.period_holding`` then
@@ -738,10 +645,9 @@ def _one_creatable(
         pay_period_id=period_id,
         destinations=tuple(offered),
         # **No placement where the door would refuse**, which is the pairing
-        # the ``Returns`` above argues for: a placement is what the inbox's
-        # sweep counts and what a one-click sweep
-        # presses, so a refused line carrying one is a bulk control that
-        # cannot succeed.
+        # the ``Returns`` above argues for: a placement is what the line's
+        # own press files into, so a refused line carrying one is a control
+        # that cannot succeed.
         placement=(
             None if withheld is not None
             else placement_for_line(
@@ -848,29 +754,12 @@ class Leftovers:
         recordable_inflows: The unexplained INFLOWS, and cash back a card took
             back, each with the period that would hold it (ruling
             **bank_import:R-GW**).
-        merchants: The rule control's rows and option list.
     """
 
-    # Pylint: ``duplicate-code`` -- Incidental field-block similarity with
-    # :class:`~._reads.ReviewSet`, which publishes every one of these names
-    # because it is what this value is assembled INTO.  Two of them are a
-    # different value there under the same name (``creatable`` is
-    # :func:`~._verdict.ruled` over this one, and ``recordable_inflows``
-    # carries what the books may already hold), and the two are separate
-    # types deliberately -- this is
-    # one producer's output and that is the whole pass.  It read four lines
-    # and stayed under the gate until plan step ``bank_import:X-gj-4c`` added
-    # ``add_shut`` to both.  A shared base would couple a private
-    # transport value to the package's published shape, which is the coupling
-    # ``app/models/transfer.py`` refuses in the same words (coding-standards
-    # rule 13).  One-sided disable: the ``ReviewSet`` block stays un-disabled.
-    # pylint: disable=duplicate-code
     creatable: "tuple[CreatableLine, ...]"
     parked: "tuple[BarredLine, ...]"
     add_shut: "tuple[BarredLine, ...]"
     recordable_inflows: "tuple[RecordableInflow, ...]"
-    merchants: MerchantSection
-    # pylint: enable=duplicate-code
 
 
 def _by_pipeline(
@@ -938,7 +827,6 @@ def leftovers(
     Returns:
         The :class:`Leftovers`.
     """
-    view, bars = answers.view, answers.bars
     # **ONE partition, on what each line is a candidate to BECOME** (plan step
     # ``bank_import:X-gj-2b-2``).  The two halves each took their own SIGN test
     # until this step -- ``amount < 0`` here and ``amount > 0`` there -- which
@@ -956,21 +844,5 @@ def leftovers(
         add_shut=split.add_shut,
         recordable_inflows=_recordable_inflows(
             scope, by_pipeline[LinePipeline.INCOME], answers,
-        ),
-        # **Both UNANSWERED halves**, because a merchant is barred for want of
-        # an answer and this control is the only place one is given: counting
-        # only the creatable half would refuse the act and hide the door that
-        # permits it.
-        #
-        # **``add_shut`` is NOT a third term.**  A line in it is barred by the
-        # owner's own answer, and :func:`~._section.merchant_section` emits
-        # only merchants with none (ruling **R-GX**: an ANSWERED merchant is on
-        # the merchants list) -- or it is a payment to this card, and *where
-        # does this merchant's spending go* is not a question about one: the
-        # line is matched to its transfer whatever is answered.
-        merchants=merchant_section(
-            [item.line for item in split.creatable]
-            + [item.line for item in split.parked],
-            view, bars,
         ),
     )

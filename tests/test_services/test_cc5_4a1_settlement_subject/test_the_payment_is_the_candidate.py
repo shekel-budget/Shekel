@@ -24,14 +24,14 @@ from app.services.statement_match import (
 from app.services.statement_match._claims import unexplained
 from app.services.transaction_service import settle_transaction
 from app.services.ledger_lines import linked_key
-from tests._empty import EMPTY_DICT, EMPTY_LIST
-from tests._events import BankDay, HowKnown, Side, match_on, matches, payment_of
+from tests._empty import EMPTY_DICT, EMPTY_LIST, EMPTY_TUPLE
+from tests._events import BankDay, HowKnown, Side, made_by, match_on, matches, payment_of
 from tests._explained import lines_explained_on, payment_is_explained
 from tests._ledger_reads import ledger_net
 from tests._ledger_rows import a_transaction
 from tests._match_submission import a_submission
 from tests._paid_on import paid_on
-from tests._review_pass import a_scope, accepted_acts
+from tests._review_pass import a_scope, answered
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     an_entered_day,
@@ -254,10 +254,10 @@ class TestThePaymentIsTheCardScreensCandidate:
             db.session.commit()
             _accept(seed_user, checking, line, [txn])
 
-            (group,) = accepted_acts(seed_user, checking)
-            assert (group.labels, group.amount) == (("Hotel",), -_HOTEL)
-            assert group.posts_on == bank_day
-            assert group.created_every_row is False
+            (shown,) = answered(seed_user, checking)
+            assert (shown.where, shown.line.amount) == ("Hotel", -_HOTEL)
+            assert shown.line.posted_on == bank_day
+            assert made_by(line.id) == EMPTY_TUPLE
 
 
 class TestARowIsOfferedOnce:

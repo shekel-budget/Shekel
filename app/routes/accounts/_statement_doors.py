@@ -425,8 +425,8 @@ def submitted_match(submitted) -> MatchSubmission:
     """Return one loaded match payload as the value the door applies.
 
     **One construction for every surface that submits a match**, which is the
-    same rule the schema beside it keeps: a hand-built group, a ticked
-    proposal and a Reconcile card's MATCH tab are the SAME act reaching the
+    same rule the schema beside it keeps: a suggested match and one the owner
+    ticked for themselves are the SAME act reaching the
     same door (``_accept.record_match``), so a second construction would be a
     second place for a member to be dropped on the way to it.  It moved here
     at plan step ``bank_import:X-gj-1b``, when the Reconcile page became the
@@ -541,7 +541,7 @@ def submitted_batch(submitted) -> ReviewedBatch:
     be priced against one account and written against another.
 
     **The consent is a LITERAL and never a wire value** (ruling
-    **bank_import:R-GH**): a person read a screen and pressed Apply.  It is a
+    **bank_import:R-GH**): a person read a page and pressed.  It is a
     fact about the DOOR rather than about the payload, and the only other
     consent belongs to an import filing under a standing rule.
 
@@ -634,8 +634,8 @@ def purchase_creation(item: dict) -> PurchaseCreation:
     Args:
         item: What
             :class:`~app.schemas.validation.statements.StatementPurchaseSchema`
-            loaded: one item of a pass, or the one card whose held rows are
-            being listed again (:func:`~._reconcile_query.read_creation`).
+            loaded: one line pressed, or the one whose match list is being
+            drawn (:func:`~._reconcile_query.read_creation`).
 
     Returns:
         The creation.

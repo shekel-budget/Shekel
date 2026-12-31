@@ -33,9 +33,9 @@ from app.services.statement_match import (
 from app.utils.dates import display_today
 from tests._card_items import held_cash_back_item, redeemed_by_hand
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
-from tests._events import BankDay, HowKnown, all_events, event, matches
+from tests._events import BankDay, HowKnown, all_events, event, matches, undone_by
 from tests._ledger_rows import a_transaction
-from tests._review_pass import a_scope, accepted_acts
+from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, a_rule, a_sighting, an_import
 from tests._test_helpers import (
     a_later_period,
@@ -148,8 +148,7 @@ class TestTheImportRecordsCashBackWithNoPress:
         assert match.filed_at_import is True
         assert match.line_ids == {line.id}
         (act,) = import_filed_acts(seed_user["user"].id, card.id)
-        (accepted,) = accepted_acts(seed_user, card)
-        assert act.match_id == accepted.match_id
+        assert act.match_id == undone_by(match)
         # The card owes $25.00 less: -800.00 + 25.00 = -775.00.
         assert _balance(seed_user, card, day + timedelta(days=2)) == (
             Decimal("-775.00")

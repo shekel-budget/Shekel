@@ -130,11 +130,10 @@ class TestAnActThatWouldTouchAHandMadeRowKeepsItsTick:
         """One count said *recorded as a purchase your records did not have*.
 
         Plan step ``bank_import:X-gj-2b-3``.  ``BatchOutcome.recorded_count``
-        carried both directions, and the receipt's caption for it names an act
-        the bank did not perform on a refund -- *dated the day your bank took
-        it*, over money it gave back.  That is exactly the defect
-        ``deposited_count`` was split out of the same field for, one direction
-        later.
+        carried both directions, and an import's sentence for it names an act
+        the bank did not perform on a refund: money it took, over money it gave
+        back.  That is exactly the defect ``deposited_count`` was split out of
+        the same field for, one direction later.
 
         The same two lines as the case above, so the pass is identical and only
         the counting is under test.  **Asserts the SUM as well as the split**:
@@ -172,16 +171,15 @@ class TestAnActThatWouldTouchAHandMadeRowKeepsItsTick:
             )
             # The sum every consumer of this receipt reads.
             assert filing.filed_count == 2
-            assert outcome.moved_nothing is False
 
     def test_a_pass_that_files_only_a_refund_still_reports_it(self, app, seed_user):
-        """The firing control for the sum, and for *"Nothing moved."*
+        """The firing control for the sum.
 
-        With ``filed_count`` and ``moved_nothing`` naming their members, a pass
-        whose ONLY act is a refund is the arrangement that catches a member
-        they were not told about -- and both would be wrong in the direction
-        that reports NOTHING over money that moved.  The case above cannot see
-        it: its charge keeps both properties true whatever the refund does.
+        With ``filed_count`` naming its members, a pass whose ONLY act is a
+        refund is the arrangement that catches a member it was not told about,
+        and it would be wrong in the direction that reports NOTHING over money
+        that moved.  The case above cannot see it: its charge is counted
+        whatever the refund does.
         """
         with app.app_context():
             envelope = _groceries(seed_user)
@@ -201,9 +199,6 @@ class TestAnActThatWouldTouchAHandMadeRowKeepsItsTick:
             assert filing.outcome.refunded_count == 1
             assert filing.filed_count == 1, (
                 "a pass that filed only refunds reported filing NOTHING"
-            )
-            assert filing.outcome.moved_nothing is False, (
-                "the receipt said 'Nothing moved.' over a purchase it created"
             )
             assert [p.amount for p in _purchases_in(envelope)] == [
                 Decimal("-42.00"),

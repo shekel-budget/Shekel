@@ -11,9 +11,10 @@ from app.extensions import db
 from app.models.merchant_rule import MerchantRule
 from tests._empty import EMPTY_LIST
 from tests._filed_lines import an_envelope
+from tests._ledger_rows import a_purchase
 from tests._made_transfers import a_card
 from tests._statement_rows import a_rule, the_merchant_id
-from tests.test_routes._bank_page import BankPage
+from tests._bank_page import BankPage
 from tests.test_routes.test_the_reconcile_page._lines import a_line
 
 _ASKED = "Always put La Cocina there?"
@@ -114,3 +115,19 @@ def test_it_is_asked_and_answered_with_no_script(auth_client, seed_user):
     assert _ASKED in page.says(line.id)
     assert "What was this?" in told.html, "the whole page"
     assert _rules() == [(the_merchant_id(seed_user, "La Cocina"), dining.template_id, None)]
+
+
+def test_a_line_that_was_refused_is_not_asked_about(auth_client, seed_user):
+    """His wife typed a $30.00 lunch in Dining after the page was drawn: nothing is in Dining for
+    this line yet, so there is nothing to always do."""
+    dining = an_envelope(seed_user, name="Dining")
+    line = a_line(seed_user, "La Cocina", "-31.34")
+    page = BankPage.opened(auth_client, seed_user["account"])
+    a_purchase(seed_user, dining, amount="30.00", description="lunch")
+    db.session.commit()
+
+    refused = page.press("Dining", line.id)
+
+    assert len(refused.refusals(line.id)) == 1
+    assert "Always put" not in refused.html
+    assert _ASKED in refused.press("Dining", line.id).says(line.id)

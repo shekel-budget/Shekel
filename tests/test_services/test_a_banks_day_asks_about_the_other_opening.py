@@ -34,7 +34,6 @@ from app.services.statement_match import (
     MatchReach,
     ReviewedBatch,
     ReviewScope,
-    Tab,
     TransferCreation,
     accept_match,
     apply_reviewed,
@@ -120,7 +119,7 @@ class _AtTheBank(_Asked):
         db.session.commit()
 
     def pane(self, line, *, said=None):
-        """The MATCH pane of *line*, the transfer ticked in it."""
+        """His items *line* could be, the transfer ticked among them."""
         scope = self.scope()
         review = review_set(scope)
         return opened_match(scope, review, MatchAsk(
@@ -128,13 +127,13 @@ class _AtTheBank(_Asked):
             query="", reach=MatchReach.EVERY_ROW, picks=CardPicks(),
         ))
 
-    def offers_ok(self, line):
-        """Whether the page suggests the transfer for *line* with an OK of one press."""
-        [card] = [
-            card for section in reconcile_page(self.scope(), None, Tab.TO_EXPLAIN).sections
-            for card in section.cards if card.line.line_id == line.id
+    def has_a_yes(self, line):
+        """Whether the page suggests the transfer for *line* with a Yes of one press."""
+        [drawn] = [
+            one for one in reconcile_page(self.scope(), None).waiting.lines
+            if one.line.line_id == line.id
         ]
-        return card.offers_ok
+        return not drawn.suggested.asks
 
     def pressed(self, line, other, *, said=None):
         """Press Transfer on *line*, naming *other*."""
@@ -340,7 +339,7 @@ class TestALineMatchedToTheTransfer:
         assert [len(outcome.applied), len(outcome.refused)] == [1, 1]
         assert (is_projected(first), is_projected(bank.transfer)) == (True, False)
 
-    def test_the_page_draws_it_and_withholds_the_one_press_ok(self, bank):
+    def test_the_page_draws_it_and_offers_no_yes_of_one_press(self, bank):
         """The same question the match waits for, chosen once it has been answered.
 
         An answer about what the account no longer starts from is none.
@@ -356,13 +355,13 @@ class TestALineMatchedToTheTransfer:
                 (ask.question.account.name, ask.chosen) for ask in pane.openings_asked
             ] == [("The Savings", chosen)]
             assert pane.owes_an_answer is (chosen is None)
-        assert not bank.offers_ok(line)
+        assert not bank.has_a_yes(line)
 
-    def test_one_nothing_is_asked_of_keeps_its_one_press_ok(self, bank):
+    def test_one_nothing_is_asked_of_keeps_its_yes(self, bank):
         """Planned for the day after savings opened, and matched to a line of that day."""
         bank.plan(bank.open(), 1)
 
-        assert bank.offers_ok(bank.line(1))
+        assert bank.has_a_yes(bank.line(1))
 
 
 class TestTheCardsOwnLine:

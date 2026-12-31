@@ -15,9 +15,9 @@ facts are translated here and no other:
 **The first two are the two ends of one movement, told apart because a line
 with no transfer to match means something different at each end.**  A card's
 payment line is offered the card side of its transfer among the card's other
-rows, and stays in the inbox without one.  Checking's line is suggested only a
-transfer into a card or a loan (ruling#5793), and without one it waits on the
-Transfers tab, off the inbox's count, because the account it paid may not be in
+rows, and still needs the owner without one.  Checking's line is suggested only a
+transfer into a card or a loan (ruling#5793), and without one it is listed apart,
+off the count of what needs the owner, because the account it paid may not be in
 the app yet (ruling#5257).
 
 **Several modules ask it and none may import another**, which is why it is a

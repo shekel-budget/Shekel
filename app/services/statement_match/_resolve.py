@@ -83,7 +83,7 @@ def locked_for_write(query):
     owner's data (:mod:`app.db_transaction`, plan step ``balance:X-bn``), an
     account has one owner, and every writer of a bank line or of an answer to
     one is such a command: an import and its delete, the Reconcile page's
-    Apply, a match's release, a skip's undo, and the account's own delete.  No
+    press, a match's release, a skip's undo, and the account's own delete.  No
     script writes one (censused 2026-12-19).  So two tabs, or a press and a
     re-import, queue on THAT lock and never meet at a line; this one would
     order only a writer that ran without it.  *Until ``balance:X-bn`` this
@@ -367,24 +367,9 @@ def load_line(
     :func:`~._skipping.skip_line` refuses the mirror -- a line a live match
     answers may not also be skipped.  **Without this half the exclusivity is
     one-directional**, and the state it admits is silent: the line carries a
-    match AND a skip, so it renders a card on the Explained tab and another on
-    the Skipped tab, is absent from the inbox for two independent reasons, and
-    nothing raises.  No key can hold it -- the rule spans two tables -- which
-    is the position ``accept_match``'s balance refusal is already in.
-
-    *The two-cards half of that sentence was written at ``X-gj-4a`` and was
-    FALSE until plan step ``bank_import:X-gj-4c-2``*: the Skipped tab then held
-    the lines a standing *never a purchase* answer barred rather than recorded
-    skips, so such a line rendered on Explained and nowhere else.  It is true
-    now, and it is MEASURED rather than asserted --
-    ``test_reconcile.test_the_cards_and_skips.TestADoublyAnsweredLineIsTHECOSTTwoRefusalsBUY``
-    builds the match through the real door at a moment when no skip exists, then
-    inserts the SKIP row at the ORM tier -- so only the second answer is
-    planted, which is the half this refusal owns.  *An earlier draft said
-    "past both doors"; only one is bypassed, and the resulting STATE is the
-    thing neither door would allow.*  Recorded
-    because a justification written ahead of the surface it describes reads,
-    to the next reader, exactly like one that was checked.
+    match AND a skip, so Done lists it twice, and nothing raises.  No key can
+    hold it -- the rule spans two tables -- which is the position
+    ``accept_match``'s balance refusal is already in.
 
     **Asked HERE and not in the three doors**, because this function is
     already the one statement of *is this line on this account, and has
@@ -411,7 +396,7 @@ def load_line(
             strength -- ``FOR NO KEY UPDATE`` included -- at executor start,
             whether or not the query matches a row.  **The caller that reaches
             it that way is the Reconcile page's own render**: ``?open=<line>``
-            builds the card's MATCH pane through
+            builds the card's match list through
             :func:`~._opened.opened_match`, which is an ordinary GET, so a lock
             taken unconditionally here is a 500 on that page.  Named by
             adversarial design review 2026-09-02, which found it in this step's
@@ -521,7 +506,7 @@ def _reject_day_restated(line: BankStatementLine, reviewed: "ReviewedLine") -> N
     :func:`_reject_moved_since_review`'s twin (ruling **R-BI14**).  The day
     the bank says a line was MADE is what a matched purchase it refutes reads
     (:func:`~._offers.corrected_purchase_day`),
-    and a re-import's sighting can move it between render and Apply:
+    and a re-import's sighting can move it between render and press:
     reproduced before the ruling as a screen promising `2026-06-10` and the
     door writing `2026-06-08`.  No re-import of SECU's CSV is known to do it
     today; :mod:`._submission` says why, and what the check is kept for.
@@ -702,7 +687,7 @@ def _reject_moved_since_review(
     an unequal one-to-one recordable and that accident stopped protecting
     anything.  So this refuses on ANY movement, in either direction, on either
     coordinate -- not only where a correction would be written.  A match whose
-    row silently grew a card purchase between render and Apply is exactly as
+    row silently grew a card purchase between render and press is exactly as
     unreviewed as one whose figure was retyped.
 
     Args:

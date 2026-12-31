@@ -15,13 +15,12 @@ from app.models.statement_import import BankStatementLine, StatementImport
 from app.models.user import User, UserSettings
 from app.services import auth_service
 from tests import _csv_builder as build, _ofx_builder as ofx
-from tests._events import Plan, all_events, events_of, matches
+from tests._events import Plan, all_events, events_of, matches, undone_by
 from tests._ledger_rows import a_transaction
-from tests._review_pass import accepted_acts
 from tests._statement_rows import a_rule
 from tests._test_helpers import create_account_of_type, create_custom_debt
 from tests._undo_question import undo
-from tests.test_routes._bank_page import BankPage
+from tests._bank_page import BankPage
 from tests.test_routes._statement_upload import upload_statement
 
 from ._helpers import _ENTRIES, _payload, _flash_toasts
@@ -379,11 +378,11 @@ class TestTheImportPost:
         assert f"/accounts/{seed_user['account'].id}/statements/release" in (
             page
         )
-        (filed,) = accepted_acts(seed_user)
+        (filed,) = matches()
 
         response = undo(
             auth_client, f"/accounts/{seed_user['account'].id}/statements/release",
-            match_id=filed.match_id,
+            match_id=undone_by(filed),
         )
 
         assert b"Match undone" in response.data

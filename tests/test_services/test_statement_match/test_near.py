@@ -158,19 +158,16 @@ class TestTheDefectThisTierExists:
         assert set(undecided) == set()
 
     def test_the_variance_is_what_the_screen_would_say(self):
-        """*bank `$178.29`, your row `$178.32`* -- the step's own sentence.
+        """*Changes your amount from `$178.32` to `$178.29`*, which this decides.
 
-        The template renders these three, so they are asserted here rather
-        than only through a rendered page: a proposal that carried the pairing
-        and not the figures would put an amount correction in front of the
-        owner with nothing saying what it was.
+        A proposal that carried the pairing and not this would put an amount
+        correction in front of the owner with nothing saying what it was.
         """
         proposals, _ = _offered(
             [_line(285, "-178.29")], [_row(2461, "-178.32")],
         )
 
         assert proposals[0].reprices is True
-        assert proposals[0].review_class == "reprice"
 
 
 class TestTheBoundIsRELATIVE:
@@ -690,30 +687,6 @@ class TestTheTiersInPROPOSE:
         assert {row.row_id for row in exact[0].rows} == {1, 2}
         assert near == EMPTY_TUPLE
 
-    def test_a_repricing_proposal_sorts_last(self):
-        """Ascending by how much accepting changes, one term further out.
-
-        It is the only proposal on the card that moves an AMOUNT rather than
-        only a day, and ruling **R-FZ(c)** gives it its own sweep for that
-        reason.
-        """
-        confirmed = _line(1, "-50.00")
-        corrected = _line(2, "-60.00", posted_on=_DAY + timedelta(days=3))
-        repriced = _line(3, "-70.00", posted_on=_DAY + timedelta(days=1))
-
-        proposals = propose(
-            [confirmed, corrected, repriced],
-            [
-                _row(1, "-50.00", settled_on=_DAY),
-                _row(2, "-60.00", settled_on=_DAY),
-                _row(3, "-70.10", settled_on=_DAY),
-            ],
-        ).proposals
-
-        assert [p.review_class for p in proposals] == [
-            "confirm", "correct", "reprice",
-        ]
-
     def test_the_undecided_lines_ride_out_on_the_pass(self):
         """A score that withholds is a bound, and a silent bound is a sweep.
 
@@ -722,7 +695,7 @@ class TestTheTiersInPROPOSE:
 
         **It publishes the LINE IDS rather than a count** (plan step
         ``bank_import:X-f6d-3``): the screen renders the warning against the
-        line it concerns, in the card where recording that line a SECOND time
+        line it concerns, where recording that line a SECOND time
         is the cheapest act, so a bare number could not be rendered there at
         all.
         """
@@ -747,21 +720,13 @@ class TestTheTiersInPROPOSE:
         assert set(proposed.declined_lines) == set()
 
 
-class TestARowNobodyHasSETTLED:
+def test_a_row_nobody_has_settled_may_be_a_near_miss():
     """A near miss may also be the act that marks money as having moved."""
+    row = _row(1, "-178.32", settled_on=None)
 
-    def test_its_day_gap_is_none_rather_than_zero(self):
-        """The distance is genuinely UNKNOWN, and the value type says so.
+    proposals, _ = _offered(
+        [_line(1, "-178.29", posted_on=_PERIOD.start_date)], [row],
+    )
 
-        Reading it as zero captions a row nobody has settled as *confirms the
-        day you already had*, which is the collapse ``day_gap`` was made
-        three-valued to stop.
-        """
-        proposals, _ = _offered(
-            [_line(1, "-178.29", posted_on=_PERIOD.start_date)],
-            [_row(1, "-178.32", settled_on=None)],
-        )
-
-        assert len(proposals) == 1
-        assert proposals[0].day_gap is None
-        assert proposals[0].review_class == "reprice"
+    assert [one.rows for one in proposals] == [(row,)]
+    assert proposals[0].reprices is True

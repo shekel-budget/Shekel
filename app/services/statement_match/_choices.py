@@ -26,12 +26,11 @@ from app.models.transaction import Transaction
 from app.services.cash_ledger import money_by_key_or_none
 
 from ._bars import BarredLine
-from ._card_offers import card_offers
 from ._creations import place_token
 from ._gaps import search_gap
 from ._leftovers import CreatableLine
 from ._panel import AddTab
-from ._verbs import Verb
+from ._transfer_ends import transfer_tab
 from ._verdict import look_first
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
@@ -195,16 +194,17 @@ def choices_for(
         Its :class:`Choices`.
     """
     is_barred = isinstance(item, BarredLine)
-    offers = card_offers(
-        review, item.line, item.reason if is_barred else item.withheld,
-        None, refused.transfer,
-    )
-    can = {offer.verb for offer in offers.verbs if offer.is_open}
     return Choices(
-        adding=None if Verb.ADD not in can else _adding(scope, review, item, left, refused),
-        transfer=offers.transfer,
-        on_the_grid=Verb.MATCH in can,
-        may_skip=Verb.SKIP in can,
+        adding=(
+            None if is_barred or item.withheld is not None
+            else _adding(scope, review, item, left, refused)
+        ),
+        transfer=transfer_tab(review, item.line, refused.transfer),
+        on_the_grid=review.held_rows.offers_any_to(item.line),
+        # The door refuses it for a payment to another account of his (ruling
+        # **bank_import:R-JI**), and never for a payment to THIS card, so one he has
+        # no transfer for, and wants none for, has an answer.
+        may_skip=not review.answers.bars.pays_an_account(item.line.merchant_id),
         reasons=_reasons(review, item),
         answer_door=item.answer_door if is_barred else None,
         pays_another=item in review.parked,

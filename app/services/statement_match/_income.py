@@ -427,8 +427,8 @@ def record_income_from_line(
             category on the :class:`~._creations.IncomeCreation` instead, set
             only by :meth:`~._placement.InflowPlacement.creation_for` -- which
             is reachable from the import-time rule pass and from nowhere else.
-            So the Reconcile card said *Add as Interest income*, the owner
-            pressed OK, and the row was written UNCATEGORIZED: the automatic
+            So the page said *Add as Interest income*, the owner
+            pressed it, and the row was written UNCATEGORIZED: the automatic
             door and the press were two answers to *what is this deposit*, on
             the door that moves money.  Deriving here makes them one answer
             because it is one derivation, which is what that field's own
@@ -515,9 +515,9 @@ def record_income_from_line(
             period=period,
             posts_on=line.posted_on,
             # **What the owner SAID this money is, or nothing** (**R-HT(a)**).
-            # It is not read from the wire: the Reconcile card renders no
+            # It is not read from the wire: the Reconcile page renders no
             # category picker, so it is resolved from the stored rule HERE, and
-            # the automatic door and the owner's own OK reach one answer rather
+            # the automatic door and the owner's own press reach one answer rather
             # than two.  A placement that does not RECORD -- no rule, *ask me
             # every time*, a spending answer whose refund arm is
             # ``bank_import:X-gj-2b``'s, or an ARCHIVED category -- names no

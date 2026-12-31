@@ -119,24 +119,17 @@ class TestAGroupSumsToTheLine:
         assert [r.row_id for r in proposals[0].rows] == [10]
 
 
-class TestAGroupOfROWSNOBODYSETTLEDSaysSo:
-    """What a group of never-settled rows may and may not claim.
+class TestAGroupOfROWSNOBODYSETTLED:
+    """A group whose rows nobody has settled is found like any other.
 
-    Both defects here were newly REACHABLE at plan step X-f6a-3c-1: the undated
-    pool it deleted had switched this arm off wholesale on any account with
-    more than six unsettled rows, so nothing exercised it.  Found by
-    adversarial financial review 2026-08-19.
+    Newly REACHABLE at plan step X-f6a-3c-1: the undated pool it deleted had
+    switched this arm off wholesale on any account with more than six
+    unsettled rows, so nothing exercised it.  Found by adversarial financial
+    review 2026-08-19.
     """
 
-    def test_it_does_not_confirm_a_day_it_never_had(self):
-        """The bucket's key belongs to the rows that SETTLED on it.
-
-        Reading it as the group's own day captioned a group of rows nobody has
-        settled as *confirms the day you already had*, printed beside *marks 2
-        row(s) as happened* -- the two contradicting captions
-        :attr:`~._offers.MatchProposal.day_gap` was made three-valued to stop,
-        reintroduced on the other arm.
-        """
+    def test_it_is_offered_without_the_row_that_settled_that_day(self):
+        """`$100.00` and `$50.00` are the bank's `$150.00`; the settled `$5.00` is not in it."""
         rows = [
             _row(1, "-5.00", _DAY),
             _bill(10, "-100.00"),
@@ -147,15 +140,9 @@ class TestAGroupOfROWSNOBODYSETTLEDSaysSo:
 
         assert len(proposals) == 1
         assert {r.row_id for r in proposals[0].rows} == {10, 11}
-        assert proposals[0].day_gap is None
-        assert not proposals[0].confirms
 
-    def test_a_group_with_a_settled_member_still_states_its_gap(self):
-        """The control: a settled member gives the group a day to be out by.
-
-        A settled row joins only its OWN day's bucket, so where any member
-        carries a day the bucket key IS that day.
-        """
+    def test_a_settled_member_joins_it(self):
+        """The control: `$5.00` settled and `$145.00` not are the bank's `$150.00`."""
         rows = [_row(1, "-5.00", _DAY), _bill(10, "-145.00")]
 
         proposals = _offers(
@@ -163,7 +150,7 @@ class TestAGroupOfROWSNOBODYSETTLEDSaysSo:
         )
 
         assert len(proposals) == 1
-        assert proposals[0].day_gap == 2
+        assert {r.row_id for r in proposals[0].rows} == {1, 10}
 
     def test_the_same_set_reachable_from_two_days_is_not_ambiguous(self):
         """One set counted twice is not two answers.

@@ -18,9 +18,9 @@ import pytest
 from app.extensions import db
 from app.services import outstanding_difference as service
 from app.services.balance_at import BalanceContext
-from app.services.statement_match._hero import hero as statement_hero
 from tests._dated_books import a_balance_typed_on, a_row_settled_on, an_account_opened_on
 from tests._empty import EMPTY_LIST
+from tests._review_pass import the_page_over
 from tests._statement_rows import seed_import
 from tests._test_helpers import capture_sql_statements
 
@@ -240,11 +240,11 @@ class TestWhereTheDrawnDaysStop:
 class TestTheLevelIsReadOnTheDeclaredEnd:
     """The day a file's own balance is for is its last, line or none."""
 
-    def test_the_hero_stands_on_the_files_last_day(self, app, seed_user, seed_periods):
+    def test_reconcile_compares_the_files_last_day(self, app, seed_user, seed_periods):
         """A row on Mar 12, a quiet declared day, is priced: nothing waits.
 
         The books close Mar 13 at ``425.00 - 10.00 = 415.00`` against the
-        file's ``425.00``.  *The hero stood on Mar 9's line until the fix.*
+        file's ``425.00``.  *The page compared Mar 9, its last line, until the fix.*
         """
         with app.app_context():
             account = _a_file_quiet_at_both_ends(seed_user, seed_periods)
@@ -255,15 +255,13 @@ class TestTheLevelIsReadOnTheDeclaredEnd:
             db.session.commit()
 
             agreement = _compared_with(account, seed_user)
-            hero = statement_hero(agreement, 0)
+            compared = the_page_over(seed_user, agreement, account).compared
 
             assert agreement.span.bank_through == _LAST
             assert agreement.standing_gap == Decimal("-10.00")
-            assert hero.day == _LAST
-            assert (hero.bank, hero.books) == (
-                Decimal("425.00"), Decimal("415.00"),
-            )
-            assert (hero.unpriced_after, hero.records_through) == (0, None)
+            assert compared.day == _LAST
+            assert (compared.bank.text, compared.shekel.text) == ("$425.00", "$415.00")
+            assert (compared.later_days, compared.records_through) == (0, None)
 
     @pytest.mark.usefixtures("seed_periods")
     def test_an_offset_over_days_on_which_nothing_moved_is_not_called_constant(

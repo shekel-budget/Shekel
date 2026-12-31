@@ -11,7 +11,6 @@ from app.extensions import db
 from app.services.statement_match import (
     DAY_WINDOW,
     BankLine,
-    MerchantSection,
     ReviewBounds,
     ReviewSet,
     TransferEnds,
@@ -169,9 +168,7 @@ class TestEveryBoundThePassPublishesWITHHOLDS:
             ),
             creatable=(), parked=(), add_shut=(),
             recordable_inflows=(),
-            merchants=MerchantSection(merchants=(), templates=()),
             bounds=ReviewBounds(
-                calendar_opens=None,
                 before_calendar_count=0,
                 before_calendar_last_day=None,
                 crowded_days=bounds.get("crowded_days", ()),
@@ -186,8 +183,8 @@ class TestEveryBoundThePassPublishesWITHHOLDS:
             # No account a transfer may name (task#5274): these cases
             # exercise no TRANSFER.
             transfer_ends=TransferEnds(
-                out_of_here=None, sources=(), destinations=(),
-                day_refusals={},
+                may_leave=True, sources=(), destinations=(),
+                takes_day={},
             ),
         )
 

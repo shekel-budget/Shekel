@@ -13,7 +13,7 @@ from decimal import Decimal
 from app.extensions import db
 from app.services import account_service
 from app.services.statement_match import (
-    CreationBars, MerchantAnswers, MerchantSection, RuleView,
+    CreationBars, MerchantAnswers, RuleView,
 )
 from app.services.statement_match._accounts import PassAccounts
 from app.services.statement_match._cash_back_lines import CashBackLines
@@ -136,7 +136,6 @@ def nothing_to_turn_down():
     """
     return Leftovers(
         creatable=(), parked=(), add_shut=(), recordable_inflows=(),
-        merchants=MerchantSection(merchants=(), templates=()),
     )
 
 

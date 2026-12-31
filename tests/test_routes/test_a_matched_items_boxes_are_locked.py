@@ -19,12 +19,12 @@ from __future__ import annotations
 
 import html as html_lib
 import re
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.routes.accounts import statement_reconcile
 from app.services.balance_at import BalanceContext
 from app.services.statement_match import (
     AddPass,
@@ -359,51 +359,47 @@ class TestAnEnvelope:
             assert (events_of(opened), matches()) == before
 
 
-def _two_lines_filed(seed_user, *, by_rule):
-    """Two of the bank's lines recorded as Groceries purchases, the older match first.
+def _a_line_filed(seed_user, *, by_rule):
+    """One of the bank's lines recorded as a Groceries purchase, which it returns.
 
     Args:
         seed_user: The seeded user bundle.
         by_rule: Whether a rule of his did it as the file came in, rather than his press.
     """
-    envelope, statement = _groceries(seed_user), an_import(seed_user)
-    lines = [
-        a_bank_line(seed_user, statement, amount=amount, posted_on=_day(seed_user))
-        for amount in ("-10.00", "-20.00")
-    ]
+    envelope = _groceries(seed_user)
+    line = a_bank_line(
+        seed_user, an_import(seed_user), amount="-10.00", posted_on=_day(seed_user),
+    )
     db.session.commit()
-    adds = AddPass.after_the_matches(
+    purchase = create_purchase_from_line(PurchaseCreation(
+        line_id=line.id, transaction_id=envelope.id,
+        reviewed_line=ReviewedLine(line_id=line.id, happened_on=line.days.made_on),
+    ), AddPass.after_the_matches(
         ReviewScope.build(
             BalanceContext.build(seed_user["user"].id), seed_user["account"].id,
         ),
         filed_at_import=by_rule,
-    )
-    purchases = [
-        create_purchase_from_line(PurchaseCreation(
-            line_id=line.id, transaction_id=envelope.id,
-            reviewed_line=ReviewedLine(line_id=line.id, happened_on=line.days.made_on),
-        ), adds, MintedEnvelopes.none_yet())
-        for line in lines
-    ]
+    ), MintedEnvelopes.none_yet())
     db.session.commit()
-    return purchases
+    return purchase
 
 
 @pytest.mark.parametrize("by_rule", [False, True], ids=["accepted by him", "filed at import"])
-def test_undo_the_match_opens_the_reconcile_page_at_that_match(
-    app, auth_client, seed_user, monkeypatch, by_rule,
+def test_undo_the_match_opens_the_reconcile_page_at_that_line(
+    app, auth_client, seed_user, by_rule,
 ):
-    """On its own tab, past the newest that tab lists by itself, and one card answers to it."""
-    monkeypatch.setattr(statement_reconcile, "REGISTER_LIMIT", 1)
+    """Another file has come in since, so the page does not list it by itself: the link does."""
     with app.app_context():
-        older, _newer = _two_lines_filed(seed_user, by_rule=by_rule)
+        filed = _a_line_filed(seed_user, by_rule=by_rule)
+        an_import(seed_user, created_at=datetime.now(timezone.utc) + timedelta(days=1))
+        db.session.commit()
 
         ways = _ways_to_undo(_edit_boxes(
-            _list(auth_client, older.transaction_id, editing=older.entry_id),
+            _list(auth_client, filed.transaction_id, editing=filed.entry_id),
         ))
 
         assert len(ways) == 1
-        address, _hash, card = ways[0].partition("#")
-        assert auth_client.get(address).get_data(as_text=True).count(f'id="{card}"') == 1
-        listed_alone = auth_client.get(address.replace("&all=1", "")).get_data(as_text=True)
-        assert f'id="{card}"' not in listed_alone, "the control: it is not among the newest"
+        address, _hash, line = ways[0].partition("#")
+        assert auth_client.get(address).get_data(as_text=True).count(f'id="{line}"') == 1
+        listed_alone = auth_client.get(address.partition("?")[0]).get_data(as_text=True)
+        assert f'id="{line}"' not in listed_alone, "the control: it is not listed by itself"

@@ -10,13 +10,12 @@ import pytest
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.services import entry_service, statement_match, status_seam, transaction_service
+from app.services import entry_service, status_seam, transaction_service
 from app.services.row_valuation import settled_figure
 
-from tests._events import event, payment_of, shown
+from tests._events import event, payment_of, shown, unmatched
 from tests._ledger_rows import a_purchase, a_transaction
 from tests._paid_on import paid_on
-from tests._review_pass import accepted_acts
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import an_entered_day, an_observed_day
 
@@ -306,11 +305,7 @@ class TestASettledPurchaseTakesTheBanksFigure:
         )
         stated_day = {} if stated_as is None else {"settle_day": stated_as(day)}
         if stated_as is an_observed_day:
-            shown(event(purchase.ref), Decimal("-121.12"), day)
-            (act,) = accepted_acts(seed_user)
-            statement_match.release_match(
-                act.match_id, seed_user["user"].id, seed_user["account"].id,
-            )
+            unmatched(shown(event(purchase.ref), Decimal("-121.12"), day))
 
         entry_service.update_entry(
             purchase.ref, seed_user["user"].id,

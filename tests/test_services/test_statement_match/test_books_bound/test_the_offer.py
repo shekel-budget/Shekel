@@ -8,7 +8,7 @@ from decimal import Decimal
 from app.extensions import db
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import books_hold
-from app.services.statement_match import awaiting_review_count, reconcile_page, review_set, Tab
+from app.services.statement_match import awaiting_review_count, reconcile_page, review_set
 from tests._empty import EMPTY_TUPLE
 from tests._ledger_rows import a_transaction
 from tests._review_pass import a_scope
@@ -182,7 +182,7 @@ class TestTheReviewPassStopsOfferingIt:
 
 
 class TestWhatTheScreenSaysInstead:
-    """The bound: a count, its day, the figure it is inside, and the act."""
+    """The bound: a count, its day, and the figure it is inside; and what the page says of it."""
 
     def test_the_bound_names_the_opening_and_the_lines(self, seed_user):
         """A count with no day and no figure cannot be acted on.
@@ -228,11 +228,6 @@ class TestWhatTheScreenSaysInstead:
         assert bound.last_day == opened_on
         assert bound.opened_on == opened_on
         assert bound.opening_equity == Decimal("1000.00")
-        assert "3 line(s)" in bound.said
-        # The figure and the day as the OWNER reads them, which is how the
-        # books-opening card two clicks away writes the same two facts.
-        assert "$1,000.00" in bound.said
-        assert opened_on.strftime("%b %-d, %Y") in bound.said
         # The fourth line is a day past the opening, so it is still work --
         # which is what keeps the bound a bound rather than the whole import.
         assert review.bounds.before_calendar_count == 0
@@ -250,9 +245,9 @@ class TestWhatTheScreenSaysInstead:
         )
         a_bank_line(seed_user, an_import(seed_user, account=card), posted_on=opened_on)
 
-        bound = review_set(a_scope(seed_user, account=card)).bounds.books
+        (fact,) = reconcile_page(a_scope(seed_user, account=card), None).facts
 
-        assert "opening balance of -$250.00.  Its books open" in bound.said
+        assert "what this account started with, -$250.00 on" in fact.text
 
     def test_the_last_day_is_the_latest_held_line_and_not_the_books_day(self, seed_user):
         """FIRING CONTROL: ``last_day`` is ``max(held)``, not ``opened_on``.
@@ -284,32 +279,6 @@ class TestWhatTheScreenSaysInstead:
         assert bound.last_day < bound.opened_on
         assert bound.opened_on == opened_on
 
-    def test_the_act_is_stated_apart_from_the_bound(self, seed_user):
-        """A surface with a URL links the act; one without prints it.
-
-        They are separate strings for that reason, so neither restates the
-        other's half -- ``BarredLine.reason`` / ``answer_door``'s shape.  A
-        single string would force every surface without a URL to render an
-        anchor's words as prose or drop the remedy.
-        """
-        day = _the_calendars_first_day(seed_user)
-        a_bank_line(seed_user, an_import(seed_user), posted_on=day)
-
-        bound = review_set(a_scope(seed_user)).bounds.books
-
-        assert "Restate" in bound.restatement_act
-        assert "Restate" not in bound.said
-
-    # **The two bound FLAGS went at plan step ``bank_import:X-gi-3``**, and
-    # with them ``test_both_bound_flags_include_it``.  ``any_limit`` was the
-    # review queue's *anything unexamined* question and ``any_pick_list_limit``
-    # the workbench's; ``bank_import:X-gi-2`` deleted both templates, which
-    # left the two properties with no app reader (finding **bank_import:BI-480**).
-    # What the books bound is FOR is unchanged and is graded above and below:
-    # it is ``ReconcilePage.books_bound``, which carries an ACT, and the
-    # Reconcile page decides for itself which bounds it states
-    # (``_reconcile._unexamined``).
-
     def test_the_two_day_bounds_are_disjoint(self, seed_user):
         """A line before BOTH bounds is counted ONCE, under the calendar.
 
@@ -332,46 +301,28 @@ class TestWhatTheScreenSaysInstead:
         assert bounds.before_calendar_count == 1
         assert bounds.books.count == 1
 
-    def test_the_reconcile_page_carries_the_bound_and_its_act(self, seed_user):
-        """The page surfaces the bound whole, with the act the template links.
+    def test_the_reconcile_page_says_it_once_with_where_to_change_it(self, seed_user):
+        """The page says the bound in one sentence, and that one alone links to the opening.
 
-        A bound with no way to act on it is the shape this package moved the
-        near tier's count out of the panel for.
-
-        **It is NOT a holding chip**, and it was one until an adversarial
-        design review measured what that cost: the chip carried the count, the
-        day and a link, and the sentence under it repeated all three three
-        lines later.  The chip row is asserted empty of it here so that going
-        back to the chip fails rather than quietly restoring the duplication.
+        A line from before the calendar stands beside it, so the page says two things and the
+        link is on the right one: a bound with no way to act on it is no use, and the pay
+        calendar's is not changed where the opening is.
         """
         day = _the_calendars_first_day(seed_user)
         statement = an_import(seed_user)
         a_bank_line(seed_user, statement, posted_on=day, sequence_in_group=0)
-        # A line BEFORE the calendar, so the pay-calendar chip renders and the
-        # negative below is ABOUT something.  Without it ``page.chips`` is
-        # empty and ``all()`` is vacuously true -- it would pass against a
-        # build that emits no chip row at all, which is the finding an
-        # adversarial test-quality review raised, and a first attempt to fix
-        # it asserted a non-empty row the fixture never built.
         a_bank_line(
             seed_user, statement, posted_on=day - timedelta(days=10),
             sequence_in_group=1,
         )
 
-        page = reconcile_page(a_scope(seed_user), None, Tab.TO_EXPLAIN)
+        before, opening = reconcile_page(a_scope(seed_user), None).facts
 
-        assert page.books_bound is not None
-        assert page.books_bound.count == 1
-        assert page.books_bound.last_day == day
-        assert "Restate" in page.books_bound.restatement_act
-        # **The chip row is asserted NON-EMPTY first**, or the negative below
-        # is vacuous: with no transfers, no pre-calendar lines and no accepted
-        # acts the row is empty and ``all()`` passes against a build that
-        # emits no chips at all.  Measured by adversarial test-quality review
-        # 2026-08-31.  The pay-calendar bound is what puts one there.
-        assert page.chips, "the negative below needs a chip row to be about"
-        assert all(
-            "opening balance" not in chip.label for chip in page.chips
+        assert not before.is_the_opening
+        assert "before your first paycheck" in before.text
+        assert opening.is_the_opening
+        assert opening.text.startswith(
+            f"1 bank line up to {day.strftime('%b %-d, %Y')} is already counted",
         )
 
 

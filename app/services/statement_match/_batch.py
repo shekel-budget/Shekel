@@ -1,16 +1,9 @@
-"""Apply everything the owner reviewed in ONE pass, and say what each item did.
+"""Apply every act of one press or one import, and say what each one did.
 
-Plan step ``bank_import:X-f6a-3c-2``, finding **N-306**.  The review screen
-offers two acts -- accept a proposed match, record a bank line as a purchase --
-and until this step each one was its own request through its own money door.
-Measured on the developer's own 2026-08-16 statement against a production
-clone: **124 proposals and 91 recordable lines, 215 round trips**, each paying
-``candidates_for`` at **3.593 s** before it wrote a row.  **12.88 minutes of
-derivation to work one statement**, which is why the corrections do not get
-made.  The same 215 acts through this door, end to end and applied for real:
-**5.80 s**, against **762.7 s** for a control that re-derives per act -- and
-the two produce byte-identical outcomes on all 215 items and identical balances
-on six sampled days.
+One press answers one line, or every line under *Yes, all* (step#7759); an import files every
+new line a standing rule answers for.  Either is a :class:`ReviewedBatch`, and one derivation
+of the account serves the whole of it: re-derived for each act, the 215 acts of one statement
+took 12.88 minutes on 2026-08-19, against 5.80 s through this door (finding **N-306**).
 
 **It is not "accept everything"** (ruling **R-FP**).  Nothing here decides
 anything: every item in a batch is one the owner ticked, carrying the same ids
@@ -40,13 +33,7 @@ the whole request loud (``CLAUDE.md`` rule 4).  *It was the stored ledger's
 stopped the doors reconciling that ledger.*
 
 **Order: every match, then every create, then every income, then every
-transfer, then every skip, each in the order it was submitted** -- which is
-the order the screen renders them, so the receipt reads down the page.  *This
-named two arms until plan step ``bank_import:X-gj-4b``, and the income arm
-had been missing from it since ``X-gf-1``* -- checkable: ``a4db019f`` adds the
-income loop and does not touch this paragraph.  A sentence enumerating the
-loops is a claim about the code below it, so it is re-counted off them rather
-than appended to.
+transfer, then every skip, each in the order it was submitted.**
 
 **The transfers run after both ADD arms** (step#5047): the ADDs are checked
 against one reading of the books taken after the matches, and a transfer made
@@ -115,12 +102,7 @@ already been corrected, and the guard itself was deleted as unreachable at
 plan step ``credit_card:CC-5-4a-5``, leaf 5c-2c-1 (finding **CC-386**, ruling
 **R-CC144**).
 
-**What it hands back lives in** :mod:`._outcome` -- :class:`~._outcome
-.BatchOutcome` with its two item values, and the :class:`~._outcome.Tally`
-the arms and :func:`_run` here write and :func:`apply_reviewed` freezes
-last.  They left this file at plan step ``bank_import:X-gt`` (ruling
-**bank_import:R-BI7**, finding **BI-491**), a pure move made with it at 998
-of pylint's 1000 lines.
+**What it hands back lives in** :mod:`._outcome`.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in,
 frozen dataclasses out, no Flask import.  It MUTATES and does NOT commit -- the
@@ -141,13 +123,6 @@ from ._create import MintedEnvelopes, create_purchase_from_line
 from ._creations import IncomeCreation, PurchaseCreation, TransferCreation
 from ._income import record_income_from_line
 from ._outcome import AppliedItem, BatchOutcome, RefusedItem, Tally
-from ._receipt_sentences import (
-    created_summary,
-    income_summary,
-    match_summary,
-    skip_summary,
-    transfer_summary,
-)
 from ._reads import ReviewSet, review_set
 from ._resolve import lock_lines
 from ._scope import ReviewScope
@@ -285,10 +260,10 @@ class ReviewedBatch:
         hand.  What refuses it is that ``budget.statement_line_skips`` carries
         no ``filed_at_import`` column, so nothing could record that an import
         performed the act -- and three surfaces then state something false.
-        The Skipped tab's Undo says *the record that YOU decided this bank
-        line is explained by nothing*; :func:`~._filing.import_filed_acts`
+        Done would list the line as one the owner skipped;
+        :func:`~._filed_acts.import_filed_acts`
         selects on ``StatementMatch.filed_at_import``, so a skip reaches no
-        receipt item and no one-click undo, which is exactly what rulings
+        list of what an import filed and no undo there, which is what rulings
         **R-GH** and **R-GG** promise; and
         :attr:`~._filing.ImportFiling.filed_total` sums
         :attr:`~._outcome.AppliedItem.amount` over what landed, under the caption *what
@@ -338,7 +313,7 @@ class ReviewedBatch:
                 "budget.statement_line_skips has no filed_at_import column "
                 "recording that an import performed the act (R-GT), so a "
                 "batch on standing consent "
-                "cannot carry a skip: the Skipped tab would render the app's "
+                "cannot carry a skip: the skipped lines would show the app's "
                 "decision as the owner's own, the import receipt could "
                 "neither itemise nor undo it, and ImportFiling.filed_total "
                 "would report its line as money the import filed."
@@ -354,7 +329,7 @@ class ReviewedBatch:
         #
         # **The MATCH refusal above is untouched and is the whole boundary
         # now.** R-HT(b)'s group rule names a ROW SET, which modifies rows the
-        # owner made, so it applies only on their OK -- and that is exactly the
+        # owner made, so it applies only on their press -- and that is exactly the
         # act that reaches ``accept_match``.  So the one arm this may never
         # grow is the one still refused.
 
@@ -419,8 +394,8 @@ def _run(tally: Tally, line_ids: "tuple[int, ...]", act) -> object:
     item) and for a database error.
 
     Args:
-        tally: The running receipt.
-        line_ids: The bank lines this act names, for the receipt.
+        tally: The running count.
+        line_ids: The bank lines this act names, for what the pass reports.
         act: The service call, taking no arguments.
 
     Returns:
@@ -469,7 +444,7 @@ def _apply_matches(tally, batch: ReviewedBatch, scope: ReviewScope) -> None:
     """Accept every ticked match, in the order it was submitted.
 
     Args:
-        tally: The running receipt.
+        tally: The running count.
         batch: What the owner ticked.
         scope: The pass's derived offer set.
     """
@@ -488,7 +463,7 @@ def _apply_matches(tally, batch: ReviewedBatch, scope: ReviewScope) -> None:
             tally.residuals += 1
             tally.residual_total += accepted.residual
         tally.applied.append(AppliedItem(
-            line_ids=line_ids, summary=match_summary(accepted),
+            line_ids=line_ids,
             # Already the BANK's own signed figure over the lines this act
             # names, which is this field's stated convention.
             amount=accepted.amount,
@@ -537,7 +512,7 @@ def _apply_adds(
     next, :class:`~._container.MintedEnvelopes` carries.
 
     Args:
-        tally: The running receipt.
+        tally: The running count.
         batch: What the owner ticked, or an import filed.
         scope: The pass's derived offer set.
         review: The review as the matches left it
@@ -563,7 +538,7 @@ def _apply_creations(tally, batch: ReviewedBatch, adds: AddPass) -> None:
     """File every ticked line as a purchase, in the order it was submitted.
 
     Args:
-        tally: The running receipt.
+        tally: The running count.
         batch: What the owner ticked.
         adds: What every ADD in this pass reads.
     """
@@ -593,10 +568,8 @@ def _apply_creations(tally, batch: ReviewedBatch, adds: AddPass) -> None:
         # docstring carries what the ``envelope_created`` gate cost).
         minted.remember(creation, recorded)
         # **Counted by DIRECTION, off the field the door stated** (ruling
-        # **bank_import:R-II**, plan step ``bank_import:X-gj-2b-3``).  One
-        # count reported both, and the receipt's caption for it -- *recorded as
-        # a purchase your records did not have, dated the day your bank took
-        # it* -- is false of a refund in both halves.  The direction is
+        # **bank_import:R-II**, plan step ``bank_import:X-gj-2b-3``), which an
+        # import's summary tells apart.  The direction is
         # ``CreatedPurchase.records_a_refund``, which the create door resolved
         # through ``_sign.is_inflow`` while it held the line, so nothing here
         # tests a sign.
@@ -611,11 +584,11 @@ def _apply_creations(tally, batch: ReviewedBatch, adds: AddPass) -> None:
                 tally.recorded += 1
             tally.envelopes += 1 if recorded.envelope_created else 0
         tally.applied.append(AppliedItem(
-            line_ids=line_ids, summary=created_summary(recorded),
+            line_ids=line_ids,
             # **NEGATED, onto the bank's convention.**
             # ``CreatedPurchase.amount`` is the purchase's own figure and the
             # bank states the same movement with the opposite sign, so the
-            # receipt negates it back.  **Sign-general by construction**: the
+            # pass negates it back.  **Sign-general by construction**: the
             # negation is what the bank's convention is, not an assumption that
             # the purchase is positive, so a refund recorded at ``-28.29``
             # reports the ``+28.29`` the statement shows (ruling
@@ -623,7 +596,7 @@ def _apply_creations(tally, batch: ReviewedBatch, adds: AddPass) -> None:
             # step ``bank_import:X-gj-2b-2``, so the general case is the
             # ordinary one rather than a future one.
             amount=-recorded.amount,
-            # **The merchant the door filed FOR, onto the receipt** (plan step
+            # **The merchant the door filed FOR** (plan step
             # ``bank_import:X-gx``): the standing-rule offer is derived from
             # the applied items, so it names the merchant the locked row held
             # and not the one the page's derivation hydrated before the lock.
@@ -638,7 +611,7 @@ def _apply_incomes(tally, batch: ReviewedBatch, adds: AddPass) -> None:
     """Record every ticked deposit, in the order it was submitted.
 
     Args:
-        tally: The running receipt.
+        tally: The running count.
         batch: What the owner ticked.
         adds: What the creation arm was given.
     """
@@ -662,7 +635,7 @@ def _apply_incomes(tally, batch: ReviewedBatch, adds: AddPass) -> None:
             # rest, on this press as at import (task#5678).
             tally.uncategorized += 1 if filed_under.category is None else 0
         tally.applied.append(AppliedItem(
-            line_ids=line_ids, summary=income_summary(deposited),
+            line_ids=line_ids,
             # **Already the BANK's own direction**, the line's own figure as the
             # door recorded it: positive for a deposit or a redemption, below
             # zero for cash back the card took back (task#5679).  So unlike the
@@ -680,7 +653,7 @@ def _apply_transfers(
     """Make every ticked line the transfer it is, in the order it was submitted.
 
     Args:
-        tally: The running receipt.
+        tally: The running count.
         batch: What the owner ticked.
         scope: The pass's derived offer set.
         review: The review as the matches left it
@@ -697,7 +670,7 @@ def _apply_transfers(
             continue
         tally.transferred += 1
         tally.applied.append(AppliedItem(
-            line_ids=line_ids, summary=transfer_summary(made),
+            line_ids=line_ids,
             # **Already the BANK's own signed figure**: the door read it off
             # the payment the settle wrote on this account, whose cash effect
             # is signed as the line is, so there is no sign to flip.
@@ -714,7 +687,7 @@ def _apply_skips(tally, batch: ReviewedBatch, scope: ReviewScope) -> None:
     over.
 
     Args:
-        tally: The running receipt.
+        tally: The running count.
         batch: What the owner ticked.
         scope: The pass's derived offer set.
     """
@@ -730,14 +703,13 @@ def _apply_skips(tally, batch: ReviewedBatch, scope: ReviewScope) -> None:
             continue
         # **A repeat wrote NOTHING, so it counts as nothing** -- see
         # :attr:`~._outcome.BatchOutcome.skipped_count`.  It is still an APPLIED item: the
-        # door did not refuse it, the decision the owner asked for stands, and
-        # its own sentence says which of the two happened.
+        # door did not refuse it, and the decision the owner asked for stands.
         if recorded_skip.was_already_skipped:
             tally.already_skipped += 1
         else:
             tally.skipped += 1
         tally.applied.append(AppliedItem(
-            line_ids=line_ids, summary=skip_summary(recorded_skip),
+            line_ids=line_ids,
             # **Already the BANK's own signed figure**, straight off the line
             # the door held, so there is no sign to flip: a skip has no
             # app-side figure of its own to convert FROM, which is the whole

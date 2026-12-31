@@ -48,12 +48,12 @@ from app.services.statement_match import (
     ReviewedLine,
     ReviewedRow,
     RowKind,
-    accepted_register,
     as_reviewed,
     candidates_for,
 )
-from app.services.statement_match._acts import named_rows, newest_acts, shares_named
+from app.services.statement_match._acts import acts_where, named_rows, shares_named
 from app.services.statement_match._claims import unexplained
+from app.services.statement_match._done import done_on
 from app.services.statement_match._valuation import repriced
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import event_of, events_of, payment_of, side_on
@@ -409,8 +409,8 @@ class TestAcceptingALeg:
         assert named.status.is_settled
         assert not other.status.is_settled
 
-    def test_the_register_values_and_names_the_member_through_its_leg(self, seed_user):
-        """The accepted act reads the leg's label and what its movement moves on this account."""
+    def test_done_names_the_member_through_its_leg(self, seed_user):
+        """The answered line says what the transfer is called on this account."""
         savings = a_savings_account(seed_user)
         transfer = _a_transfer(seed_user, savings)
         line = a_bank_line(
@@ -423,13 +423,9 @@ class TestAcceptingALeg:
         )
         db.session.flush()
 
-        register = accepted_register(
-            seed_user["user"].id, seed_user["account"].id, limit=None,
-        )
-
-        (group,) = register.shown
-        assert group.labels == (f"Transfer to {savings.name}",)
-        assert group.amount == -_AMOUNT
+        (done,) = done_on(seed_user["user"].id, seed_user["account"].id, [line.id])
+        assert done.where == f"Transfer to {savings.name}"
+        assert done.line.amount == -_AMOUNT
 
     def test_the_act_names_the_transfer_by_its_leg(self, seed_user):
         """A side's payment member names its leg, ``(transfer id, account id)``.
@@ -438,9 +434,9 @@ class TestAcceptingALeg:
         so its ``transaction_id`` is ``NULL`` and ``named_rows`` names the
         member's parent by ``transfer_legs.cell_key`` -- the leg -- where it
         put the record's ``transaction_id`` (a shadow's id, then ``None``)
-        into the set of row ids.  The register reads that set against the
-        act's creations: an act naming a leg created nothing it names, and
-        its undo removes nothing.
+        into the set of row ids.  The undo reads that set against the act's
+        creations: an act naming a leg created nothing it names, and its undo
+        removes nothing.
         """
         savings = a_savings_account(seed_user)
         transfer = _a_transfer(seed_user, savings)
@@ -454,15 +450,11 @@ class TestAcceptingALeg:
             a_submission(scope, line=line, transfers=[transfer]), scope,
         )
         db.session.flush()
-        (act,), _ = newest_acts(seed_user["user"].id, checking.id, None)
+        (act,) = acts_where(seed_user["user"].id, checking.id)
 
         assert named_rows(act, shares_named((act,))[act.id]) == (
             {(transfer.id, checking.id)}, set(),
         )
-        (group,) = accepted_register(
-            seed_user["user"].id, checking.id, limit=None,
-        ).shown
-        assert not group.created_every_row
         released = statement_match.release_match(
             act.id, seed_user["user"].id, checking.id,
         )

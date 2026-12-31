@@ -34,6 +34,7 @@ from app.models.statement_import import (
 from app.models.user import UserSettings
 from app.services import account_service
 from app.utils.dates import display_today
+from tests._bank_page import BankPage
 
 # Matched by the CLASS, not by the whole attribute string: the door carries
 # responsive utilities alongside ``grid-bank-door`` and a pattern pinned to the
@@ -89,32 +90,12 @@ def _a_recorded_line(seed_user, posted_on, account=None):
     return line
 
 
-def _tab_count(body, label):
-    """Return the figure the Reconcile tab bar prints beside *label*.
-
-    Args:
-        body: The whitespace-collapsed page body.
-        label: The tab's own label (``Tab.label``).
-
-    Returns:
-        The count, as a string.  Raises ``AssertionError`` naming the tab when
-        the tab is absent, because a regex that returned ``None`` would make
-        the caller's comparison fail with nothing said about why.
-    """
-    found = re.search(
-        rf'{label}\s*<span class="rec-tab-count font-mono">(\d+)</span>',
-        body,
-    )
-    assert found is not None, f"the {label} tab is not on the page"
-    return found.group(1)
-
-
 def _a_card_payment(seed_user, posted_on):
     """Record one line a source files as paying an account the owner holds.
 
     Plan step ``bank_import:X-gm``.  The class the grid badge and the
-    Reconcile inbox used to disagree about: the pass holds it on the Transfers
-    tab as a HOLDING state (ruling **R-HQ**) and does not count it as work.
+    Reconcile page used to disagree about: the page holds it apart, under *Paid
+    to another account of yours* (ruling **R-HQ**), and does not count it as work.
     Staged here rather than reached for from the service builders, because
     this module builds its rows directly against the models.
 
@@ -292,35 +273,30 @@ class TestTheBadgeAndThePageItOPENSAgree:
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_the_number_on_the_door_is_the_number_on_the_page(self, app, auth_client, seed_user):
-        """One ordinary line and one PARKED card payment, counted both ways.
+        """One ordinary line and one card payment held apart, counted both ways.
 
-        The parked line is what makes this case bite: it is the class the two
+        The payment is what makes this case bite: it is the class the two
         producers used to disagree about, so a fixture without one would have
         passed on the tree this step replaced.  The badge must read 1, and the
-        page it opens must show one inbox card and hold the card payment
-        somewhere that is not the inbox.
+        page it opens must say 1 and hold the payment apart from that one.
         """
         with app.app_context():
             today = display_today()
-            _a_recorded_line(seed_user, today)
-            _a_card_payment(seed_user, today)
+            line = _a_recorded_line(seed_user, today)
+            payment = _a_card_payment(seed_user, today)
             grid = auth_client.get("/grid")
 
             badge = _BADGE.search(grid.data)
             href = _HREF.search(grid.data).group(1).decode()
-            page = auth_client.get(href)
+            page = BankPage.answering(auth_client, auth_client.get(href))
 
             assert badge is not None
-            body = " ".join(page.data.decode().split())
-            # The tab caption the page renders for its own inbox, which is
-            # the figure the badge is claiming to be.  Read off the page
-            # rather than compared to a literal, so the two are asserted
-            # EQUAL rather than both asserted to be 1.
-            assert badge.group(1).decode() == _tab_count(body, "To explain")
             assert badge.group(1) == b"1"
-            # And the parked line is on the page, off the inbox -- so the two
+            assert "1 line needs you" in page.named("bank-sums").text()
+            assert page.ids("unanswered") == [line.id]
+            # And the payment is on the page, held apart from it -- so the two
             # agree by holding it back, not by both losing it.
-            assert _tab_count(body, "Transfers") == "1"
+            assert page.ids("pays_another") == [payment.id]
 
 
 class TestTheGateOnWhichAccountsGetADoor:

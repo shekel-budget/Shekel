@@ -11,15 +11,14 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.services import statement_match
-from app.services.statement_match import Afterwards, Verb
-from app.services.statement_match._sentence import for_accepted
+from app.services.statement_match import Afterwards
 from tests._by_hand import saved_by_hand
 from tests._empty import EMPTY_LIST
 from tests._events import BankDay, HowKnown, all_made, event_of, match_on
 from tests._made_transfers import MOVED, a_savings, make_transfer, transfers_of
 from tests._match_submission import a_submission
 from tests._plans import day_of
-from tests._review_pass import a_scope, accepted_acts
+from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, an_import
 from tests._undo_outcomes import outcomes
 
@@ -85,12 +84,6 @@ def _handed_to_savings(seed_user):
     return savings, line, accepted
 
 
-def _verb_on(seed_user, account):
-    """Return the one accepted act's verb on *account*, and its card's first word."""
-    (group,) = accepted_acts(seed_user, account)
-    return group.verb, for_accepted(group)[0].text
-
-
 class TestTheLineThatStillShowsItHasIt:
     """The record and the bank's word pass to the match that stands."""
 
@@ -105,18 +98,6 @@ class TestTheLineThatStillShowsItHasIt:
         assert balance_of(seed_user, seed_user["account"], day_of(seed_user, 8)) == (
             Decimal("500.00")
         )
-
-    def test_its_card_opens_on_transferred(self, seed_user):
-        """Savings' act matched it, and it is now the one whose undo takes it away."""
-        savings, line, made = _pressed(seed_user)
-        _matched(seed_user, savings, _savings_line(seed_user, savings))
-        assert _verb_on(seed_user, seed_user["account"]) == (Verb.TRANSFER, "Transferred")
-        assert _verb_on(seed_user, savings) == (Verb.MATCH, "Matched")
-
-        _undo(seed_user, seed_user["account"], made.match_id)
-
-        assert match_on(line.id) is None
-        assert _verb_on(seed_user, savings) == (Verb.TRANSFER, "Transferred")
 
     def test_handed_there_and_back_it_still_goes_with_the_last(self, seed_user):
         """Checking's line matched again and Savings' undone: Checking's undo removes it."""

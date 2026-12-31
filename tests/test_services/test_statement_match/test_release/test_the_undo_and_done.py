@@ -1,5 +1,5 @@
-"""What the undo names, the undo's and the register's folds, neither scaling with the account,
-and the register's bound (ruling bank_import:R-GX).
+"""What the undo names, and that neither the undo of an import nor the lists of what was answered
+cost more for each act on the account.
 """
 
 from decimal import Decimal
@@ -11,15 +11,22 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import statement_match, status_seam, transaction_service
-from app.services.statement_match import Afterwards, accept_match
-from app.services.statement_match._acts import newest_acts, shares_named
+from app.services.statement_match import (
+    Afterwards,
+    accept_match,
+    file_new_swipes,
+    import_filed_acts,
+)
+from app.services.statement_match._acts import acts_where, shares_named
+from app.services.statement_match._done import Listed, done_lines
 from app.services.statement_match._undo_plan import undo_plan
 
 from tests._events import event, match_on, payment_of
+from tests._filed_lines import an_envelope
 from tests._ledger_rows import a_purchase, a_transaction
 from tests._match_submission import a_submission
-from tests._review_pass import a_scope, accepted_acts
-from tests._statement_rows import a_bank_line, an_import
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, a_rule, an_import
 from tests._test_helpers import (
     capture_sql_statements,
     create_savings_account,
@@ -153,7 +160,7 @@ class TestTheUndoOfAnImportIsWorkedOutInOneFold:
             )
 
         def planned():
-            acts, _ = newest_acts(seed_user["user"].id, seed_user["account"].id, None)
+            acts = acts_where(seed_user["user"].id, seed_user["account"].id)
             return undo_plan(acts, shares_named(acts))
 
         return _statements_issued(planned)
@@ -185,16 +192,19 @@ class TestTheUndoOfAnImportIsWorkedOutInOneFold:
         )
 
 
-class TestTheAcceptedFoldDoesNotScaleWithTheAccount:
-    """The register folds every act too, and had no control saying so.
+def _all_done(seed_user):
+    """Return every answered line of Checking, as the Reconcile page's Done lists them."""
+    return done_lines(
+        seed_user["user"].id, seed_user["account"].id, Listed.EVERYTHING,
+    ).lines
 
-    Plan step ``bank_import:X-gf-2``.  It is the same fold as
-    the undo's plan and went without the warm the other one had -- it
-    looked cheap only because 218 of the developer's 221 acts pre-date the
-    creations relation and short-circuit, so the per-act cost was paid by
-    nobody's data yet.  Both are now flat by construction
-    (``_acts._WHOLE_ACT``) rather than by a discipline, and this is the
-    control that says so for the reader the REGISTER renders.
+
+class TestDoneDoesNotCostMoreForEachAct:
+    """The Reconcile page's Done reads every answered line, each act whole.
+
+    It is the same read as the undo's plan (``_acts._WHOLE_ACT``), and flat by
+    construction; this is the control that says so for the reader the PAGE
+    draws.
 
     It grades the SHAPE, not a constant: a count asserted against a number
     would drift with any unrelated eager load, and what must not happen is
@@ -220,9 +230,7 @@ class TestTheAcceptedFoldDoesNotScaleWithTheAccount:
                 _a_swipe(seed_user, sequence=index, amount="-10.00"),
                 new_envelope=_a_new_envelope(seed_user, name=f"R{index}"),
             )
-        return _statements_issued(lambda: statement_match.accepted_register(
-            seed_user["user"].id, seed_user["account"].id, None,
-        ))
+        return _statements_issued(lambda: _all_done(seed_user))
 
     def test_the_query_count_is_flat_in_the_number_of_acts(self, seed_user):
         """Two acts and eight acts cost the same handful of statements.
@@ -237,7 +245,7 @@ class TestTheAcceptedFoldDoesNotScaleWithTheAccount:
 
         assert many <= few + 2, (
             f"folding 8 acts cost {many} statements where 2 cost {few}: the "
-            f"register's fold is paying per act"
+            f"list of what was answered is paying per act"
         )
 
     def test_matches_of_money_already_recorded_are_flat_too(self, seed_user):
@@ -285,127 +293,68 @@ class TestTheAcceptedFoldDoesNotScaleWithTheAccount:
                 scope = a_scope(seed_user)
                 accept_match(a_submission(scope, line=line, **named), scope)
 
-        def fold():
-            return statement_match.accepted_register(
-                seed_user["user"].id, seed_user["account"].id, None,
-            )
-
         match_one_of_each(0)
-        few = _statements_issued(fold)
+        few = _statements_issued(lambda: _all_done(seed_user))
         for ordinal in range(1, 4):
             match_one_of_each(ordinal)
-        many = _statements_issued(fold)
+        many = _statements_issued(lambda: _all_done(seed_user))
 
-        assert sorted(
-            (act.amount, label) for act in fold().shown for label in act.labels
-        ) == [
+        assert sorted((one.line.amount, one.where) for one in _all_done(seed_user)) == [
             *((Decimal(sent), "Transfer to Savings") for sent in (
                 "-23.00", "-22.00", "-21.00", "-20.00",
             )),
-            *[(Decimal("-11.00"), "Kroger")] * 4,
+            *((Decimal("-11.00"), f"Envelope {ordinal}") for ordinal in range(4)),
             *((Decimal("-10.00"), f"Bill {ordinal}") for ordinal in range(4)),
         ]
         assert many <= few + 2, (
             f"folding 12 acts cost {many} statements where 3 cost {few}: the "
-            f"register reads each record's plan on its own"
+            f"list reads each record's plan on its own"
         )
 
 
-class TestTheRegisterBoundsWhatItRenders:
-    """Ruling **bank_import:R-GX**: the newest acts are drawn, and the rest are counted.
+def test_what_an_import_filed_is_read_to_its_bound(seed_user):
+    """The statements page lists the newest acts an import made with no press.
 
-    Plan step ``bank_import:X-gf-2``.  The accepted list is a log -- one row
-    per act the owner ever accepts, 221 of them and 216,637 bytes on the
-    developer's own account after a year -- so the register renders the newest
-    :data:`~app.services.statement_match.REGISTER_LIMIT` of it and says how
-    many it withheld.  What it withholds it does not read (step#7253, finding#1460).
-
-    An act that no longer agreed with the bank was drawn whatever its age, and
-    first, until step#7250 left none that could disagree, so every act was read.
+    What the list leaves out it does not read (step#7253, finding#1460): an account has
+    hundreds of such acts after a year, and the page shows twenty.  Of three it loads the one
+    it shows, the newest.
     """
-
-    @staticmethod
-    def _an_act(seed_user, ordinal, *, amount="-10.00"):
-        """Accept one match, so the register has an act to list.
-
-        Args:
-            seed_user: The seeded user bundle.
-            ordinal: The line's ordinal, completing its identity.
-            amount: The bank line's signed figure.
-
-        Returns:
-            ``(act, txn)``: the accepted
-            :class:`~app.services.statement_match.AcceptedMatch`, and the bill
-            its line paid.
-        """
-        statement = an_import(seed_user)
-        day = seed_user["bootstrap_period"].start_date
-        line = a_bank_line(
-            seed_user, statement, amount=amount, posted_on=day,
+    a_rule(seed_user, "Kroger", template_id=an_envelope(seed_user).template_id)
+    statement = an_import(seed_user)
+    for ordinal in range(3):
+        a_bank_line(
+            seed_user, statement, amount="-10.00", merchant="Kroger",
             sequence_in_group=ordinal,
         )
-        txn = a_transaction(
-            seed_user, name=f"Bill {ordinal}", amount=amount.lstrip("-"),
-            status=StatusEnum.DONE, settled_on=day,
-        )
-        db.session.flush()
-        act = statement_match.accept_match(
-            a_submission(a_scope(seed_user), line=line, transactions=[txn]),
-            a_scope(seed_user),
-        )
-        db.session.flush()
-        return act, txn
+    db.session.commit()
+    file_new_swipes(a_scope(seed_user), statement.id)
+    db.session.commit()
+    owner_id, account_id = seed_user["user"].id, seed_user["account"].id
+    filed = [act.match_id for act in import_filed_acts(owner_id, account_id)]
+    assert len(filed) == 3
+    db.session.expunge_all()
 
-    def test_it_renders_the_limit_and_says_what_it_withheld(self, seed_user):
-        """Three acts, a bound of one: the newest rendered, two counted.
+    with matches_hydrated() as loaded:
+        shown = import_filed_acts(owner_id, account_id, limit=1)
 
-        The limit is a PARAMETER here rather than the shipped 50, because what
-        is under test is the arithmetic and not the number -- and staging 51
-        acts to move one boundary would grade the same line at fifty times the
-        cost.  ``TestTheRegisterPage`` drives the shipped default through the
-        route.
-        """
-        *_, (newest, _bill) = [self._an_act(seed_user, ordinal) for ordinal in range(3)]
+    assert [act.match_id for act in shown] == filed[:1]
+    assert [act.id for act in loaded] == filed[:1]
 
-        register = statement_match.accepted_register(
-            seed_user["user"].id, seed_user["account"].id, 1,
-        )
 
-        assert [act.match_id for act in register.shown] == [newest.match_id]
-        assert register.withheld_count == 2
+def test_a_bill_renamed_since_it_was_matched_reads_by_its_name_now(seed_user):
+    """Its payment keeps the name it was paid under, which is not what the bill is called."""
+    line = a_bank_line(seed_user, an_import(seed_user), amount="-10.00")
+    bill = a_transaction(
+        seed_user, name="Water", amount="10.00", status=StatusEnum.DONE,
+        settled_on=line.posted_on,
+    )
+    accept_match(
+        a_submission(a_scope(seed_user), line=line, transactions=[bill]), a_scope(seed_user),
+    )
+    bill.name = "Water and sewer"
+    db.session.commit()
+    assert payment_of(bill).description != "Water and sewer"
 
-    def test_it_reads_none_of_the_acts_it_withholds(self, seed_user):
-        """Of three acts it loads the one it draws, and the other two are only counted."""
-        *_, (newest, _bill) = [self._an_act(seed_user, ordinal) for ordinal in range(3)]
-        owner_id, account_id = seed_user["user"].id, seed_user["account"].id
-        db.session.commit()
-        db.session.expunge_all()
+    (done,) = _all_done(seed_user)
 
-        with matches_hydrated() as loaded:
-            register = statement_match.accepted_register(owner_id, account_id, 1)
-
-        assert [act.id for act in loaded] == [newest.match_id]
-        assert register.withheld_count == 2
-
-    def test_a_bill_renamed_since_it_was_matched_reads_by_its_name_now(self, seed_user):
-        """Its payment keeps the name it was paid under, which is not what the bill is called."""
-        _, bill = self._an_act(seed_user, 0)
-        bill.name = "Water and sewer"
-        db.session.commit()
-        assert payment_of(bill).description != "Water and sewer"
-
-        (shown,) = accepted_acts(seed_user)
-
-        assert shown.labels == ("Water and sewer",)
-
-    def test_no_bound_renders_the_whole_record(self, seed_user):
-        """What the *show everything* link asks for."""
-        for ordinal in range(3):
-            self._an_act(seed_user, ordinal)
-
-        register = statement_match.accepted_register(
-            seed_user["user"].id, seed_user["account"].id, None,
-        )
-
-        assert len(register.shown) == 3
-        assert register.withheld_count == 0
+    assert done.where == "Water and sewer"

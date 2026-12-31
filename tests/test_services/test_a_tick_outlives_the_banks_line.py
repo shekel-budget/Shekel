@@ -23,7 +23,7 @@ import pytest
 from app.enums import CardItemKindEnum
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import entry_service, statement_match, transaction_service
+from app.services import entry_service, transaction_service
 from app.services.balance_at import (
     BalanceContext,
     card_rewards,
@@ -51,11 +51,12 @@ from tests._events import (
     event,
     in_balance,
     matched,
+    matches,
     payment_of,
     purchases_of,
+    unmatched,
 )
 from tests._reconcile_ticks import panel_of, tick_and_save
-from tests._review_pass import accepted_acts
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     add_txn,
@@ -190,8 +191,8 @@ class TestTheCardsOwnLine:
         card, _, money = _ticked(seed_user, seed_periods, kind)
         _line(seed_user, card, money, "-55.00", _JAN_22)
 
-        (act,) = accepted_acts(seed_user, card)
-        statement_match.release_match(act.match_id, seed_user["user"].id, card.id)
+        (match,) = matches()
+        unmatched(match)
         db.session.commit()
 
         assert _owed(card) == ["305.00"] * 4

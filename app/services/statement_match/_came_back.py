@@ -1,29 +1,21 @@
 """An act that was refused, drawn again as the owner left it.
 
-Card step#4856, under ruling **bank_import:R-BI3**: a form that answers a press
-gives back what was submitted wherever it is still on offer.  An ADD is refused
-where the books may already hold the line, and the owner then has rows to look
-at and the same envelope to file it in, so the card comes back open on ADD with
-that envelope picked and those rows listed (:func:`~._cards.creatable_card`).
+Card step#4856, under ruling **bank_import:R-BI3**: a line whose press was refused gives back
+what was submitted wherever it is still on offer, open, with the reason.
 
-**A TRANSFER comes back too** (task#5524 of step#5047): open on TRANSFER, the
-account its owner picked chosen, and what that account asks drawn under it,
-answered as they left it.  What it asks reads a loan's record, so the page
-asks it (:func:`~._transfer.transfers_came_back`) and the cards are handed
-the answer.
+* **An ADD** is refused where the books may already hold the line.  It comes back with those
+  items listed and the envelope it was pressed on picked (:func:`~._choices.choices_for`).
+* **A TRANSFER** (task#5524 of step#5047) comes back with the account its owner picked chosen
+  and what that account asks under it, answered as they left it.  What it asks reads a loan's
+  record (:func:`~._transfer.transfers_came_back`).
+* **A MATCH** comes back with its list open where it waits for something only its owner can
+  say: whether a card's balance already had a payment (ruling#6760), or what to do with a
+  difference (task#7669) (:mod:`._opened_panes`).
 
-**A MATCH comes back where it waits for something only its owner can say**: one
-press records many cards, so one that did not say whether a card's balance
-already had a payment (ruling#6760), or what to do with a difference
-(task#7669), is refused alone, and its card is drawn open on MATCH with its
-ticks, what was said, and what is still asked (:mod:`._opened_panes`).
-
-**What was submitted can have become something else by the time it is drawn.**
-Two lines filed under one new envelope reach one envelope: the first makes it
-and the second joins it.  Where the first lands and the second is refused, the
-second still says *a new envelope*, so its card is drawn from what that is now
-(:meth:`~._reads.ReviewSet.aimed`, which the ADD door asks too): the option its
-control opens on and the rows its list searches.
+**What was submitted can have become something else by the time it is drawn.**  Two lines put
+in one new envelope reach one envelope: the first makes it and the second joins it.  A second
+that is refused still says *a new envelope*, so its line is drawn from what that is now
+(:meth:`~._reads.ReviewSet.aimed`, which the ADD door asks too).
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in, plain
 data out, no Flask import, no query.
@@ -53,10 +45,10 @@ _Act = TypeVar("_Act", "PurchaseCreation", "IncomeCreation", "TransferCreation")
 
 @dataclass(frozen=True)
 class FormEcho:
-    """What a request's form holds for the cards the page is about to draw.
+    """What a request's form holds for the lines the page is about to draw.
 
     Attributes:
-        opened: The one card whose MATCH pane is drawn in the document, and
+        opened: The one line whose items are drawn in the document, and
             what was submitted for it (:class:`~._opened.OpenedAsk`), or
             ``None``.
         refused_adds: Every ADD this request submitted that was refused
@@ -65,9 +57,9 @@ class FormEcho:
             (:func:`refused_transfers`), likewise.
         refused_matches: Every MATCH it submitted that was refused
             (:func:`refused_matches`), likewise.
-        reach: How far a MATCH pane drawn again looks for rows: every row where
+        reach: How far a list drawn again looks for his items: every one where
             the page runs no script, whose list nothing can widen, and otherwise
-            the line's pay period, which the pane's own search widens.
+            the line's pay period, which the list's own search widens.
         reasons: Why each line the request pressed was refused, by its id
             (:func:`refusal_reasons`), which its own line says.
     """
@@ -86,16 +78,16 @@ class FormEcho:
     def refused_for(
         self, kind: type, item: "CreatableLine | RecordableInflow",
     ) -> "PurchaseCreation | IncomeCreation | None":
-        """Return the refused ADD one line's card is drawn again from.
+        """Return the refused ADD one line is drawn again from.
 
         Only where the line still has that ADD to go back to.  A press can be
         refused because the line has since become something else: its paycheck
         is gone and nothing may add it, or its merchant was answered for and a
-        deposit is a refund now.  Its card is then drawn as a fresh page draws
-        it, and the receipt says why the press did nothing.
+        deposit is a refund now.  Its choices are then drawn as a fresh page
+        draws them, with the reason above.
 
         Args:
-            kind: What the card's own ADD submits, :class:`~._creations
+            kind: What the line's own ADD submits, :class:`~._creations
                 .PurchaseCreation` or :class:`~._creations.IncomeCreation`.
             item: The line as this pass offers it.
 

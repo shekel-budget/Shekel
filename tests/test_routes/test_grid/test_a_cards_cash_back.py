@@ -18,25 +18,18 @@ the seeded owner's checking is.
 from datetime import timedelta
 from decimal import Decimal
 
-from werkzeug.datastructures import MultiDict
-
 from app.enums import StatementSourceEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.utils.dates import display_today
-from tests._statement_forms import pressing, reconcile_form_fields
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import create_account_of_type
+from tests._bank_page import BankPage
 from tests.test_routes._grid_rows import row_figures
 
 
-#: What the card's Reconcile page says it does with a line of cash back: a
-#: redemption under the card's Cash back item since step#1038 (ruling#5568).
-_CREDIT_WORDS = "Add records this as cash back redeemed under this card's"
-
-
 def _cash_back_recorded(auth_client, seed_user, paycheck):
-    """Record $15.00 of cash back on a new card, as the Reconcile page's own bytes post it.
+    """Record $15.00 of cash back on a new card, by its line's own button on Reconcile.
 
     Dated today, inside *paycheck*: the card's books open the day before
     (``create_account_of_type``), so an earlier day of the paycheck could
@@ -67,17 +60,10 @@ def _cash_back_recorded(auth_client, seed_user, paycheck):
         posted_on=posted_on,
     )
     db.session.commit()
-    card_id, line_id = card.id, line.id
-    url = f"/accounts/{card_id}/statements/reconcile"
-    page = auth_client.get(url).get_data(as_text=True)
-    assert _CREDIT_WORDS in " ".join(page.split())
+    answered = BankPage.opened(auth_client, card).press("Cash back", line.id)
 
-    answered = auth_client.post(
-        url, data=MultiDict(pressing(reconcile_form_fields(page), line_id)),
-    )
-
-    assert answered.status_code == 200
-    (row,) = db.session.query(Transaction).filter_by(account_id=card_id).all()
+    assert answered.ids("done") == [line.id]
+    (row,) = db.session.query(Transaction).filter_by(account_id=card.id).all()
     assert row.pay_period_id == paycheck.id
     assert row.status.is_settled
     return row.id

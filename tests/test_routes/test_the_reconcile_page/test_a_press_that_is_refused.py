@@ -22,7 +22,7 @@ from tests._ledger_rows import a_purchase
 from tests._made_transfers import a_savings_opening_after
 from tests._plans import a_plan, day_of
 from tests._test_helpers import state_template_price
-from tests.test_routes._bank_page import BankPage
+from tests._bank_page import BankPage
 from tests.test_routes.test_the_reconcile_page._lines import (
     POSTED,
     a_bill_and_its_line,

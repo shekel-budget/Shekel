@@ -233,13 +233,10 @@ def envelope_answer_key(new_envelope: NewEnvelope) -> "tuple[str, int]":
     **The one spelling of "the same envelope this answer means"**, and it lives
     here beside :class:`NewEnvelope` because its callers are in different
     modules: :class:`~._container.MintedEnvelopes` writes it as a press mints
-    definitions, :func:`~._leftovers._marked_joining` reads it to say which
-    line CREATES and which JOINS, and a row or a definition already on the
+    definitions, and a row or a definition already on the
     books is compared with it (:meth:`PurchaseDestination.is_the_envelope`,
-    :meth:`~._placement.NamedDefinition.is_the_envelope`).  A first version
-    spelled the tuple twice, in the first two, which is exactly the silent
-    drift a key stated once prevents -- a mismatch converges nothing and raises
-    nothing.
+    :meth:`~._placement.NamedDefinition.is_the_envelope`).  A key spelled twice
+    can drift, and a mismatch converges nothing and raises nothing.
 
     Both terms are load-bearing: the NAME and the CATEGORY are what the
     owner's answer states, and two answers spelling one word under two
@@ -321,7 +318,7 @@ class PlaceIn:
 #: **bank_import:R-GW**.
 #:
 #: **A NAMED arm rather than an absence**, which is plan step X-f6a-3c-2's own
-#: correction applied to the second ADD door: the Reconcile card's ADD tab
+#: correction applied to the second ADD door: a bank line's ADD form
 #: submits one field naming which of four things the owner meant -- leave it
 #: alone, an existing envelope, a new one, or an income row filed against no
 #: container at all -- and an arm read from a MISSING field is the shape that
@@ -577,8 +574,8 @@ class IncomeCreation:
     Ruling **R-HT(a)** lets a standing rule say what a DEPOSIT is, and the
     first build put that answer here -- set by
     :meth:`~._placement.InflowPlacement.creation_for`, which the import-time
-    rule pass reaches and no route does.  The Reconcile card therefore said
-    *Add as Interest income* and its OK wrote an UNCATEGORIZED row: two
+    rule pass reaches and no route does.  The page therefore said
+    *Add as Interest income* and its press wrote an UNCATEGORIZED row: two
     answers to one question, on the door that moves money.  The classification
     is derived by :func:`~._income.record_income_from_line` from the stored
     rule now, so both consents reach ONE derivation and this value names no
@@ -590,7 +587,7 @@ class IncomeCreation:
     this is, is the :class:`~._scope.ReviewScope`'s -- one statement, which the
     route proved once.
 
-    **The Reconcile card renders no category picker, and that is a developer
+    **The Reconcile page renders no category picker, and that is a developer
     ruling of 2026-08-31 rather than an omission.**  The rule is the answer, so
     the form names no category and the door reads the rule.  A picker was considered
     and refused because a category typed at the card is a fact the app does not

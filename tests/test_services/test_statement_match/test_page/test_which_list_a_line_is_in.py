@@ -24,9 +24,8 @@ from tests._filed_lines import an_envelope
 from tests._ledger_rows import a_purchase, a_transaction
 from tests._plans import a_plan, day_of
 from tests._settle_days import settle_instant_on
-from tests._statement_rows import a_bank_line, a_rule, an_import
-from tests.test_services.test_statement_match._reconcile_page import CARD_PAYMENT
-from tests.test_services.test_statement_match.test_page._the_page import ids, only_line, waiting
+from tests._statement_rows import CARD_PAYMENT, a_bank_line, a_rule, an_import
+from tests.test_services.test_statement_match._the_page import ids, only_line, waiting
 
 
 @pytest.fixture(name="statement")
@@ -294,6 +293,36 @@ class TestMoneyComingIn:
         line = only_line(seed_user)
 
         assert text_of(line.suggested.says) == "your Paycheck, not marked received yet"
+
+    @pytest.mark.parametrize("always_ask", [False, True])
+    def test_no_item_of_his_asks_what_it_was(self, seed_user, statement, always_ask):
+        """R-HX: nothing says what the $0.15 is, nor does a rule that says to ask every time."""
+        an_envelope(seed_user)
+        if always_ask:
+            a_rule(seed_user, "Dividend Earned", always_ask=True)
+        _line(seed_user, statement, "Dividend Earned", "0.15")
+        db.session.commit()
+
+        line = only_line(seed_user)
+
+        assert (line.standing, line.by_rule) == (Standing.UNANSWERED, None)
+        assert line.choices.reasons == EMPTY_TUPLE
+        assert line.choices.adding.envelopes == EMPTY_TUPLE, "income goes in none"
+
+    def test_a_store_that_gives_some_back_puts_it_where_its_purchases_go(
+        self, seed_user, statement,
+    ):
+        """R-HT(a): $0.15 back from a store his rule puts in Groceries is a refund there."""
+        groceries = an_envelope(seed_user)
+        a_rule(seed_user, "Amazon", template_id=groceries.template_id)
+        _line(seed_user, statement, "Amazon", "0.15")
+        db.session.commit()
+
+        line = only_line(seed_user)
+
+        assert line.standing is Standing.ALONE
+        assert text_of(line.by_rule) == "add it to Groceries, your rule for this store"
+        assert line.choices.adding.envelopes[0].value == str(groceries.id)
 
     def test_part_of_a_deposit_already_received_is_still_the_same_item(
         self, seed_user, statement,

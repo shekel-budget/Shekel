@@ -1,30 +1,20 @@
-"""What the hand-build form's two sides come to, BEFORE anything is applied.
+"""What the two sides of a match come to, BEFORE anything is recorded.
 
 Plan step ``bank_import:X-f6d-4``, ruling **R-FN**.
 
 **Ruling R-FN says a difference is a transaction the owner ACCEPTS, and you
-cannot accept a figure you have not seen.**  The proposals on the review screen
-each state their own correction because the server built them; a group the
-owner assembles from two checkbox lists is theirs, so nothing has computed it
-yet.  This is what computes it.
+cannot accept a figure you have not seen.**  A suggested match states its own
+correction because the server built it; what the owner ticks for themselves is
+theirs, so nothing has computed it yet.  This is what computes it.
 
 **It runs the ACCEPT door's own reads and refusals, minus the writes.**  The
-body it takes is the body Apply would send -- the same line ids and the same
+body it takes is the body the press would send -- the same line ids and the same
 reviewed row tokens, read through the same
 :func:`~app.schemas.validation.statement_reconcile.reconcile_match_payload`
 -- so the panel is not a second opinion about the act, it is that act asked
 what it would do.
 A screen that summed differently from the door is finding **N-336** one tier
 up, and the surest way to have one number is to have one derivation.
-
-**There is no longer an ordering token in that body**, and its absence is plan
-step ``bank_import:X-gf-3b`` (ruling **bank_import:R-HC**).  It carried
-``apply=hand`` while this form shared a page with the reviewed pass, where a
-non-numeric index was the only thing keeping its ticks out of proposal ``0``'s
-submission -- a money-correctness hazard held off by the two controls being
-separate ``<form>`` elements, which is a property of the DOCUMENT.  The form is
-a surface of its own now and posts a group with no index at all, so there is no
-shared namespace left for two acts to collide in.
 
 **It is a READ and it never writes** (:func:`~._accept.record_match` is the
 only thing that does).  What it can do is REFUSE early: a group naming a
@@ -177,7 +167,7 @@ class DifferenceOption:
 
 @dataclass(frozen=True)
 class HandTotals:
-    """What the hand-build panel shows, decided in the service.
+    """What the ticked rows come to, as the list shows it, decided in the service.
 
     **Every field is rendered and none is computed by the template.**  Which
     acts a difference can become, what each writes, and whether the door would
@@ -212,7 +202,7 @@ class HandTotals:
             difference has are both idle (the gate's own argument), so there is
             no act to ask permission for.  **A STRING and not a Decimal**,
             because it is a wire value.
-        refusal: Why Apply would refuse whatever the owner picked, in the
+        refusal: Why the press would be refused whatever the owner picked, in the
             door's own sentence, or ``None``.
         options: Every act this difference can become, one
             :class:`DifferenceOption` each, in the order the pane renders
@@ -289,7 +279,7 @@ class HandTotals:
 
     @property
     def states_an_act(self) -> bool:
-        """Return whether Apply has a match to record here, agreed to or not.
+        """Return whether a press has a match to record here, agreed to or not.
 
         Returns:
             ``False`` where a side has nothing ticked and where the selection is
@@ -347,12 +337,12 @@ class HandTotals:
 def preview_hand_build(
     submission: MatchSubmission, scope: ReviewScope,
 ) -> HandTotals:
-    """Return what the line and the ticked rows come to, and what Apply would do.
+    """Return what the line and the ticked rows come to, and what Match would do.
 
     Args:
         submission: What the form currently holds -- the same value
             :func:`~._accept.accept_match` would be given if the owner pressed
-            Apply now.  **Its ``consent`` is IGNORED, both halves**: this
+            Match now.  **Its ``consent`` is IGNORED, both halves**: this
             function computes the figure the owner is about to consent to, so
             reading one back would be the screen agreeing with itself; and
             since plan step ``bank_import:X-gp`` it offers EVERY act the

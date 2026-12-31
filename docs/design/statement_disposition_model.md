@@ -202,11 +202,12 @@ Not "simplifies". Deletes.
 ## 4. The screen, and the words
 
 The failure to fix is that the app teaches TWO VOCABULARIES. The card asks *what is this?* and
-offers four verbs (`_statement_reconcile_macros.html`, the verb strip). The merchants page asks
-*where does it go?* under a column headed **Goes in**, with a single `<select>` mixing places
-(templates), an action (`-- a new envelope --`), a direction-scoped group (`income: Dividends`) and
-two meta-answers (`-- ask me every time --`, `-- never a purchase --`). Someone who has learned the
-card cannot read the rule page.
+offers four verbs (its verb strip, gone since step#7759; `bank_import_audit.md`, "The page as
+built", says what a line offers now). The merchants page asks *where does it go?* under a column
+headed **Goes in**, with a single `<select>` mixing places (templates), an action
+(`-- a new envelope --`), a direction-scoped group (`income: Dividends`) and two meta-answers
+(`-- ask me every time --`, `-- never a purchase --`). Someone who has learned the card cannot read
+the rule page.
 
 One vocabulary, four words, every surface:
 

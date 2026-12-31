@@ -464,7 +464,7 @@ class TestPayPeriodLabel:
 class TestDayLabel:
     """The narrow register's ONE-DAY sibling (``"07/13"``), plan step ``bank_import:X-gz``.
 
-    Stated once so the Reconcile MATCH pane can print a purchase day beside
+    Stated once so the Reconcile match list can print a purchase day beside
     the paycheck label in one register; :func:`pay_period_label`'s
     non-straddling branch composes it, so the two cannot drift apart on the
     zero-padding or the separator.

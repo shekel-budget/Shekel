@@ -341,7 +341,7 @@ def _reject_unaccepted_difference(
       whose figure or revision drifted is refused there, by name, with its own
       reload sentence.  What reaches here is a body that states a figure over
       rows that add up: a crafted one, or the race in which the owner ticks
-      the consent and then ticks a row and presses Apply before the re-price
+      the consent and then ticks a row and presses before the re-price
       returns.  The arm is kept because this function is total over its
       inputs, not because a stale page produces it.
 

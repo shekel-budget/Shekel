@@ -14,14 +14,13 @@ Jan 20.  By hand, with the card then paid off out of checking:
 
 **The failing control** is the page before this step, which asked nothing and read $0.00 both ways.
 
-Every press posts what the page rendered, with each pane put in it where htmx puts it.
+Every press sends what the page drew, with each list of items put in it where htmx puts it.
 """
 
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
 import pytest
-from werkzeug.datastructures import MultiDict
 
 from app.extensions import db
 from app.models.transfer import Transfer
@@ -31,18 +30,11 @@ from app.utils.balance_predicates import is_projected
 from tests._card_charges import plan_charge
 from tests._card_payments import checking_and_card, one_off_payment, payday_payoff
 from tests._card_terms import a_visa
-from tests._empty import EMPTY_TUPLE
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import BankDay, HowKnown, entered_at, event_of, events_of, matches, side_on
 from tests._held_clock import held_at
 from tests._recurring_items import row_answering
-from tests._statement_forms import (
-    card_markup,
-    consent_options,
-    controls_inside_the_trigger,
-    pressing,
-    reconcile_form_fields,
-    reconcile_offerable,
-)
+from tests._statement_forms import controls_inside_the_trigger
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     add_txn,
@@ -51,17 +43,12 @@ from tests._test_helpers import (
     restate_opening_equity,
 )
 from tests._typed_balances import say_checking_holds
+from tests._bank_page import BankPage
 from tests.test_routes._reconcile_page import (
-    PaneSpan,
     ReconcilePage,
-    apply_action,
     card_answer,
     checking_answer,
-    opened_url,
     payment_on_the_cards_statement,
-    reconcile_url,
-    row_tokens,
-    words_of,
 )
 from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import _typed
 
@@ -130,6 +117,13 @@ def _line(seed_user, amount="-200.00", on=_JAN_20, **line):
     return shown
 
 
+def _opened(client, seed_user, line, script):
+    """Checking's page with the $200.00 ticked for *line*, its script running or not."""
+    if script:
+        return ReconcilePage(client, seed_user["account"]).picks(line, "-200.00")
+    return ReconcilePage(client, seed_user["account"], script=False, open=line.id)
+
+
 def _water(seed_user, seed_periods):
     """A $45.00 bill of checking's, planned for Jan 18, committed."""
     bill = add_txn(
@@ -170,10 +164,9 @@ class TestTheExample:
         """
         line = _line(seed_user)
         page = ReconcilePage(client, seed_user["account"]).picks(line, "-200.00")
-        assert _ASKS in page.pane(line)
-        said = page.applies(line, **card_answer(line, payment, balance, already_in))
+        assert _ASKS in page.says(line)
+        page.matches(line, **card_answer(line, payment, balance, already_in))
 
-        assert "1 applied" in said
         assert side_on(event_of(payment), seed_user["account"]).bank_day == BankDay(
             _JAN_20, HowKnown.BANK,
         )
@@ -187,14 +180,14 @@ class TestTheExample:
         page = ReconcilePage(client, seed_user["account"]).picks(line, "-200.00").page
         name = f"balance_answer-{line.id}-{payment.id}"
 
-        assert {value for field, value in reconcile_offerable(page) if field == name} == {
+        assert page.boxes(line.id, name) == [
             BalanceAnswer(balance, True).posted, BalanceAnswer(balance, False).posted,
-        }
-        assert name not in dict(reconcile_form_fields(page))
+        ]
+        assert page.ticked(line.id, name) == EMPTY_LIST
 
 
 class TestUnanswered:
-    """No answer: that match alone is refused, and its card comes back asking."""
+    """No answer: nothing is saved for that line, and it comes back asking."""
 
     @pytest.fixture(name="bill")
     def _bill(self, seed_user, seed_periods):
@@ -202,18 +195,17 @@ class TestUnanswered:
         bill = _water(seed_user, seed_periods)
         return bill, _line(seed_user, "-45.00", _JAN_20, description="CITY WATER")
 
-    def test_the_others_are_recorded(self, client, seed_user, card, payment, bill):
-        """The bill's match applies.  The payment stays unpaid, and nothing of it is written."""
+    def test_no_yes_covers_it(self, client, seed_user, card, payment, bill):
+        """The bill's line has one and is saved by it.  The payment's has none, and asks."""
         paid, water = bill
         line = _line(seed_user, sequence_in_group=1)
-        page = ReconcilePage(client, seed_user["account"])
-        page.picks(water, "-45.00").picks(line, "-200.00")
-        said = page.applies(line, water)
+        page = ReconcilePage(client, seed_user["account"]).page
+        assert (page.ids("together"), page.ids("alone")) == ([water.id], [line.id])
+        assert "Yes" not in page.buttons(line.id)
 
-        assert "1 applied, 1 refused" in said
-        assert _UNANSWERED in said
-        # Its card is open on the question, which a reload would shut.
-        assert "Reload the page" not in said
+        assert page.press("Yes", water.id).ids("done") == [water.id]
+
+        db.session.expire_all()
         assert is_projected(payment) and payment.after_balance_id is None
         assert events_of(payment) == EMPTY_TUPLE
         assert not is_projected(paid) and len(matches()) == 1
@@ -221,56 +213,37 @@ class TestUnanswered:
         assert _holds(seed_user, card) == (Decimal("955.00"), Decimal("800.00"))
 
     @pytest.mark.parametrize("script", [True, False], ids=["script", "no script"])
-    def test_its_card_comes_back_open_and_the_next_press_records_it(
-        self, client, seed_user, card, balance, payment, script,
-    ):  # pylint: disable=too-many-arguments
-        """Open on MATCH, its row still ticked, the question under it, nothing pressed.
-
-        Pylint: ``too-many-arguments`` -- the fixtures, and whether script runs.
-        """
+    def test_it_comes_back_asking_and_the_next_press_records_it(
+        self, client, seed_user, balance, payment, script,
+    ):
+        """Its item still ticked, the question under it, and neither answer given for him."""
         line = _line(seed_user)
-        page = ReconcilePage(client, seed_user["account"]).picks(line, "-200.00")
-        page.applies(line, script=script)
+        page = _opened(client, seed_user, line, script)
 
-        markup = card_markup(page.page, line.id)
-        fields = reconcile_form_fields(markup)
-        assert f'id="rec-card-{line.id}"\n         open' in markup
-        assert (f"tab-{line.id}", "match") in fields
-        assert len([name for name, _ in fields if name == f"rows-{line.id}"]) == 1
-        assert (f"act-{line.id}", "") in fields
-        assert _ASKS in page.pane(line)
-        # A page that runs script can search for more rows; one that runs none lists them all.
-        assert (f"q-{line.id}" in dict(fields)) is script
+        assert _UNANSWERED in page.is_refused(line)
 
-        said = page.applies(
-            line, script=script, **card_answer(line, payment, balance, False),
-        )
-        assert "1 applied" in said
-        assert _holds(seed_user, card) == (Decimal("800.00"), Decimal("600.00"))
-
-    def test_with_no_script_and_nothing_opened(self, client, seed_user, payment):
-        """The suggested match pressed from the page as it loads: its card asks then."""
-        line = _line(seed_user)
-        page = ReconcilePage(client, seed_user["account"])
-        said = page.applies(line, script=False)
-
-        assert _UNANSWERED in said
-        assert _ASKS in page.pane(line)
         assert is_projected(payment)
+        assert len(page.page.ticked(line.id, f"rows-{line.id}")) == 1
+        assert _ASKS in page.says(line)
+        assert page.page.ticked(line.id, f"balance_answer-{line.id}-{payment.id}") == EMPTY_LIST
+        # A page that runs script can search for more items; one that runs none lists them all.
+        assert (f"q-{line.id}" in page.posts(line)) is script
 
-    def test_refused_for_anything_else_comes_back_shut(
+        page.matches(line, **card_answer(line, payment, balance, False))
+        assert _holds(seed_user, payment.to_account) == (Decimal("800.00"), Decimal("600.00"))
+
+    def test_a_payment_changed_since_is_refused_for_that(
         self, client, seed_user, balance, payment,
     ):
-        """The payment changed under the page: the receipt says so, and the card is as new."""
+        """He answered, and the payment was changed in another window: it says so."""
         line = _line(seed_user)
         page = ReconcilePage(client, seed_user["account"]).picks(line, "-200.00")
         db.session.get(Transfer, payment.id).version_id += 1
         db.session.commit()
-        said = page.applies(line, **card_answer(line, payment, balance, False))
 
-        assert "1 refused" in said
-        assert _UNANSWERED not in said
-        assert f'id="rec-card-{line.id}"\n         open' not in page.page
+        why = page.is_refused(line, **card_answer(line, payment, balance, False))
+
+        assert _UNANSWERED not in why
         assert is_projected(payment)
 
     def test_a_balance_typed_since(self, client, seed_user, card, balance, payment):
@@ -278,16 +251,15 @@ class TestUnanswered:
         line = _line(seed_user)
         page = ReconcilePage(client, seed_user["account"]).picks(line, "-200.00")
         newer = _typed(card, "700.00", _JAN_18)
-        said = page.applies(line, **card_answer(line, payment, balance, True))
+        said = page.is_refused(line, **card_answer(line, payment, balance, True))
 
         assert "another balance has been typed for" in said
         assert "Reload the page" not in said
         assert is_projected(payment)
-        assert "already in the $700.00 you typed for Jan 18?" in page.pane(line)
-        name = f"balance_answer-{line.id}-{payment.id}"
-        assert name not in dict(reconcile_form_fields(page.page))
+        assert "already in the $700.00 you typed for Jan 18?" in page.says(line)
+        assert page.page.ticked(line.id, f"balance_answer-{line.id}-{payment.id}") == EMPTY_LIST
 
-        page.applies(line, **card_answer(line, payment, newer, False))
+        page.matches(line, **card_answer(line, payment, newer, False))
         # Sent after the $700.00: 700 - 200 = $500.00.
         assert _holds(seed_user, card) == (Decimal("800.00"), Decimal("500.00"))
 
@@ -299,11 +271,10 @@ class TestWhichLinesAsk:
     def test_a_line_from_before_the_balance(self, client, seed_user, card, payment, on):
         """The bank had taken it by then, so the $800.00 had it: nothing asked, $800.00."""
         line = _line(seed_user, on=on)
-        page = ReconcilePage(client, seed_user["account"]).picks(line, "-200.00")
-        assert "Is this payment already in" not in page.pane(line)
-        said = page.applies(line)
+        page = ReconcilePage(client, seed_user["account"])
+        assert "Is this payment already in" not in page.says(line)
+        page.agrees_to(line)
 
-        assert "1 applied" in said
         assert _holds(seed_user, card) == (Decimal("800.00"), Decimal("800.00"))
         assert not is_projected(payment)
 
@@ -311,8 +282,8 @@ class TestWhichLinesAsk:
         """That day does not say which came first, so it is asked."""
         line = _line(seed_user, on=_JAN_17)
         page = ReconcilePage(client, seed_user["account"]).picks(line, "-200.00")
-        assert _ASKS in page.pane(line)
-        assert _UNANSWERED in page.applies(line)
+        assert _ASKS in page.says(line)
+        assert _UNANSWERED in page.is_refused(line)
         assert is_projected(payment)
 
     @pytest.mark.parametrize(
@@ -327,20 +298,18 @@ class TestWhichLinesAsk:
         """
         line = payment_on_the_cards_statement(seed_user, card, _JAN_17)
         page = ReconcilePage(client, card).picks(line, "200.00")
-        assert _ASKS in page.pane(line)
-        said = page.applies(line, **card_answer(line, payment, balance, already_in))
+        assert _ASKS in page.says(line)
+        page.matches(line, **card_answer(line, payment, balance, already_in))
 
-        assert "1 applied" in said
         assert _holds(seed_user, card)[1] == Decimal(owes)
 
     def test_the_cards_own_line_of_a_later_day(self, client, seed_user, card, payment):
         """The card took it on Jan 20, after the $800.00: nothing asked, 800 - 200 = $600.00."""
         line = payment_on_the_cards_statement(seed_user, card, _JAN_20)
         page = ReconcilePage(client, card).picks(line, "200.00")
-        assert "Is this payment already in" not in page.pane(line)
-        said = page.applies(line)
+        assert "Is this payment already in" not in page.says(line)
+        page.matches(line)
 
-        assert "1 applied" in said
         assert _holds(seed_user, card)[1] == Decimal("600.00")
         assert not is_projected(payment)
 
@@ -349,11 +318,10 @@ class TestWhichLinesAsk:
         payment.after_balance_id = balance
         db.session.commit()
         line = _line(seed_user)
-        page = ReconcilePage(client, seed_user["account"]).picks(line, "-200.00")
-        assert "Is this payment already in" not in page.pane(line)
-        said = page.applies(line)
+        page = ReconcilePage(client, seed_user["account"])
+        assert "Is this payment already in" not in page.says(line)
+        page.agrees_to(line)
 
-        assert "1 applied" in said
         assert _holds(seed_user, card) == (Decimal("800.00"), Decimal("600.00"))
 
     def test_a_payment_with_no_date(self, client, seed_user, seed_periods, card, balance):
@@ -361,9 +329,8 @@ class TestWhichLinesAsk:
         payment = one_off_payment(seed_user, card, seed_periods[0], "200.00", None)
         line = _line(seed_user)
         page = ReconcilePage(client, seed_user["account"]).picks(line, "-200.00")
-        said = page.applies(line, **card_answer(line, payment, balance, True))
+        page.matches(line, **card_answer(line, payment, balance, True))
 
-        assert "1 applied" in said
         assert _holds(seed_user, card) == (Decimal("800.00"), Decimal("800.00"))
 
     def test_a_payment_with_a_date_keeps_it(self, client, seed_user, seed_periods, card, balance):
@@ -371,9 +338,8 @@ class TestWhichLinesAsk:
         payment = one_off_payment(seed_user, card, seed_periods[0], "200.00", _JAN_15)
         line = _line(seed_user)
         page = ReconcilePage(client, seed_user["account"]).picks(line, "-200.00")
-        said = page.applies(line, **card_answer(line, payment, balance, True))
+        page.matches(line, **card_answer(line, payment, balance, True))
 
-        assert "1 applied" in said
         assert side_on(event_of(payment), card).bank_day == BankDay(_JAN_15, HowKnown.WORKED_OUT)
 
 
@@ -406,18 +372,16 @@ class TestUnderAYes:
         checking = _balance_of_checking(seed_user, _JAN_20)
         line = _line(seed_user)
         page = ReconcilePage(client, seed_user["account"]).picks(line, "-200.00")
-        said = page.applies(line, **card_answer(line, payment, balance, True))
+        said = page.is_refused(line, **card_answer(line, payment, balance, True))
         assert _UNANSWERED_CHECKING in said
         assert is_projected(payment) and events_of(payment) == EMPTY_TUPLE
         # Back with the Yes still chosen, and what it goes on to ask.
-        assert _ASKS_CHECKING in page.pane(line)
-        fields = dict(reconcile_form_fields(page.page))
-        assert fields[f"balance_answer-{line.id}-{payment.id}"] == (
+        assert _ASKS_CHECKING in page.says(line)
+        assert page.posts(line)[f"balance_answer-{line.id}-{payment.id}"] == (
             BalanceAnswer(balance, True).posted
         )
 
-        said = page.applies(line, **checking_answer(line, payment, checking, already_out))
-        assert "1 applied" in said
+        page.matches(line, **checking_answer(line, payment, checking, already_out))
         assert _holds(seed_user, card) == (Decimal("1800.00"), Decimal("800.00"))
         assert left_unexplained(seed_user["account"]) == Decimal(unexplained)
 
@@ -435,10 +399,9 @@ class TestUnderAYes:
         _balance_of_checking(seed_user, typed_on)
         line = _line(seed_user)
         page = ReconcilePage(client, seed_user["account"]).picks(line, "-200.00")
-        assert "Was it already out of" not in page.pane(line)
-        said = page.applies(line, **card_answer(line, payment, balance, True))
+        assert "Was it already out of" not in page.says(line)
+        page.matches(line, **card_answer(line, payment, balance, True))
 
-        assert "1 applied" in said
         assert _holds(seed_user, card) == (Decimal("1800.00"), Decimal("800.00"))
         assert left_unexplained(seed_user["account"]) == Decimal(unexplained)
 
@@ -447,15 +410,14 @@ class TestUnderAYes:
         _balance_of_checking(seed_user, _JAN_20)
         line = _line(seed_user)
         page = ReconcilePage(client, seed_user["account"]).picks(line, "-200.00")
-        said = page.applies(line, **card_answer(line, payment, balance, False))
+        page.matches(line, **card_answer(line, payment, balance, False))
 
-        assert "1 applied" in said
         assert _holds(seed_user, card)[1] == Decimal("600.00")
 
     def test_a_no_ignores_what_a_yes_had_said(
         self, client, seed_user, seed_periods, card, balance,
     ):
-        """With no script a Yes changed to No still posts what it had said of checking.
+        """With no script a Yes changed to No still sends what it had said of checking.
 
         The No alone counts, so the card owes 800 - 200 = $600.00 and nothing is kept of
         checking's $2,000.00 of Jan 20.  Recorded after it had matched, the payment is new
@@ -465,13 +427,16 @@ class TestUnderAYes:
         payment = one_off_payment(seed_user, card, seed_periods[1], "200.00", _JAN_17)
         checking = _balance_of_checking(seed_user, _JAN_20)
         line = _line(seed_user)
-        page = ReconcilePage(client, seed_user["account"]).picks(line, "-200.00")
-        said = page.applies(
-            line, script=False, **card_answer(line, payment, balance, False),
+        page = _opened(client, seed_user, line, script=False)
+        assert _UNANSWERED_CHECKING in page.is_refused(
+            line, **card_answer(line, payment, balance, True),
+        )
+
+        page.matches(
+            line, **card_answer(line, payment, balance, False),
             **checking_answer(line, payment, checking, False),
         )
 
-        assert "1 applied" in said
         assert _holds(seed_user, card) == (Decimal("1800.00"), Decimal("600.00"))
         assert left_unexplained(seed_user["account"]) == Decimal("0.00")
         entered_at(event_of(payment), datetime(2026, 1, 20, 5, 30, tzinfo=timezone.utc))
@@ -485,32 +450,28 @@ class TestUnderAYes:
         older = _balance_of_checking(seed_user, _JAN_20)
         line = _line(seed_user)
         page = ReconcilePage(client, seed_user["account"]).picks(line, "-200.00")
+        page.redraws(line, **card_answer(line, payment, balance, True))
         _balance_of_checking(seed_user, _JAN_20, "2100.00")
-        said = page.applies(
-            line, **card_answer(line, payment, balance, True),
-            **checking_answer(line, payment, older, True),
-        )
+        said = page.is_refused(line, **checking_answer(line, payment, older, True))
 
         assert "another balance has been typed for Checking" in said
         assert is_projected(payment)
-        assert "already out of the $2,100.00 you typed for Checking?" in page.pane(line)
-        fields = dict(reconcile_form_fields(page.page))
+        assert "already out of the $2,100.00 you typed for Checking?" in page.says(line)
         # The Yes about the card still stands; what is asked of checking is new.
-        assert fields[f"balance_answer-{line.id}-{payment.id}"] == (
+        sent = page.posts(line)
+        assert sent[f"balance_answer-{line.id}-{payment.id}"] == (
             BalanceAnswer(balance, True).posted
         )
-        assert f"paying_balance_answer-{line.id}-{payment.id}" not in fields
+        assert f"paying_balance_answer-{line.id}-{payment.id}" not in sent
 
     def test_the_cards_own_line(self, client, seed_user, card, balance, payment):
         """Its line of Jan 17 says nothing of checking's bank, so checking's $2,000.00 is asked."""
         checking = _balance_of_checking(seed_user, _JAN_20)
         line = payment_on_the_cards_statement(seed_user, card, _JAN_17)
         page = ReconcilePage(client, card).picks(line, "200.00")
-        assert _ASKS_CHECKING in page.pane(line)
-        page.applies(
-            line, **card_answer(line, payment, balance, True),
-            **checking_answer(line, payment, checking, False),
-        )
+        page.redraws(line, **card_answer(line, payment, balance, True))
+        assert _ASKS_CHECKING in page.says(line)
+        page.matches(line, **checking_answer(line, payment, checking, False))
 
         assert _holds(seed_user, card, _JAN_20) == (Decimal("1800.00"), Decimal("800.00"))
         assert left_unexplained(seed_user["account"]) == Decimal("0.00")
@@ -533,11 +494,10 @@ class TestAnAutomaticPayment:
     def test_at_the_amount_it_works_out(self, client, seed_user, card, payoff):
         """$800.00 left on Jan 20: nothing asked, and the card owes 800 - 800 = $0.00."""
         line = _line(seed_user, "-800.00")
-        page = ReconcilePage(client, seed_user["account"]).picks(line, "-800.00")
-        assert "Is this payment already in" not in page.pane(line)
-        said = page.applies(line)
+        page = ReconcilePage(client, seed_user["account"])
+        assert "Is this payment already in" not in page.says(line)
+        page.agrees_to(line)
 
-        assert "1 applied" in said
         assert not is_projected(payoff)
         assert _holds(seed_user, card) == (Decimal("200.00"), Decimal("0.00"))
 
@@ -553,69 +513,55 @@ class TestAnAutomaticPayment:
         """
         line = _line(seed_user, "-300.00")
         page = ReconcilePage(client, seed_user["account"]).picks(line, "-800.00")
-        [writes] = consent_options(page.page, line.id)
-        consent = {f"consent__{line.id}": writes}
+        asks = f"balance_answer-{line.id}-{payoff.id}"
+        consent = {f"consent-{line.id}": page.page.boxes(line.id, f"consent-{line.id}")}
+        assert len(consent[f"consent-{line.id}"]) == 1
         # Drawn waiting under the act that writes the $300.00, so nothing is asked before it.
-        assert (
-            f'data-shown-by="consent-{line.id}-1" hidden disabled>'
-        ) in page.pane(line)
+        assert page.page.boxes(line.id, asks) == EMPTY_LIST
 
-        said = page.applies(line, **consent)
-        assert _UNANSWERED in said
+        assert _UNANSWERED in page.is_refused(line, **consent)
+
         assert is_projected(payoff) and events_of(payoff) == EMPTY_TUPLE
         # Back with that act still picked, so the question stands open.
-        assert f'data-shown-by="consent-{line.id}-1">' in page.pane(line)
-
-        said = page.applies(line, **consent, **card_answer(line, payoff, balance, already_in))
-        assert "1 applied" in said
+        assert len(page.page.boxes(line.id, asks)) == 2
+        page.matches(line, **consent, **card_answer(line, payoff, balance, already_in))
         assert _holds(seed_user, card) == (Decimal("700.00"), Decimal(owes))
 
     def test_with_the_difference_left_open(self, client, seed_user, payoff):
-        """Refused for the $500.00 between them: back open, its question waiting as it was.
+        """With no script he can press Match with nothing said of the $500.00 between them.
 
-        It came back shut until step#1928's decision of 2026-12-30 on task#7669.
+        Refused for that, its question waiting under the act as it was.
         """
         line = _line(seed_user, "-300.00")
-        page = ReconcilePage(client, seed_user["account"]).picks(line, "-800.00")
-        said = page.applies(line)
+        page = ReconcilePage(client, seed_user["account"], script=False, open=line.id)
+        rows = f"rows-{line.id}"
 
-        assert "1 refused" in said
-        assert _UNANSWERED not in said
-        assert f'id="rec-card-{line.id}"\n         open' in page.page
-        assert f'data-shown-by="consent-{line.id}-1" hidden disabled>' in page.pane(line)
+        why = page.is_refused(line, **{rows: page.page.boxes(line.id, rows)})
+
+        assert _UNANSWERED not in why
+        assert page.page.choices(line.id, f"consent-{line.id}")
+        assert page.page.boxes(line.id, f"balance_answer-{line.id}-{payoff.id}") == EMPTY_LIST
         assert is_projected(payoff)
 
 
 class TestASuggestedMatch:
-    """One click posts no answer, so a suggestion that needs one offers none."""
+    """A Yes sends no answer, so a suggestion that needs one has none."""
 
-    def _one_click(self, page, line):
-        """Whether *line*'s card offers the one-click OK."""
-        return "data-rec-one-click" in card_markup(page.page, line.id)
-
-    @pytest.mark.usefixtures("payment")
-    def test_it_offers_no_one_click_ok_and_no_sweep(self, client, seed_user, seed_periods):
-        """The payment's line needs its card opened; the bill's beside it does not."""
-        _water(seed_user, seed_periods)
-        water = _line(seed_user, "-45.00", _JAN_20, description="CITY WATER")
-        line = _line(seed_user, sequence_in_group=1)
-        page = ReconcilePage(client, seed_user["account"])
-
-        assert self._one_click(page, water)
-        assert "data-sweep-class" in card_markup(page.page, water.id)
-        assert not self._one_click(page, line)
-        assert "data-sweep-class" not in card_markup(page.page, line.id)
-        # Still a suggestion: it opens on MATCH, with the payment ticked.
-        page.redraws(line)
-        assert _ASKS in page.pane(line)
+    @staticmethod
+    def _shared(client, seed_user):
+        """The lines the page's one shared Yes, or a Yes of the line's own, saves."""
+        page = BankPage.opened(client, seed_user["account"])
+        alone = [one for one in page.ids("alone") if "Yes" in page.buttons(one)]
+        return page.ids("together") + alone
 
     def test_one_with_nothing_to_ask_keeps_it(self, client, seed_user, payment, balance):
         """The same payment once he has said No."""
+        line = _line(seed_user)
+        assert self._shared(client, seed_user) == EMPTY_LIST
         payment.after_balance_id = balance
         db.session.commit()
-        line = _line(seed_user)
 
-        assert self._one_click(ReconcilePage(client, seed_user["account"]), line)
+        assert self._shared(client, seed_user) == [line.id]
 
     @pytest.mark.usefixtures("client", "balance")
     def test_an_automatic_payment_at_its_own_amount_keeps_it(self, client, seed_user, card):
@@ -623,18 +569,17 @@ class TestASuggestedMatch:
         payday_payoff(seed_user, card)
         line = _line(seed_user, "-800.00")
 
-        assert self._one_click(ReconcilePage(client, seed_user["account"]), line)
+        assert self._shared(client, seed_user) == [line.id]
 
     @pytest.mark.usefixtures("client", "balance")
     def test_an_automatic_payment_near_it_does_not(self, client, seed_user, card):
         """The bank's $800.10 to the Visa would be written over the $800.00, so that one asks."""
         payday_payoff(seed_user, card)
         line = _line(seed_user, "-800.10", merchant=card.name)
-        page = ReconcilePage(client, seed_user["account"])
+        page = BankPage.opened(client, seed_user["account"])
 
-        fields = dict(reconcile_form_fields(card_markup(page.page, line.id)))
-        assert "-800.00" in fields[f"rows-{line.id}"], "the payoff was not suggested"
-        assert not self._one_click(page, line)
+        assert page.ids("alone") == [line.id], "the payoff was not suggested"
+        assert self._shared(client, seed_user) == EMPTY_LIST
 
 
 class TestOnThePage:
@@ -645,11 +590,11 @@ class TestOnThePage:
         """Its box unticked, the payment is still listed and asks nothing."""
         line = _line(seed_user)
         page = ReconcilePage(client, seed_user["account"]).picks(line)
-        assert len(row_tokens(page.page, line.id)) == 1
-        assert "Is this payment already in" not in page.pane(line)
+        assert len(page.page.boxes(line.id, f"rows-{line.id}")) == 1
+        assert "Is this payment already in" not in page.says(line)
 
         page.picks(line, "-200.00")
-        assert _ASKS in page.pane(line)
+        assert _ASKS in page.says(line)
 
     def test_an_answer_outlives_a_redraw(
         self, client, seed_user, seed_periods, balance, payment,
@@ -660,23 +605,20 @@ class TestOnThePage:
         page = ReconcilePage(client, seed_user["account"]).picks(line, "-200.00")
         page.picks(line, "-200.00", "-45.00", **card_answer(line, payment, balance, False))
 
-        fields = dict(reconcile_form_fields(page.page))
-        assert fields[f"balance_answer-{line.id}-{payment.id}"] == (
+        assert page.posts(line)[f"balance_answer-{line.id}-{payment.id}"] == (
             BalanceAnswer(balance, False).posted
         )
-        assert "1 applied" in page.applies(line)
+        page.matches(line)
         assert not is_projected(payment)
 
     def test_an_answer_redraws_nothing(self, client, seed_user, payment):
         """The list redraws for its boxes and its search, which carry the mark, and for a pick.
 
-        A pick is of an envelope under ADD or an account under TRANSFER, which say what the
-        card is asking about (ruling#7804): neither is in this pane, so no answer here is one.
+        A pick is of an account under *Transfer*, which says what the line is asking about
+        (ruling#7804), and is outside the list.
         """
         line = _line(seed_user)
-        page = ReconcilePage(client, seed_user["account"]).picks(line, "-200.00")
-        start, end = PaneSpan(line.id, page.page).span
-        pane = page.page[start:end]
+        pane = ReconcilePage(client, seed_user["account"]).picks(line, "-200.00").page.html
         answer = f"balance_answer-{line.id}-{payment.id}"
 
         assert controls_inside_the_trigger(pane) == {
@@ -685,28 +627,27 @@ class TestOnThePage:
         assert [
             part.split("target:")[1]
             for part in pane.split("hx-trigger=\"")[1].split("\"")[0].split(", ")
-        ] == ["[data-reprices]", "[type=search][data-reprices]", "[data-rec-pick]"]
-        assert not any("data-rec-pick" in tag.split(">")[0] for tag in pane.split("<input")[1:])
-        assert "<select" not in pane
-        # The redraw starts the list at its top, so it brings the row he ticked back.  It listens
-        # as it is drawn, and a newer tick stops the read before it (step#7148, its decision of
-        # 2026-12-26): held on the card, which no redraw replaces.
+        ] == ["[data-reprices]", "[type=search][data-reprices]", "[data-bank-pick]"]
+        assert "data-bank-pick" not in pane.split(">", 2)[2] and "<select" not in pane
+        # The redraw starts the list at its top, so it brings the item he ticked back.  It
+        # listens as it is drawn, and a newer tick stops the read before it (step#7148, its
+        # decision of 2026-12-26): held on the form, which no redraw replaces.
         assert pane.split("hx-swap=\"")[1].split("\"")[0] == (
             "outerHTML settle:0ms focus-scroll:true"
         )
-        assert pane.split("hx-sync=\"")[1].split("\"")[0] == "closest .rec-card:replace"
+        assert pane.split("hx-sync=\"")[1].split("\"")[0] == "closest form:replace"
         marked = [
             tag for tag in pane.split("<input")[1:] if "data-reprices" in tag.split(">")[0]
         ]
-        assert len(marked) == len(row_tokens(pane, line.id)) + 1
+        assert len(marked) == pane.count(f'name="rows-{line.id}"') + 1
         assert not any(answer in tag.split(">")[0] for tag in marked)
 
-    def test_the_browser_never_holds_apply_for_it(self, client, seed_user, payment):
-        """Apply is every card's, so neither answer is ``required``."""
+    def test_the_browser_never_holds_match_for_it(self, client, seed_user, payment):
+        """A match that needs no answer would be held for one, so neither is ``required``."""
         line = _line(seed_user)
-        page = ReconcilePage(client, seed_user["account"]).picks(line, "-200.00").page
+        pane = ReconcilePage(client, seed_user["account"]).picks(line, "-200.00").page.html
         answers = [
-            tag.split(">")[0] for tag in page.split("<input")[1:]
+            tag.split(">")[0] for tag in pane.split("<input")[1:]
             if f"balance_answer-{line.id}-{payment.id}" in tag.split(">")[0]
         ]
 
@@ -726,58 +667,60 @@ class TestOnThePage:
         other = one_off_payment(seed_user, card, seed_periods[1], "75.00", _JAN_17)
         line = _line(seed_user, "-275.00")
         page = ReconcilePage(client, seed_user["account"]).picks(line, "-200.00", "-75.00")
-        assert page.pane(line).count(_ASKS) == 2
-        said = page.applies(line, **card_answer(line, payment, balance, True))
+        assert page.says(line).count(_ASKS) == 2
+        said = page.is_refused(line, **card_answer(line, payment, balance, True))
         assert _UNANSWERED in said
         assert is_projected(payment) and is_projected(other)
 
-        said = page.applies(line, **card_answer(line, other, balance, False))
-        assert "1 applied" in said
+        page.matches(line, **card_answer(line, other, balance, False))
         assert _holds(seed_user, card) == (Decimal("725.00"), Decimal("725.00"))
 
     def test_two_lines_that_could_be_it(self, client, seed_user, card, balance, payment):
-        """One payment picked on two cards: each reads its own answer, and one records it.
+        """One payment ticked under two lines: each has its own answer, and one records it.
 
-        The $230.00 line's card says No and the $260.00 line's says nothing.  The first is
+        The $230.00 line's says No and the $260.00 line's says nothing.  The first is
         recorded at the bank's amount: 1,000 - 230 = $770.00 and 800 - 230 = $570.00.
         """
         first = _line(seed_user, "-230.00")
         second = _line(seed_user, "-260.00", on=_JAN_21)
         page = ReconcilePage(client, seed_user["account"])
         page.picks(first, "-200.00").picks(second, "-200.00")
-        assert _ASKS in page.pane(first) and _ASKS in page.pane(second)
+        assert _ASKS in page.says(first) and _ASKS in page.says(second)
         writes = {
-            f"consent__{line.id}": consent_options(page.page, line.id)[0]
+            line: {f"consent-{line.id}": page.page.boxes(line.id, f"consent-{line.id}")}
             for line in (first, second)
         }
-        said = page.applies(
-            first, second, **writes, **card_answer(first, payment, balance, False),
-        )
 
-        assert "1 applied, 1 refused" in said
+        page.matches(first, **writes[first], **card_answer(first, payment, balance, False))
+        page.is_refused(second, **writes[second])
+
         assert len(events_of(payment)) == 1
         assert _holds(seed_user, card) == (Decimal("770.00"), Decimal("570.00"))
-        # The second card has nothing left to be told, so it comes back shut.
-        assert "Is this payment already in" not in said
+        # The second has nothing left to be told, so it asks nothing.
+        assert "Is this payment already in" not in page.says(second)
 
     def test_the_link_for_a_page_with_no_script(self, client, seed_user, balance, payment):
-        """``?open=`` draws the suggested row ticked and asking; the press keeps the link."""
+        """``?open=`` draws the suggested item ticked and asking, and so does the press."""
         line = _line(seed_user)
-        page = ReconcilePage(client, seed_user["account"])
-        page.page = client.get(
-            opened_url(seed_user["account"].id, line.id),
-        ).get_data(as_text=True)
-        assert _ASKS in page.pane(line)
-        assert apply_action(page.page).endswith(f"?open={line.id}")
+        page = ReconcilePage(client, seed_user["account"], script=False, open=line.id)
+        assert _ASKS in page.says(line)
 
-        page.applies(line, script=False)
-        assert apply_action(page.page).endswith(f"?open={line.id}")
-        said = page.applies(line, script=False, **card_answer(line, payment, balance, True))
-        assert "1 applied" in said
+        page.is_refused(line)
+
+        assert _ASKS in page.says(line)
+        page.matches(line, **card_answer(line, payment, balance, True))
 
 
 class TestACraftedAnswer:
-    """A body no page renders."""
+    """A form no page writes."""
+
+    @staticmethod
+    def _crafted(client, page, line, more):
+        """Send what Match would on *line*, and *more*."""
+        door, fields = page.page.sent("Match", line.id)
+        return client.post(
+            door, data={**dict(fields), **more}, headers={"HX-Request": "true"},
+        )
 
     @pytest.mark.parametrize(
         ("name", "value"),
@@ -797,17 +740,16 @@ class TestACraftedAnswer:
         line = _line(seed_user)
         page = ReconcilePage(client, seed_user["account"]).picks(line, "-200.00")
         posted = BalanceAnswer(balance, True).posted if value == "yes" else value
-        response = client.post(reconcile_url(seed_user["account"].id), data=MultiDict(
-            [("csrf_token", "x"),
-             *pressing(reconcile_form_fields(page.page), line.id, "match"),
-             (name.format(line=line.id, payment=payment.id), posted)],
-        ))
 
-        assert response.status_code == 400
+        answer = self._crafted(client, page, line, {
+            name.format(line=line.id, payment=payment.id): posted,
+        })
+
+        assert answer.status_code == 400
         db.session.expire_all()
         assert is_projected(payment)
 
-    def test_an_answer_about_a_row_not_in_the_match(
+    def test_an_answer_about_an_item_not_in_the_match(
         self, client, seed_user, seed_periods, card, balance,
     ):
         """It answers for no payment of this match, so the one matched is still unanswered."""
@@ -815,13 +757,13 @@ class TestACraftedAnswer:
         other = one_off_payment(seed_user, card, seed_periods[1], "75.00", _JAN_17)
         line = _line(seed_user)
         page = ReconcilePage(client, seed_user["account"]).picks(line, "-200.00")
-        response = client.post(reconcile_url(seed_user["account"].id), data=MultiDict(
-            [("csrf_token", "x"),
-             *pressing(reconcile_form_fields(page.page), line.id, "match"),
-             (f"balance_answer-{line.id}-{other.id}", BalanceAnswer(balance, False).posted)],
-        ))
 
-        assert _UNANSWERED in words_of(response.get_data(as_text=True))
+        answer = self._crafted(client, page, line, {
+            f"balance_answer-{line.id}-{other.id}": BalanceAnswer(balance, False).posted,
+        })
+
+        (why,) = BankPage.answering(client, answer).refusals(line.id)
+        assert _UNANSWERED in why
         db.session.expire_all()
         assert is_projected(payment) and other.after_balance_id is None
 
@@ -835,10 +777,10 @@ def test_a_first_balance_put_right_later_is_not_asked_about(client, seed_user, s
     )
     payment = one_off_payment(seed_user, card, seed_periods[2], "200.00", _JAN_30)
     line = _line(seed_user)
-    page = ReconcilePage(client, seed_user["account"]).picks(line, "-200.00")
-    assert "Is this payment already in" not in page.pane(line)
+    page = ReconcilePage(client, seed_user["account"])
+    assert "Is this payment already in" not in page.says(line)
 
-    assert "1 applied" in page.applies(line)
+    page.agrees_to(line)
     assert not is_projected(payment)
     # 800 - 200, the payment coming after it.
     assert _holds(seed_user, card) == (Decimal("800.00"), Decimal("600.00"))

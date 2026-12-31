@@ -48,7 +48,7 @@ from app.services.statement_match import (
     NewEnvelope,
 )
 from app.services.statement_match._placement import placements_for
-from app.services.statement_match._sentence import for_placement
+from app.services.statement_match._words import by_your_rule, text_of
 from app.utils.dates import display_today
 from tests._events import events_of
 from tests._filed_lines import a_one_off_envelope, add_purchase, an_envelope
@@ -495,16 +495,14 @@ class TestTheTemplatePlacement:
 
             assert placement.kind is PlacementKind.PLACE
             assert placement.places and placement.names_a_home
-            assert placement.sweep_class == "creates"
             assert placement.select_value == place_token(existing.template_id)
             creation = placement.creation_for(42)
             assert creation == PurchaseCreation(
                 line_id=42, template_id=existing.template_id,
             )
-            words = " ".join(
-                span.text for span in for_placement(placement) if span.text
+            assert text_of(by_your_rule(placement)) == (
+                "add it to Amazon, new in this paycheck, your rule for this store"
             )
-            assert "Amazon" in words and "placed in this paycheck" in words
 
     def test_a_recurring_definition_with_no_row_here_stays_unresolved(self, app, seed_user):
         """THE CONTROL: the engine's rows are the engine's to place."""
@@ -617,32 +615,6 @@ class TestTheTemplatePlacement:
             )
 
             assert placement.kind is PlacementKind.UNRESOLVED
-
-
-class TestTheScreenSaysWhichLinePlacesTheRow:
-    """N-327's sentence rule, on the PLACE arm: a second line in one paycheck JOINS."""
-
-    def test_the_second_line_in_one_paycheck_joins_the_row_the_first_places(self, app, seed_user):
-        """Two lines, one paycheck, one placed row: the card says so before the press."""
-        with app.app_context():
-            existing = a_one_off_envelope(seed_user, name="Amazon")
-            a_rule(seed_user, "Amazon", template_id=existing.template_id)
-            statement = an_import(seed_user)
-            later = a_later_period(seed_user)
-            _swipe(seed_user, statement, day=later.start_date)
-            _swipe(seed_user, statement, day=later.start_date + timedelta(days=1), amount="-4.00")
-            db.session.commit()
-
-            review = review_set(a_scope(seed_user))
-            placing = [
-                line.placement for line in review.creatable
-                if line.placement is not None and line.placement.places
-            ]
-            assert [placement.joins_new for placement in placing] == [False, True]
-            words = " ".join(
-                span.text for span in for_placement(placing[1]) if span.text
-            )
-            assert "joining the one this pass places" in words
 
 
 class TestThePlaceTokenOnTheWire:

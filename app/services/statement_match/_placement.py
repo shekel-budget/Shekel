@@ -181,16 +181,6 @@ class Placement:
             attribute bound.  For :attr:`PlacementKind.CARD_ITEM` it is the
             card's item (:class:`~._item_lines.ItemChoice`), whose definition
             is what the first charge makes.
-        joins_new: Whether an EARLIER line in this same pass already creates
-            that envelope -- or, for a ``PLACE``, already places that
-            definition's row in this paycheck -- so this one would join it
-            rather than make a second (finding **N-327**).  It stays a
-            ``CREATE_NEW`` / ``PLACE`` because the select value is unchanged
-            -- one press mints one definition per answer and places one row
-            of it per period (:class:`~._container.MintedEnvelopes`) -- and
-            what this flag buys is that the SCREEN says so before the press
-            rather than after it.  Set by :func:`~._leftovers._marked_joining`,
-            which is the only reader that sees more than one line at a time.
         unresolved_reason: One sentence saying why the rule does not reach
             this line, for :attr:`PlacementKind.UNRESOLVED`.
     """
@@ -200,7 +190,6 @@ class Placement:
     destination: "PurchaseDestination | None" = None
     new_envelope: NewEnvelope | None = None
     definition: "NamedDefinition | ItemChoice | None" = None
-    joins_new: bool = False
     unresolved_reason: "str | None" = None
 
     @property
@@ -228,7 +217,7 @@ class Placement:
         """Return whether this names somewhere to file the line at all.
 
         Every kind but the one that says a rule does not reach the line, asked
-        in ONE place: the card, the sweep and the sentence each used to spell
+        in ONE place: its readers each used to spell
         ``records_in or creates`` for themselves, and a kind added since is
         exactly the edit that spelling would miss.
         """
@@ -264,14 +253,14 @@ class Placement:
 
     @property
     def home_name(self) -> "str | None":
-        """Return what the card calls the container this files into, or ``None``.
+        """Return what the page calls the container this files into, or ``None``.
 
         The row's own name for ``RECORD_IN``, the envelope's for
         ``CREATE_NEW``, and the definition's wherever one is named
         (:attr:`definition`).  **The ONE spelling of the home's
-        name**: :func:`~._sentence.for_placement` prints it on each arm and
+        name**: the line says it (:mod:`._words`) and
         :class:`~._homes.EnvelopeHome` names it in the
-        safeguard's clause, so the card and the sentence the automatic door
+        safeguard's clause, so the page and the sentence the automatic door
         withholds on cannot name two different homes (a first draft read the
         three arms here AND there, and agreement is not the test).
         """
@@ -282,52 +271,13 @@ class Placement:
         return None if self.definition is None else self.definition.name
 
     @property
-    def sweep_class(self) -> "str | None":
-        """Return which RISK class ticking this line would fall in.
-
-        ``"into_open"`` files into a budget line that has not closed, which a
-        reservation absorbs; ``"into_closed"`` raises what a CLOSED row records
-        as its cost; ``"creates"`` mints a budget line the account did not
-        have; ``"card_item"`` records the card's own interest or a fee, which
-        touches no envelope at all (step#1247's decision: its caption has to be
-        true of every line it ticks).  ``None`` for an UNRESOLVED placement,
-        which names no row to act on.
-
-        **A PARTITION, and it exists because ruling R-FZ(c) already demanded
-        one.** That ruling swept proposals per CLASS rather than by one "tick
-        all", on the ground that *the riskiest class may not ride the same
-        click as the safest*, and :attr:`~._offers.MatchProposal.review_class`
-        is what makes it server-derived.  A first draft of this sweep ticked
-        every placement together -- and measured on a production clone, **29 of
-        account 1's 220 offerable destinations have already closed**, including
-        8 of 60 Gas rows and 9 of 61 Groceries rows, so a template answer
-        naming either would have raised a closed row's recorded cost on the
-        same press that filled an open one.  Found by two adversarial reviews
-        2026-08-19.
-
-        Derived HERE rather than as a Jinja condition for the reason
-        ``review_class`` is: a template restating the partition is a second
-        place for it to be wrong.
-        """
-        if self.kind in (PlacementKind.CREATE_NEW, PlacementKind.PLACE):
-            # A placed row is a budget line the account did not have in that
-            # paycheck, exactly as a minted envelope is.
-            return "creates"
-        if self.kind is PlacementKind.CARD_ITEM:
-            return "card_item"
-        if self.kind is not PlacementKind.RECORD_IN:
-            return None
-        return "into_closed" if self.destination.is_settled else "into_open"
-
-    @property
     def select_value(self) -> "str | None":
-        """Return what this line's destination select would be set to.
+        """Return what the press that files this line where its rule says would send.
 
-        **The ONE place the sweep's target value is decided**, so the control
-        that ticks a line and the door that writes it cannot disagree about
-        which option a rule means.  ``None`` for an UNRESOLVED placement --
-        there is nothing to tick for a rule that does not reach here, and
-        rendering a value for it would be a tick the owner never stated.
+        **The ONE place that value is decided**, so the control
+        and the door that writes it cannot disagree about
+        which choice a rule means.  ``None`` for an UNRESOLVED placement: a
+        rule that does not reach here names none.
         """
         if self.kind is PlacementKind.RECORD_IN:
             return str(self.destination.transaction_id)
@@ -347,7 +297,7 @@ class Placement:
         answers what the owner's own control would be set to and this answers
         what an import files without one, and the two are the same decision
         stated twice unless one of them is derived from the other: a rule that
-        auto-applied into a destination the sweep would not have ticked would
+        filed at import where the owner's own press would not have would
         be a second answer to *where does this merchant's money go*, on the
         door that moves it.
 
@@ -698,7 +648,7 @@ def placement_for_line(
     envelope nobody has made yet, the account it would go on may open its books
     after the line's day, and the door then refuses it
     (:meth:`~._accounts.PassAccounts.envelope_refusal`).  Asked here, the line
-    says so and offers no OK (step#5116, a recorded Decision); it drew one that
+    says so and offers no press (step#5116, a recorded Decision); it drew one that
     every press refused.
 
     Args:
@@ -789,7 +739,7 @@ class InflowPlacement:
 
         The inflow twin of :meth:`Placement.creation_for`, and it exists for
         the same reason: what a rule files WITHOUT a press and what the owner's
-        own OK submits have to be one derivation, or the automatic door and the
+        own press submits have to be one derivation, or the automatic door and the
         card are two answers to *what is this deposit* on the door that moves
         money.
 
@@ -805,7 +755,7 @@ class InflowPlacement:
             is what DECIDES there is an act rather than what says what it
             files under: :func:`~._income.record_income_from_line` re-derives
             the classification from the same stored rule, so the automatic
-            door and the owner's own OK cannot answer *what is this deposit*
+            door and the owner's own press cannot answer *what is this deposit*
             differently (adversarial code review 2026-08-31, which measured
             them doing exactly that).
         """

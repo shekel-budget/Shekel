@@ -167,7 +167,32 @@ class BankPage:
             if one.name == name and one.is_a_tick and not one.is_off and id(one.element) in within
         ]
 
-    def look(self, line_id, *, typed=None) -> "BankPage":
+    def ticked(self, line_id: int, name: str) -> "list[str]":
+        """Return the value of each box or choice named *name* on one line drawn ticked."""
+        return [one.value for one in self._ticks(line_id, name) if one.is_ticked]
+
+    def choices(self, line_id: int, name: str) -> "dict[str, str]":
+        """Return what each choice named *name* on one line says, by what picking it sends.
+
+        One he may not pick is among them, with why.
+        """
+        labels = {
+            one.attributes["for"]: one.text() for one in _all(self.line(line_id))
+            if one.tag == "label" and "for" in one.attributes
+        }
+        return {
+            one.value: labels[one.element.attributes["id"]] for one in self._ticks(line_id, name)
+        }
+
+    def _ticks(self, line_id: int, name: str) -> "list[_Control]":
+        """Return one line's boxes and choices named *name*, off or not."""
+        within = {id(one) for one in _all(self.line(line_id))}
+        return [
+            one for one in self._controls
+            if one.name == name and one.is_a_tick and id(one.element) in within
+        ]
+
+    def look(self, line_id, *, typed=None, account=None) -> "BankPage":
         """Fetch the list of his items one line could be, as looking at it does.
 
         It sends the line's own form with what was *typed* in it, and the account picked under
@@ -176,6 +201,7 @@ class BankPage:
         Args:
             line_id: The line.
             typed: As :meth:`press` takes it: a search, or the items left ticked.
+            account: The account picked under *Transfer* since the page was drawn, if one was.
 
         Returns:
             The page with the list in it, or with why it was refused.
@@ -185,7 +211,7 @@ class BankPage:
         form = next(one.form for one in self._controls if one.name == f"act-{line_id}"
                     and id(place) in {id(held) for held in _all(self._forms[one.form])})
         elsewhere = [
-            (one.name, one.value) for one in self._controls
+            (one.name, one.value if account is None else str(account)) for one in self._controls
             if one.name == f"other_account-{line_id}"
         ]
         response = self.client.post(
@@ -196,6 +222,20 @@ class BankPage:
         return BankPage(
             self.client, response.get_data(as_text=True), response.status_code,
             fetched_into=(self.tree, place),
+        )
+
+    def pick_account(self, line_id: int, account_id) -> "BankPage":
+        """Pick an account under one line's *Transfer*, and put what that asks under the list."""
+        name, asked = f"other_account-{line_id}", f"transfer-question-{line_id}"
+        (picker,) = [one for one in self._controls if one.name == name]
+        response = self.client.post(
+            picker.element.attributes["hx-post"],
+            data=MultiDict(self._filled(picker.form, {name: account_id}, holds=False)),
+            headers={"HX-Request": "true"},
+        )
+        return BankPage(
+            self.client, f'<div id="{asked}">{response.get_data(as_text=True)}</div>',
+            response.status_code, fetched_into=(self.tree, self.named(asked)),
         )
 
     def tick(self, name, line_id) -> "BankPage":

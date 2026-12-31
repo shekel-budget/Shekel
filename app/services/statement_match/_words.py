@@ -72,6 +72,21 @@ def text_of(words: "Words") -> str:
     return "".join(part.text for part in words)
 
 
+def listed(words: "list[str]") -> str:
+    """Return *words* as one phrase drawn plain: one, two joined by *and*, or a longer list.
+
+    Args:
+        words: At least one, in the order to print them.
+
+    Returns:
+        The phrase, every word in it.  :func:`named` draws names bold and counts past the
+        first few.
+    """
+    if len(words) == 1:
+        return words[0]
+    return f"{', '.join(words[:-1])} and {words[-1]}"
+
+
 def named(names: "tuple[str, ...]") -> "Words":
     """Return several names as one phrase, each bold, the rest counted.
 

@@ -53,24 +53,6 @@ def widened(span: "tuple[date, date]") -> "tuple[date, date]":
     return first - slack, last + slack
 
 
-def day_distance(row: CandidateRow, posted_on: date) -> "int | None":
-    """Return how far *row*'s recorded day sits from *posted_on*.
-
-    Args:
-        row: The candidate.
-        posted_on: The bank's day.
-
-    Returns:
-        The absolute distance in days, or ``None`` for a row carrying no day at
-        all -- there is no distance from "never observed to have moved", and
-        treating one as zero would rank an unsettled row above a settled one
-        that is genuinely a day out.
-    """
-    if row.bank_day is None:
-        return None
-    return abs((row.bank_day.civil - posted_on).days)
-
-
 def within_window(row: CandidateRow, line: BankLine) -> bool:
     """Return whether *row* may be paired with *line* at all.
 
@@ -251,7 +233,7 @@ def signed_days_outside(window: "tuple[date, date]", day: date) -> int:
     Negative when *day* PRECEDES the window, positive when it FOLLOWS it,
     ``0`` inside.  **The one arithmetic under two readers** (plan step
     ``bank_import:X-gz``): the matcher scores a pairing by the magnitude
-    (:func:`days_outside`) and the MATCH pane tells the reviewer the direction
+    (:func:`days_outside`) and the match list tells the reviewer the direction
     -- *the bank posted it 2 days after that pay period* -- and a second
     subtraction spelled for the sentence could disagree with the one that
     ranked the row.

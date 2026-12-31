@@ -469,7 +469,7 @@ def create_purchase_from_line(
     # are answered in the same words.  **The BankLine is built rather than the
     # comparison re-spelled**: the predicate is
     # :attr:`~._offers.BankLine.states_impossible_days` and this door asks it
-    # through the same view model :func:`~._skipping.skipped_acts` builds.
+    # through the view model the page reads.
     reject_impossible_days(as_bank_line(line))
     # The day the bank says it was MADE, by the package's one spelling
     # (:attr:`~app.utils.bank_line_days.BankDays.made_on`).  SECU states one
@@ -573,8 +573,7 @@ def create_purchase_from_line(
         # through :func:`~._sign.is_inflow`, this package's one statement of
         # the bank's sign convention, so the receipt reads a fact this door
         # established rather than re-deriving a direction from the purchase's
-        # own sign -- the rule ``_panel.AddAct`` states for the card and
-        # ``_cards.creatable_card`` already follows.
+        # own sign -- the rule ``_panel.AddAct`` states for the page.
         records_a_refund=is_inflow(line.amount),
         # **The MERCHANT, off the row this door holds locked** (plan step
         # ``bank_import:X-gx``, finding **BI-495**).  ``merchant_name`` is

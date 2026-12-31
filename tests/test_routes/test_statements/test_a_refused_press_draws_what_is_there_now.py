@@ -17,7 +17,7 @@ from app.routes.accounts import statement_reconcile
 from app.services.statement_match import Verb
 from tests._events import paid
 from tests._plans import a_plan
-from tests.test_routes._bank_page import BankPage
+from tests._bank_page import BankPage
 from tests.test_routes._statement_upload import upload_statement
 
 from ._helpers import _ENTRIES, _payload

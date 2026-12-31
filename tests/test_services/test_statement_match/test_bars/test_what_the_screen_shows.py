@@ -2,8 +2,6 @@
 changed.
 """
 
-from decimal import Decimal
-
 import pytest
 
 from app.exceptions import ValidationError
@@ -12,7 +10,6 @@ from app.services import statement_match
 from app.services.statement_match import (
     merchant_directory,
     CreationBar,
-    RuleAnswer,
     Consent,
     ReviewedBatch,
     review_set,
@@ -30,7 +27,7 @@ from ._helpers import CARD_MERCHANT, _a_card_payment, _a_swipe
 
 
 class TestWhatTheScreenShowsInstead:
-    """The parked card, and the arm ruling R-GJ leaves open."""
+    """Where a barred line is, and the arm ruling R-GJ leaves open."""
 
     def test_a_barred_line_is_parked_with_the_reason(self, seed_user):
         """Not hidden, and not a create row with its control removed.
@@ -98,8 +95,8 @@ class TestWhatTheScreenShowsInstead:
 
         Every other case here stops at *the checkbox is rendered*.  Ruling
         **R-GJ** leaves exactly one arm open -- match the payment to the rows
-        it repaid -- and the parked card, the refusal sentence and this
-        module's own docstring all send the owner to it, so an arm graded only
+        it repaid -- and the refusal sentence and this module's own docstring
+        both send the owner to it, so an arm graded only
         by its own advertisement is an arm nobody has shown works.  Named by an
         adversarial review 2026-08-24.
 
@@ -153,75 +150,40 @@ class TestWhatTheScreenShowsInstead:
             payment_of(row).side.bank_day.day for row in (first, second)
         } == {line.posted_on}
 
-    def test_the_rule_control_says_why_it_is_asking(self, seed_user):
-        """The row where the bar is lifted has to be findable.
+    @pytest.mark.parametrize("answered", [True, False])
+    def test_the_merchants_page_says_which_store_is_a_payment(self, seed_user, answered):
+        """The flag is what a row says INSTEAD of offering the answers the door refuses.
 
-        An unanswered card-payment merchant has no create arm, and this control
-        is the only door that gives it one back -- so a row that did not say
-        which merchant the bank had flagged would leave the parked card naming
-        an act with no target.
+        An owner who stated *never a purchase* is entitled to see why that was
+        the only answer that fit, and one who has said nothing to see why the
+        others are not offered.  Narrow the flag to ``merchant not in
+        answered`` and the whole suite stayed green until this case: measured
+        by two adversarial reviews 2026-08-24.
         """
         statement = an_import(seed_user)
         _a_card_payment(seed_user, statement)
         _a_swipe(seed_user, statement, sequence=1)
+        if answered:
+            a_rule(seed_user, CARD_MERCHANT)
         db.session.commit()
 
         rows = {
-            row.summary.merchant: row
-            for row in review_set(a_scope(seed_user)).merchants.merchants
-        }
-
-        assert rows[CARD_MERCHANT].summary.pays_an_account is True
-        assert rows[CARD_MERCHANT].line_count == 1
-        assert rows[CARD_MERCHANT].total == Decimal("-793.23")
-        assert rows["Food Lion"].summary.pays_an_account is False
-
-    def test_the_flag_is_carried_whatever_the_owner_has_said(self, seed_user):
-        """THE FIRING CONTROL for *carried whatever they have already said*.
-
-        Narrow the flag to ``merchant not in answered`` and the whole suite
-        stayed green until this case: measured by two adversarial reviews
-        2026-08-24.  It matters because the flag is what the row says INSTEAD
-        of offering the two answers the door refuses -- an owner who stated
-        *never a purchase* is entitled to see why that was the only answer that
-        fit, and one whose stored answer predates the bank filing this merchant
-        as an account payment is entitled to see why their Save is now being
-        refused.
-
-        **Read off the MERCHANTS surface** (plan step ``bank_import:X-gk``,
-        ruling **bank_import:R-IC**), and the surface is the case rather than a
-        detour: this merchant HAS been answered for, so its row is where
-        answers are changed -- and the flag has to survive the move, because
-        that surface is the only one offering this owner the two options the
-        door refuses.
-
-        *It read the REGISTER from plan step ``bank_import:X-gf-2`` until
-        ``bank_import:X-gi-3`` deleted it; the row is the same
-        :class:`MerchantSummary` either way, which is why the assertions are
-        unchanged.*
-        """
-        statement = an_import(seed_user)
-        _a_card_payment(seed_user, statement)
-        a_rule(seed_user, CARD_MERCHANT)
-        db.session.commit()
-
-        row = {
             entry.summary.merchant: entry.summary
             for entry in merchant_directory(
                 seed_user["user"].id, seed_user["account"].id, {},
             ).entries
-        }[CARD_MERCHANT]
+        }
 
-        assert row.rule.answer is RuleAnswer.NEVER
-        assert row.pays_an_account is True
+        assert (rows[CARD_MERCHANT].rule is not None) is answered
+        assert rows[CARD_MERCHANT].pays_an_account is True
+        assert rows["Food Lion"].pays_an_account is False
 
 
 class TestWhereABarredLineSAnswerIsCHANGED:
     """Plan step ``bank_import:X-gf-3a``: the door a barred line does not name.
 
-    Since ruling **bank_import:R-GX** an ANSWERED merchant leaves the review
-    screen's own control for the register, so a line parked by an answer the
-    owner has come to disagree with had nowhere on that page to say so.  The
+    An answer is changed on the merchants page, so a line shut by one the
+    owner has come to disagree with needs its way there said.  The
     fix is not a link, it is the QUESTION of whether a link would help -- and
     on the developer's own data 2026-08-27 it would not, on any of them: all
     nine parked lines name ``Capital One Credit Card``, which carries BOTH
@@ -234,9 +196,8 @@ class TestWhereABarredLineSAnswerIsCHANGED:
     def test_an_answer_the_owner_could_change_names_where_to_change_it(self, seed_user):
         """An ordinary swipe merchant answered *never a purchase*.
 
-        Nothing but the owner's own answer parks this line, so a different
-        answer would open the create door -- and the register is the only
-        surface that still offers them one.
+        Nothing but the owner's own answer shuts this line, so a different
+        answer would open the create door.
         """
         statement = an_import(seed_user)
         _a_swipe(seed_user, statement)
@@ -280,7 +241,7 @@ class TestWhereABarredLineSAnswerIsCHANGED:
         """There is no answer to change: they never gave one.
 
         Distinct from the case above rather than a repeat of it -- that one has
-        a stored answer the register would show, this one has none at all, and
+        a stored answer the merchants page would show, this one has none at all, and
         collapsing them would make the guard pass for the wrong reason.
         """
         statement = an_import(seed_user)

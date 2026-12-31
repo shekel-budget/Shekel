@@ -40,10 +40,6 @@ assertion grades the wrong document.
 
 import re
 
-from app.extensions import db
-from app.services.statement_match import skip_line
-from tests._filed_lines import an_unexplained_outflow
-
 #: The one script whose position is load-bearing.
 _GUARD = "js/confirm.js"
 
@@ -105,17 +101,12 @@ class TestTheGuardIsBoundBeforeAnythingItGuards:
     def test_it_precedes_the_first_confirm_control_on_a_real_page(self, auth_client, seed_user):
         """The property itself, graded on a page that arms the dialog.
 
-        The Reconcile page's Skipped tab renders an undo carrying ``data-confirm``
-        once a line is skipped, so this skips one rather than asserting over a
-        page with nothing to guard -- which would pass with the guard deleted.
+        An account's own page offers its permanent delete, which carries
+        ``data-confirm``: a page with nothing to guard would pass with the
+        guard deleted.
         """
-        account_id = seed_user["account"].id
-        line = an_unexplained_outflow(seed_user)
-        skip_line(line.id, seed_user["user"].id, account_id)
-        db.session.commit()
-
         body = auth_client.get(
-            f"/accounts/{account_id}/statements/reconcile?tab=skipped",
+            f"/accounts/{seed_user['account'].id}/edit",
         ).get_data(as_text=True)
 
         armed = [

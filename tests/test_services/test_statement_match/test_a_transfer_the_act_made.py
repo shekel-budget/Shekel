@@ -3,9 +3,8 @@
 The Transfer button (task#5268) will make a one-time transfer from a bank line
 and match the line to it in one act.  Before any door writes such a record,
 this pins what one holds and what each reader of a record answers for it: the
-one writer names the transfer (``money_writer.attach``), the register calls the
-act a TRANSFER and its card opens *Transferred* (``_accepted_view``,
-``_sentence``).
+one writer names the transfer (``money_writer.attach``), and Done says the line
+is that transfer (``_done``).
 
 The act is built through ``record_match``, told what it made as the door tells
 it.  What the undo does with the record is task#5270's; what the schema refuses
@@ -22,10 +21,10 @@ from app.services.one_time_transfer import (
     place_one_time_transfer,
 )
 from app.services.pay_calendar import calendar_for
-from app.services.statement_match import accepted_register, Verb
 from app.services.statement_match._accept import MatchContent, record_match
+from app.services.statement_match._done import done_on
 from app.services.statement_match._resolve import resolve_line, resolve_rows
-from app.services.statement_match._sentence import for_accepted
+from tests._empty import EMPTY_TUPLE
 from tests._events import Plan, made_by
 from tests._match_submission import a_submission
 from tests._review_pass import a_scope
@@ -100,32 +99,20 @@ class TestTheWriterRecordsTheTransfer:
         assert made.by_hand_at is None
 
 
-class TestTheRegisterSaysTransferred:
-    """``AcceptedGroup.verb``: the act that MADE the transfer is a TRANSFER."""
+class TestDoneSaysWhichTransferItIs:
+    """Each line says the transfer by its own side, and one of the two made it."""
 
-    def test_the_act_that_made_it_opens_on_transferred(self, seed_user):
-        """It made every row it names, and what it names is the transfer's side."""
+    def test_the_line_that_made_it(self, seed_user):
+        """Checking's line, by what the transfer is called on Checking."""
         savings = a_savings_account(seed_user)
-        transfer = _a_transfer(seed_user, savings)
-        _an_act_that_made(seed_user, transfer)
 
-        (group,) = accepted_register(
-            seed_user["user"].id, seed_user["account"].id, limit=None,
-        ).shown
+        line = _an_act_that_made(seed_user, _a_transfer(seed_user, savings))
 
-        assert group.verb is Verb.TRANSFER
-        assert group.created_every_row is True
-        assert [span.text for span in for_accepted(group)] == [
-            "Transferred", f"Transfer to {savings.name}",
-        ]
+        (done,) = done_on(seed_user["user"].id, seed_user["account"].id, [line.id])
+        assert done.where == f"Transfer to {savings.name}"
 
-    def test_the_other_sides_act_only_matched_it(self, seed_user):
-        """Savings' line matched to the same transfer's other side made nothing.
-
-        The record keys the transfer by BOTH its legs (``_made_by``), so this
-        grades that the keys are read off the act holding the record and no
-        other: the second act holds none.
-        """
+    def test_the_other_sides_line_only_matched_it(self, seed_user):
+        """Savings' line matched to the same transfer's other side made nothing."""
         savings = a_savings_account(seed_user)
         transfer = _a_transfer(seed_user, savings)
         _an_act_that_made(seed_user, transfer)
@@ -139,10 +126,7 @@ class TestTheRegisterSaysTransferred:
         )
         db.session.flush()
 
-        (group,) = accepted_register(
-            seed_user["user"].id, savings.id, limit=None,
-        ).shown
+        (done,) = done_on(seed_user["user"].id, savings.id, [line.id])
 
-        assert group.verb is Verb.MATCH
-        assert group.created_every_row is False
-        assert for_accepted(group)[0].text == "Matched"
+        assert done.where == "Transfer from Checking"
+        assert made_by(line.id) == EMPTY_TUPLE

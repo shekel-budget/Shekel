@@ -4,6 +4,8 @@ step#7759, ruling#7757.  Which list a line is in, and what each says, are the se
 (``tests/test_services/test_statement_match/test_page``).  These hold what the page draws of them.
 """
 
+import re
+
 import pytest
 
 from app.extensions import db
@@ -11,9 +13,10 @@ from app.services.statement_match import skip_line
 from tests._empty import EMPTY_LIST
 from tests._filed_lines import an_envelope
 from tests._made_transfers import a_card, a_savings, a_transfer_line, make_transfer
-from tests.test_routes._bank_page import BankPage
+from tests._plans import a_plan
+from tests._statement_rows import CARD_PAYMENT, a_rule
+from tests._bank_page import BankPage
 from tests.test_routes.test_the_reconcile_page._lines import (
-    CARD_PAYMENT,
     POSTED_SAID,
     a_bank_balance,
     a_bill_and_its_line,
@@ -183,6 +186,29 @@ class TestTheLists:
         assert page.says(line.id).endswith("POINT OF SALE DEBIT (La Cocina)")
 
 
+    def test_a_store_he_said_is_never_a_purchase_says_so(self, auth_client, seed_user):
+        """Nothing adds it, an item on his grid could still be it, and what he said about the
+        store is one press away (ruling **bank_import:R-JH**)."""
+        an_envelope(seed_user)
+        a_plan(seed_user, "Donation", "5.00")
+        line = a_line(seed_user, "Foundation Donation", "-4.00")
+        a_rule(seed_user, "Foundation Donation")
+        db.session.commit()
+
+        page = BankPage.opened(auth_client, seed_user["account"])
+
+        assert page.ids("unanswered") == [line.id]
+        assert page.buttons(line.id) == ["Skip"]
+        said = page.says(line.id)
+        assert "You have said Foundation Donation is never a purchase" in said
+        assert "On my grid already" in said
+        (link,) = [
+            one for one in re.findall(r'<a href="([^"]+)">([^<]+)</a>', page.html)
+            if "what you have said about Foundation Donation" in one[1]
+        ]
+        assert link[0] == f"/accounts/{seed_user['account'].id}/statements/merchants"
+
+
 class TestDone:
     """What has an answer, and where each went."""
 
@@ -234,6 +260,18 @@ class TestDone:
         assert page.ids("done") == [skipped.id]
         assert "1 skipped line" in page.html
         assert "What was this?" not in page.html
+
+    def test_lists_no_other_owners_answers(self, auth_client, seed_user, second_user, answered):
+        """The other owner skipped one of theirs."""
+        theirs = a_line(second_user, "Someone Elses Shop", "-9.00")
+        skip_line(theirs.id, second_user["user"].id, second_user["account"].id)
+        db.session.commit()
+
+        for view in ({"all": 1}, {"skipped": 1}):
+            page = BankPage.opened(auth_client, seed_user["account"], **view)
+            assert set(page.ids("done")) <= {one.id for one in answered}
+            assert page.ids("done") != EMPTY_LIST
+            assert "Someone Elses Shop" not in page.html
 
     def test_the_view_of_skipped_lines_says_when_there_are_none(self, auth_client, seed_user):
         """He has skipped nothing."""

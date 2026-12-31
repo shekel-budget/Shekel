@@ -17,7 +17,6 @@ from app.models.tax_return_estimate import TaxReturnEstimate
 from app.models.transaction import Transaction
 from app.services.balance_at import BalanceContext, cash_balance_at
 from tests._events import payment_of
-from tests._statement_forms import choosing, pressing, reconcile_form_fields
 from tests._tax_returns import (
     FEDERAL,
     FEDERAL_2026,
@@ -29,8 +28,7 @@ from tests._tax_returns import (
     years_of_pay,
 )
 from tests._test_helpers import freeze_today
-from tests._the_only import the_only
-from tests.test_routes._reconcile_page import press_apply, priced_pane, reconcile_page, row_tokens
+from tests.test_routes._reconcile_page import ReconcilePage
 
 
 @pytest.fixture(name="refund")
@@ -54,18 +52,10 @@ def test_matched_on_the_page_it_is_received_once(seed_user, refund, auth_client)
     """
     line = refund_line(seed_user)
     before = _checking_on(seed_user, date(2027, 6, 30))
-    page = reconcile_page(auth_client, seed_user)
-    token = the_only(row_tokens(priced_pane(auth_client, seed_user, line), line.id))
-    pane = priced_pane(auth_client, seed_user, line, rows=[token])
+    page = ReconcilePage(auth_client, seed_user["account"]).picks(line, "130.06")
 
-    fields = choosing(reconcile_form_fields(page), f"rows-{line.id}", token)
-    fields = choosing(fields, f"consent-{line.id}", "-5.06")
-    answer = press_apply(
-        auth_client, seed_user, pressing(fields, line.id, "match"), page, pane,
-    )
-    assert answer.status_code == 200
+    page.matches(line, **{f"consent-{line.id}": ["-5.06"]})
 
-    db.session.expire_all()
     row = db.session.get(Transaction, refund.id)
     paid = payment_of(row)
     assert row.status_id == ref_cache.status_id(StatusEnum.RECEIVED)

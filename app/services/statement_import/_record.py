@@ -89,8 +89,8 @@ class ImportOutcome:
     Attributes:
         import_id: The ``budget.statement_imports`` row recording the act.
         line_count: Lines the file held -- each now a sighting of this
-            import's.  **Read from the ONE aggregate the imports table and
-            the hero read** (:meth:`~app.models.statement_import
+            import's.  **Read from the ONE aggregate the imports table
+            reads** (:meth:`~app.models.statement_import
             .StatementLineSighting.counts_by_import`) after the sightings
             are flushed, and stored nowhere (plan step
             ``bank_import:X-f6b-1``, ruling **R-IY**); a receipt that
@@ -490,7 +490,7 @@ def record_statement(
     db.session.flush()
 
     # The receipt's two counts come from the aggregate every other surface
-    # reads, so the receipt, the imports table and the hero cannot part.  A
+    # reads, so the receipt and the imports table cannot part.  A
     # file with no line wrote no sighting and reads ``(0, 0)``.
     counted = db.session.execute(
         StatementLineSighting.counts_by_import(account_id)

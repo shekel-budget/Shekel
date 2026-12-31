@@ -1,8 +1,8 @@
 """What the owner is told about a row on another of their accounts (task#6030).
 
 Which rows count is ``test_money_written_down_on_another_account``'s subject.
-Here is what is SAID of them: the card's alert, its warning mark and its note,
-the ADD and TRANSFER refusals, and the receipt of an import whose rules waited.
+Here is what is SAID of them: what to do about one, a line's own note, the ADD
+and TRANSFER refusals, and what an import whose rules waited says.
 
 **A row on another account cannot be matched to this account's line as it
 stands**, and every one of those sentences ended by saying to match it.  The
@@ -81,7 +81,7 @@ def _a_shop(seed_user, groceries, *, amount="50.00", account=None,
 
 
 class TestWhatToDoAboutIt:
-    """The sentences the card's alert ends with, and a refusal repeats."""
+    """The sentences a refusal ends with."""
 
     def test_one_row_is_named_with_its_account(self, seed_user, card, groceries):
         """$50.00 on Checking for the card's $54.12: the Decision's own words."""
@@ -202,32 +202,6 @@ class TestWhatToDoAboutIt:
             "is on Everyday Card.  If this line is that money, match it to "
             "that item instead of recording it here.  Groceries: Food Lion "
             "($51.00) is on Checking.  ",
-        )
-
-
-class TestTheWarningMarksTitle:
-    """It says which accounts, because a row elsewhere may be found by amount alone."""
-
-    @pytest.mark.parametrize(("here", "planned", "where"), [
-        (False, False, "on Checking"),
-        (False, True, "planned on Checking"),
-        (True, False, "on Everyday Card or on Checking"),
-    ])
-    def test_it_names_each_account_once(self, seed_user, card, groceries, here, planned, where):
-        """Nothing named for the merchant or in its envelope is claimed."""
-        if here:
-            _a_shop(seed_user, groceries, amount="12.00", account=card)
-        if planned:
-            a_transaction(seed_user, name="Club dues", amount="54.12")
-        else:
-            _a_shop(seed_user, groceries)
-            _a_shop(seed_user, groceries, amount="51.00")
-
-        held = held_as(seed_user, card, a_line(seed_user, card))
-
-        assert held.glyph_title == (
-            "Your records already hold spending near this line that you have "
-            f"matched to no bank line, {where}."
         )
 
 

@@ -1,5 +1,5 @@
-"""The reviewed pass: its receipt names this act, every unexplained line reaches exactly one list,
-and the card's OK files under the answer the card states.
+"""The reviewed pass: what it counts a deposit as, every unexplained line reaches exactly one
+list, and a press files a deposit under the answer the line states.
 """
 
 from datetime import timedelta
@@ -22,39 +22,28 @@ from tests._statement_rows import a_rule
 from ._helpers import _a_deposit, _record_ticked
 
 
-class TestThePassReportsIt:
-    """A receipt that did not name this act would be one of two lies."""
+class TestWhatThePassCountsItAs:
+    """One deposit recorded, and nothing of the owner's moved."""
 
-    def test_a_pass_that_only_records_a_deposit_did_not_move_nothing(self, seed_user):
-        """``moved_nothing`` over a row this pass created and settled.
-
-        The exact failure ``repriced_count`` was added for, one door over.
-        """
+    def test_it_is_not_counted_as_a_purchase(self, seed_user):
+        """``recorded_count`` counts purchases, and it is not one."""
         line = _a_deposit(seed_user)
 
         outcome = _record_ticked(seed_user, line)
 
         assert outcome.deposited_count == 1
-        assert outcome.moved_nothing is False
-
-    def test_it_is_not_counted_as_a_purchase(self, seed_user):
-        """``recorded_count``'s caption says *as a purchase*, and it is not."""
-        line = _a_deposit(seed_user)
-
-        outcome = _record_ticked(seed_user, line)
-
         assert outcome.recorded_count == 0
         assert outcome.envelopes_created == 0
 
     def test_it_is_not_counted_as_a_row_marked_as_having_happened(self, seed_user):
-        """The receipt may not claim the bank confirmed a record the owner had.
+        """The pass may not claim the bank confirmed a record the owner had.
 
         This row goes through ``record_match`` in ``content.rows``, so it
         reaches ``_apply_day`` like any other member -- and it is ALREADY
         settled on the bank's own day by the time it gets there, so that door
         reports ``unchanged``.  Were it born Projected and settled by the
-        match instead, the panel would read *"1 row(s) marked as having
-        happened"* about a row this act is the only reason exists, which is
+        match instead, it would count one row as marked paid that this act is
+        the only reason exists, which is
         exactly why a minted RESIDUAL is kept out of ``_apply_day``.
         """
         line = _a_deposit(seed_user)
@@ -64,41 +53,24 @@ class TestThePassReportsIt:
         assert (outcome.settled_count, outcome.corrected_count) == (0, 0)
         assert outcome.redated_count == 0
 
-    def test_the_receipt_names_the_figure_and_says_it_has_no_category(self, seed_user):
-        """The one thing the owner still has to act on."""
-        line = _a_deposit(seed_user, amount="0.15")
+    def test_only_a_deposit_no_rule_answers_for_is_still_to_file(self, seed_user):
+        """finding#5658: the count said *no category* of a row the owner's rule had filed.
 
-        outcome = _record_ticked(seed_user, line)
-
-        summary = outcome.applied[0].summary
-        assert "$0.15" in summary
-        assert "no category" in summary
-
-    def test_a_rule_filed_deposit_s_receipt_names_its_category(self, seed_user):
-        """What the row is filed under, off the row, beside one filed under none.
-
-        finding#5658: the sentence said *with no category yet* of every
-        deposit, and so did the pass's own count, over a row the owner's rule
-        had just filed.  Two deposits, one the rule answers for: 2 recorded,
-        1 still to file.
+        Two deposits, one the rule answers for: 2 recorded, 1 still to file.
         """
-        salary = seed_user["categories"]["Salary"]
-        a_rule(seed_user, "Dividend Earned", income_category_id=salary.id)
+        a_rule(
+            seed_user, "Dividend Earned",
+            income_category_id=seed_user["categories"]["Salary"].id,
+        )
         filed = _a_deposit(seed_user, amount="0.15")
         unfiled = _a_deposit(seed_user, amount="0.22", merchant="Someone New")
         db.session.commit()
 
         outcome = _record_ticked(seed_user, filed, unfiled)
 
-        assert [item.summary for item in outcome.applied] == [
-            f"Recorded $0.15 your bank paid in on {filed.posted_on} as "
-            f"Dividend Earned, filed under {salary.display_name}.",
-            f"Recorded $0.22 your bank paid in on {unfiled.posted_on} as "
-            f"Someone New, with no category yet.",
-        ]
         assert (outcome.deposited_count, outcome.uncategorized_count) == (2, 1)
 
-    def test_the_receipt_reports_it_in_the_banks_direction(self, seed_user):
+    def test_it_is_reported_in_the_banks_direction(self, seed_user):
         """POSITIVE, because the bank paid it in.
 
         The purchase arm negates its own figure onto this convention; doing
@@ -143,7 +115,7 @@ class TestWhichLinesGetAnActAndWhichSTILLDoNot:
 
     @pytest.mark.parametrize("amount", ["-180.00", "0.15"])
     def test_every_ordinary_unexplained_line_is_offered_some_act(self, seed_user, amount):
-        """One card or the other, and never neither.
+        """One list or the other, and never neither.
 
         Before this step ``creatable`` took the outflows and NOTHING took the
         other side, so an inflow appeared in ``unmatched`` -- and therefore in
@@ -177,7 +149,7 @@ class TestWhichLinesGetAnActAndWhichSTILLDoNot:
         ``bank_import:X-gm`` is that step.*
 
         The line is in ``creatable`` now, carrying the create door's own
-        refusal and no placement, so it reaches a CARD while the control that
+        refusal and no placement, so it reaches the page while the control that
         could never succeed is still withheld.  Exactly one list holds it,
         which is the same claim the deposit case above makes.
         """
@@ -215,27 +187,27 @@ class TestWhichLinesGetAnActAndWhichSTILLDoNot:
         db.session.rollback()
 
 
-class TestTheCARDsOKFilesUnderTheSameAnswerTheCARDSTATES:
+class TestAPressFilesUnderTheAnswerTheLineStates:
     """The automatic door and the press are ONE derivation (**R-HT(a)**).
 
     **This class exists because they were two** (adversarial code review
     2026-08-31).  The category rode on :class:`IncomeCreation`, set only by
     :meth:`~._placement.InflowPlacement.creation_for`, which the import-time
-    rule pass reaches and no route does -- so the Reconcile card rendered *Add
-    as Interest income*, the owner pressed OK, and an UNCATEGORIZED row was
-    written.  The figure, the day and the period were right; what was wrong is
-    that the card asserted something the door did not do.
+    rule pass reaches and no route does -- so the page said *Add as Interest
+    income*, the owner pressed it, and an UNCATEGORIZED row was written.  The
+    figure, the day and the period were right; what was wrong is that the page
+    asserted something the door did not do.
 
     **It is reachable on the ordinary sequence**, not a corner: import, then
     state the rule on the merchants page, then return to Reconcile.  The line
-    was never `fresh` by then, so the card is what the owner acts on.
+    was never `fresh` by then, so the page is what the owner acts on.
     """
 
-    def test_a_ticked_deposit_is_filed_under_the_rule_the_card_names(self, seed_user):
-        """The whole point: what the card says and what the door writes agree.
+    def test_a_pressed_deposit_is_filed_under_the_rule_the_line_names(self, seed_user):
+        """The whole point: what the line says and what the door writes agree.
 
         Driven through ``apply_reviewed`` with ``Consent.TICKED`` -- the door
-        the page's Apply reaches -- rather than through the rule pass, because
+        a press reaches -- rather than through the rule pass, because
         the rule pass was never the broken half.
         """
         category = seed_user["categories"]["Salary"]
@@ -257,7 +229,7 @@ class TestTheCARDsOKFilesUnderTheSameAnswerTheCARDSTATES:
         )
         assert recorded.category_id == category.id
 
-    def test_a_ticked_deposit_with_no_rule_is_still_uncategorized(self, seed_user):
+    def test_a_pressed_deposit_with_no_rule_is_still_uncategorized(self, seed_user):
         """The pairing, so the case above cannot pass by always categorising.
 
         A deposit no rule answers is what this door has always written and

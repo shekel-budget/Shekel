@@ -96,9 +96,6 @@ class TestTheSplitJudgesALoanByItsStart:
             assert bound.opening_equity == _PRINCIPAL
             assert bound.count == 1
             assert bound.last_day == held.posted_on
-            # The sentence is composed from the start's day and figure.
-            assert "Jan 1, 2026" in bound.said
-            assert "$5,000.00" in bound.said
             assert [line.line_id for line in review.unmatched] == [work.id]
 
     def test_the_grid_badge_counts_the_windows_line(self, app, seed_user):

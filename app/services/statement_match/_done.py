@@ -24,11 +24,9 @@ from app.models.statement_line_skip import StatementLineSkip
 from app.models.statement_match import StatementMatch
 from app.services import transfer_legs
 
-from ._accepted_view import accepted_counts
 from ._acts import acts_where, shares_named
 from ._last_import import newest_import_at
 from ._offers import as_bank_line
-from ._skipping import skipped_count
 from ._words import named, text_of
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
@@ -126,7 +124,12 @@ def done_lines(
         owner_id, account_id,
         *(() if since is None else (StatementLineSkip.created_at >= since,)),
     ))
-    held = accepted_counts(owner_id, account_id).total + skipped_count(owner_id, account_id)
+    held = sum(
+        db.session.query(db.func.count(record.id)).filter(
+            record.account_id == account_id, record.user_id == owner_id,
+        ).scalar()
+        for record in (StatementMatch, StatementLineSkip)
+    )
     return DoneList(lines=lines, listed=listed, left_out_count=held - len(lines))
 
 

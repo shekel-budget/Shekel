@@ -24,9 +24,10 @@ from tests._card_charges import (
 )
 from tests._card_terms import a_visa
 from tests._events import BankDay, HowKnown
-from tests._statement_forms import form_fields, pressing, reconcile_form_fields
+from tests._statement_forms import form_fields
 from tests._statement_rows import a_bank_line, an_import
 from tests._typed_balances import true_up_card
+from tests.test_routes._reconcile_page import ReconcilePage
 
 
 _JAN_18, _JAN_20, _JAN_21, _JAN_22, _JAN_23 = (
@@ -71,13 +72,8 @@ def test_it_is_owed_once(auth_client, seed_user, seed_periods, charge, box):
         amount="-55.00", posted_on=_JAN_22, description="PHARMACY",
     )
     db.session.commit()
-    reconcile = f"/accounts/{card.id}/statements/reconcile"
-    matched = auth_client.post(reconcile, data=MultiDict(pressing(
-        reconcile_form_fields(auth_client.get(reconcile).get_data(as_text=True)), line.id,
-    )))
-    assert matched.status_code == 200, matched.data[:400]
+    ReconcilePage(auth_client, card).agrees_to(line)
 
-    db.session.expire_all()
     assert only_purchase_on(card).side.bank_day == BankDay(_JAN_22, HowKnown.BANK)
     ctx = BalanceContext.build(seed_user["user"].id, as_of=_JAN_23)
     assert [

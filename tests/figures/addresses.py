@@ -10,7 +10,7 @@ time is then asked for in each window of :data:`WINDOWS`.  Which window a page o
 code's choice, and no window asked for by name shows it, so the two are compared (:mod:`.pages`).
 
 An address is asked for once.  What a page draws open for one movement, one purchase's edit row
-or one bank line's Match pane, is asked for by that movement's id, so it is not read; nor is the
+or one bank line's match list, is asked for by that movement's id, so it is not read; nor is the
 same page drawn for another box or another corner of the screen.
 """
 

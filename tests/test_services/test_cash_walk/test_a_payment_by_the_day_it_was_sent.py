@@ -26,7 +26,6 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.services import transfer_service
 from app.services.money_moved import moved_on, payment_of, share_of
-from app.services.statement_match import release_match
 from app.services.transfer_legs import leg_of
 from tests._card_charges import post_charge
 from tests._card_payments import (
@@ -42,7 +41,6 @@ from tests._cards import add_savings
 from tests._events import match_on, matched, unmatched
 from tests._made_transfers import make_transfer
 from tests._recurring_items import row_answering
-from tests._review_pass import accepted_acts
 from tests._statement_rows import a_bank_line, a_sighting, an_import
 from tests._test_helpers import (
     an_entered_day,
@@ -181,9 +179,9 @@ class TestAPaymentAlreadyPaid:
         line's Jan 18 stayed on it, after the balance: 800 - 200 = $600.00.
         """
         true_up_card(card, "800.00", _JAN[17])
-        _matched(_line(seed_user, card, sent=17), paid)
-        (act,) = accepted_acts(seed_user, card)
-        release_match(act.match_id, card.user_id, card.id)
+        line = _line(seed_user, card, sent=17)
+        _matched(line, paid)
+        unmatched(match_on(line.id))
         db.session.commit()
         db.session.expire_all()
 

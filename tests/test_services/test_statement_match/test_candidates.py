@@ -76,7 +76,7 @@ class TestARowWorthItsPurchasesIsNeverOffered:
     (ruling **R-BAL81**).  That is what let step#1034's task#5717 delete the
     candidate's census of rows whose figure was not their own
     (``states_own_figure``, finding#5716), with the accept door's refusal,
-    the near tier's term and the match pane's caveat that read it: the CC
+    the near tier's term and the match list's caveat that read it: the CC
     payback, its other member, went with the paybacks at task#5693
     (ruling#5552).  The payment such a row KEPT, offered on the account it
     sits on, is the route case
@@ -203,7 +203,7 @@ class TestTheWindowEachRowCarries:
 class TestEveryRowCarriesThePaycheckItIsBUDGETEDIn:
     """A candidate names the paycheck it is budgeted in, whichever table it is from.
 
-    Plan step ``bank_import:X-gz``, ruling **R-BI9**.  The MATCH pane prints
+    Plan step ``bank_import:X-gz``, ruling **R-BI9**.  The match list prints
     every row's budgeted placement, and a PURCHASE's was on no field: the row
     carried its purchase day and nothing about its envelope's paycheck, so the
     only day the pane could print for it was the settle stamp.  These grade

@@ -54,14 +54,15 @@ class ReconcilePage:
 
     @property
     def is_caught_up(self) -> bool:
-        """Return whether no line needs him and the bank and Shekel agree.
+        """Return whether no line needs him and the bank and Shekel agree on every day.
 
-        Both, because either can be so without the other: with nothing left to answer, an item
-        typed twice still leaves the two apart.
+        Each can be so without the others: with nothing left to answer, an item typed twice
+        still leaves the two apart, and the two can agree on the last day a statement gives a
+        balance for with a record of his after it, which nothing has checked (ruling#2346).
         """
         return (
-            self.waiting.count == 0
-            and self.compared is not None and self.compared.apart == 0
+            self.waiting.count == 0 and self.compared is not None
+            and self.compared.apart == 0 and self.compared.later_days == 0
         )
 
 

@@ -34,9 +34,7 @@ from app.services.statement_match import (
     DAY_WINDOW,
 )
 from app.services.statement_match._held_transfers import held_for_transfer
-from app.services.statement_match._reconcile import (
-    _unexamined,
-)
+from app.services.statement_match._page import reconcile_page
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import events_of, payment_of
 from tests._cards import add_card, add_savings
@@ -613,20 +611,22 @@ class TestARowElsewhereThatNothingCanPrice:
             "Shekel can't work out the amount of 1 of the items on your other "
             "accounts, so it couldn't compare it with this line"
         )
-        panel = _unexamined(review_set(a_scope(seed_user, card)))
+        told = [
+            fact.text for fact in reconcile_page(a_scope(seed_user, card), None).facts
+        ]
 
         filing = file_new_swipes(a_scope(seed_user, card), statement.id)
 
         if not unpriced:
             assert (filing.filed_count, filing.withheld) == (2, ())
-            assert panel == EMPTY_TUPLE
+            assert told == EMPTY_LIST
             return
         assert filing.filed_count == 0
         assert [said in one.reason for one in filing.withheld] == [True, True]
-        assert panel == (
-            "1 of the rows on your other accounts could not be priced, so the "
-            "app could not check whether a line here is one of them.",
-        )
+        assert told == [
+            "Shekel can't work out the amount of 1 of the items on your other "
+            "accounts, so it couldn't check whether a line here is one of them.",
+        ]
         assert press(
             seed_user, card, into(groceries, charge),
         ).recorded_count == 1

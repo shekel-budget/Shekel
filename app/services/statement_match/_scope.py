@@ -183,11 +183,9 @@ def reject_impossible_days(line: BankLine) -> None:
 def future_line_refusal(posted_on: "date") -> str:
     """Return why nothing can record a bank line the bank posts after today.
 
-    task#5698 of step#5047.  **ONE spelling, read by a screen and raised by a
-    door**, for :func:`~app.services.pay_calendar.no_period_refusal`'s
-    reason: the TRANSFER tab is shut with it
-    (:meth:`~._transfer_ends.TransferEnds.waits`) and the TRANSFER door
-    refuses with it (:func:`~._transfer.make_transfer_from_line`).  A bank's
+    task#5698 of step#5047.  **ONE spelling, raised by every door that takes
+    a line** (:func:`~._accept.accept_match`,
+    :func:`~._transfer.make_transfer_from_line`).  A bank's
     file can carry a pending item at a posting day still to come, and a row
     records the day its money moved (ruling **R-EJ**).
 

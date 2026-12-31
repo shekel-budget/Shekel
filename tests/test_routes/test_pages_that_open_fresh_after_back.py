@@ -14,7 +14,7 @@ import pytest
 
 from app.extensions import db
 from tests._filed_lines import an_unexplained_outflow
-from tests.test_routes._reconcile_page import reconcile_page
+from tests._bank_page import BankPage
 from tests.test_routes._retirement_page import seed_forever_raise
 
 
@@ -93,13 +93,13 @@ def test_the_phone_grids_period_jump(auth_client):
     assert controls.left["offset"]["aria-label"] == "Jump to pay period"
 
 
-def test_the_bank_matching_cards(auth_client, seed_user):
-    """Every control of a card, whose answers the server draws for what the card picked."""
+def test_the_bank_lines_to_answer(auth_client, seed_user):
+    """Every control of a line, whose list of items the server draws for what was typed in it."""
     line = an_unexplained_outflow(seed_user, merchant="Target", amount="-9.99")
     db.session.commit()
 
-    controls = _read(reconcile_page(auth_client, seed_user))
+    controls = _read(BankPage.opened(auth_client, seed_user["account"]).html)
 
-    on_the_card = {name for name in (*controls.left, *controls.refilled) if str(line.id) in name}
-    assert f"act-{line.id}-none" in on_the_card
-    assert not on_the_card & set(controls.refilled)
+    on_the_line = {name for name in (*controls.left, *controls.refilled) if str(line.id) in name}
+    assert f"envelope_name-{line.id}" in on_the_line
+    assert not on_the_line & set(controls.refilled)

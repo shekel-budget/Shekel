@@ -26,7 +26,7 @@ from tests._plans import a_plan
 from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import counting_calls
-from tests.test_services.test_statement_match.test_page._the_page import ids, the_page
+from tests.test_services.test_statement_match._the_page import ids, the_page
 
 
 def _two_lines(seed_user):

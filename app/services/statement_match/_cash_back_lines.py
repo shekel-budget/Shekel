@@ -13,7 +13,7 @@ under the item and to nothing else.  A redemption recorded by hand may be
 matched to any line, because a source may not call its own line cash back.
 
 **Three readers ask it**: what the page suggests
-(:func:`propose_for_the_page`); what the MATCH pane lists and the card says of
+(:func:`propose_for_the_page`); what the match list holds and the card says of
 the other rows (:mod:`._already_held`); and what may be written
 (:func:`reject_not_a_redemption`, :func:`reject_a_new_row`), asked by
 :func:`~._accept.record_match`, the one function that writes a match, so no

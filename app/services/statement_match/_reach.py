@@ -4,7 +4,7 @@
 Whether one plan could be one line is :func:`~._pairing.within_window`'s answer
 alone.  This says only which paychecks are worth reading: it leaves out a plan
 no recorded line is near, so that one planned for next spring is never priced,
-nor listed by a MATCH pane's search.
+nor listed by a match list's search.
 
 **It was the rule until step#5198**: a plan counted only where the account's
 lines covered a day of its paycheck (``_covered.covered_paychecks``), which is

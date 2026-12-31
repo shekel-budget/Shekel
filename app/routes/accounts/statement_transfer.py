@@ -25,9 +25,9 @@ from app.schemas.validation.statement_reconcile import other_account_field
 from app.services.balance_at import BalanceContext
 from app.services.statement_match import (
     ReviewScope,
+    may_transfer,
     review_set,
     transfer_question,
-    transfer_waits,
 )
 from app.utils.auth_helpers import require_owner
 from app.utils.digit_strings import parse_row_id
@@ -37,8 +37,8 @@ from app.utils.error_fragments import designed_error
 _QUESTION = "accounts/_statement_reconcile_transfer.html"
 
 
-# **POST-only deliberately**, for the reason the MATCH pane's route is
-# (:func:`~.statement_reconcile.statement_reconcile_match`): it reads the card's
+# **POST-only deliberately**, for the reason the list of his items is
+# (:func:`~.statement_reconcile.statement_reconcile_match`): it reads the line's
 # own form, and a ``GET`` would enrol ``line_id`` in the ``url_map`` sweep of
 # ``test_no_baseline_policy``.
 @accounts_bp.route(
@@ -66,7 +66,7 @@ def statement_reconcile_transfer(account_id, line_id):
         or an account not the owner's, is a 404: the pass is one owner's one
         account, so someone else's line or account gets the same answer as
         one since explained.  **Which lines those are is the page's own
-        answer** (:func:`~app.services.statement_match.transfer_waits`,
+        answer** (:func:`~app.services.statement_match.may_transfer`,
         task#5698).  A line with a suggested match is not one of them: its
         owner may say No to the match, and the press then says the line is
         none of its items (step#7759).
@@ -77,7 +77,7 @@ def statement_reconcile_transfer(account_id, line_id):
     scope = ReviewScope.build(BalanceContext.build(current_user.id), account.id)
     review = review_set(scope)
     subject = review.card_subject(line_id)
-    if subject is None or transfer_waits(review, subject.line, None) is not None:
+    if subject is None or not may_transfer(review, subject.line):
         abort(404)
     picked = parse_row_id(request.form.get(other_account_field(line_id), ""))
     if picked is None:

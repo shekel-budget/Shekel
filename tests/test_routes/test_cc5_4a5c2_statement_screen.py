@@ -16,8 +16,6 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from werkzeug.datastructures import MultiDict
-
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
@@ -30,7 +28,6 @@ from app.services.transaction_service import (
 from tests._events import matches, payment_of
 from tests._cards import add_savings
 from tests._review_pass import a_scope
-from tests._statement_forms import pressing, reconcile_form_fields, reconcile_offerable
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     an_entered_day,
@@ -38,29 +35,16 @@ from tests._test_helpers import (
     make_expense_template,
     undo_payment,
 )
+from tests._bank_page import BankPage
 
 
-def _screen(auth_client, account_id):
-    """Return the account's statement screen body."""
-    response = auth_client.get(f"/accounts/{account_id}/statements/reconcile")
-    assert response.status_code == 200
-    return response.data.decode()
-
-
-def _press(auth_client, account_id, page, line_id):
-    """Press *line_id*'s card on *page*, then Apply, posting what the page rendered.
-
-    The fields are scraped from *page* -- a STALE page, in the cases that
-    call this, which is the point: what a browser holding that page sends.
-    """
-    fields = pressing(reconcile_form_fields(page), line_id)
-    assert fields[-1] in reconcile_offerable(page), (
-        f"the page rendered no {fields[-1]} for this card, so a browser could not press it"
-    )
-    return auth_client.post(
-        f"/accounts/{account_id}/statements/reconcile",
-        data=MultiDict([("csrf_token", "x")] + fields),
-    )
+def _refused(page, line):
+    """Press Yes on *line* of *page*, one drawn before the payment moved, and return why not."""
+    answer = page.press("Yes", line.id)
+    assert answer.status == 200
+    (why,) = answer.refusals(line.id)
+    db.session.expire_all()
+    return why
 
 
 def _hotel(seed_user, period, home):
@@ -86,12 +70,10 @@ def _hotel_line(seed_user, account, period):
     return line
 
 
-def _proposed(page, line):
-    """Return what *page* proposes for *line*, as its form spells each row."""
-    return [
-        value for name, value in reconcile_form_fields(page)
-        if name == f"rows-{line.id}"
-    ]
+def _suggested(page, line):
+    """Return what *page* suggests for *line*, as its Yes sends each item."""
+    _, sent = page.sent("Yes", line.id)
+    return [value for name, value in sent if name == f"rows-{line.id}"]
 
 
 def test_a_bill_paid_elsewhere_then_undone_is_offered_on_its_own_screen(
@@ -126,7 +108,7 @@ def test_a_bill_paid_elsewhere_then_undone_is_offered_on_its_own_screen(
             [RowKind.TRANSACTION], [],
         )
         line = _hotel_line(seed_user, savings, seed_periods_today[0])
-        assert _proposed(_screen(auth_client, savings.id), line) == [
+        assert _suggested(BankPage.opened(auth_client, savings), line) == [
             f"transaction:{hotel.id}:-120.00:{hotel.version_id}",
         ]
 
@@ -147,19 +129,15 @@ class TestAPageDrawnBeforeThePaymentMovedIsRefused:
             savings = add_savings(seed_user)
             hotel = _hotel(seed_user, seed_periods_today[0], savings)
             line = _hotel_line(seed_user, savings, seed_periods_today[0])
-            page = _screen(auth_client, savings.id)
-            assert _proposed(page, line) == [
+            page = BankPage.opened(auth_client, savings)
+            assert _suggested(page, line) == [
                 f"transaction:{hotel.id}:-120.00:{hotel.version_id}",
-            ], "the page did not propose Hotel for the line, so this grades nothing"
+            ], "the page did not suggest Hotel for the line, so this grades nothing"
             settle_transaction(hotel, tender_account_id=seed_user["account"].id)
             db.session.commit()
             undo_payment(hotel)
 
-            response = _press(auth_client, savings.id, page, line.id)
-
-            assert response.status_code == 200
-            assert "reviewed against different" in response.get_data(as_text=True)
-            db.session.expire_all()
+            assert "reviewed against different" in _refused(page, line)
             assert not matches()
             assert payment_of(hotel) is None
             assert hotel.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
@@ -178,11 +156,11 @@ class TestAPageDrawnBeforeThePaymentMovedIsRefused:
             )
             db.session.commit()
             payment = payment_of(hotel)
-            page = _screen(auth_client, checking.id)
-            assert _proposed(page, line) == [
+            page = BankPage.opened(auth_client, checking)
+            assert _suggested(page, line) == [
                 f"settlement:{payment.ref}:-120.00:"
                 f"{payment.record.version + hotel.version_id}",
-            ], "Checking's page did not propose the payment, so this grades nothing"
+            ], "Checking's page did not suggest the payment, so this grades nothing"
             apply_requested_status(
                 hotel, hotel.status_id,
                 stated=StatedRecord(tender_account_id=savings.id),
@@ -191,10 +169,6 @@ class TestAPageDrawnBeforeThePaymentMovedIsRefused:
             after = payment_of(hotel)
             assert (after.ref, after.side.account_id) == (payment.ref, savings.id)
 
-            response = _press(auth_client, checking.id, page, line.id)
-
-            assert response.status_code == 200
-            assert "no longer available" in response.get_data(as_text=True)
-            db.session.expire_all()
+            assert "no longer available" in _refused(page, line)
             assert not matches()
             assert payment_of(hotel) == after

@@ -16,7 +16,7 @@ BUDGETED; the settled figures are what they say the money was, which is the
 column the double count is against.)  A tenth line (`-$466.47`, 2026-06-17) was
 correctly group-matched to four of those payback rows instead, which is the arm
 this module leaves open.  R-GJ's answer is structural: for a barred line the
-create arm does not exist -- not on the screen, not in the sweep, and not at
+create arm does not exist -- not on the screen, not in an import, and not at
 the door for a crafted request.
 
 **Four bars.  The second is the developer's ruling of 2026-08-24 about who
@@ -98,7 +98,7 @@ to go once a card was an account of its own; step#1034, which finished that
 arc, keeps it (its Decision on question#2424, 2026-12-22).  R-GJ expected such a
 line to be MATCHED before it reaches the creatable list, because its transfer
 would be in the books.  A payment the app holds no transfer for still reaches
-it, and waits on the Transfers tab, where TRANSFER makes the transfer
+it, and waits under *Paid to another account*, where TRANSFER makes the transfer
 (ruling#5257, step#5047).  With ADD open there, a card holding `$600.00` of
 purchases and the `$612.40` payment that paid it would read `$1,212.40` of
 spending, and the card would still show the payment as owed.  It is the same
@@ -504,7 +504,7 @@ class BarredLine:
     *It was ``ParkedLine`` until plan step ``bank_import:X-gj-4c``.*  That name
     said where the value LANDS, and ruling **bank_import:R-JH** gives it two
     destinations: a line a source files as paying an account the owner holds is
-    parked on the Transfers tab, and one barred only by the owner's own *never
+    parked under *Paid to another account*, and one barred only by the owner's own *never
     a purchase* answer goes back to the INBOX, because that answer shuts the
     ADD door and claims nothing about what the line is.  A payment to this card
     is in the inbox too, because its transfer can be matched.  The bar is what every
@@ -519,12 +519,8 @@ class BarredLine:
     payment to an account the owner holds is parked exactly as its debits are.
 
     Ruling **R-GJ**'s other arm: a line the create door is closed for is not
-    hidden, it is LISTED -- with the reason, and still tickable on the
-    hand-build surface, which is where a card payment meets its
-    transfer.  *It said PARKED until plan step ``bank_import:X-gj-4c``*, which
-    is now true of only one of the two lists this value lands in
-    (:attr:`~._reads.ReviewSet.parked`); the other is the inbox, and *listed
-    with the reason* is what both have in common.  A group that leaves a
+    hidden, it is LISTED -- with the reason, and still matched to an item
+    of the owner's, which is where a card payment meets its transfer.  A group that leaves a
     difference names it, which is ruling **R-FN**'s machinery, already built at
     ``X-f6d-4``.
 
@@ -538,17 +534,13 @@ class BarredLine:
     :class:`~._leftovers.CreatableLine` whose pay period no calendar covers
     already carries exactly those empty versions and has shipped since finding
     **N-325**, so the empty-collection shape is not what keeps a control from
-    rendering -- the shut ADD offer is
-    (:attr:`~._verbs.VerbOffer.waiting_for`).  **The separation still stands on
+    rendering -- the line's own refusal is
+    (:attr:`~._leftovers.CreatableLine.withheld`).  **The separation still stands on
     its other leg, and that leg is stronger**: a builder that dispatches on
     WHICH LIST it drew a line from renders a barred line inside ``creatable``
     as a destination chooser over a line :func:`reject_barred_line` refuses by
-    name, which is this ruling's own `$7,412.94` shape.  *That builder was the
-    retired queue's ``_rows``, on "a screen that stays live until ``X-gi``";
-    the page went at ``bank_import:X-gi-2`` and the model at ``X-gi-3``.  The
-    separation is what keeps the same shape unbuildable in
-    :func:`~._card_sections.to_explain_sections`, which dispatches the same
-    way.*
+    name, which is this ruling's own `$7,412.94` shape.  The page dispatches
+    that way (:mod:`._waiting`).
 
     Attributes:
         line: The bank's own record of the movement.
@@ -580,8 +572,7 @@ class BarredLine:
     def reason(self) -> str:
         """Return the sentence the screen prints beside this line.
 
-        Server-derived rather than a Jinja branch on :attr:`barred_by`, for the
-        reason :attr:`~._placement.Placement.sweep_class` is: a template
+        Server-derived rather than a Jinja branch on :attr:`barred_by`: a template
         restating a partition is a second place for it to be wrong, and here
         the two arms say opposite things about whether the owner has already
         decided.
@@ -607,11 +598,9 @@ class BarredLine:
 
         Plan step ``bank_import:X-gf-3a``.  **A parked line's only door is one
         it does not name**, which is what this closes: since ruling
-        **bank_import:R-GX** an ANSWERED merchant leaves this control and is
-        found on the merchants list instead (ruling **bank_import:R-IC**), so a
-        line parked by an answer the owner now disagrees with had nowhere on
-        this page to say so.  *The register was that other home until plan step
-        ``bank_import:X-gi-2`` deleted it.*
+        **bank_import:R-GX** an ANSWERED merchant is found on the merchants
+        list (ruling **bank_import:R-IC**), so a line parked by an answer the
+        owner now disagrees with had nowhere on this page to say so.
 
         **It is ``None`` where changing the answer would change nothing**, and
         that is the whole reason it is derived here rather than being a link
@@ -630,9 +619,8 @@ class BarredLine:
             The sentence naming the act, which the template renders as a link
             to the MERCHANTS surface -- the URL being the one fact a service
             may not build -- or ``None`` where no answer would open this line.
-            *It said "the register" until plan step ``bank_import:X-gi-3``;
-            the live link is ``accounts.statement_merchants``
-            (``_statement_reconcile_macros.html``).*
+            The link is ``accounts.statement_merchants``
+            (``_statement_line_macros.html``).
         """
         if self.barred_by is not CreationBar.NEVER_A_PURCHASE:
             return None
@@ -654,9 +642,8 @@ class MerchantAnswers:
     under an answer the same pass had just replaced.
 
     **It exists because the two-step build was written four times** --
-    :func:`~._batch.apply_reviewed`, :func:`~._leftovers.leftovers`,
-    :func:`~._directory.merchant_directory` and
-    :func:`~._register.register_view` each did ``RuleView.build(...)`` then
+    :func:`~._batch.apply_reviewed`, :func:`~._leftovers.leftovers` and
+    :func:`~._directory.merchant_directory` among them each did ``RuleView.build(...)`` then
     ``CreationBars.build(..., view.rules)``.  Four copies of a two-line
     derivation is the shape ``duplicate-code`` exists to catch and did not,
     because two lines is under its threshold.
@@ -810,8 +797,8 @@ def is_a_holding_state(
     their transfer**, and it is one statement because two readers ask it: the
     membership walk (:func:`~._undisposed.inbox_partition`), which is what the
     grid's badge counts and what the proposer is given, and
-    :func:`~._leftovers._creatable_lines`, which is what puts the line on the
-    Transfers tab.  Those two used to answer it separately -- the badge not at
+    :func:`~._leftovers._creatable_lines`, which is what puts the line under
+    *Paid to another account*.  Those two used to answer it separately -- the badge not at
     all, and the pass through :attr:`BarredLine.also_pays_an_account` -- and
     the badge promising 27 pieces of work on a page whose inbox stated 18 is
     what that cost.
@@ -823,8 +810,8 @@ def is_a_holding_state(
     line is work the owner finishes with MATCH (task#5273, ruling#5257).
     Where the proposer pairs it with none, because the app holds no such
     transfer it could be or holds one the proposer does not pair it with,
-    the line is a STATE, not a task: it sits on the Transfers
-    tab, where the owner matches it by hand or makes its transfer
+    the line is a STATE, not a task: it sits under *Paid to another
+    account*, where the owner matches it by hand or makes its transfer
     (step#5047), and is not counted as outstanding work, because the account
     it paid may not exist in the app yet (ruling#5257 kept the owner's 17
     card payments out of the inbox for that reason).

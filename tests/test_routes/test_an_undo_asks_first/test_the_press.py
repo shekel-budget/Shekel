@@ -32,12 +32,13 @@ from tests._events import (
 from tests._plans import a_plan, day_of
 from tests._undo_outcomes import a_match_that_may_not_be_undone, an_envelope_filled_from
 from tests._undo_question import ask, press
-from tests.test_routes._reconcile_page import reconcile_url, release_url
 from tests.test_routes._undo_a_match import (
     REMOVED,
     STAYS,
     UNPAID,
     ask_to_undo,
+    reconcile_url,
+    release_url,
     said_day,
     told_by,
 )

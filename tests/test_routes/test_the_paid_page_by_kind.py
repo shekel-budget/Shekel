@@ -188,11 +188,15 @@ class TestEachKindsPage:
     def test_its_plan_is_text_and_says_how_to_change_it(
         self, auth_client, seed_user, seed_periods_today, kind,
     ):
-        """Planned, Due and Paycheck behind Edit, and no box for any of them."""
+        """Planned, Due and Paycheck behind Edit, and no box for any of them.
+
+        An envelope's window holds one amount box all the same, a new purchase's.
+        """
         item = one_paid(kind, seed_user, seed_periods_today)
 
         page = page_of(auth_client, item)
-        more = said(_edit_of(page)[0])
+        edit = _edit_of(page)[0]
+        more = said(edit)
 
         planned = {
             "deposit": "$2,000.00", "envelope": "$400.00", "transfer": "$500.00",
@@ -204,8 +208,9 @@ class TestEachKindsPage:
             "deposit": "To change these, undo the deposit first.",
             "envelope": "To change the planned amount or the paycheck, reopen the envelope first.",
         }.get(kind, "To change these, undo the payment first.") in more
-        for name in ("estimated_amount", "amount", "pay_period_id", "due_date"):
+        for name in ("estimated_amount", "pay_period_id", "due_date"):
             assert f'name="{name}"' not in page
+        assert 'name="amount"' not in (edit if kind == "envelope" else page)
 
     @pytest.mark.parametrize("kind", KINDS)
     def test_an_untouched_save_moves_nothing(

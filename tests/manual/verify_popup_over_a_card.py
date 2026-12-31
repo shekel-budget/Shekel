@@ -230,20 +230,27 @@ class Grid:
         }""", down)
 
     def buy(self, item: Transaction, amount: str) -> None:
-        """Add a purchase of *amount* in the open popup's own list."""
-        form = f"#txn-popover #entry-list-{item.id} form[hx-post]"
+        """Add a purchase of *amount* in the open window's own form."""
+        form = f"#txn-popover #buy-{item.id}"
         self.page.fill(f'{form} [name="amount"]', amount)
         self.page.fill(f'{form} [name="description"]', "Store")
         self.page.locator(f"{form} button[type=submit]").click()
         self.settle()
 
     def remove_every_purchase(self) -> None:
-        """Press each purchase's X in the open popup and say yes, waiting for no answer."""
-        buttons = self.page.locator("#txn-popover [hx-delete*='/entries/']")
-        for one in range(buttons.count()):
-            buttons.nth(one).click()
+        """Open each purchase in the window, Delete it and say yes, waiting for no answer."""
+        lines = self.page.locator("#txn-popover .item-window__purchase")
+        for one in range(lines.count()):
+            lines.nth(one).click()
+            self.settle()
+            self.page.locator("#txn-popover [hx-delete*='/entries/']").click()
             self.settle()
             self.confirm()
+
+    def bought(self) -> list[str]:
+        """Each purchase the open window lists, ``"Store Dec 30 $12.00"``."""
+        lines = self.page.locator("#txn-popover .item-window__purchase").all_inner_texts()
+        return [" ".join(line.split()) for line in lines]
 
 
 def _window(client: FlaskClient, size: dict, *, touch: bool) -> Iterator[Grid]:
@@ -384,7 +391,6 @@ class TestOpenedFromACard:
         """``$30.00`` and ``$12.00``: the popup stays for both, and one read follows its X."""
         phone.visit()
         phone.open_from_card(groceries)
-        phone.page.wait_for_selector(f"#txn-popover #entry-list-{groceries.id} form")
         phone.buy(groceries, "30.00")
         phone.buy(groceries, "12.00")
         assert (phone.reads, phone.says()["open"]) == (0, True)
@@ -517,10 +523,11 @@ class TestOpenedFromACard:
         phone.says_what_is_stored()
 
     def test_a_purchase_removed_and_one_added_at_once_let_go_of_it(self, phone, groceries):
-        """The first answer draws the list again without the second button, whose answer follows.
+        """The first answer draws the window again, and the second's lands in that one.
 
-        ``$200.00`` with ``$30.00`` bought: that one removed, and ``$12.00`` bought.  A phone
-        deletes the open purchase alone (ruling#7416), so two are never removed at once there.
+        ``$200.00`` with ``$30.00`` bought: that one removed, and ``$12.00`` bought.  Both are
+        said in the window, and the form that added the second is empty: left as typed, it
+        would be added twice.
         """
         bought(groceries, Decimal("30.00"), display_today())
         db.session.commit()
@@ -534,6 +541,8 @@ class TestOpenedFromACard:
         phone.confirm()
         phone.buy(groceries, "12.00")
         phone.answer_the_held()
+        assert [line.split()[-1] for line in phone.bought()] == ["$12.00"]
+        assert phone.page.input_value(f'#buy-{groceries.id} [name="amount"]') == ""
 
         phone.close()
         now = phone.says()
@@ -578,8 +587,8 @@ class TestOpenedFromACard:
         assert "Cancelled" in phone.says()["cards"]
         phone.says_what_is_stored()
 
-    def test_a_pencil_is_no_press(self, phone, groceries):
-        """A purchase's pencil draws its boxes and stores nothing: closed, nothing is read."""
+    def test_a_purchase_opened_is_no_press(self, phone, groceries):
+        """A press on a purchase draws its boxes and stores nothing: closed, nothing is read."""
         bought(groceries, Decimal("30.00"), display_today())
         db.session.commit()
         phone.visit()
@@ -682,10 +691,10 @@ class TestOpenedFromTheTable:
         db.session.commit()
         computer.visit()
         computer.open_from_cell(groceries)
-        computer.page.wait_for_selector(f"#txn-popover #entry-list-{groceries.id} form")
         computer.holding = True
         computer.remove_every_purchase()
         computer.answer_the_held()
+        assert not computer.bought()
         computer.close()
 
         now = computer.says()

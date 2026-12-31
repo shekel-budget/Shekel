@@ -213,7 +213,7 @@ class TestTheRowIsTheButton:
 
         [aldi] = list(page.inside("purchase-opens"))
         assert aldi.attributes["hx-get"].startswith(
-            f"{list_url(shopping.groceries)}?editing={shopping.aldi.ref}")
+            f"/transactions/{shopping.groceries.id}/entries?editing={shopping.aldi.ref}")
         [says] = [
             note for note in _open(page).inside("alert") if "data-changed-says" in note.attributes
         ]
@@ -232,22 +232,9 @@ class TestTheFormOnAPhone:
 
         phone, computer = says_on_a_phone(page), says_on_a_computer(page)
         assert "Posted Credit card Save Cancel" in phone
-        assert "CC" not in phone, "the add form under it has one tick of the same name"
+        assert "CC" not in phone
         assert "Posted CC" in computer
-        assert "Credit card" not in computer
-
-    def test_the_add_forms_tick_says_it_too(self, auth_client, seed_user, shopping):
-        """The one in the popup, and in the sheet Open Full brings up on a phone.
-
-        Its words were once a name another template set, and a form with a bare box in it was
-        shipped when that template stopped setting it.
-        """
-        add_card(seed_user)
-
-        page = list_html(auth_client, list_url(shopping.groceries))
-
-        assert "Credit card" in says_on_a_phone(page)
-        assert "CC" in says_on_a_computer(page)
+        assert "Posted Credit card" not in computer
 
     @pytest.mark.parametrize("on_the_card, way", [
         (False, "put this on a card"), (True, "take this off Visa"),
@@ -301,6 +288,7 @@ def test_every_class_the_list_draws_for_a_phone_has_its_rule(auth_client, shoppi
 
     assert ours == {
         "purchase", "purchase-opens",
-        "purchase-edit", "purchase-edit-day", "purchase-edit-acts", "purchase-add",
+        "purchase-edit", "purchase-edit-day", "purchase-edit-acts",
+        "purchase-form", "purchase-form-charge", "purchase-form-refund",
     }
     assert ours <= set(re.findall(r"\.(purchase[\w-]*)", css))

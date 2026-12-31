@@ -1,7 +1,7 @@
 // What the open window's form does before a press is sent: opens and shuts the parts folded
 // away in it, follows the amount and the account typed, shows the box the browser refuses,
-// ignores the second press of the double click that opened it, and holds a press that has
-// nowhere to put a day typed for a payment.
+// ignores the second press of the double click that opened it, holds a press that has
+// nowhere to put a day typed for a payment, and keeps what is typed around a purchase.
 //
 // The window itself, and what becomes of a press once sent, are item_window.js's.
 
@@ -88,3 +88,75 @@ document.addEventListener('click', function(e) {
         || button.form.querySelector('[data-marks-paid]:checked') !== null;
     day.setCustomValidity(changed && !pays ? day.dataset.unpaidSays : '');
 }, true);
+
+// --- An envelope's purchases (templates/item_window/_purchases.html) ---
+
+/** What was typed in a form and not sent: each box of it that is not as it was drawn. */
+function typedIn(form) {
+    const asDrawn = form.cloneNode(true);
+    asDrawn.reset();
+    return Array.from(form.querySelectorAll('[id][name]')).filter(function(box) {
+        const drawn = asDrawn.querySelector('#' + CSS.escape(box.id));
+        return box.value !== drawn.value || box.checked !== drawn.checked;
+    }).map(function(box) {
+        return { id: box.id, value: box.value, checked: box.checked };
+    });
+}
+
+/** Put one box's typing back, tell what follows it, and open the parts it stands in. */
+function putBack(typed) {
+    const box = document.getElementById(typed.id);
+    // Gone, as the day of a whole close is once the envelope holds a purchase.
+    if (!box) return;
+    if (box.matches('[type="radio"], [type="checkbox"]')) box.checked = typed.checked;
+    else box.value = typed.value;
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    box.dispatchEvent(new Event('change', { bubbles: true }));
+    const parts = [];
+    for (let part = box.closest('[data-fold-body]'); part;
+        part = part.parentElement.closest('[data-fold-body]')) parts.unshift(part);
+    parts.forEach(function(part) { showFold(part, true); });
+}
+
+// A purchase that was changed stays open until it is saved or shut, and says so
+// (ruling#7433): opening another, or adding one, would redraw it and lose what was typed.
+// Capture: a press held here is not one item_window.js should wait for.
+document.addEventListener('htmx:beforeRequest', function(e) {
+    const purchases = activePopover && activePopover.querySelector('[data-purchases]');
+    if (!purchases || !purchases.contains(e.target)) return;
+    const opened = purchases.querySelector('.item-window__opened');
+    if (!opened || opened.contains(e.target) || e.target.matches('[aria-expanded="true"]')) return;
+    const form = opened.querySelector('form');
+    if (!typedIn(form).length) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const says = form.querySelector('[data-changed-says]');
+    says.hidden = false;
+    says.scrollIntoView({ block: 'nearest' });
+}, true);
+
+// The purchase just opened is brought into view whole, its Save and Delete with it.
+document.addEventListener('htmx:afterSettle', function(e) {
+    if (e.detail.requestConfig.verb !== 'get' || !activePopover?.contains(e.target)) return;
+    const opened = e.target.querySelector('.item-window__opened');
+    if (opened) opened.scrollIntoView({ block: 'nearest' });
+});
+
+// A purchase saved or deleted is answered with the whole window drawn again.  What was typed
+// elsewhere in it and not sent, under Edit or for a new purchase, is kept over that.
+let typedAround = [];
+document.addEventListener('htmx:beforeSwap', function(e) {
+    const sent = e.detail.requestConfig.elt;
+    if (!sent.closest('[data-purchases]') || !e.detail.target.matches('.item-window')) return;
+    // By its name: another press's answer may have drawn it again since it was sent.
+    const saved = e.detail.xhr.status < 400 ? sent.id : null;
+    typedAround = Array.from(e.detail.target.querySelectorAll('form'))
+        .filter(function(form) { return form.id !== saved; })
+        .flatMap(typedIn);
+});
+document.addEventListener('htmx:afterSwap', function(e) {
+    if (!e.target.matches('.item-window')) return;
+    const kept = typedAround;
+    typedAround = [];
+    kept.forEach(putBack);
+});

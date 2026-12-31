@@ -2,6 +2,7 @@
 grid-cell refresh after each mutation.
 """
 
+import re
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -12,6 +13,7 @@ from app.utils.dates import display_today
 
 from tests._cards import add_card
 from tests._events import bought, event, in_balance
+from tests._popups import bills_popup
 from tests._test_helpers import append_balance_assertion, settle_instant_on
 from tests._two_factor_sign_in import sign_in_seed_companion
 
@@ -429,27 +431,27 @@ class TestEntryMutationSurfaces:
             assert f'id="entry-list-tp-{txn.id}"' in html
             assert f'id="entry-list-{txn.id}"' not in html
 
-    def test_full_edit_lazy_entry_list_swaps_outerhtml(
+    def test_a_press_on_a_purchase_draws_the_list_in_its_place(
         self, app, auth_client, seed_entry_template,
     ):
-        """The popover's lazy entries container replaces itself outerHTML.
+        """The window comes with its list, and what a press on one asks for replaces that list.
 
-        The list_entries response's ROOT element is another div with
-        this same ``entry-list-<id>`` id; the default innerHTML swap
-        nested two identically-id'd elements until the first CRUD swap
-        collapsed them -- invalid HTML, and any other
-        ``#entry-list-<id>`` resolution (CRUD targets, OOB fragments)
-        bound ambiguously in the interim.
+        The answer's ROOT element is another div with the same ``entry-list-<id>`` id, so an
+        innerHTML swap would nest two of one id.
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            resp = auth_client.get(f"/transactions/{txn.id}/full-edit")
-            assert resp.status_code == 200
-            html = resp.data.decode()
-            start = html.index('hx-trigger="load"')
+            entry = _add_entry(txn, "50.00", "Kroger")
+            html = bills_popup(auth_client, txn)
+            assert html.count(f'<div id="entry-list-{txn.id}">') == 1
+            start = html.index(f'id="purchase-{entry.ref}"')
             tag = html[start:html.index(">", start)]
-            assert 'hx-swap="outerHTML"' in tag
-            assert f'id="entry-list-{txn.id}"' in tag
+            assert f'hx-target="#entry-list-{txn.id}" hx-swap="outerHTML"' in tag
+            asked = re.search(r'hx-get="([^"]*)"', tag).group(1)
+
+            answer = auth_client.get(asked).data.decode()
+
+            assert answer.strip().startswith(f'<div id="entry-list-{txn.id}">')
 
     @pytest.mark.usefixtures("auth_client", "seed_periods", "seed_companion")
     def test_companion_never_receives_oob_cell(self, app, seed_user, seed_periods):

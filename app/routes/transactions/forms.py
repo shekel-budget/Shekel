@@ -94,7 +94,7 @@ def get_full_edit(txn_id):
     txn = _get_owned_transaction(txn_id)
     if txn is None:
         return "Not found", 404
-    return render_window(txn, page_refusal=None)
+    return render_window(txn)
 
 
 # ---- the empty-cell family ------------------------------------------

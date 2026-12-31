@@ -80,8 +80,8 @@ def _locked(page):
 
 
 def _edit_boxes(page):
-    """The purchase's edit form alone, of a list that draws the add form below it."""
-    start = page.index("<form hx-patch")
+    """The purchase's edit form alone, of a list that may draw the add form below it."""
+    start = page.rindex("<form", 0, page.index('hx-patch="/transactions/'))
     return page[start:page.index("</form>", start)]
 
 
@@ -198,13 +198,12 @@ class TestAPurchase:
 
     @pytest.mark.parametrize("shared", [False, True], ids=["alone", "with parking"])
     @pytest.mark.parametrize("on_a_card, way", [
-        (False, "put this on a card or delete it, "),
-        (True, "take this off Visa or delete it, "),
+        (False, "put it on a card"), (True, "take it off Visa"),
     ])
     def test_matched_it_stays_where_it_is(
         self, auth_client, seed_user, on_a_card, way, shared,
     ):
-        """No CC box and no X, and the form says what waits for the match to be undone.
+        """Nothing to move or delete it by, and the form says what waits for the undo.
 
         Its name and the day it was bought are open, being nothing the bank says.
         """
@@ -226,25 +225,25 @@ class TestAPurchase:
 
         form = _list(auth_client, envelope.id, editing=things[0].ref)
 
-        assert _locked(_edit_boxes(form)) == {"amount", "direction", "settled_on"}
+        assert _locked(_edit_boxes(form)) == {"amount", "settled_on"}
         assert _boxes(_edit_boxes(form)).keys() - _locked(_edit_boxes(form)) == {
             "description", "purchased_on",
         }
-        sharing = ", which this shares with 1 other item" if shared else ""
+        sharing = ", which it shares with 1 other item" if shared else ""
         assert (
-            f"The amount and the day it posted come from the bank's {line.posted_on:%-m/%-d} "
-            f"-${figure} line{sharing}. To change them, {way}undo the match first."
+            f"Matched to the bank's {line.posted_on:%-m/%-d} -${figure} line{sharing}. To "
+            f"change what is locked here, {way} or delete it, undo the match first."
         ) in said(form)
-        assert _x(_list(auth_client, envelope.id), envelope.id, things[0].ref) is None
+        assert _x(form, envelope.id, things[0].ref) is None
 
     def test_with_no_card_its_form_speaks_of_none(self, app, auth_client, seed_user):
-        """No tick was ever offered, so there is no card to put it on."""
+        """No card was ever offered, so there is none to put it on."""
         with app.app_context():
             envelope, kroger, _line = _matched_kroger(seed_user)
 
             form = said(_list(auth_client, envelope.id, editing=kroger.ref))
 
-            assert "To change them or delete it, undo the match first." in form
+            assert "To change what is locked here or delete it, undo the match first." in form
 
     def test_a_companion_is_told_who_can_change_it_and_shown_no_line(
         self, app, companion_client, seed_user,
@@ -267,7 +266,7 @@ class TestAPurchase:
 
 
 def _on_the_card(auth_client, envelope, purchase):
-    """Tick CC on *purchase* through its edit form; return it as it is then."""
+    """Put *purchase* on the card through its edit form; return it as it is then."""
     fields, url = _edit_form(_list(auth_client, envelope.id, editing=purchase.ref))
     sent = {**dict(fields), "is_credit": "true"}
     assert auth_client.patch(url, data=sent).status_code == 200

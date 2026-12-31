@@ -164,7 +164,7 @@ def edit_form_id(txn: Transaction) -> str:
     """Return the DOM id of the one form *txn*'s popup is.
 
     A button of the popup drawn outside the form names it by this, in the popup and in
-    the part of it a purchase sends again (``grid/_unplanned_panel.html``).
+    what the money set aside's window opens on (``item_window/_unplanned.html``).
     """
     return f"txn-edit-{txn.id}"
 

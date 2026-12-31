@@ -1,11 +1,12 @@
-"""Plan step ``credit_card:CC-5-4a-5b``: the purchase list's X, and the lock in its place.
+"""Plan step ``credit_card:CC-5-4a-5b``: how a purchase is deleted, and what stands in its place.
 
-A purchase a bank line is matched to is not deleted until its match is undone (**ruling#563**):
-where its X would be stands a lock, which on a computer leads its owner to the match
-(**ruling#7558**), and what a lock means is said once for the list (ruling#7345).  A page
-drawn before the match still shows the X, and pressing it is refused.  Until step#7253 the X
-took the purchase and freed the line in one press, naming it first (rulings **R-CC80** and
-**R-CC127**).
+A purchase a bank line is matched to is not deleted until its match is undone (**ruling#563**).
+The owner's is pressed open in its envelope's window, where Delete stands beside Save; matched,
+there is no Delete, and a note leads to the match (**ruling#7558**).  A page drawn before the
+match still shows Delete, and pressing it is refused.  A companion's list has an X at each
+purchase, and a lock in its place on a matched one, whose meaning is said once for the list
+(ruling#7345).  Until step#7253 the X took the purchase and freed the line in one press, naming
+it first (rulings **R-CC80** and **R-CC127**).
 
 Ruling **R-CC132** (2026-10-04, "Refuse, shown first") for a companion: *"On the companion
 page a matched purchase has no X; in its place: 'Matched to the bank statement: only the
@@ -14,7 +15,7 @@ refused: 'Kroger is matched to a line on the bank statement, so only the
 account owner can delete it.'"*  No page of hers names the owner's bank line (**R-CC130**).
 
 What is graded is what each control POSTS -- read off the rendered page (the
-X's address, the edit form's controls), never a hand-picked payload -- and what
+button's address, the edit form's controls), never a hand-picked payload -- and what
 the door does with it, read back after a commit.  What a phone's list draws is
 ``test_a_purchase_opens_at_a_tap``'s, and the edit form's boxes
 ``test_a_matched_items_boxes_are_locked``'s.
@@ -93,7 +94,7 @@ def _match_kroger(seed_user, kroger):
 
 
 def _list(client, txn_id, *, editing=None):
-    """The purchase list as the popover and the phone card draw it."""
+    """The purchase list as *client*'s page draws it: the owner's window, a companion's card."""
     query = {"editing": editing} if editing is not None else {}
     response = client.get(
         f"/transactions/{txn_id}/entries", query_string=query,
@@ -103,7 +104,7 @@ def _list(client, txn_id, *, editing=None):
 
 
 def _x(page, txn_id, entry_id):
-    """The X button's tag for *entry_id*, or ``None`` when the list draws none."""
+    """The button that deletes *entry_id*, or ``None`` when *page* draws none."""
     tag = re.search(
         rf'<button[^>]*hx-delete="[^"]*/transactions/{txn_id}/entries/'
         rf'{entry_id}(?:\?[^"]*)?"[^>]*>',
@@ -113,37 +114,33 @@ def _x(page, txn_id, entry_id):
 
 
 def _x_press(page, txn_id, entry_id):
-    """What pressing the X sends: its path and its query (``?host=``), and nothing beside."""
+    """What pressing it sends: its path and its query (``?host=``), and nothing beside."""
     tag = _x(page, txn_id, entry_id)
-    assert tag is not None, "the list draws no X for this purchase"
+    assert tag is not None, "the page draws no button that deletes this purchase"
     assert "hx-vals" not in tag
     url = html_lib.unescape(re.search(r'hx-delete="([^"]*)"', tag).group(1))
     path, _sep, query = url.partition("?")
     return path, dict(parse_qsl(query, keep_blank_values=True))
 
 
-def _lock(page, name):
-    """Where the lock on the purchase called *name* leads, or ``None`` where it has none."""
-    found = re.search(
-        rf'<a [^>]*href="([^"]*)"[^>]*aria-label="{name} is matched to a bank line: '
-        r'undo the match"', page, re.S,
-    )
+def _way_to_undo(page):
+    """Where the opened purchase's note leads to have its match undone, or ``None``."""
+    found = re.search(r'<a href="([^"]*)">undo the match</a>', page)
     return html_lib.unescape(found.group(1)) if found else None
 
 
 def _confirm(tag):
-    """The sentence the X's browser confirm asks."""
+    """The sentence the browser asks before the button *tag* goes ahead."""
     return html_lib.unescape(re.search(r'hx-confirm="([^"]*)"', tag).group(1))
 
 
 def _edit_form(page):
-    """What a browser submits for the inline edit form, control by control."""
-    start = page.index("<form hx-patch")
+    """What a browser submits for the opened purchase's form, control by control, and its URL."""
+    url = re.search(r'hx-patch="(/transactions/\d+/entries/[^"]*)"', page)
+    start = page.rindex("<form", 0, url.start())
     reader = ReconcileFormReader()
     reader.feed(page[start:page.index("</form>", start)])
-    return list(reader.fields), re.search(
-        r'hx-patch="([^"]*)"', page[start:],
-    ).group(1)
+    return list(reader.fields), url.group(1)
 
 
 def _add_form(page, txn_id):
@@ -156,50 +153,53 @@ def _add_form(page, txn_id):
     return list(reader.fields), reader.offerable, url
 
 
-class TestTheOwnersX:
-    """The owner's list, on a computer: an X on each purchase, and a lock on a matched one."""
+class TestTheOwnersDelete:
+    """In the owner's window a purchase is pressed open, and Delete stands beside its Save."""
 
-    def test_a_matched_purchase_has_a_lock_that_leads_to_its_match(
+    def test_a_matched_purchase_has_none_and_leads_to_its_match(
         self, app, auth_client, seed_user,
     ):
-        """In the X's place, and what a lock means is said once, below the list."""
+        """Its note says what waits for the undo, and where that is; Publix keeps its Delete."""
         with app.app_context():
             txn, kroger, line = _matched_kroger(seed_user)
             publix = _purchase(seed_user, txn, "8.00", "Publix")
 
-            page = _list(auth_client, txn.id)
+            page = _list(auth_client, txn.id, editing=kroger.ref)
 
             assert _x(page, txn.id, kroger.ref) is None
-            assert _lock(page, "Kroger") == (
+            assert _way_to_undo(page) == (
                 f"/accounts/{seed_user['account'].id}/statements/reconcile"
                 f"?tab=explained&all=1#act-{undone_by(match_on(line.id))}"
             )
-            assert _x(page, txn.id, publix.ref) is not None, "an unmatched one keeps its X"
-            assert _lock(page, "Publix") is None
-            assert said(page).count(
-                "Matched to a bank line. To delete one, undo its match first: press its lock.",
-            ) == 1
+            assert (
+                f"Matched to the bank's {line.posted_on:%-m/%-d} -$12.34 line. To change what is "
+                "locked here or delete it, undo the match first."
+            ) in said(page)
+            page = _list(auth_client, txn.id, editing=publix.ref)
+            assert _x(page, txn.id, publix.ref) is not None
+            assert _way_to_undo(page) is None
 
     def test_with_a_card_to_put_it_on_the_sentence_says_that_too(
         self, app, auth_client, seed_user,
     ):
-        """The CC box goes with the X, so the one sentence answers for both."""
+        """The choice of what paid for it goes with Delete, so one sentence answers for both."""
         with app.app_context():
             add_card(seed_user, "Visa")
-            txn, _kroger, _line = _matched_kroger(seed_user)
+            txn, kroger, _line = _matched_kroger(seed_user)
 
             assert (
-                "Matched to a bank line. To delete one or put it on a card, undo its match first:"
-            ) in said(_list(auth_client, txn.id))
+                "To change what is locked here, put it on a card or delete it, "
+                "undo the match first."
+            ) in said(_list(auth_client, txn.id, editing=kroger.ref))
 
     def test_an_unmatched_purchase_asks_and_is_deleted(self, app, auth_client, seed_user):
-        """A purchase no match names: "Delete this entry?", and the press goes ahead."""
+        """A purchase no match names: the question names it, and the press goes ahead."""
         with app.app_context():
             txn = _groceries(seed_user)
             plain = _purchase(seed_user, txn, "8.00", "Publix")
 
-            page = _list(auth_client, txn.id)
-            assert _confirm(_x(page, txn.id, plain.ref)) == "Delete this entry?"
+            page = _list(auth_client, txn.id, editing=plain.ref)
+            assert _confirm(_x(page, txn.id, plain.ref)) == "Delete Publix, $8.00?"
             assert "Matched to" not in said(page)
             path, query = _x_press(page, txn.id, plain.ref)
 
@@ -210,22 +210,25 @@ class TestTheOwnersX:
     def test_a_list_drawn_before_the_match_is_refused_and_drawn_again(
         self, app, auth_client, seed_user,
     ):
-        """The X read before another tab matched Kroger: refused, with its lock drawn now.
+        """Delete read before another tab matched Kroger: refused, and Kroger says why now.
 
-        Once the match is undone its X is back and deletes it.
+        Once the match is undone its Delete is back and deletes it.
         """
         with app.app_context():
             txn = _groceries(seed_user)
             kroger = _purchase(seed_user, txn, "12.34", "Kroger")
-            path, query = _x_press(_list(auth_client, txn.id), txn.id, kroger.ref)
+            path, query = _x_press(
+                _list(auth_client, txn.id, editing=kroger.ref), txn.id, kroger.ref,
+            )
             line = _match_kroger(seed_user, kroger)
 
             answer = auth_client.delete(path, query_string=query)
 
             assert answer.headers["Shekel-Designed-Fragment"] == "1"
-            body = answer.get_data(as_text=True)
-            assert _x(body, txn.id, kroger.ref) is None
-            assert _lock(body, "Kroger") is not None
+            assert 'aria-label="Matched to your bank"' in answer.get_data(as_text=True)
+            page = _list(auth_client, txn.id, editing=kroger.ref)
+            assert _x(page, txn.id, kroger.ref) is None
+            assert _way_to_undo(page) is not None
             refused(
                 answer, "this is matched to a line on the bank statement, so it cannot be "
                 "removed or moved to another account. To do that, undo the match first.",
@@ -235,7 +238,9 @@ class TestTheOwnersX:
 
             unmatched(match_on(line.id))
             committed()
-            path, query = _x_press(_list(auth_client, txn.id), txn.id, kroger.ref)
+            path, query = _x_press(
+                _list(auth_client, txn.id, editing=kroger.ref), txn.id, kroger.ref,
+            )
             assert auth_client.delete(path, query_string=query).status_code == 200
             committed()
             assert event(kroger.ref) is None

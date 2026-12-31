@@ -16,7 +16,6 @@ a re-read.
 
 from __future__ import annotations
 
-import re
 from datetime import timedelta
 from decimal import Decimal
 
@@ -118,7 +117,7 @@ class TestTheDeleteDialogIsCheckedAgainstThePurchasesItNamed:
                 "R-CC131's picked question, word for word"
             )
             # "... with the $12.34 shown".
-            assert "$12.34" in _the_cards_purchase_list(auth_client, html, txn_id)
+            assert "$12.34" in html[html.index(f'id="entry-list-{txn_id}"'):]
             committed()
             row = db.session.get(Transaction, txn_id)
             assert not row.is_deleted
@@ -279,22 +278,6 @@ class TestTheRefusalSaysWhatChanged:
             )
             committed()
             assert len(purchases_of(db.session.get(Transaction, txn_id))) == 2
-
-
-def _the_cards_purchase_list(client, html, txn_id):
-    """The purchase list a drawn card loads, fetched as htmx would fire its loader.
-
-    The loader is read off the card itself (its ``hx-get`` on load), and the
-    list prints each figure through the one ``money`` macro.
-    """
-    loader = re.search(
-        rf'<div hx-get="([^"]+)"\s+hx-trigger="load"[^>]*'
-        rf'id="entry-list-{txn_id}"', html,
-    )
-    assert loader is not None, "the card loads no purchase list"
-    listed = client.get(loader.group(1))
-    assert listed.status_code == 200
-    return listed.get_data(as_text=True)
 
 
 def _bought(seed_user, txn_id, description, amount, on=None):

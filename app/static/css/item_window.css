@@ -154,6 +154,41 @@
   display: none;
 }
 
+/* How much of an envelope is used, which the figure above it says in words. */
+.item-window__bar {
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin: -4px 0 14px;
+  border: 0;
+  border-radius: 3px;
+  background: var(--shekel-surface-raised);
+  overflow: hidden;
+  appearance: none;
+}
+
+.item-window__bar::-webkit-progress-bar {
+  background: var(--shekel-surface-raised);
+}
+
+.item-window__bar::-webkit-progress-value {
+  border-radius: 3px;
+  background: var(--shekel-accent);
+}
+
+.item-window__bar::-moz-progress-bar {
+  border-radius: 3px;
+  background: var(--shekel-accent);
+}
+
+.item-window__bar--over::-webkit-progress-value {
+  background: var(--shekel-danger);
+}
+
+.item-window__bar--over::-moz-progress-bar {
+  background: var(--shekel-danger);
+}
+
 /* What happened to it, under the amount: "Paid Dec 22". */
 .item-window__said {
   display: flex;
@@ -229,6 +264,11 @@
 [data-bs-theme="light"] .item-window__act--go,
 [data-bs-theme="light"] .item-window__act--save {
   color: #FFF;
+}
+
+/* The button that opens a form stands aside for it. */
+.item-window__act--opens[aria-expanded="true"] {
+  display: none;
 }
 
 .item-window__link {
@@ -345,6 +385,176 @@
   color: var(--shekel-danger);
 }
 
+/* --- An envelope's purchases: adding one, then each one bought, pressed whole --- */
+.item-window__buy-line {
+  display: grid;
+  grid-template-columns: 7.2rem 1fr;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.item-window__money {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border: 1px solid var(--shekel-border-strong);
+  border-radius: 7px;
+  padding-left: 9px;
+  background: var(--bs-body-bg);
+  color: var(--shekel-text-muted);
+}
+
+.item-window__money:focus-within {
+  outline: 2px solid var(--shekel-accent-light);
+  outline-offset: 1px;
+}
+
+.item-window__money input {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  border: 0;
+  border-radius: 7px;
+  padding: 0 4px;
+  background: none;
+  color: var(--shekel-text-primary);
+  font-family: "JetBrains Mono", monospace;
+  font-weight: 600;
+  appearance: textfield;
+}
+
+.item-window__money input::-webkit-inner-spin-button {
+  display: none;
+}
+
+/* The box around it shows where the keyboard is. */
+.txn-full-edit-popover .item-window__money input:focus-visible {
+  outline: none;
+}
+
+/* Its edge is this box's, so the dashes of one the bank fills (components.css, bank-locked)
+   are drawn here. */
+.item-window__money:has(:disabled) {
+  border-style: dashed;
+  background: transparent;
+}
+
+/* A choice between two or three things, each half pressed whole.  The one picked is tinted
+   and not filled: the filled button is the one that saves. */
+.item-window__halves {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  position: relative;
+  margin-bottom: 8px;
+  border: 1px solid var(--shekel-border-strong);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.item-window__halves label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  padding: 4px 8px;
+  color: var(--shekel-text-secondary);
+  font-size: 0.88rem;
+  text-align: center;
+  cursor: pointer;
+}
+
+.item-window__halves label:hover {
+  background: var(--shekel-row-hover);
+}
+
+.item-window__halves .btn-check:checked + label {
+  background: color-mix(in srgb, var(--shekel-accent) 24%, transparent);
+  color: var(--shekel-text-primary);
+  font-weight: 600;
+}
+
+.item-window__halves .btn-check:focus-visible + label {
+  outline: 2px solid var(--shekel-accent-light);
+  outline-offset: -2px;
+}
+
+.item-window__tick {
+  margin-bottom: 8px;
+}
+
+.item-window__heading--total {
+  display: flex;
+  justify-content: space-between;
+  margin: 14px 0 2px;
+}
+
+.item-window__purchase {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: calc(100% + 20px);
+  margin: 0 -10px;
+  border: 0;
+  border-radius: 8px;
+  padding: 7px 10px;
+  background: none;
+  color: var(--shekel-text-primary);
+  text-align: start;
+}
+
+.item-window__purchase:hover,
+.item-window__purchase[aria-expanded="true"] {
+  background: var(--shekel-surface-raised);
+}
+
+/* The store is what tells one purchase from another, so it wraps and is never cut. */
+.item-window__store {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.item-window__store small {
+  display: block;
+  color: var(--shekel-text-muted);
+}
+
+.item-window__day {
+  color: var(--shekel-text-muted);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.item-window__posted {
+  color: var(--shekel-done);
+}
+
+.item-window__opened {
+  padding: 6px 0 10px;
+}
+
+/* What moving a purchase does, once the half it is not on is picked. */
+.item-window__buy:has([value="true"]:checked) [data-was-on-card="true"],
+.item-window__buy:has([value="false"]:checked) [data-was-on-card="false"] {
+  display: none;
+}
+
+.item-window__hold {
+  margin-bottom: 8px;
+  color: var(--shekel-danger);
+  font-size: 0.85rem;
+}
+
+.item-window__two {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+}
+
+.item-window__two > :only-child {
+  grid-column: 1 / -1;
+}
+
 /* --- Its foot: the rest, one press away, in view however long the window is --- */
 .item-window__foot {
   display: flex;
@@ -443,16 +653,53 @@
     font-size: 16px;
   }
 
+  .item-window__money input,
+  .item-window__halves label {
+    min-height: 46px;
+  }
+
+  .item-window__money input {
+    font-size: 16px;
+  }
+
+  /* The whole line is the tick's press. */
+  .item-window__tick {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    position: relative;
+    min-height: 46px;
+    padding: 0;
+  }
+
+  .item-window__tick .form-check-input {
+    float: none;
+    margin: 0;
+  }
+
+  .item-window__tick .form-check-label::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+
+  .item-window__purchase {
+    padding: 11px 10px;
+  }
+
   .item-window__item {
     padding: 12px 10px;
   }
 
-  .item-window__link {
-    padding: 10px 0;
+  .item-window__link,
+  .item-window__shut,
+  .item-window__foot-act {
+    min-width: 46px;
+    min-height: 46px;
   }
 
   .item-window__shut {
-    padding: 10px;
+    margin: -8px -14px 0 0;
   }
 
   .item-window__fold {

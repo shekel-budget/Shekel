@@ -213,7 +213,9 @@
 
     // A tap on another purchase opens it in the open one's place, so while
     // that one holds a change it stays, and says why (ruling#7433).  On a
-    // phone alone: a computer's pencil opens the other, as it always has.
+    // phone alone: a computer has this list on the companion's page only, whose
+    // pencil opens the other.  The owner's window holds one on both sizes
+    // (popup_form.js).
     document.body.addEventListener('htmx:beforeRequest', function(e) {
         if (!narrow.matches || !e.target.matches('.purchase-opens')) return;
         var open = e.detail.target.querySelector('.purchase-edit form');

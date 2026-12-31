@@ -81,8 +81,8 @@ _REF_ID_GLOBALS: tuple[tuple[Callable[[Enum], int], dict[str, Enum]], ...] = (
         "TXN_TYPE_INCOME": TxnTypeEnum.INCOME,
         "TXN_TYPE_EXPENSE": TxnTypeEnum.EXPENSE,
     }),
-    # The one answer for money left over a card says more of: marking its
-    # envelope Paid carries nothing (step#6530).
+    # The one answer for money left over a window says more of: closing its
+    # envelope by hand carries nothing (step#6530).
     (ref_cache.leftover_answer_id, {
         "LEFTOVER_CARRIES_OVER": LeftoverAnswerEnum.CARRIES_OVER,
     }),
@@ -236,7 +236,7 @@ _LEFTOVER_SAYS: dict[Enum, str] = {
     ),
     LeftoverAnswerEnum.CARRIES_OVER: (
         "You record each purchase. Carry Forward moves what is left into the "
-        "current paycheck. Marking it Paid carries nothing."
+        "current paycheck. Closing it yourself carries nothing."
     ),
     LeftoverAnswerEnum.UNPAID_UNTIL_PAID: (
         "A bill you pay once. If it is still unpaid, Carry Forward moves it "
@@ -252,8 +252,8 @@ _LEFTOVER_SET_ASIDE: dict[Enum, str] = {
         "Carry Forward closes it, and what is left stays in checking."
     ),
     LeftoverAnswerEnum.CARRIES_OVER: (
-        "Carry Forward moves what is left into the current paycheck. Marking it Paid "
-        "carries nothing."
+        "Carry Forward moves what is left into the current paycheck. Putting it back "
+        "yourself carries nothing."
     ),
 }
 

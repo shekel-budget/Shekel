@@ -169,9 +169,8 @@ class Grid(AppWindow):
         self.page.wait_for_timeout(200)
         self.key("Enter")
 
-    def buy(self, envelope: Transaction, amount: str, *, on: str = "") -> None:
-        """Add a purchase of *amount* to *envelope*'s list, on a card's when *on* names it."""
-        form = f"#entry-list-{on}{envelope.id} form[hx-post]"
+    def buy(self, form: str, amount: str) -> None:
+        """Add a purchase of *amount* by *form*, the window's or a phone card's."""
         self.page.fill(f'{form} [name="amount"]', amount)
         self.page.fill(f'{form} [name="description"]', "Store")
         self.page.locator(f"{form} button[type=submit]").click()
@@ -286,7 +285,7 @@ class TestAPopupLandsInTheCellThatOpenedIt:
     def test_a_purchase_in_it_draws_the_cell_again(self, computer, world):
         """$30.00 bought with the popup open: its cell follows at once, and is still one cell."""
         computer.open_popup(_groceries(world))
-        computer.buy(world.groceries, "30.00")
+        computer.buy(f"#buy-{world.groceries.id}", "30.00")
 
         assert computer.popup_is_open()
         assert "$30 / $200" in computer.says(_groceries(world))
@@ -392,7 +391,7 @@ class TestAPhonesCard:
         out of it keeps the old one until the page is loaded again.
         """
         self._open(phone, world.groceries)
-        phone.buy(world.groceries, "30.00", on="tp-")
+        phone.buy(f"#entry-list-tp-{world.groceries.id} form[hx-post]", "30.00")
 
         assert phone.said[-1][0] == f"POST /transactions/{world.groceries.id}/entries"
         assert "$30.00" in phone.page.locator(

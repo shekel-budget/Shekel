@@ -355,7 +355,7 @@ class TestAPurchaseStraightFromIt:
 
     @staticmethod
     def _buy(client, row, amount="12.34"):
-        """What the list answers a purchase with."""
+        """What the window answers a purchase with."""
         answer = client.post(f"/transactions/{row.id}/entries", data={
             "amount": amount, "description": "Farm stand",
             "entry_date": display_today().isoformat(),
@@ -365,19 +365,19 @@ class TestAPurchaseStraightFromIt:
         return _pieces(answer.get_data(as_text=True))
 
     def test_the_figures_over_the_list_follow(self, auth_client, unplanned):
-        """350 - 12.34 = $337.66, in the popup and in the cell under it."""
+        """350 - 12.34 = $337.66, in the window, drawn whole, and in the cell under it."""
         drawn = self._buy(auth_client, unplanned)
 
         panel = drawn[f"unplanned-{unplanned.id}"]
-        assert panel.attributes["hx-swap-oob"] == "true"
+        assert "hx-swap-oob" not in panel.attributes
         assert "Put $337.66 back" in panel.text()
         assert "Bought straight from it $12.34 Left $337.66" in panel.text()
         assert drawn[_cell_id(unplanned)].text() == "$338 left of $350"
 
-    def test_under_another_envelope_nothing_more_is_sent(
+    def test_another_envelope_has_no_such_figures(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """Groceries' popup has no such figures to follow."""
+        """Groceries' window says what is left of it, by its own bar."""
         groceries = _groceries(seed_user, seed_periods_today[_RUNNING])
 
         drawn = self._buy(auth_client, groceries)

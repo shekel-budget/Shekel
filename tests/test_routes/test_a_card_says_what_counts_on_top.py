@@ -34,6 +34,7 @@ from tests._card_payments import one_off_payment
 from tests._card_terms import a_visa
 from tests._events import bought, event
 from tests._held_clock import held_at
+from tests._purchase_list import list_html, list_url
 from tests._statement_forms import form_fields
 from tests._test_helpers import add_txn, create_account_via_service
 from tests._typed_balances import true_up_card
@@ -561,11 +562,11 @@ class TestTheDayTheCardsBooksOpen:
 
 
 class TestThePurchaseRow:
-    """The posted indicator's caption, in the envelope the purchase is under."""
+    """The posted indicator's caption, in the list a phone's card draws of the envelope."""
 
     def _titles(self, client, row):
         """Every indicator caption in *row*'s purchase list, and its screen-reader word."""
-        page = client.get(f"/transactions/{row.id}/entries").get_data(as_text=True)
+        page = list_html(client, list_url(row))
         return [
             (" ".join(html_lib.unescape(title).split()), " ".join(word.split()))
             for title, word in re.findall(

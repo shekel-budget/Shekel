@@ -5,13 +5,9 @@
    While it is open "Put $120.34 back" heads it, where any other expense's window has Paid,
    since closing it records nothing as spent and gives back what is left.
 
-   A purchase recorded in the popup changes all of it, so that save sends the panel again
-   out of band (`oob`), found by its id.
-
    Context:
      unplanned -- `services.unplanned_paycheck.UnplannedPaycheck`
      txn       -- the row
-     oob       -- true on the answer to a purchase
 #}
 {% from "_money_macros.html" import money %}
 {% macro figure(says, amount, look="") -%}
@@ -40,7 +36,7 @@
 {% endif %}
 {%- endmacro %}
 {% set held = unplanned.money %}
-<div id="unplanned-{{ txn.id }}"{% if oob is defined and oob %} hx-swap-oob="true"{% endif %}>
+<div id="unplanned-{{ txn.id }}">
   {% if unplanned.can_be_put_back %}
   <div class="item-window__acts mt-2 mb-2">
     <button type="submit" form="{{ edit_form_id(txn) }}" name="act" value="paid"

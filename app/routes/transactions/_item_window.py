@@ -7,9 +7,11 @@ Edit, Move and three dots.  What can be done with the item, and why not, is
 :mod:`app.services.item_acts`'s one list; this module reads what that list and the
 window's boxes need, and ``templates/item_window/_row.html`` draws them.
 
-**One render for the window's opening and for its redraw** (ruling **R-CC128**, "Redraw
-all"): a press refused as out of date is answered with this same window, drawn from what is
-true now, so every box on it and everything it posts back come from one moment.
+**One render for the window's opening and for every redraw**: a press refused as out of date
+(ruling **R-CC128**, "Redraw all"), and a purchase added, changed or deleted
+(``routes.entries``), which changes what the window says of closing, skipping and undoing the
+envelope and not its list alone.  So every box on it and everything it posts back come from
+one moment.
 """
 
 from dataclasses import dataclass
@@ -60,6 +62,20 @@ from app.utils.balance_predicates import is_cancelled
 from app.utils.dates import display_today
 
 
+@dataclass(frozen=True)
+class PurchaseNotice:
+    """What the answer to a purchase says at the window's top.
+
+    Attributes:
+        says: The sentence.
+        refused: Whether the purchase was refused, and nothing saved; otherwise it was saved
+            and the sentence is what that leaves.
+    """
+
+    says: str
+    refused: bool
+
+
 def window_dom_id(txn_id: int) -> str:
     """Return the ``id`` of a row's window: its root's, and what a redraw replaces.
 
@@ -89,21 +105,27 @@ def redraw_window(txn_id: int, facts: str) -> RedrawnCard | None:
     return RedrawnCard(window_dom_id(txn_id), render_window(txn, page_refusal=facts))
 
 
-def render_window(txn: Transaction, *, page_refusal: str | None) -> str:
+def render_window(
+    txn: Transaction, *, page_refusal: str | None = None,
+    purchase_notice: PurchaseNotice | None = None, read_pass: BalanceContext | None = None,
+) -> str:
     """Return *txn*'s window, from its current state.
 
     **One read pass for the render** (task#3095): the row's paycheck, its amounts, its
     purchases and what a card is left with are all read on it, so nothing is derived twice
     and no two parts of the window can answer from different moments.  The row is loaded
     before the pass's calendar, which therefore holds its paycheck; the request is a GET, or
-    follows a rollback, so both are read from one picture.
+    follows a commit or a rollback, so both are read from one picture.
 
     Args:
         txn: The row, owner-established by the caller
             (:func:`~app.routes.transactions._helpers._get_owned_transaction`).
-        page_refusal: Why the press this redraws was refused, or ``None``.
+        page_refusal: Why the press this redraws was refused as out of date, or ``None``.
+        purchase_notice: What the purchase this answers is answered with, or ``None``.
+        read_pass: The owner's pass of an answer that draws more than the window, opened
+            after what the request wrote; ``None`` opens the window's own.
     """
-    ctx = BalanceContext.build(current_user.id)
+    ctx = BalanceContext.build(current_user.id) if read_pass is None else read_pass
     calendar = ctx.calendar()
     amounts = amounts_against(txn, ctx.amounts())
     own = own_budget(txn, ctx.amounts())
@@ -131,6 +153,9 @@ def render_window(txn: Transaction, *, page_refusal: str | None) -> str:
     return render_template(
         "item_window/_row.html",
         txn=txn, card_id=window_dom_id(txn.id), page_refusal=page_refusal,
+        purchase_notice=purchase_notice,
+        # No purchase is open in a window just drawn (`routes.entries.list_entries` opens one).
+        editing_id=None,
         # The paycheck whose cell opened the window, so its Save lands there.
         shown_in=paycheck_shown(txn, ctx),
         acts=item_acts.row_acts(txn, reads),

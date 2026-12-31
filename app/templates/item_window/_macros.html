@@ -6,10 +6,12 @@
     fold is `hidden`, so its boxes still post with the form it is in, and a box in it the
     browser refuses is brought into view (`static/js/popup_form.js`). -#}
 
-{#- The button that opens the part `fold_id` names, its words the caller's. -#}
-{% macro fold_button(fold_id, class="item-window__foot-act") %}
+{#- The button that opens the part `fold_id` names, its words the caller's.  `then_focus`: the
+    id of the box the keyboard goes to, or none to leave it on the button. -#}
+{% macro fold_button(fold_id, class="item-window__foot-act", then_focus=none) %}
 <button type="button" class="{{ class }}" data-fold="{{ fold_id }}"
-        aria-controls="{{ fold_id }}" aria-expanded="false">{{ caller() }}</button>
+        aria-controls="{{ fold_id }}" aria-expanded="false"
+        {%- if then_focus %} data-then-focus="{{ then_focus }}"{% endif %}>{{ caller() }}</button>
 {% endmacro %}
 
 {#- The part itself, shut until its button is pressed. -#}
@@ -153,8 +155,7 @@
 </button>
 {% endif %}
 {% endfor %}
-<button type="button" class="item-window__item" data-fold="{{ edit_id }}"
-        aria-controls="{{ edit_id }}" aria-expanded="false" data-then-focus="{{ paycheck_box_id }}">Another one</button>
+{% call fold_button(edit_id, "item-window__item", paycheck_box_id) %}Another one{% endcall %}
 {% else %}
 <p class="mb-1">There is no other paycheck to move it to.</p>
 {% endif %}

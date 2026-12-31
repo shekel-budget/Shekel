@@ -268,14 +268,14 @@ class TestOneOffFlagUI:
     def test_full_edit_popover_shows_purchases_when_envelope(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """A one-off envelope's popover renders the Purchases entry list."""
+        """A one-off envelope's window has the form that adds a purchase, and its list."""
         with app.app_context():
             txn = _make_one_off(
                 seed_user, seed_periods_today[0], is_envelope=True,
             )
             resp = auth_client.get(f"/transactions/{txn.id}/full-edit")
             assert resp.status_code == 200
-            assert b"Purchases" in resp.data
+            assert f'hx-post="/transactions/{txn.id}/entries"'.encode() in resp.data
             assert f'id="entry-list-{txn.id}"'.encode() in resp.data
 
     def test_full_create_form_renders_flag_controls(

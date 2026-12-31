@@ -558,29 +558,6 @@
   font-size: 0.75rem;
 }
 
-/* One paycheck's own answer, on its envelope's card: two buttons of one width,
-   tall enough to press with a thumb. */
-.leftover-seg {
-  display: flex;
-  width: 100%;
-}
-
-.leftover-seg .btn {
-  display: flex;
-  flex: 1 1 0;
-  align-items: center;
-  justify-content: center;
-  padding-inline: 0.35rem;
-  --bs-btn-active-bg: var(--shekel-accent);
-  --bs-btn-active-border-color: var(--shekel-accent);
-}
-
-@media (max-width: 767.98px) {
-  .leftover-seg .btn {
-    min-height: 44px;
-  }
-}
-
 /* =============================================
    TOKEN TABLE HEAD (shared data-table column headers)
    Quiet uppercase column labels over a strong hairline -- the
@@ -712,45 +689,33 @@
     display: block;
   }
 
-  .purchase-edit .form-check,
-  .purchase-add .form-check {
+  .purchase-edit .form-check {
     position: relative;
     display: flex;
     align-items: center;
     gap: 0.5rem;
     margin-right: 0;
     padding-left: 0;
-  }
-
-  .purchase-edit .form-check {
     flex: 1 0 100%;
   }
 
-  .purchase-edit .form-check-input,
-  .purchase-add .form-check-input {
+  .purchase-edit .form-check-input {
     float: none;
     width: 1.25rem;
     height: 1.25rem;
     margin: 0;
   }
 
-  .purchase-edit .form-check-label,
-  .purchase-add .form-check-label {
+  .purchase-edit .form-check-label {
     flex: 1;
     font-size: 1rem;
     line-height: 44px;
   }
 
-  .purchase-edit .form-check-label::after,
-  .purchase-add .form-check-label::after {
+  .purchase-edit .form-check-label::after {
     content: "";
     position: absolute;
     inset: 0;
-  }
-
-  .purchase-add .btn {
-    min-width: 44px;
-    min-height: 44px;
   }
 
   /* Save stays first for a keyboard and stands last for a thumb. */

@@ -276,13 +276,12 @@ class TestWhatABillsCardKeeps:
         """The reason stands where the Add form would, and the door refuses in its words."""
         row = cancelled_by_hand(db.session, envelope_with(seed_user, seed_periods_today))
         entries = f"/transactions/{row.id}/entries"
-        assert f'hx-get="{entries}"' in page_of(auth_client, row)
 
-        listed = auth_client.get(entries).get_data(as_text=True)
+        listed = page_of(auth_client, row)
 
         assert [figure in listed for figure in ("$142.75", "$61.05", "$147.40")] == [True] * 3
         assert _TAKES_NO_MORE in said(listed)
-        assert "hx-post" not in listed, "no Add form"
+        assert f'hx-post="{entries}"' not in listed, "no Add form"
         refused = auth_client.post(entries, data={
             "amount": "5.00", "direction": "charge", "description": "Milk",
             "purchased_on": payday_of(seed_periods_today).isoformat(),

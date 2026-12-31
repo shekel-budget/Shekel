@@ -45,6 +45,7 @@ from app.utils.dates import display_today
 from tests._card_items import cash_back_item_for, redeemed_by_hand
 from tests._empty import EMPTY_LIST
 from tests._events import bought, event, event_of, events_of, purchases_of
+from tests._popups import bills_popup
 from tests._test_helpers import (
     an_entered_day,
     create_account_of_type,
@@ -440,32 +441,30 @@ class TestARowHoldingARedemption:
         assert "reopen the envelope first" not in said(html)
         assert "To change these, reopen the envelope first." in said(control)
         assert "Redemptions" in html
-        assert "Purchases" not in html
-        assert "Purchases" in control
+        assert "Bought so far" not in html
+        assert "Bought so far" in control
 
-    def test_its_list_draws_the_redemption_and_no_remaining(
+    def test_its_window_draws_the_redemption_and_no_budget(
         self, auth_client, seed_user, seed_periods_today,
     ):
         """-$25.00 and where to record another, no add form; emptied, it says so.
 
-        Remaining is a budget's, and this row has none: $0.00 less -$25.00 would
-        read as $25.00 left to spend.
+        A budget is over or under by something, and this row has none: $0.00 less -$25.00
+        would read as $25.00 under plan.
         """
         cash_back, kindle = _paid_rows(seed_user, seed_periods_today)
 
         def drawn(row):
-            page = auth_client.get(f"/transactions/{row.id}/entries")
-            assert page.status_code == 200
-            return " ".join(unescape(page.get_data(as_text=True)).split())
+            return " ".join(unescape(bills_popup(auth_client, row)).split())
 
-        listed, control = drawn(cash_back), drawn(kindle)
+        window, control = drawn(cash_back), drawn(kindle)
 
-        assert "-$25.00" in listed
-        assert "Record a redemption with Redeem on the card's page." in listed
-        assert f'hx-post="/transactions/{cash_back.id}/entries' not in listed
-        assert "Remaining" not in listed
+        assert "-$25.00" in window
+        assert "Record a redemption with Redeem on the card's page." in window
+        assert f'hx-post="/transactions/{cash_back.id}/entries' not in window
+        assert "<small>spent" not in window
         assert f'hx-post="/transactions/{kindle.id}/entries' in control
-        assert "Remaining" in control
+        assert "<small>spent" in control
 
         deleted = auth_client.delete(
             f"/transactions/{cash_back.id}/entries/{event_of(cash_back).ref}",

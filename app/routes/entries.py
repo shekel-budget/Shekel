@@ -2,8 +2,12 @@
 Shekel Budget App -- Transaction Entry Routes
 
 CRUD operations for individual purchase entries on entry-capable
-transactions.  Returns HTMX fragments for inline management in
-the transaction detail popover and the companion view.
+transactions.
+
+**What a purchase is answered with depends on where it was made.**  In the owner's item
+window (step#7758), with the window: adding, changing or deleting one changes what the
+window says of closing, skipping and undoing the envelope, and not its list alone.  On a
+phone's card, with the card's list; a companion's, with their whole card.
 """
 
 import logging
@@ -26,10 +30,10 @@ from app.routes._refused_press import answer_a_vanished_row
 from app.enums import CardItemKindEnum
 from app.routes._render_helpers import (
     fragment_pass,
-    paycheck_shown,
     refresh_after,
     render_changed_cells,
 )
+from app.routes.transactions import PurchaseNotice, render_window, window_dom_id
 from app.schemas.validation import (
     EntryCreateSchema,
     EntryUpdateSchema,
@@ -40,7 +44,6 @@ from app.services.card_cash_back import short_after_the_press
 from app.services.card_item import item_kind_of_row
 from app.services.grid_view_service import card_dom_id
 from app.services.money_moved import Share, recorded_for
-from app.services.unplanned_paycheck import unplanned_paycheck
 from app.exceptions import MatchedToABankLine, NotFoundError, ValidationError
 from app.utils.auth_helpers import (
     get_accessible_transaction,
@@ -71,6 +74,12 @@ _update_schema = EntryUpdateSchema()
 # for future prefixes while keeping free-form input out of DOM ids.
 _HOST_TOKEN_RE = re.compile(r"[a-z0-9-]{1,16}")
 
+# What the owner's window says over a purchase saved or deleted since it was drawn.
+_CHANGED_SINCE = (
+    "This purchase was changed after this page was drawn, so nothing was saved. "
+    "Here it is as it is now."
+)
+
 
 def _request_host() -> str:
     """Read the validated ``host`` query param for this request.
@@ -78,10 +87,9 @@ def _request_host() -> str:
     Every entries-CRUD control in ``grid/_transaction_entries.html``
     carries ``?host=<prefix>`` so the route's re-render reconstructs the
     same entry-list root id the request's ``hx-target`` named: the
-    inline mobile/companion card list sends ``tp``, the desktop popover
-    sends the empty default.  A value outside the short-token shape
-    degrades to ``""`` (the popover surface) instead of echoing
-    free-form input into a DOM id.
+    inline mobile/companion card list sends ``tp``, and the owner's window
+    sends none (:func:`_in_the_window`).  A value outside the short-token
+    shape degrades to ``""`` instead of echoing free-form input into a DOM id.
 
     Returns:
         The validated host prefix segment, possibly ``""``.
@@ -92,21 +100,35 @@ def _request_host() -> str:
     return host
 
 
+def _in_the_window(txn: Transaction, host: str) -> bool:
+    """Return whether the purchase asked about stands in its owner's item window.
+
+    **Both are asked, because ``host`` is the client's to say** and a companion may reach
+    these doors too (:func:`~app.utils.auth_helpers.get_accessible_transaction`): the window,
+    and the grid's cells sent with it, hold the row's notes, its other acts and the bank
+    lines it is matched to, which are its owner's alone.
+
+    Args:
+        txn: The row the purchase is under.
+        host: The validated host prefix from :func:`_request_host`.
+    """
+    return host == "" and txn.user_id == current_user.id
+
+
 def _entry_list_host_id(txn_id: int, host: str) -> str:
     """Compose the entry-list root DOM id from a txn id and host prefix.
 
     Single Python-side source of truth that mirrors the Jinja default in
     ``grid/_transaction_entries.html`` (and the inline-card host set in
-    ``_grid_row_macros.html``).  ``host=""`` yields the bare
-    ``entry-list-<txn_id>`` (the full-edit popover's id); a non-empty
-    host (e.g. ``"tp"``) yields ``entry-list-<host>-<txn_id>`` so the
-    inline mobile-card list and the popover list never collide.  The
-    route reconstructs the id this way so an entries-CRUD re-render
+    ``_grid_row_macros.html``).  A host (``"tp"``) yields
+    ``entry-list-<host>-<txn_id>``, so a phone card's list never takes the id of
+    the window's, ``entry-list-<txn_id>`` (``item_window/_purchase_list.html``).
+    The route reconstructs the id this way so an entries-CRUD re-render
     lands on the same element the request's ``hx-target`` named.
 
     Args:
         txn_id: The parent transaction id.
-        host: The host prefix segment (``""`` for the bare popover id).
+        host: The host prefix segment, or ``""``.
 
     Returns:
         The DOM id string for the entry-list root element.
@@ -153,13 +175,13 @@ def _render_entry_list(
             (:func:`~app.utils.auth_helpers.get_accessible_transaction`).
         editing_id: Optional entry ID currently being edited.
             When set, the template shows an inline edit form
-            for that entry instead of the display row.
+            for that entry: under its line in the window, in its place on a card.
         host: The validated ``host`` id-prefix for this request
             (:func:`_request_host`), threaded through so the re-rendered
             partial keeps the DOM id of the element HTMX is swapping
-            (:func:`_entry_list_host_id`).  ``""`` for the bare list.
-        notice: The ONE banner about the last submission (:class:`_Notice`),
-            or ``None``.
+            (:func:`_entry_list_host_id`).
+        notice: The ONE banner about the last submission (:class:`_Notice`) a phone
+            card's list draws, or ``None``; the window says its own at its top.
         read_pass: The pass of an answer that draws more than this list, opened
             after whatever the door wrote; ``None`` opens the list's own.
 
@@ -186,34 +208,53 @@ def _render_entry_list(
     # transaction.
     if read_pass is None:
         read_pass = fragment_pass(txn)
+    drawn = {
+        "txn": txn,
+        "purchase_list": purchase_list_of(txn, read_pass),
+        "editing_id": editing_id,
+        # Every date picker's ``max``.  It is the USER's today (``display_today``), not the
+        # server's UTC one, because the service refuses a future purchase date
+        # on that same clock (ruling R-M): with two clocks here the app's own form would
+        # offer a value its own guard rejects.
+        "today": display_today(),
+    }
+    if _in_the_window(txn, host):
+        return render_template(
+            "item_window/_purchase_list.html", card_id=window_dom_id(txn.id), **drawn,
+        )
     return render_template(
         "grid/_transaction_entries.html",
-        txn=txn,
-        # The popup's ``purchased_on`` default, and every date picker's
-        # ``max``.  It is the USER's today (``display_today``), not the
-        # server's UTC one, because the service refuses a future purchase date
-        # on that same clock (ruling R-M): with two clocks here, a UTC-running
-        # process would stamp tomorrow's date for the evening hours the frames
-        # disagree, and the app's own form would post a value its own guard
-        # rejects.
-        today=display_today().isoformat(),
-        editing_id=editing_id,
         entry_list_host=host,
         entry_list_host_id=_entry_list_host_id(txn.id, host),
-        purchase_list=purchase_list_of(txn, read_pass),
+        **drawn,
         **({notice.name: notice.value} if notice is not None else {}),
     )
+
+
+def _redraw_refused(txn: Transaction, notice: _Notice, host: str) -> str:
+    """Return what a refused purchase is answered with, saying why: the window, or the list.
+
+    Args:
+        txn: The parent Transaction, read again after the rollback.
+        notice: Why it was refused.
+        host: The validated host prefix from :func:`_request_host`.
+    """
+    if not _in_the_window(txn, host):
+        return _render_entry_list(txn, host=host, notice=notice)
+    # A conflict carries no sentence of its own (:class:`_Notice`).
+    says = notice.value if isinstance(notice.value, str) else _CHANGED_SINCE
+    return render_window(txn, purchase_notice=PurchaseNotice(says, refused=True))
 
 
 def _error_entry_response(
     txn: Transaction, message: str, host: str, status: int = 400,
 ) -> ResponseReturnValue:
-    """Roll back and render the entry list as a designed error fragment.
+    """Roll back and answer with a designed error fragment.
 
     The rejected-mutation twin of :func:`_stale_entry_response` (the
     marker-header convention, closeout plan session 4): every
     entries-CRUD 400/422 a user can reach re-renders the requesting
-    surface's entry list with current data plus a danger banner naming
+    surface (:func:`_redraw_refused`) with current data plus a danger banner naming
     the rejection, and stamps the designed-fragment header so the body
     swaps instead of being silently dropped by the app-wide htmx
     config.  The rollback discards any changes the service staged
@@ -234,8 +275,7 @@ def _error_entry_response(
     """
     db.session.rollback()
     return designed_error(
-        _render_entry_list(txn, host=host, notice=_Notice("error", message)),
-        status,
+        _redraw_refused(txn, _Notice("error", message), host), status,
     )
 
 
@@ -277,7 +317,9 @@ def _gone_entry_list_response(
     alike, the list and its Add form are replaced by the red banner alone"*
     (``grid/_transaction_entries_gone.html``).  Keyed by the id in the URL,
     the only thing left of a one-off row its delete removed; the root keeps
-    the list's id, so the request's outerHTML swap lands.  Designed and a
+    the list's id, so the request's outerHTML swap lands.  In the owner's window the
+    request names the whole window, so there the banner is sent to the part that holds
+    the form and the list.  Designed and a
     404: the door answers the row "not found" (ruling **R-CC89**), and the
     body says why rather than being dropped.
 
@@ -290,13 +332,13 @@ def _gone_entry_list_response(
     Returns:
         A designed-fragment Flask response tuple at 404.
     """
+    root_id = _entry_list_host_id(txn_id, host) if host else f"purchases-{txn_id}"
     return designed_error(
         render_template(
-            "grid/_transaction_entries_gone.html",
-            entry_list_host_id=_entry_list_host_id(txn_id, host),
-            error=message,
+            "grid/_transaction_entries_gone.html", entry_list_host_id=root_id, error=message,
         ),
         404,
+        retarget=None if host else f"#{root_id}",
     )
 
 
@@ -332,29 +374,15 @@ def _entry_mutation_response(txn: Transaction, host: str) -> ResponseReturnValue
     of the list's controls asked.  Their page loaded itself again until then, which
     folded the card and lost their place.  The owner's answer is below.
 
-    The refreshed entry list for the requesting surface plus, on the
-    OWNER's desktop popover surface only, the grid cells the mutation moved,
-    out of band: the parent's ("spent / budget") and those of the rows its
-    budget was carried into (:func:`render_changed_cells`).  The primary
-    swap replaces only the list inside the popover, so without them the grid
-    shows old figures until it reloads.  The popup of the money set aside for
-    one-time expenses says what is left of it above the list, so that goes too
-    (step#6129).
+    In the owner's window (:func:`_in_the_window`), the window drawn again
+    (:func:`~app.routes.transactions.render_window`) and, out of band, the grid cells the
+    mutation moved: the parent's ("spent / budget") and those of the rows its
+    budget was carried into (:func:`render_changed_cells`), without which the grid
+    shows old figures until it reloads.  On the owner's phone card, which has no such cell
+    around it, its list alone.
 
-    On a card's Cash back row, for the owner, the list says where a redemption
+    On a card's Cash back row, for the owner, it says where a redemption
     is left short (:func:`_cash_back_notice`).
-
-    Two gates on the fragments, both required:
-
-    * ``host == ""`` -- the inline card surfaces are ``"tp"``, the mobile
-      grid and the companion page, and the second holds no desktop cell, so
-      an unconditional fragment would raise ``htmx:oobErrorNoTarget`` there.
-    * the requester OWNS the transaction -- ``host`` is
-      client-controlled, and these routes also admit companions (via
-      :func:`get_accessible_transaction`).  The desktop grid cell is an
-      owner-only surface whose markup includes ``txn.notes`` in
-      aria-label/title; a companion stripping the ``host`` param must
-      not receive it.
 
     The ``balanceChanged`` trigger drives the grid's reads:
     the table's totals and balances (``/grid/table``), and below 768 px
@@ -376,30 +404,28 @@ def _entry_mutation_response(txn: Transaction, host: str) -> ResponseReturnValue
         }
     # One pass for all of it, opened after the save: nothing below writes.
     read_pass = fragment_pass(txn)
-    response = _render_entry_list(
-        txn, host=host, read_pass=read_pass,
-        notice=_cash_back_notice(txn, read_pass) if is_owner else None,
-    )
-    if host == "" and is_owner:
-        response += render_changed_cells(
+    short = _cash_back_notice(txn, read_pass) if is_owner else None
+    if _in_the_window(txn, host):
+        response = render_window(
+            txn, read_pass=read_pass,
+            purchase_notice=(
+                None if short is None else PurchaseNotice(str(short.value), refused=False)
+            ),
+        ) + render_changed_cells(
             txn, txn.rolled_into, read_pass, wrap_div=True, wrap_oob=True,
         )
-        unplanned = unplanned_paycheck(txn, read_pass)
-        if unplanned is not None:
-            response += render_template(
-                "grid/_unplanned_panel.html", txn=txn, unplanned=unplanned,
-                shown_in=paycheck_shown(txn, read_pass), oob=True,
-            )
+    else:
+        response = _render_entry_list(txn, host=host, read_pass=read_pass, notice=short)
     return response, 200, {"HX-Trigger": refresh_after(txn)} if is_owner else {}
 
 
 def _refused_reference_response(txn_id: int, host: str) -> ResponseReturnValue:
-    """Answer a write the database refused at flush with the list and a 400.
+    """Answer a write the database refused at flush with a 400.
 
     Shared between :func:`create_entry`, :func:`update_entry` and
     :func:`delete_entry`: an ``IntegrityError`` there is a reference the
     database refused, a backstop behind the door's own refusals, never one to
-    swallow.  The list is drawn as it is now with
+    swallow.  What asked is drawn as it is now with
     :data:`~app.utils.error_fragments.INVALID_REFERENCE_MSG`.  It also
     answered a duplicate CC payback at HTTP 200 (commit C-19) until
     step#1034 deleted the payback sync.
@@ -430,14 +456,14 @@ def _refused_reference_response(txn_id: int, host: str) -> ResponseReturnValue:
 def _stale_entry_response(
     txn: Transaction | None, host: str,
 ) -> ResponseReturnValue:
-    """Roll back the session and render the entry list in conflict mode.
+    """Roll back the session and answer a purchase changed since the page was drawn.
 
     Used by every entry-mutating PATCH/DELETE handler to convert a
     stale form or ``StaleDataError`` flush failure into a coherent
     UI response instead of a 500.  Re-fetches the entries so the
     user's view shows the winner's state -- never the loser's
-    stale in-memory copies -- and tags the list with
-    ``conflict=True`` so the template surfaces a warning banner.
+    stale in-memory copies -- and says that it was changed
+    (:func:`_redraw_refused`).
 
     Args:
         txn: The parent Transaction whose entry list is being
@@ -456,9 +482,7 @@ def _stale_entry_response(
     fresh_txn = db.session.get(Transaction, txn.id) if txn is not None else None
     if fresh_txn is None:
         return "Not found", 404
-    return _render_entry_list(
-        fresh_txn, host=host, notice=_Notice("conflict", True),
-    ), 409
+    return _redraw_refused(fresh_txn, _Notice("conflict", True), host), 409
 
 
 def _accessible_txn_and_entry(

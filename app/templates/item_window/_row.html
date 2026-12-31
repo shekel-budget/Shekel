@@ -3,6 +3,7 @@
 {% from "_money_macros.html" import carried_in_lines, money %}
 {% from "_paid_item_macros.html" import plan_facts, plan_list, row_undo_question %}
 {% from "grid/_grid_row_macros.html" import says_its_paycheck %}
+{% from "grid/_refusal_banner.html" import refusal_banner %}
 {% from "item_window/_macros.html" import account_picker, act_words, due_box, field, fold, fold_button, move_list, moved_on_box, notes_box, paycheck_box, why_it_waits %}
 {#- **A bill's, an envelope's or a deposit's window** (step#7758): what
     `routes.transactions._item_window.render_window` read of the row, in the frame every
@@ -40,12 +41,21 @@
 {%- endif %}
 {% endblock %}
 
+{#- What a purchase just sent is answered with: why it was refused, or what saving it left. -#}
+{% block said %}
+{% if purchase_notice and purchase_notice.refused %}
+{{ refusal_banner(purchase_notice.says, "mb-2") }}
+{% elif purchase_notice %}
+<div class="alert alert-warning py-1 px-2 mb-2 small" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ purchase_notice.says }}</div>
+{% endif %}
+{% endblock %}
+
 {% block face %}
 {% if cancelled %}
 <div class="item-window__amount"><span class="item-window__figure text-muted">Skipped</span></div>
 {% include "item_window/_put_back.html" %}
 {% elif unplanned %}
-{% include "grid/_unplanned_panel.html" %}
+{% include "item_window/_unplanned.html" %}
 {% elif undo and not txn.tracks_purchases %}
 {% include "item_window/_row_paid_face.html" %}
 {% endif %}

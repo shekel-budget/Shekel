@@ -1,0 +1,39 @@
+{#- **The boxes adding a purchase and changing one both have** (step#7758, ruling#7757), at a
+    computer's size; `static/css/item_window.css` makes them a thumb's on a phone.  A phone's
+    card of the companion's has its own (`grid/_phone_purchase_form.html`). -#}
+
+{#- The amount beside the store.  `id` is the amount box's.  The box holds how much; which way
+    it went is the refund tick's to say, and `entry_service.purchase_amount` composes the two
+    (ruling **bank_import:R-IK**), so a minus cannot be written.
+
+    `locked_by`: the id of the note that says a bank line fills the amount, or none
+    (ruling#7314). -#}
+{% macro amount_and_store(id, amount='', store='', locked_by=none) %}
+<div class="item-window__buy-line">
+  <label class="item-window__money" for="{{ id }}">
+    <span aria-hidden="true">$</span>
+    <input type="number" step="0.01" min="0.01" inputmode="decimal" name="amount" id="{{ id }}"
+           value="{{ amount }}" placeholder="0.00" aria-label="Amount" required
+           {%- if locked_by %} class="bank-locked" disabled aria-describedby="{{ locked_by }}"{% endif %}>
+  </label>
+  <input type="text" name="description" value="{{ store }}" placeholder="Store" aria-label="Store"
+         maxlength="200" required class="form-control form-control-sm" id="{{ id }}-store">
+</div>
+{% endmacro %}
+
+{#- One half of a choice between two or three things, pressed whole; the caller draws them side
+    by side in an `.item-window__halves`. -#}
+{% macro half(id, name, value, words, picked) %}
+<input type="radio" class="btn-check" autocomplete="off" name="{{ name }}" value="{{ value }}" id="{{ id }}"
+       {{- ' checked' if picked }}>
+<label for="{{ id }}">{{ words }}</label>
+{% endmacro %}
+
+{#- Money that came back.  Unticked it posts nothing, which a new purchase reads as a charge;
+    a change states its direction beside its amount, so there the caller adds one. -#}
+{% macro refund_tick(id, ticked=false) %}
+<div class="form-check item-window__tick">
+  <input type="checkbox" class="form-check-input" name="direction" value="refund" id="{{ id }}"{{ ' checked' if ticked }}>
+  <label class="form-check-label" for="{{ id }}">This is a refund</label>
+</div>
+{% endmacro %}

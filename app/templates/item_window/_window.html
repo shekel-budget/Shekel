@@ -27,7 +27,8 @@
       match_accounts -- `{account id: name}` of a transfer, or none.
       says_where  -- the attribute that says which paycheck's cell opened it.
       acts, card_id, refusal_says, refusal_is_an_answer, paid_waits -- the route's.
-    The child draws: `when`, `face` (outside the form), `boxes` (inside it) and `more_folds`.
+    The child draws: `when`, `said` (what its last press is answered with), `face` (outside
+    the form), `boxes` (inside it) and `more_folds`.
 -#}
 {%- set edit_id = card_id ~ '-edit' %}
 {%- set move_id = card_id ~ '-move' %}
@@ -55,6 +56,7 @@
     {% elif refusal_says %}
     {{ page_refusal_banner(refusal_says) }}
     {% endif %}
+    {% block said %}{% endblock %}
   </div>
 
   {% block face %}{% endblock %}

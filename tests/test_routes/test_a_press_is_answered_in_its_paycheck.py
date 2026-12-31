@@ -110,13 +110,13 @@ def _said(html):
 
 
 def _targets(html):
-    """Return the elements that a popup's presses land in, but for its purchase list's.
+    """Return the elements that an item window's presses land in, but for its purchases'.
 
-    The list asks for itself as the popup opens, landing in ``this``, and its own presses in it.
+    A purchase saved or deleted draws the window again, and one pressed open its list.
     """
     return {
         target for target in re.findall(r'hx-target="([^"]*)"', html)
-        if target != "this" and "entry-list" not in target
+        if "entry-list" not in target and "txn-full-edit" not in target
     }
 
 
@@ -271,7 +271,9 @@ class TestThePopupLandsInTheCellThatOpenedIt:
         ))
 
         cell = f"txn-cell-{world.groceries.id}-{world.after}"
-        assert _said(answer) == {cell: world.after}
+        assert _said(answer) == {
+            cell: world.after, f"txn-full-edit-{world.groceries.id}": world.after,
+        }
         assert f'<div id="{cell}" hx-swap-oob="true"' in answer
         assert "$45 / $100" in answer
 

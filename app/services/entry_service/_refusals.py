@@ -426,10 +426,11 @@ def _reject_tick_beside_another_account(
 
     Plan step ``credit_card:CC-5-2``, ruling **R-CC15**: a card swipe in a
     checking envelope is a movement ON the card, named by the purchase's own
-    ``account_id``.  The add form draws the CC tick and "Paid from" together
-    (task#2930), and each would say where the money went, so a submission
-    naming both is refused rather than one of them silently ignored.  The
-    edit form draws no "Paid from": its tick MOVES the purchase (task#3142).
+    ``account_id``.  An add form drew the CC tick and "Paid from" together
+    (task#2930) until step#7758, and one still open does: each would say where
+    the money went, so a submission naming both is refused rather than one of
+    them silently ignored.  The edit form draws no "Paid from": its tick MOVES
+    the purchase (task#3142).
 
     Args:
         account_id: The account "Paid from" names, or the row's own where it

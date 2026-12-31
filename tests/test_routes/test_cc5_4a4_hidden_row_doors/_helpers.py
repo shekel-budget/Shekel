@@ -154,8 +154,15 @@ def _is_the_banner_card(response, row_id, sentence):
     assert "mobile-txn-card" not in body
 
 
-def _is_the_banner_list(response, root_id, sentence):
-    """Assert *response* is R-CC103's purchase list: the banner alone, under *root_id*."""
+def _is_the_banner_list(response, row_id, host, sentence):
+    """Assert *response* is R-CC103's purchase list: the banner alone, in the list's place.
+
+    A phone's card asks for its own list, named after its *host*.  The owner's window, whose
+    host is empty, asks for the whole window, so there the banner is sent to the part that
+    holds the add form and the list.
+    """
+    root_id = f"entry-list-{host}-{row_id}" if host else f"purchases-{row_id}"
+    assert response.headers.get("HX-Retarget") == (None if host else f"#{root_id}")
     body = response.get_data(as_text=True)
     assert response.status_code == 404
     assert response.headers.get("Shekel-Designed-Fragment") == "1"
@@ -210,8 +217,4 @@ def _is_the_gone_answer(response, surface, row_id, sentence, word="Deleted"):
     elif surface == "card":
         _is_the_banner_card(response, row_id, sentence)
     else:
-        root = (
-            f"entry-list-tp-{row_id}" if surface == "list_tp"
-            else f"entry-list-{row_id}"
-        )
-        _is_the_banner_list(response, root, sentence)
+        _is_the_banner_list(response, row_id, "tp" if surface == "list_tp" else "", sentence)

@@ -219,6 +219,9 @@ function applyMobileBottomSheetBehavior(popover) {
     }
 }
 
+// The boxes a person types in, in an item's window.
+const TYPED_BOXES = 'input[type="number"], input[type="text"], select';
+
 /**
  * Put the keyboard in the window.
  *
@@ -229,7 +232,7 @@ function applyMobileBottomSheetBehavior(popover) {
  * was opened to read.
  */
 function focusTheWindow(popover, selector) {
-    const boxes = Array.from(popover.querySelectorAll(selector));
+    const boxes = Array.from(popover.querySelectorAll(selector || TYPED_BOXES));
     const first = isSheet() ? undefined : boxes.find(function(box) {
         return !box.disabled && box.offsetParent !== null;
     });
@@ -263,8 +266,7 @@ function renderPopoverContent(popover, html, options) {
     htmx.process(popover);
 
     attachPopoverResizeHandling();
-    focusTheWindow(
-        popover, options.focusSelector || 'input[type="number"], input[type="text"], select');
+    focusTheWindow(popover, options.focusSelector);
 
     // After a tick, so the press that opened it is not heard as one outside it.
     setTimeout(function() {
@@ -406,6 +408,24 @@ document.addEventListener('htmx:beforeRequest', function(e) {
         holder?.remove();
         readThePageIfOwed();
     });
+});
+
+// An answer lands in the window on the screen.  Two purchases pressed one after the other
+// were each sent from it, and the first answer draws it again: the second's would land in
+// the one that was taken away, and what it saved would look unsaved.
+document.addEventListener('htmx:beforeSwap', function(e) {
+    if (!activePopover) return;
+    const shown = document.getElementById(e.detail.target.id);
+    if (activePopover.contains(shown)) e.detail.target = shown;
+});
+
+// A press answered with the window drawn again, a purchase's or one refused as out of date,
+// leaves the keyboard nowhere, and what the answer says can stand above what is in view.
+document.addEventListener('htmx:afterSwap', function(e) {
+    if (!activePopover?.contains(e.target) || !e.target.matches('.item-window')) return;
+    focusTheWindow(activePopover);
+    const says = e.target.querySelector('#popup-refusal [role="alert"]');
+    if (says) says.scrollIntoView({ block: 'nearest' });
 });
 
 /**

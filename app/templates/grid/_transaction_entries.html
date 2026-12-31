@@ -1,8 +1,10 @@
 {% from "_money_macros.html" import money %}
 {% from "_match_macros.html" import line_figures, match_url, other_items, padlock, undo_the_match %}
-{% from "grid/_purchase_macros.html" import card_tick_words %}
 {% from "grid/_refusal_banner.html" import refusal_banner %}
-{# Entry list with inline add/edit forms for entry-capable transactions.
+{# A phone card's entry list, with its add and edit forms, for entry-capable
+   transactions: on the companion's page, whatever its width, and on the
+   owner's phone grid.  The owner's window draws its own
+   (`item_window/_purchase_list.html`, step#7758).
 
    Expected context:
      txn               -- parent Transaction object
@@ -10,7 +12,7 @@
                           whole lines, what remains, and what the forms may
                           offer.  Each part is described there, once.
      today             -- the USER's today (display timezone): the pickers'
-                          ``max``, and the day the popup's add form begins with.
+                          ``max``.
                           Must be the same clock entry_service refuses a future
                           purchase date on (ruling R-M), or the form could
                           offer a value the service rejects.
@@ -35,10 +37,9 @@
    entry_list_host_id -- (optional) the DOM id of the root element and
      the ``hx-target`` of every CRUD control below.  Single source of
      truth so the list and its six self-targeting controls cannot
-     drift.  Defaults to ``entry-list-<txn.id>`` (the bare form the
-     full-edit popover uses).  The inline mobile card sets it to
+     drift.  The card sets it to
      ``entry-list-<prefix-><txn.id>`` (e.g. ``entry-list-tp-42``) so the
-     inline list and the popover list for the same txn do not collide.
+     card's list and the window's for the same txn do not collide.
    entry_list_host -- (optional) the prefix segment (e.g. ``tp``)
      appended as ``?host=`` to every CRUD ``url_for`` so the route's
      re-render reconstructs the same ``entry_list_host_id`` and the
@@ -50,13 +51,10 @@
 {% set tick_cards = purchase_list.tick_cards %}
 {% set owner_viewing = purchase_list.owner_viewing %}
 {% set card_item = purchase_list.card_item %}
-{#- A phone's card names its host and the popup does not: the card draws its own
-    add form, above the purchases (ruling#7345). -#}
-{% set on_phone = entry_list_host != "" %}
 {#- **Who is looking** (plan step credit_card:CC-5-4a-5, rulings R-CC130 /
     R-CC132): `owner_viewing`, decided by the producer from the session's
-    user.  This list renders for the row's OWNER (the grid, the phone card,
-    the popover) and for a COMPANION (the companion page, ruling R-CC11).
+    user.  This list renders for the row's OWNER (their phone card)
+    and for a COMPANION (the companion page, ruling R-CC11).
     Only the owner may be shown the owner's bank lines and undo a match, so only
     the owner's lock names a line and leads to its match.  This decides what is
     drawn, never what is allowed: no one's X or CC tick goes through over a
@@ -71,7 +69,7 @@
         hx-confirm="Delete this entry?"
         {%- if label %} aria-label="{{ label }}"{% endif %}>{{ caller() }}</button>
 {% endmacro %}
-<div id="{{ entry_list_host_id }}"{% if on_phone %} class="px-3"{% endif %}>
+<div id="{{ entry_list_host_id }}" class="px-3">
   {% if error is defined and error %}
   {# Designed rejection banner: the route re-rendered this list with
      current data plus the reason the last submission was refused. #}
@@ -92,11 +90,9 @@
     <span>{{ cash_back_short }}</span>
   </div>
   {% endif %}
-  {% if on_phone %}
   {% include "grid/_purchase_add.html" %}
-  {% endif %}
   {% if purchase_list.lines %}
-  {% if on_phone and not card_item %}
+  {% if not card_item %}
   <div class="small fw-semibold text-muted border-top pt-3 pb-1">Bought so far</div>
   {% endif %}
   {% set locks = namespace(drawn=false) %}
@@ -127,9 +123,8 @@
           both are ``movement_account.purchase_card``'s), so an
           untouched Save posts back what it drew and moves nothing.  Drawn
           where there is a card it could mean and where the purchase is on a
-          card already.  It posts as `is_credit`, loaded as `on_card`, as
-          the add tick does.  A phone has the room to say its name whole
-          (ruling#7416).
+          card already.  It posts as `is_credit`, loaded as `on_card`.  A phone
+          has the room to say its name whole (ruling#7416).
 
           **Matched to a bank line, its amount, the day it posted and its card
           are the line's** (ruling#7314, ruling#7558): the boxes stay where they
@@ -152,7 +147,7 @@
       {% set moves_to = tick_cards[0].name %}
       {% endif %}
       {#- The store has a line of its own (ruling#6691): beside the amount and
-          the direction it showed about eight letters in the popover. -#}
+          the direction it showed about eight letters. -#}
       <input type="text" name="description" aria-label="Store"
              value="{{ line.name }}"
              class="form-control form-control-sm mb-1">
@@ -248,7 +243,7 @@
               the old CC flag alone (the schema's `tick_drawn`). -#}
           <input type="hidden" name="tick_drawn" value="true">
           <label class="form-check-label small" for="edit-cc-{{ entry_list_host_id }}-{{ line.id }}"
-                 title="{% if line.on_a_card %}On {{ line.account_name }}{% else %}Bought on {{ tick_cards[0].name if tick_cards | length == 1 else 'a credit card' }}{% endif %}">{{ card_tick_words() }}</label>
+                 title="{% if line.on_a_card %}On {{ line.account_name }}{% else %}Bought on {{ tick_cards[0].name if tick_cards | length == 1 else 'a credit card' }}{% endif %}"><span class="d-none d-md-inline">CC</span><span class="d-md-none">Credit card</span></label>
         </div>
         {#- The pick names the card the purchase is on; with none of the
             offered cards its own (an archived card), its prompt stands and
@@ -423,16 +418,12 @@
   {% endif %}
 
   {# Remaining balance.  A companion's card says it in its heading (ruling#7349). #}
-  {% if not card_item and (owner_viewing or not on_phone) %}
+  {% if not card_item and owner_viewing %}
   <div class="d-flex justify-content-between py-1 small fw-semibold">
     <span>Remaining</span>
     <span class="font-mono{% if purchase_list.remaining < 0 %} text-danger{% endif %}">
       {{ money(purchase_list.remaining) }}
     </span>
   </div>
-  {% endif %}
-
-  {% if not on_phone %}
-  {% include "grid/_purchase_add.html" %}
   {% endif %}
 </div>

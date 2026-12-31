@@ -1,19 +1,20 @@
 # How Close It Came Audit
 
-What Shekel tells its owner today about how close an earlier balance came, and what the drawings of
-step#7101 were made to answer. Status: audit 2026-12-31, before his pick. The decisions on what is
+What Shekel told its owner about how close an earlier balance came before step#7101, what the
+drawings were made to answer, and what he chose. Status: built 2026-12-31. The decisions on what is
 kept and how it is compared are on the card (`quill show step#7101`); this document is about the
 screen alone. No figure of his is in it.
 
 ## The question
 
 For one finished paycheck: what did Shekel show for it three months before, what did it come to, and
-what made the difference? It is asked after a paycheck ends, when there is nothing left to do about
-it, so it is a look back and never a warning.
+what made the difference? And, once he had seen the drawings: how did what it showed change as the
+paycheck came nearer? It is asked after a paycheck ends, when there is nothing left to do about it,
+so it is a look back and never a warning.
 
-## What answers it today
+## What answered it before
 
-Nothing does. A balance shown for a later paycheck was gone at the next edit until step#7101's
+Nothing did. A balance shown for a later paycheck was gone at the next edit until step#7101's
 tables, so no screen could hold one up against what came. Four surfaces stand near it:
 
 | Surface | What it shows | Why it is not the answer | Verdict |
@@ -52,3 +53,27 @@ that day showed.
 Color is never the only signal: a part's sign, its side of the middle line and its bar say the same
 thing, and neither side is green or red, since higher than shown is not good news and lower is not
 bad: near is what is wanted.
+
+## What he chose, and what was built
+
+- **Where** (ruling#7896): a tab of its own in Analytics, How close, opened also by pressing a
+  finished paycheck's end balance on Budget. The balance is a link where a forecast was written for
+  that paycheck, and as it was everywhere else.
+- **What is close** (ruling#7897, ruling#7898): within an amount, with money that came early or late
+  by up to a number of days set aside; both are his settings, in Settings, General. What is still
+  owed on a card counts as already spent.
+- **What made the difference:** by reason, each line its total and its items behind a press, so the
+  lines add up to the difference at the bottom.
+- **How it changed as the paycheck came nearer** (his words, 2026-12-31): a line of the balance each
+  forecast showed, over a level line of what it came to, and a slider under it with one stop for
+  each point. The slider picks which forecast the difference, the Close? mark, the reasons and every
+  bar are compared with. It starts three months before.
+
+Three parts of it are not obvious from the page:
+
+- **The line says no Close or Not close.** Close is judged with timing set aside, which needs every
+  item of that forecast; a mark by the balance alone could disagree with the chip the slider sets.
+- **The slider's handle stands under its point.** One pair of numbers in `how_close.css` places both
+  (`--hc-line-left`, `--hc-line-right`), and `how_close_tab.js` reads them.
+- **On a phone a bar has its words only where they fit**, by the one shown and every second or third
+  from it. A close one keeps its tick.

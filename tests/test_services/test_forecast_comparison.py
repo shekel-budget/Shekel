@@ -123,6 +123,32 @@ class TestABillPlannedForFebruary10:
             "Streaming": {Why.LATE: _dollars("60.00"), Why.AMOUNT_OFF: _dollars("40.00")},
         }
 
+    def test_what_was_planned_and_came_is_said_without_what_came_late(self, seed_user):
+        """February's cost $104.00, and March's $100.00 was paid after March 12.
+
+        $200.00 was planned by then and $104.00 came: $100.00 late, so of the $100.00 left
+        $104.00 came.
+        """
+        february = _streaming(seed_user)
+        write_down(seed_user, _KEPT)
+        paid(february, on=_FEB_10, amount=_dollars("104.00"))
+
+        [streaming] = _close(seed_user, date(2026, 3, 12), date(2026, 3, 20)).items
+
+        assert (streaming.planned, streaming.came) == (_dollars("-200.00"), _dollars("-104.00"))
+        assert streaming.why == {Why.LATE: _dollars("100.00"), Why.AMOUNT_OFF: _dollars("-4.00")}
+        assert streaming.amount_off == (_dollars("-100.00"), _dollars("-104.00"))
+
+    def test_what_was_planned_and_came_is_said_without_what_came_early(self, seed_user):
+        """$101.50 on January 20, planned for February: of nothing planned by then, $1.50 came."""
+        row = _streaming(seed_user)
+        write_down(seed_user, _KEPT)
+        paid(row, on=_JAN_20, amount=_dollars("101.50"))
+
+        [streaming] = _close(seed_user, _JAN_29).items
+
+        assert streaming.amount_off == (_dollars("0.00"), _dollars("-1.50"))
+
     def test_still_not_paid_is_late(self, seed_user):
         """On March 1 it is still to be paid, so it was not paid by February 12."""
         _streaming(seed_user)
@@ -540,10 +566,10 @@ class TestSoFar:
         """Files through February 11 leave the 12th unseen, and one through the 12th ends it."""
         write_down(seed_user, _KEPT)
         an_import(seed_user, declared=(date(2026, 1, 1), date(2026, 2, 11)))
-        assert _close(seed_user).is_so_far is True
+        assert _close(seed_user).files_reach == date(2026, 2, 11)
 
         an_import(seed_user, declared=(date(2026, 2, 5), _FEB_12))
-        assert _close(seed_user).is_so_far is False
+        assert _close(seed_user).files_reach is None
 
     def test_until_the_cards_files_do_too(self, seed_user):
         """Checking's reach the 12th and the card's the 5th."""
@@ -552,11 +578,11 @@ class TestSoFar:
         an_import(seed_user, declared=(date(2026, 1, 1), _FEB_12))
         an_import(seed_user, card, declared=(date(2026, 1, 1), date(2026, 2, 5)))
 
-        assert _close(seed_user).is_so_far is True
+        assert _close(seed_user).files_reach == date(2026, 2, 5)
 
     def test_an_account_no_file_is_imported_for_is_not_waited_for(self, seed_user):
         """Neither checking nor the card has a file."""
         a_visa(seed_user)
         write_down(seed_user, _KEPT)
 
-        assert _close(seed_user).is_so_far is False
+        assert _close(seed_user).files_reach is None

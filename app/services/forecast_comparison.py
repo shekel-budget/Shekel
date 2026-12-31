@@ -111,6 +111,13 @@ class Why(Enum):
     AMOUNT_OFF = auto()
 
 
+#: The reasons for money planned by a paycheck's last day that had not come by it.
+_LEFT_THE_PLAN = (Why.LATE, Why.NO_LONGER_PLANNED)
+
+#: The reasons for money that came by it and was not planned by it.
+_CAME_UNPLANNED = (Why.EARLY, Why.ADDED_SINCE, Why.PUT_IN_LATER)
+
+
 @dataclass(frozen=True)
 class ItemDifference:
     """One item that came out different, or money no item holds that did.
@@ -139,6 +146,18 @@ class ItemDifference:
     def difference(self) -> Decimal:
         """How much higher it left checking than the forecast had it: below zero is lower."""
         return self.came - self.planned
+
+    @property
+    def amount_off(self) -> "tuple[Decimal, Decimal]":
+        """What was planned and what it came to, less what every other reason accounts for.
+
+        They differ by :attr:`Why.AMOUNT_OFF` and by nothing else, signed as :attr:`planned` and
+        :attr:`came` are.  Of $300.00 planned, $100.00 came late and the other $200.00 as
+        $230.00: planned $200.00, came to $230.00.
+        """
+        never_came = sum((self.why.get(one, ZERO) for one in _LEFT_THE_PLAN), ZERO)
+        never_planned = sum((self.why.get(one, ZERO) for one in _CAME_UNPLANNED), ZERO)
+        return self.planned + never_came, self.came - never_planned
 
     def early_or_late(self, within_days: int) -> Decimal:
         """Return what of it came early or late by *within_days* days or fewer."""
@@ -199,23 +218,26 @@ class HowClose:
     """What Shekel showed for a finished paycheck, what it came to, and what made the difference.
 
     Attributes:
+        account: The account the Budget screen opens on, whose balances these are.
         forecasts: What every forecast that speaks for the paycheck's last day showed for it,
             the oldest first.
         compared: Which of them it is compared with here.
         came_to: The balance the Budget screen shows for it now.
         items: Each item that came out different, the largest first.
         cards: Each card, in the owner's order.
-        is_so_far: Whether the bank's files have yet to reach the paycheck's last day, on
-            checking or on a card, so money of it may still be put in.  An account no file was
-            ever imported for is not waited for.
+        files_reach: The day the bank's files reach, where that is before the paycheck's last day
+            on checking or on a card, so money of it may still be put in: the earliest where it is
+            on two.  ``None`` once they reach it.  An account no file was ever imported for is not
+            waited for.
     """
 
+    account: Account
     forecasts: "tuple[Shown, ...]"
     compared: Shown
     came_to: Decimal
     items: "tuple[ItemDifference, ...]"
     cards: "tuple[CardDifference, ...]"
-    is_so_far: bool
+    files_reach: date | None
 
     @property
     def difference(self) -> Decimal:
@@ -325,6 +347,7 @@ def how_close(
     sides = _sides(ctx, cash_flow, compared.kept_on, ends_on)
     checking, *cards = sides
     return HowClose(
+        account=checking.account,
         forecasts=forecasts,
         compared=compared,
         came_to=checking.came_to(ends_on),
@@ -332,8 +355,25 @@ def how_close(
         cards=tuple(
             CardDifference(card.account, card.shown, card.came_to(ends_on)) for card in cards
         ),
-        is_so_far=not all(_files_reach(side.account.id, ends_on) for side in sides),
+        files_reach=min(
+            (
+                day for side in sides
+                if (day := _files_reach(side.account.id)) is not None and day < ends_on
+            ),
+            default=None,
+        ),
     )
+
+
+def speaks_for(
+    forecast: KeptForecast | type[KeptForecast], day: date,
+) -> "bool | ColumnElement[bool]":
+    """Return whether *forecast* says what the balance would be on *day*.
+
+    It does for each day after the one it was kept, whose balance it holds as it was, through the
+    last it reaches.  Asked of :class:`KeptForecast` itself, it is that as a query's filter.
+    """
+    return (forecast.kept_on < day) & (forecast.reaches_to >= day)
 
 
 def _balance_shown(ends_on: date) -> "ColumnElement[Decimal]":
@@ -361,9 +401,7 @@ def _forecasts_for(account_id: int, ends_on: date) -> "tuple[Shown, ...]":
         ends_on: The paycheck's last day.
     """
     kept = db.session.query(KeptForecast.kept_on, _balance_shown(ends_on)).filter(
-        KeptForecast.account_id == account_id,
-        KeptForecast.kept_on < ends_on,
-        KeptForecast.reaches_to >= ends_on,
+        KeptForecast.account_id == account_id, speaks_for(KeptForecast, ends_on),
     ).order_by(KeptForecast.kept_on)
     return tuple(Shown(kept_on, balance) for kept_on, balance in kept)
 
@@ -748,10 +786,10 @@ def _as_far_as(amount: Decimal, limit: Decimal) -> Decimal:
     return min(amount, limit, key=abs)
 
 
-def _files_reach(account_id: int, day: date) -> bool:
-    """Return whether the bank's files for an account reach *day*, or none was ever imported."""
+def _files_reach(account_id: int) -> date | None:
+    """Return the last day the bank's files for an account reach, or ``None`` with none."""
     runs = covered_runs(account_id)
-    return not runs or runs[-1][1] >= day
+    return runs[-1][1] if runs else None
 
 
 __all__ = [
@@ -763,4 +801,5 @@ __all__ = [
     "Shown",
     "Why",
     "how_close",
+    "speaks_for",
 ]

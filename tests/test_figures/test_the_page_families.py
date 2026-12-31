@@ -30,6 +30,7 @@ from tests._card_payments import due_date_payment, payday_payoff
 from tests._card_terms import TERMS_FROM, a_visa, a_visa_with_no_terms, card_terms
 from tests._cards import add_card
 from tests._events import bought
+from tests._kept_forecasts import write_down
 from tests._statement_rows import seed_import
 from tests._test_helpers import (
     append_balance_assertion,
@@ -352,6 +353,7 @@ class TestPages:
         """
         companion = seed_companion["user"].id
         job, terms = make_salary_profile(seed_user, db.session).id, _add_terms(seed_user)
+        write_down(seed_user, world.paydays[1] + _DAY)
         enable_mfa(db.session, companion)
         said = {
             f"transactions/row-{world.groceries}/cell": "40.00, 40.00, 40.00",
@@ -397,8 +399,10 @@ class TestPages:
 
         Each names that window alone, though nothing is spent or earned in most of them, so many
         say the same amounts.  The grid is asked for in the whole schedule, which it never opens
-        on; a page that needs a day answers none without it.
+        on; a page that needs a day answers none without it.  How close opens on the last paycheck
+        over, of those since its forecast was written.
         """
+        write_down(seed_user, world.paydays[1] + _DAY)
         job = make_salary_profile(seed_user, db.session).id
         db.session.commit()
         today, now = display_today(), f"paycheck-{world.paydays[4]}"
@@ -406,6 +410,7 @@ class TestPages:
         opens_on = {
             "analytics/balance-sheet": str(today),
             "analytics/calendar": f"month-{today:%Y-%m}",
+            "analytics/how-close": f"paycheck-{world.paydays[3]}",
             "analytics/income-statement": now,
             "analytics/spending": f"month-{today.replace(day=1) - _DAY:%Y-%m}",
             "analytics/taxes": f"year-{today:%Y}",
@@ -504,6 +509,7 @@ def _the_windows_are_all_there(named, world, job):
         "analytics/income-statement": paychecks | months | years,
         "analytics/spending": months,
         "analytics/taxes": years,
+        "analytics/how-close": {f"paycheck-{payday}" for payday in world.paydays[1:4]},
         "analytics/balance-sheet": {
             *come, str(display_today() - _DAY), str(display_today())},
         f"{lists}/lines": come,
@@ -548,14 +554,15 @@ class TestWhichPages:
         assert LEFT_OUT.keys() | WINDOWS.keys() <= routes
         assert not LEFT_OUT.keys() & WINDOWS.keys()
 
-    @pytest.mark.usefixtures("world")
-    def test_every_page_with_windows_is_asked_for_as_it_opens_too(self, app, asked, seed_user):
+    def test_every_page_with_windows_is_asked_for_as_it_opens_too(
+        self, app, asked, seed_user, world,
+    ):
         """Beside each window of a page is the page with nothing chosen, called by its path alone.
 
         Every route that has windows is among them.
         """
         make_salary_profile(seed_user, db.session)
-        db.session.commit()
+        write_down(seed_user, world.paydays[1] + _DAY)
         url = asked()
         chosen = {name: asks.partition("?")[0] for name, asks in url.items() if "?" in asks}
         assert {name: url.get(name.rpartition("/")[0]) for name in chosen} == chosen

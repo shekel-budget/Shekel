@@ -806,7 +806,9 @@
    CHANGE ONE PAYDAY (step#7747, ruling#7814)
    On a computer a paycheck's date is a button on the Budget page: the
    date as it was, over a dotted line that says it can be pressed.  Its
-   window is the one small window (item_window.css).
+   window is the one small window (item_window.css).  A finished
+   paycheck's end balance is a link to how close it came (step#7101,
+   ruling#7896), and says so the same way.
    ============================================= */
 .payday-btn {
   padding: 2px 2px 1px;
@@ -818,13 +820,35 @@
   line-height: 1.2;
 }
 
+.balance-link {
+  border-bottom: 1px dotted var(--shekel-text-muted);
+  color: inherit;
+  text-decoration: none;
+}
+
+/* A thumb's 44px over a figure of 24, with the dotted line left under it. */
+@media (max-width: 767.98px) {
+  .balance-link {
+    position: relative;
+  }
+
+  .balance-link::after {
+    content: "";
+    position: absolute;
+    inset: -0.625rem -0.75rem;
+  }
+}
+
 .payday-btn:hover,
-.payday-btn:focus-visible {
+.payday-btn:focus-visible,
+.balance-link:hover,
+.balance-link:focus-visible {
   border-bottom-color: var(--shekel-accent-light);
   color: var(--shekel-accent-light);
 }
 
-.payday-btn:focus-visible {
+.payday-btn:focus-visible,
+.balance-link:focus-visible {
   outline: 2px solid var(--shekel-accent);
   outline-offset: 3px;
   border-radius: 3px;

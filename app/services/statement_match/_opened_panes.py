@@ -32,6 +32,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from ._named_rows import CardPicks
 from ._opened import (
     MatchAsk,
     MatchReach,
@@ -159,5 +160,8 @@ def _pane(
             ),
             query="",
             reach=reach,
+            # Its ADD and TRANSFER are drawn fresh beside it, since the act
+            # the form stated was MATCH, so they hold no pick of the owner's.
+            picks=CardPicks(),
         ),
     )

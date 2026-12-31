@@ -33,7 +33,7 @@ from tests._ledger_rows import a_purchase, a_transaction, an_unpriced_bill
 from tests._made_transfers import make_transfer
 from tests._review_pass import a_scope
 from tests._statement_rows import a_rule, an_import
-from tests._test_helpers import an_entered_day
+from tests._test_helpers import a_later_period, an_entered_day, generate_row_of
 
 from ._on_two_accounts import (
     DAY,
@@ -112,7 +112,10 @@ class TestWhatToDoAboutIt:
         )
 
     def test_several_rows_are_named_account_by_account(self, seed_user, card, groceries):
-        """Two shops on Checking, one on Rainy Day, and a bill only PLANNED on Checking."""
+        """Two shops on Checking, one on Rainy Day, and a bill only PLANNED on Checking.
+
+        The plan alone says its paycheck (ruling#7804): the shops happened.
+        """
         savings = add_savings(seed_user, "Rainy Day")
         _a_shop(seed_user, groceries)
         _a_shop(seed_user, groceries, amount="1250.00")
@@ -126,11 +129,33 @@ class TestWhatToDoAboutIt:
             "($1,250.00) are on Checking."
         ) in said
         assert "Groceries: Food Lion ($7.00) is on Rainy Day." in said
-        assert "Food Lion club ($30.00) is planned on Checking." in said
+        assert (
+            "Food Lion club ($30.00) is planned on Checking in the 01/05 - "
+            "01/18 paycheck."
+        ) in said
         assert said.endswith(
             f"If this line is one of those, do not add it too.  {_CHANGE_IT}",
         )
         assert said.count("If this line is") == 1
+
+    def test_one_bill_planned_in_two_paychecks_is_named_in_each(self, seed_user, card):
+        """The card's January 10 line is in one paycheck and nine days before the next.
+
+        Two bills of one name and one figure on one account, so the paycheck
+        is all that tells the owner which is which (ruling#7804).
+        """
+        club = a_transaction(seed_user, name="Food Lion club", amount="30.00")
+        generate_row_of(club.template, a_later_period(seed_user))
+        db.session.commit()
+
+        said = held_as(seed_user, card, a_line(seed_user, card)).what_to_do
+
+        assert said == (
+            "Food Lion club ($30.00) is planned on Checking in the 01/05 - "
+            "01/18 paycheck.  Food Lion club ($30.00) is planned on Checking "
+            "in the 01/19 - 02/01 paycheck.  If this line is one of those, do "
+            f"not add it too.  {_CHANGE_IT}"
+        )
 
     def test_a_bill_paid_from_another_account_is_on_that_account(self, seed_user, card):
         """Planned on Rainy Day, paid from Checking: its money is on Checking.

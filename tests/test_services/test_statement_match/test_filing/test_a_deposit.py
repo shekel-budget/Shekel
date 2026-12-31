@@ -391,12 +391,11 @@ class TestARuleWithholdsADepositThePassDidNotFinishLookingAt:
     whenever the pass did not finish LOOKING, and a deposit has the same
     hazard.
 
-    **The two guards have DISJOINT fail sets, which is why one cannot stand in
-    for the other.**  ``already_held`` reads only the plans a recorded
-    statement could have shown (``_covered.covered_paychecks``), and the one
-    line here is later than both rows; the near tier reaches back past it by
-    ``DAY_WINDOW``.  A row invisible to the first and visible to the second is
-    the state this case stages.
+    **Neither guard can stand in for the other.**  ``already_held`` leaves out a
+    row the owner filed under another category at more than the deposit
+    (``IncomeHome.holds``), and the near tier contests such a row all the
+    same.  The case below stages one of each, so the search's own reason is
+    what it asserts.
     """
 
     def test_a_deposit_a_tier_declined_to_conclude_about_is_not_filed(self, app, seed_user):
@@ -405,9 +404,10 @@ class TestARuleWithholdsADepositThePassDidNotFinishLookingAt:
         Two of the owner's own income rows sit either side of the deposit's
         figure, so the near tier CONTESTS it and declines rather than picking
         one -- the developer's own measured *Apple Music* shape, in the inflow
-        direction.  The rows are in the period BEFORE the deposit, so the
-        double-count guard is silent about them and only the search gap sees
-        the collision.
+        direction.  The rows are in the period BEFORE the deposit and filed
+        under another category than the rule's.  The double-count guard counts
+        the $1,496.00 one, which the deposit covers, and not the $1,504.00
+        one; the search gap sees the two collide and is what the card says.
         """
         with app.app_context():
             a_rule(

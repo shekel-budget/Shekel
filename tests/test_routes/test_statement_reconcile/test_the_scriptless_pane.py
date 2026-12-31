@@ -51,10 +51,11 @@ def _a_card_payment_and_a_payback_another_period_holds(seed_user):
     to build.
 
     **A SECOND recorded line is staged and it is load-bearing.**  The
-    pass's ``held_rows`` is already bounded to the span the recorded
-    lines cover (``_covered.covered_paychecks``), so without a line in
-    the earlier period the row there is not offered by ANY surface and
-    a test of it would be grading the bound rather than the reach.
+    pass reads a plan only where a recorded line is within fourteen days of
+    its paycheck (``_reach.paychecks_in_reach``), and the payment is fifteen
+    past the earlier one, so without a line in it the row there is not
+    offered by ANY surface and a test of it would be grading the bound
+    rather than the reach.
 
     Returns:
         ``(line, the_earlier_row_name)``.

@@ -11,8 +11,8 @@ books for one ``$54.12`` shop.
 * the row counts for the line whose merchant it names, whether or not a rule
   reaches that line, and a rule then files nothing by itself;
 * it counts by the NAME alone: not by the envelope it is in, not where it names
-  both stores, not beyond the day window, and not where it is a plan the
-  recorded statements could not have shown;
+  both stores, and not beyond the day window, which for a plan is measured
+  from its whole paycheck (ruling#7803);
 * that line's MATCH pane offers it, in the pass's own order, and MATCH opens on
   it alone.
 
@@ -208,12 +208,13 @@ class TestOnlyTheNameTakesARowBack:
 
         assert (item.already_held is not None) is counts
 
-    def test_a_plan_the_statements_could_not_have_shown_is_left(self, seed_user):
-        """**ruling#4889**, kept for a suggested row: next paycheck's bill.
+    def test_a_plan_the_statements_do_not_reach_counts_by_its_name(self, seed_user):
+        """**ruling#7803**: next paycheck's bill, suggested for the other charge.
 
-        Both charges posted on this paycheck's first day, so the recorded
-        statements reach that day alone, and the bill opens fourteen days on:
-        near enough to be suggested, and not money written down as spent.
+        Both charges posted on this paycheck's first day, the last the
+        recorded statements reach, and the bill opens fourteen days on.  Near
+        enough to be suggested to Shell on its exact figure, so near enough
+        to be asked of Food Lion, whose name it has: one $50.00 bill.
         """
         bill = a_transaction(
             seed_user, name=MERCHANT, amount="50.00",
@@ -225,8 +226,9 @@ class TestOnlyTheNameTakesARowBack:
             seed_user, food_lion, taken_by=shell, row_id=bill.id,
         )
 
-        assert item.already_held is None
-        assert review.held_rows.rows == EMPTY_TUPLE
+        assert [row.row_id for row in item.already_held.rows] == [bill.id]
+        assert item.already_held.total == Decimal("-50.00")
+        assert [held.row.row_id for held in review.held_rows.rows] == [bill.id]
 
 
 class TestTheMatchPaneOffersIt:

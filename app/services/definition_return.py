@@ -22,10 +22,11 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.services._line_dates import LineDates, comes_back_with_its_money
+from app.services._line_dates import LineDates, comes_back_with_its_money, has_passed
 from app.services.balance_at import BalanceContext
-from app.services.definition_unarchive import hidden_rows_that_follow, rows_of
+from app.services.definition_unarchive import rows_of
 from app.services.line_breaks import line_without
+from app.services.off_schedule import unpaid_rows
 from app.services.pay_period_lines import follow_the_paycheck
 from app.services.recurrence import (
     Occurrence,
@@ -86,11 +87,15 @@ def give_up_the_time_archived(
 def follow_their_money(
     definition: TransactionTemplate | TransferTemplate, ctx: BalanceContext,
 ) -> None:
-    """Put each hidden row of *definition* in the paycheck its money leaves from as it stands.
+    """Put each unpaid row of *definition* in the paycheck its money leaves from as it stands.
 
     $500.00 due Monday, Jan 19, a payday and a bank holiday, was hidden in that paycheck, from
     which it left on the 20th.  Said meanwhile to leave the business day before, it comes back
     in the one that ends on the 18th.
+
+    **One the archive left showing is among them**, a bill paid in part or an envelope holding a
+    purchase: what is still to come of it waited for this as a hidden row did.  **One whose
+    date has passed stays**, as any save leaves it (**ruling#5204**).
 
     Run once what it gives up is gone (:func:`give_up_the_time_archived`) and before anything
     comes back.  The pass that runs after sees no change of the kind to follow.
@@ -103,10 +108,12 @@ def follow_their_money(
     if resolved is None:
         return
     calendar = ctx.calendar()
-    for row in hidden_rows_that_follow(definition):
-        if row.place_in_line is None or row.occurs_on is None:
+    for row in unpaid_rows(definition, ctx):
+        if row.place_in_line is None:
             continue
         one = Occurrence(row.place_in_line, row.occurs_on)
+        if has_passed(resolved, calendar, one, ctx.as_of):
+            continue
         paycheck = placed_if_saved(resolved, calendar, one).period
         if paycheck is not None and comes_back_with_its_money(row, resolved, calendar, one):
             follow_the_paycheck(row, paycheck.period_id)

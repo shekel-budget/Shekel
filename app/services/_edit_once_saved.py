@@ -114,12 +114,12 @@ class EditOnceSaved:
             one: What :attr:`repeat` gives the place it has once saved.
 
         Returns:
-            :func:`~app.services._line_dates.goes_with_its_money`'s answer; for a row hidden
-            with its archived item, what bringing the item back does
+            :func:`~app.services._line_dates.goes_with_its_money`'s answer; for a row of an
+            archived item, what bringing the item back does
             (:func:`~app.services._line_dates.comes_back_with_its_money`).
         """
         row, calendar = self.rows[row_id], self.schedule.calendar
-        if row.is_deleted:
+        if not row.template.is_active:
             return comes_back_with_its_money(row, self.repeat, calendar, one)
         return goes_with_its_money(row, self.repeat, calendar, one, was=(self.was,))
 

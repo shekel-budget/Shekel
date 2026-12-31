@@ -13,6 +13,7 @@ paycheck, unless a case says otherwise.
 """
 
 from datetime import date, timedelta
+from decimal import Decimal
 
 import pytest
 
@@ -24,6 +25,7 @@ from app.models.transfer_template import TransferTemplate
 from app.services.saved_money_day import money_day_of
 from tests._cards import add_card
 from tests._definition_edits import save_edit
+from tests._events import paid_in_part
 from tests._form_controls import enabled_form_controls
 from tests._held_clock import signed_in_on
 from tests._recurring_items import (
@@ -46,7 +48,7 @@ from tests.test_routes.test_an_answer_takes_the_whole_edit import (
     _type_over,
 )
 from tests.test_routes.test_an_archived_item_brought_back import _press
-from tests.test_routes.test_card_repeating_row_moved import _move
+from tests.test_routes.test_card_repeating_row_moved import _move, _save
 
 _DEC_29 = date(2025, 12, 29)
 _JAN_7 = date(2026, 1, 7)
@@ -280,6 +282,61 @@ def test_one_no_bank_takes_any_more_is_in_the_paycheck_it_is_due_in(
         _press(auth_client, bill, "unarchive")
 
     assert (listed.dates[0].paycheck, _paydays(bill)[_JAN_18]) == (_JAN_12, _JAN_12)
+
+
+@pytest.mark.parametrize("before, says, payday", [
+    (False, "true", _JAN_12), (True, "false", _JAN_19),
+])
+def test_what_is_left_of_a_bill_paid_in_part_goes_with_its_item(
+    auth_client, seed_user, before, says, payday,
+):
+    """$40.00 of January's bill is paid, so the archive leaves it showing (step#6239).
+
+    Due Monday, Jan 19 and turned round while archived: brought back, the other $60.00 is in the
+    paycheck it leaves from now, as the page says before the save and after it.
+    """
+    bill = monthly_item(seed_user, "bill", _JAN_19, before=before)
+    paid_in_part(row_answering(bill, _JAN_19), Decimal("40.00"), on=_JAN_7)
+    db.session.commit()
+    _press(auth_client, bill, "archive")
+
+    said = [listed_by(auth_client, bill, business_day_before=says).dates[0].paycheck]
+    save_edit(auth_client, bill, business_day_before=says)
+    said.append(listed_by(auth_client, bill).dates[0].paycheck)
+    _press(auth_client, bill, "unarchive")
+
+    assert (said, _paydays(bill)[_JAN_19]) == ([payday] * 2, payday)
+
+
+def test_a_transfer_with_a_note_comes_back_where_its_money_leaves(auth_client, seed_user):
+    """A note keeps January's transfer on its accounts, and not in Jan 19's paycheck."""
+    item = monthly_item(seed_user, "transfer", _JAN_19)
+    assert _save(
+        auth_client, row_answering(item, _JAN_19), notes="ask the bank",
+    ).status_code == 200
+    _press(auth_client, item, "archive")
+    save_edit(auth_client, item, business_day_before="true")
+
+    said = listed_by(auth_client, item).dates[0].paycheck
+    _press(auth_client, item, "unarchive")
+
+    assert (said, _paydays(item)[_JAN_19]) == (_JAN_12, _JAN_12)
+
+
+@pytest.mark.parametrize("kind", ["bill", "transfer"])
+def test_one_overdue_when_its_item_comes_back_stays_in_its_paycheck(
+    auth_client, seed_user, kind,
+):
+    """Due Jan 19, archived that day and back on the 22nd: owed where it was (ruling#5204)."""
+    item = monthly_item(seed_user, kind, _JAN_19)
+    with signed_in_on(auth_client, _JAN_19):
+        _press(auth_client, item, "archive")
+    with signed_in_on(auth_client, _JAN_22):
+        save_edit(auth_client, item, business_day_before="true")
+        said = listed_by(auth_client, item).dates[0].paycheck
+        _press(auth_client, item, "unarchive")
+
+    assert (said, _paydays(item)[_JAN_19]) == (_JAN_19, _JAN_19)
 
 
 @pytest.mark.parametrize("answer, payday", [("keep", _JAN_19), ("use", _JAN_12)])

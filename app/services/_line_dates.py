@@ -489,16 +489,16 @@ def comes_back_with_its_money(
     row: Transaction | Transfer, now: ResolvedRecurrence, calendar: PayCalendar,
     one: Occurrence,
 ) -> bool:
-    """Whether a row its item's archive hid comes back in another paycheck, on the same date.
+    """Whether an archived item's row is in another paycheck once it is back, on the same date.
 
-    **No edit made while an item is archived reaches its hidden rows**
+    **No edit made while an item is archived reaches its rows**
     (:mod:`app.routes._unarchive_act`), and none is remembered, so each way its money could
     have left is asked of the paycheck it sits in: the business day before and the one after.
     The day it is due, as on a card, is in the paycheck of one of the two.  **One changed by
     hand comes back where it was.**
 
     Args:
-        row: The hidden row, unpaid.
+        row: The row, unpaid.
         now: Its schedule as it is, or as a save would leave it.
         calendar: The owner's pay calendar.
         one: Its date, and its place in *now*.

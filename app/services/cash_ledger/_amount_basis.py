@@ -245,12 +245,13 @@ def derived_amount_basis(user_id: int, scenario_id: int) -> AmountBasis:
     """Return an :class:`AmountBasis` for a producer that holds NO read pass.
 
     **The interim that goes when every producer holds its pass, and its name
-    is that census.**  Three call sites reach here, after task#2859 moved every
+    is that census.**  Four call sites reach here, after task#2859 moved every
     door that can price a card's worked-out payment onto a pass (a basis from
     here refuses one), step#4093 priced the conflict choosers against their
     pass, the credit workflow stopped pricing a row and step#5219 gave the
     companion's pages one pass: the row settle door, the status seam's refusal
-    of a spent carry's revert, and the profile archive.
+    of a spent carry's revert, what a tax return's payment keeps of its
+    estimate (step#7648), and the profile archive.
     Each prices a :class:`~app.models.transaction.Transaction`, never a
     transfer.  The pricer it is built over derives the owner's calendar on the
     first paycheck priced

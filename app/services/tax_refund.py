@@ -22,6 +22,10 @@ ruling): their wages, pre-tax deductions and withholding are summed, and the
 filing status, dependents and W-4 Step 4(a) are the PRIMARY profile's, the
 first by ``(sort_order, name)``.
 
+**The plan holds a return by two items**, the refund and the tax owed, and
+:meth:`TaxYears.half_of` says what each is worth: one the year's figure and the
+other nothing, and nothing for what is left once the other has been paid.
+
 **One read pass works each year out once** (:class:`TaxYears`, held by its
 :class:`~app.services.cash_ledger.AmountBasis`), and the tab and the plan's
 rows ask that one value, so no two of them can show different amounts for a
@@ -36,7 +40,11 @@ from decimal import Decimal
 from functools import cached_property
 from typing import TYPE_CHECKING
 
-from app.enums import TaxReturnKindEnum
+from app import ref_cache
+from app.enums import TaxReturnKindEnum, TxnTypeEnum
+from app.extensions import db
+from app.models.transaction import Transaction
+from app.models.transaction_template import TransactionTemplate
 from app.services.projection_inputs import load_active_salary_profiles
 from app.services.tax_liability_service import (
     AnnualLiability,
@@ -48,6 +56,8 @@ from app.services.tax_withholding_service import (
     compute_withholding_to_date,
 )
 from app.services.uncovered_tax_year import UncoveredTaxYear, uncovered_year
+from app.utils.balance_predicates import settled_status_ids
+from app.utils.money import ZERO
 
 if TYPE_CHECKING:
     from app.models.pay_stub import PayStub
@@ -245,6 +255,11 @@ class TaxYears:
         """The filer's active salary profiles, the primary first."""
         return load_active_salary_profiles(self._paychecks.user_id, self._scenario_id)
 
+    @cached_property
+    def _paid_halves(self) -> frozenset[tuple[TaxReturnKindEnum, int, bool]]:
+        """Each half of a return that has been paid (:func:`_paid_halves`)."""
+        return _paid_halves(self._paychecks.user_id, self._scenario_id)
+
     def of(self, year: int) -> EstimatedTaxYear | UncoveredTaxYear | None:
         """Return tax year *year* worked out, or what keeps it from being.
 
@@ -276,6 +291,80 @@ class TaxYears:
         if not isinstance(worked_out, EstimatedTaxYear):
             return None
         return worked_out.refund.of_return(kind)
+
+    def half_of(
+        self, kind: TaxReturnKindEnum, year: int, *, is_income: bool,
+    ) -> Decimal | None:
+        """Return what one of the two items holding *kind*'s return for *year* is worth.
+
+        ``income  = max(0, refund)`` and ``expense = max(0, -refund)``, so of a return's two
+        items one is worth the year's figure and the other ``$0.00``, no amount is below zero,
+        and the pair always adds up to what the Taxes tab shows.  Worked, on a federal return
+        that comes to ``$1,234.00``: the refund is ``$1,234.00`` and the tax owed ``$0.00``; on
+        one that comes to ``-$40.00``, ``$0.00`` and ``$40.00``.
+
+        **Once one of them has been paid, the other is worth ``$0.00``** (a Decision on
+        step#7648), whatever the year's figure has moved to since: the return is finished.
+        Asked first, so it holds for a year that can no longer be worked out too.  Worked: a
+        refund of ``$130.06`` came, then a corrected pay stub makes the year ``$20.00`` owed,
+        and nobody owes it.
+
+        Args:
+            kind: The tax return.
+            year: The tax year.
+            is_income: Which of the two: the refund, or the tax owed.
+
+        Returns:
+            What it is worth, never below zero; ``None`` where the year cannot be worked out.
+        """
+        if (kind, year, not is_income) in self._paid_halves:
+            return ZERO
+        refund = self.refund_of(kind, year)
+        if refund is None:
+            return None
+        return max(ZERO, refund if is_income else -refund)
+
+
+def _paid_halves(
+    user_id: int, scenario_id: int,
+) -> frozenset[tuple[TaxReturnKindEnum, int, bool]]:
+    """Return which halves of which returns the plan has recorded money for.
+
+    **Money, and not the word Paid alone**: a row marked paid at ``$0.00`` records none and says
+    when it was closed (:attr:`app.models.transaction.Transaction.holds_payments`), so marking
+    the empty one of a pair paid leaves the other as it was.
+
+    Args:
+        user_id: The filer.
+        scenario_id: The scenario of the plan being priced.
+
+    Returns:
+        ``{(the return, the tax year, whether it is the refund)}``.  An archived item's rows
+        count: its return was settled all the same.
+    """
+    paid = (
+        db.session.query(
+            TransactionTemplate.tax_return_kind_id,
+            Transaction.occurs_on,
+            Transaction.transaction_type_id,
+        )
+        .join(Transaction.template)
+        .filter(
+            Transaction.user_id == user_id,
+            Transaction.scenario_id == scenario_id,
+            TransactionTemplate.tax_return_kind_id.is_not(None),
+            Transaction.is_deleted.is_(False),
+            Transaction.status_id.in_(settled_status_ids()),
+            Transaction.closed_on.is_(None),
+            Transaction.occurs_on.is_not(None),
+        )
+    )
+    income = ref_cache.txn_type_id(TxnTypeEnum.INCOME)
+    return frozenset(
+        (ref_cache.tax_return_kind_member(kind_id), tax_year_settled_on(occurs_on),
+         type_id == income)
+        for kind_id, occurs_on, type_id in paid
+    )
 
 
 def _estimate_tax_year(

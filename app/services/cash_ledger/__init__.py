@@ -239,6 +239,7 @@ from ._definition_cash import (
     definition_cash_by_row,
     is_worked_out,
     stated_prices,
+    tax_refund_estimated,
 )
 # Pricing ONE row is private to the amount model (step#4093,
 # ruling#4123): a caller prices a set, one row being a set of one,
@@ -338,6 +339,7 @@ __all__ = [
     "is_card_payment_definition",
     "is_loan_payment_definition",
     "is_worked_out",
+    "tax_refund_estimated",
     "transfer_amount_rule",
     "transfer_definition_rule",
     "amounts_by_key",

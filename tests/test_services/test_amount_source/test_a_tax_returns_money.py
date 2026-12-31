@@ -11,7 +11,7 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import TxnTypeEnum, WithholdingKindEnum
+from app.enums import TxnTypeEnum
 from app.exceptions import AmountUnresolvable
 from app.extensions import db
 from app.models.transaction import Transaction
@@ -34,11 +34,12 @@ from tests._tax_returns import (
     STATE,
     STATE_2026,
     STATE_2027,
+    row_of,
     tax_return_item,
     the_four,
+    year_end_stub,
     years_of_pay,
 )
-from tests._test_helpers import add_test_pay_stub, record_test_pay_stub_year_to_date
 
 _REFUND = TxnTypeEnum.INCOME
 _OWED = TxnTypeEnum.EXPENSE
@@ -51,11 +52,6 @@ _TODAY = date(2026, 3, 1)
 def _pass(owner):
     """A fresh read pass on :data:`_TODAY`."""
     return BalanceContext.build(owner["user"].id, as_of=_TODAY)
-
-
-def _its_row(item):
-    """The one saved row of *item*, 2027's."""
-    return db.session.query(Transaction).filter_by(template_id=item.id).one()
 
 
 def _amount_of(row, ctx):
@@ -81,7 +77,7 @@ class TestWhatARowIsWorth:
         items = the_four(seed_user)
         ctx = _pass(seed_user)
 
-        rows = {which: _its_row(item) for which, item in items.items()}
+        rows = {which: row_of(item) for which, item in items.items()}
         assert {amount_rule(row) for row in rows.values()} == {AmountRule.TAX_RETURN}
         assert {which: _amount_of(row, ctx) for which, row in rows.items()} == {
             (FEDERAL, _REFUND): FEDERAL_2026, (FEDERAL, _OWED): _NOTHING,
@@ -129,22 +125,10 @@ class TestWhatARowIsWorth:
         what is owed does not move, and what the state took, $3,744.00, is what it had too.
         """
         profile = years_of_pay(seed_user, saved=40)
-        row = _its_row(tax_return_item(seed_user, FEDERAL, date(2027, 3, 15)))
+        row = row_of(tax_return_item(seed_user, FEDERAL, date(2027, 3, 15)))
         assert _amount_of(row, _pass(seed_user)) == FEDERAL_2026
 
-        taxes = {
-            WithholdingKindEnum.FEDERAL_INCOME: "317.31",
-            WithholdingKindEnum.STATE_INCOME: "144.00",
-            WithholdingKindEnum.SOCIAL_SECURITY: "248.00",
-            WithholdingKindEnum.MEDICARE: "58.00",
-        }
-        stub = add_test_pay_stub(profile, date(2026, 12, 18), "4000.00", taxes=taxes)
-        record_test_pay_stub_year_to_date(stub, "104000.00", {
-            **taxes,
-            WithholdingKindEnum.FEDERAL_INCOME: "9000.00",
-            WithholdingKindEnum.STATE_INCOME: "3744.00",
-        })
-        db.session.commit()
+        year_end_stub(profile, "9000.00")
 
         assert _amount_of(row, _pass(seed_user)) == Decimal("880.00")
         tab = compute_tax_report(seed_user["user"].id, 2026, _TODAY)
@@ -167,7 +151,7 @@ class TestWhatARowIsWorth:
     def test_a_row_typed_over_is_worth_what_was_typed(self, seed_user):
         """Its owner's figure stands, as on any row, and the year is not asked."""
         years_of_pay(seed_user, saved=40)
-        row = _its_row(tax_return_item(seed_user, FEDERAL, date(2027, 3, 15)))
+        row = row_of(tax_return_item(seed_user, FEDERAL, date(2027, 3, 15)))
         state_own_amount(row, Decimal("95.00"))
         db.session.commit()
 
@@ -187,7 +171,7 @@ class TestAYearNotWorkedOut:
         ctx = _pass(seed_user)
 
         for item in items.values():
-            row = _its_row(item)
+            row = row_of(item)
             assert _amount_of(row, ctx) == _NOTHING
             assert not is_worked_out(DefinitionRow.of_record(row), ctx.amounts)
             assert not is_worked_out(_in_2028(item), ctx.amounts)
@@ -198,7 +182,7 @@ class TestAYearNotWorkedOut:
     def test_a_year_that_owes_nothing_is_worked_out(self, seed_user):
         """2026's tax owed is $0.00 because a refund comes, which is a figure."""
         years_of_pay(seed_user, saved=40)
-        row = _its_row(tax_return_item(seed_user, FEDERAL, date(2027, 4, 15), _OWED))
+        row = row_of(tax_return_item(seed_user, FEDERAL, date(2027, 4, 15), _OWED))
         ctx = _pass(seed_user)
 
         assert _amount_of(row, ctx) == _NOTHING

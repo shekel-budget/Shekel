@@ -4,17 +4,20 @@ from datetime import date
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import TaxReturnKindEnum, TxnTypeEnum
+from app.enums import TaxReturnKindEnum, TxnTypeEnum, WithholdingKindEnum
 from app.extensions import db
+from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services import recurrence_engine
 from tests._cadences import ANNUAL
 from tests._recurring_items import schedule_of
 from tests._test_helpers import (
+    add_test_pay_stub,
     leftover_answer_for,
     make_cadence_rule,
     make_full_year_periods,
     make_tax_profile,
+    record_test_pay_stub_year_to_date,
 )
 
 FEDERAL = TaxReturnKindEnum.FEDERAL
@@ -102,6 +105,43 @@ def years_of_pay(owner, saved=26):
     make_full_year_periods(owner["user"], count=saved)
     db.session.commit()
     return profile
+
+
+def year_end_stub(profile, withheld):
+    """2026's last stub, saying *withheld* came out for federal tax by then, committed.
+
+    Its wages and what the state took are the ones the plan had, so the federal return alone
+    moves: it comes to *withheld* less the $8,120.00 it asks (:data:`FEDERAL_2026`).
+
+    Args:
+        profile: :func:`years_of_pay`'s.
+        withheld: The year to date the stub prints, as a string.
+    """
+    taxes = {
+        WithholdingKindEnum.FEDERAL_INCOME: "317.31",
+        WithholdingKindEnum.STATE_INCOME: "144.00",
+        WithholdingKindEnum.SOCIAL_SECURITY: "248.00",
+        WithholdingKindEnum.MEDICARE: "58.00",
+    }
+    stub = add_test_pay_stub(profile, date(2026, 12, 18), "4000.00", taxes=taxes)
+    record_test_pay_stub_year_to_date(stub, "104000.00", {
+        **taxes,
+        WithholdingKindEnum.FEDERAL_INCOME: withheld,
+        WithholdingKindEnum.STATE_INCOME: "3744.00",
+    })
+    db.session.commit()
+
+
+def row_of(item, year=2027):
+    """The saved row *item*'s repeat names by a date in *year*: the tax year before it."""
+    return (
+        db.session.query(Transaction)
+        .filter(
+            Transaction.template_id == item.id,
+            Transaction.occurs_on.between(date(year, 1, 1), date(year, 12, 31)),
+        )
+        .one()
+    )
 
 
 def the_four(owner):

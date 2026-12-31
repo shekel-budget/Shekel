@@ -68,6 +68,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, NoReturn
 
 from app import ref_cache
+from app.enums import TaxReturnKindEnum
 from app.exceptions import AmountUnresolvable
 from app.models.transfer import Transfer
 from app.services import template_amount_service
@@ -373,12 +374,38 @@ def is_worked_out(row: DefinitionRow, basis_source: Callable[[], AmountBasis]) -
         basis_source: Answers the read pass's basis, asked for a tax return's row alone.
 
     Raises:
-        AmountUnresolvable: See :func:`_tax_return_cash`.
+        AmountUnresolvable: See :func:`_return_it_settles`.
         BaselineMissingError: From *basis_source*, for an owner with no baseline scenario.
     """
     if not template_amount_service.is_tax_return_template(row.template):
         return True
-    return _tax_refund_of(row, basis_source, "A row being shown") is not None
+    return _its_half(row, basis_source, "A row being shown") is not None
+
+
+def tax_refund_estimated(
+    row: DefinitionRow, basis_source: Callable[[], AmountBasis],
+) -> Decimal | None:
+    """Return what the Taxes tab says the return *row* settles comes to, for its payment to keep.
+
+    **The return's own figure, whatever *row* is worth** (a Decision on step#7648): below zero
+    where tax is owed, the same asked of the refund or of the tax owed, and of a row typed over.
+
+    Args:
+        row: The row being paid.
+        basis_source: Answers the read pass's basis, asked for a tax return's row alone.
+
+    Returns:
+        The figure; ``None`` for a row of anything else, and where the year cannot be worked
+        out.
+
+    Raises:
+        AmountUnresolvable: See :func:`_return_it_settles`.
+        BaselineMissingError: From *basis_source*, for an owner with no baseline scenario.
+    """
+    if not template_amount_service.is_tax_return_template(row.template):
+        return None
+    kind, year = _return_it_settles(row, "A payment being recorded")
+    return basis_source().tax_years.refund_of(kind, year)
 
 
 def stated_prices(
@@ -606,14 +633,11 @@ def _loan_payment_cash(
 def _tax_return_cash(
     row: DefinitionRow, basis_source: Callable[[], AmountBasis], *, subject: str,
 ) -> Decimal:
-    """The tax return's rule: a row is worth what one tax year's return comes to, its own way.
+    """The tax return's rule: a row is worth its half of what one tax year's return comes to.
 
-    ``income  = max(0, refund)`` and ``expense = max(0, -refund)``, of the year before the date
-    the row's repeat names it by (:func:`~app.services.tax_refund.tax_year_settled_on`).  So of a
-    return's two items one is worth the year's figure and the other ``$0.00``, no amount is below
-    zero, and the pair always adds up to what the Taxes tab shows.  Worked, on a federal return
-    that comes to ``$1,234.00``: the refund is ``$1,234.00`` and the tax owed ``$0.00``; on one
-    that comes to ``-$40.00``, ``$0.00`` and ``$40.00``.
+    The refund's row what comes back and the tax owed's what is owed, of the year before the
+    date the row's repeat names it by (:meth:`~app.services.tax_refund.TaxYears.half_of`, which
+    says what each is worth and why one of the two is always ``$0.00``).
 
     **A year that cannot be worked out is worth ``$0.00``** (a Decision on step#7648), so a pay
     stub not entered, or a job turned off, takes no page down and counts no money nobody can
@@ -628,22 +652,27 @@ def _tax_return_cash(
         What it is worth, never below zero.
 
     Raises:
-        AmountUnresolvable: No date names the row, so nothing says which tax year it is.  No
-            door writes one: a tax return's item always repeats once a year.
+        AmountUnresolvable: See :func:`_return_it_settles`.
         BaselineMissingError: From *basis_source*, for an owner with no baseline scenario.
     """
-    refund = _tax_refund_of(row, basis_source, subject)
-    if refund is None:
-        return _NOTHING
-    return max(_NOTHING, refund if row.is_income else -refund)
+    half = _its_half(row, basis_source, subject)
+    return _NOTHING if half is None else half
 
 
-def _tax_refund_of(
+def _its_half(
     row: DefinitionRow, basis_source: Callable[[], AmountBasis], subject: str,
 ) -> Decimal | None:
-    """Return what the tax return *row* settles comes to, below zero where tax is owed.
+    """Return what *row* is worth of its return, ``None`` where its year cannot be worked out."""
+    kind, year = _return_it_settles(row, subject)
+    return basis_source().tax_years.half_of(kind, year, is_income=row.is_income)
 
-    ``None`` where its year cannot be worked out.  See :func:`_tax_return_cash`.
+
+def _return_it_settles(row: DefinitionRow, subject: str) -> tuple[TaxReturnKindEnum, int]:
+    """Return which tax return *row* settles, and for which tax year.
+
+    Raises:
+        AmountUnresolvable: No date names the row, so nothing says which tax year it is.  No
+            door writes one: a tax return's item always repeats once a year.
     """
     if row.days.occurrence is None:
         raise AmountUnresolvable(
@@ -651,7 +680,7 @@ def _tax_refund_of(
             "the item's schedule names it, so nothing says which tax year it is. Its "
             "item has to repeat once a year."
         )
-    return basis_source().tax_years.refund_of(
+    return (
         ref_cache.tax_return_kind_member(row.template.tax_return_kind_id),
         tax_year_settled_on(row.days.occurrence),
     )
@@ -716,4 +745,5 @@ __all__ = [
     "definition_cash_by_row",
     "is_worked_out",
     "stated_prices",
+    "tax_refund_estimated",
 ]

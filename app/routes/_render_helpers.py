@@ -28,7 +28,6 @@ from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.balance_at import BalanceContext
-from app.services.card_payment_notes import payment_notes_by_key
 from app.services.cash_ledger import (
     AmountBasis,
     amounts_by_key,
@@ -40,6 +39,7 @@ from app.services.cash_flow_set import CashFlowSet, draws_with_its_money
 from app.services.money_moved import shares_in_hand
 from app.services.movement_account import owner_accounts
 from app.services.entry_service import build_entry_sums_dict
+from app.services.figure_notes import figure_notes_by_key
 from app.services.hand_paid_bills import marks_by_part
 from app.services.row_valuation import settled_figure
 from app.services.settle_day import SettleDay, settle_day_of
@@ -158,9 +158,9 @@ def fragment_pass(item: PlanItem) -> BalanceContext:
 
     Asked on its own by a fragment that draws more than the item's amounts: the
     grid's cell, the phone's card and an envelope's purchase list, which draw what
-    the item has in a paycheck (:func:`what_is_drawn`), and a card payment's marker,
-    worked out from the prices this pass gave it
-    (:func:`~app.services.card_payment_notes.payment_notes_by_key`).
+    the item has in a paycheck (:func:`what_is_drawn`), and the marker on a figure,
+    worked out from what this pass priced it from
+    (:func:`~app.services.figure_notes.figure_notes_by_key`).
 
     **Opened for the PARENT's owner**: for a row its own column
     (``fk_transactions_owner_account`` holds its owner equal to its account's), for a
@@ -781,7 +781,7 @@ def _draw_cells(
         "credit_opens_popover": credit_opens_the_popover_by_key(items, owner),
         "budgets": planned_amounts(money),
         "entry_sums": build_entry_sums_dict(parts, money, owner),
-        "payment_notes": payment_notes_by_key(items, read_pass),
+        "figure_notes": figure_notes_by_key(items, read_pass),
         "bill_marks": marks_by_part(parts, money, read_pass, display_today()),
         **extra,
     }

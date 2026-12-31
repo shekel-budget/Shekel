@@ -76,7 +76,7 @@ def offered_spans(cadence: PayCadence, spans):
     **The ONE implementation of ruling R-R31's second half.**  Every surface
     that offers a set of month-named windows asks the same two questions of
     each -- how many of this owner's paychecks does it reach, and is that zero
-    -- and the account chips and the grid range buttons each answered them with
+    -- and the account chips and the grid's ranges each answered them with
     their own copy of this loop until an adversarial design review of plan step
     **R-F17** pointed out that pylint's ``duplicate-code`` cannot see the
     duplication, because the two carry different label shapes.  That is the
@@ -105,8 +105,7 @@ def offered_spans(cadence: PayCadence, spans):
             **P81**.
         spans: ``(months, *label_fields)`` tuples.  The label fields are
             CARRIED, never read, so each surface passes whatever shape it
-            renders -- one label for a chip, a button label plus a tooltip for
-            the grid.
+            renders.
 
     Returns:
         ``(count, *label_fields)`` tuples in input order, omitting every span

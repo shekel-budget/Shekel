@@ -202,6 +202,8 @@ function creditFromShortcut(openEl) {
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') {
       return;
     }
+    // A list open on the page (how much to show, Add) moves by the same keys.
+    if (e.target.closest('.dropdown')) return;
     // A button in a column's heading, its date or Carry Fwd, answers its own press.
     if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('thead button')) return;
 

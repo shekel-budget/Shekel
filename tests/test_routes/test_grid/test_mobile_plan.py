@@ -2,6 +2,7 @@
 owner's paycheck.
 """
 
+import re
 from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace
@@ -14,6 +15,7 @@ from app.extensions import db
 from app.services import balance_at
 from app.services.pay_calendar import DerivedPeriod
 
+from tests._dropdowns import read_dropdowns
 from tests._test_helpers import (
     APP_PACKAGE_DIR,
     all_periods,
@@ -518,7 +520,7 @@ class TestMobileJumpToPeriod:
     implementation).
 
     The select lives in ``app/templates/grid/_mobile_this_period.html``
-    below the ``[<] [>]`` arrow row and lets the user reach any
+    between the ``[<] [>]`` arrows and lets the user reach any
     non-adjacent period in one tap, avoiding N taps on ``[<]``.
     Picking a non-current option fires ``change``, which a delegated
     listener in ``app/static/js/mobile_grid.js`` translates into a
@@ -623,6 +625,34 @@ class TestMobileJumpToPeriod:
             assert 'value="5"' in select_block
             # And the current option must exist at value="0".
             assert 'value="0"' in select_block
+
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_paycheck_is_said_once(self, app, auth_client, seed_user):
+        """Each line is its dates under their year, and nothing says them again (ruling#7757)."""
+        with app.app_context():
+            spans = [derived_span(period) for period in all_periods(seed_user["user"].id)]
+            body = auth_client.get("/grid").get_data(as_text=True)
+
+        pane = body.split('id="mobile-this-period"', 1)[1].split('id="mobile-plan"', 1)[0]
+        (paychecks,) = [
+            box for box in read_dropdowns(pane).dropdowns
+            if box.attributes.get("name") == "offset"
+        ]
+        assert [(line.group, line.text) for line in paychecks.lines] == [
+            (str(span.start_date.year), span.label) for span in spans
+        ]
+        assert pane.count(paychecks.opens_on) == 1
+
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_arrows_go_one_paycheck_either_way(self, auth_client):
+        """From two paychecks on, to the one before it and the one after, on this same tab."""
+        body = auth_client.get("/grid?periods=1&offset=2").get_data(as_text=True)
+
+        pane = body.split('id="mobile-this-period"', 1)[1].split('id="mobile-plan"', 1)[0]
+        assert re.findall(r'<a [^>]*href="(/grid[^"]*)"\s+aria-label="(\w+) period"', pane) == [
+            ("/grid?periods=1&amp;offset=1#this-period", "Previous"),
+            ("/grid?periods=1&amp;offset=3#this-period", "Next"),
+        ]
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_jump_to_current_period_selected(self, app, auth_client):

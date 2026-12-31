@@ -180,7 +180,9 @@ desktop + mobile; sidebar and rail alternatives rendered and rejected against th
   coin-only `img/shekel_coin.png` (120px, 4x the 30px slot); the steel-blue tint and geometric SVG
   redraw were rendered and rejected.
 - **Ctrl+K hint:** shown in the bar on grid pages at md+ only, matching where `command_palette.js`
-  actually binds (surface 9).
+  actually binds (surface 9). **A button since 2026-12-31** (step#7761): a press opens the list of
+  commands, and the grid's own Ctrl K button is gone. `grid/grid.html` fills it in, so it never
+  stands on a page where a press would do nothing.
 
 Built into `base.html` + `base.css` on dev, 2026-07-06.
 

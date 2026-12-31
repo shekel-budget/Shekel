@@ -362,8 +362,8 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
         marked paid.  What is left is a PLAN: a bill, an envelope or a
         transfer still projected, which asserts only the paycheck it is
         budgeted in.  :func:`~._reads._held_rows` is the
-        reader, and why the two are asked about differently is its subject
-        (**ruling#4889**).
+        reader: a record is read whatever its day, and a plan where a line is
+        near its paycheck.
 
         Returns:
             ``True`` for a purchase and for a settled row of any kind.

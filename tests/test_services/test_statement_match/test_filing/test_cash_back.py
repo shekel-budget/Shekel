@@ -361,9 +361,9 @@ class TestTheGuardsHoldCashBackBack:
     def test_a_redemption_the_pass_did_not_finish_looking_at_is_withheld(self, seed_user, card):
         """Two of the card's money-in rows either side of the figure, a period back.
 
-        The near tier contests the line and declines, so only the search gap
-        sees the collision: the rows are in the period before the line, where
-        the double-count guard does not look.
+        The near tier contests the line and declines, and that is the reason
+        the card gives: the double-count guard, which counts both rows, is
+        asked only where the pass finished looking.
         """
         a_transaction(
             seed_user, name="Maybe this one", amount="1496.00", income=True,

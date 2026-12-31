@@ -19,12 +19,17 @@ separate tests; ruling#5151 and ruling#5150 made them one.
 A fourth test, that it is not a credit-card payback, went at step#1034's
 task#5717 (finding#5716), after the paybacks did (ruling#5552).
 
-**Three kinds of row are left out that could be the money all the same.**
+**A row still only PLANNED is a candidate on the same tests as one recorded**
+(ruling#7803 for a bill, and a Decision on step#5198 for income and transfers).
+A plan's days are its whole paycheck's, so pay that lands up to
+:data:`~._pairing.DAY_WINDOW` days before its payday is asked about, whatever
+day the file ends on.  Until step#5198 a plan was held only where the
+account's lines reached a day of its paycheck: $2,473.38 planned from payday
+and $2,400.00 received the day before both counted, $4,873.38, with no
+question.
 
-* A plan the recorded statements do not reach is not held
-  (:func:`~._reads._held_rows`, ruling#4889), so a deposit that lands before
-  payday, as the newest bank line, is not checked against the paycheck planned
-  for it (step#5198).
+**Two kinds of row are left out that could be the money all the same.**
+
 * A transfer between two OTHER accounts is not held either, so one the owner
   recorded from the wrong account is not asked about when the right one's line
   comes in (step#6032).
@@ -69,8 +74,7 @@ deposit was counted twice with no warning.
 
 **A card's cash-back line may be matched to a redemption alone** (task#6256,
 :mod:`._cash_back_lines`), so any other row that is the same money is one to
-delete.  One the search paired it with and may not suggest counts too, in a
-paycheck the statements do not reach included.
+delete.  One the search paired it with and may not suggest counts too.
 
 **A row the app has suggested for ANOTHER line** counts only where it names
 this line's merchant and not that line's (ruling#5151).  An exact figure is
@@ -184,8 +188,8 @@ class HeldRows:
 
     Attributes:
         rows: One :class:`HeldRow` each, on the statement's own account: every
-            row that records money moving, and each plan the recorded
-            statements could have shown.
+            row that records money moving, and each plan of a paycheck one of
+            the recorded lines is near (:func:`~._reach.paychecks_in_reach`).
         on_other_accounts: The same of the owner's other accounts, each with
             what its account is called
             (:attr:`~._other_accounts.RowsOnOtherAccounts.rows`).  **No
@@ -225,9 +229,8 @@ class HeldRows:
 
         Returns:
             Each of :attr:`unexplained` that is a candidate for it, in offer
-            order, then any other row the search turned it away from: one in a
-            paycheck the statements do not reach, or one of a group it paired
-            with another line as well.  None is a row
+            order, then any other row the search turned it away from: one of a
+            group it paired with another line as well.  None is a row
             :meth:`suggested_away_from` answers with, so no row counts twice.
         """
         near = tuple(row for row in self.unexplained if _could_be(row, line))

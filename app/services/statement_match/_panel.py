@@ -41,7 +41,9 @@ load-bearing:
   difference of `$0.04` (finding **salary:N-391**, which is the bank half
   of the retired **N-239**);
 * the SEARCH is over every unexplained row the line may be matched to (every
-  one on the account, but for cash back, task#6256), because a bound
+  one on the account that records money, and every plan of a paycheck a
+  recorded line is near, :func:`~._reach.paychecks_in_reach`; but for cash
+  back, task#6256), because a bound
   that cannot be widened is the cap finding **N-374** refused -- *the row that
   explains a line may be number 51*.  Measured on the same data: all 9 of the
   9 card payments had rows to match that their own period did NOT hold (CC
@@ -538,7 +540,7 @@ class MatchCandidates:
     def matching(self, query: str) -> "tuple[CandidateRow, ...]":
         """Return every row this line may take that matches *query*.
 
-        **Over the whole account and never bounded**, which is the half of the
+        **Over every row offered and never one pay period**, the half of the
         developer's 2026-08-30 ruling that keeps a card payment groupable:
         finding **N-374** refused a cap on this list, and a search that could
         only reach one pay period would be one.

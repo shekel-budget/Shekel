@@ -581,8 +581,9 @@ class TestNothingHeldBackIsFiledInstead:
     ):
         """$25.00 planned for the paycheck after the statement's newest line.
 
-        The double-count list leaves a plan that far out alone (ruling#4889),
-        so only the search ever found it, by suggesting it.
+        Near enough to be the line's money, wherever the statement ends.  Until
+        step#5198 the double-count list left a plan that far out alone, and
+        only the search found it, by suggesting it.
         """
         row = a_transaction(
             seed_user, name="Rewards", amount="25.00", income=True,

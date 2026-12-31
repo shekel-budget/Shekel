@@ -666,13 +666,41 @@ thead .sticky-col {
   font-size: 0.7rem;
 }
 
-.txn-empty-cell {
-  cursor: cell;
+/* An empty cell is blank, and a press anywhere in it adds there
+   (ruling#7757).  With nothing drawn to aim at, its press area is the whole
+   cell: `::after` covers it.  The plus says so where the pointer or the
+   keyboard's cursor is; at rest it is clear and keeps its line, so showing it
+   moves nothing. */
+.grid-table td.cell:has(> .txn-empty-cell) {
+  position: relative;
 }
 
-.txn-empty-cell:hover,
-.txn-empty-cell:active,
-.txn-empty-cell:focus-visible {
+.txn-empty-cell {
+  cursor: cell;
+  padding: 0.15rem 0.25rem;
+}
+
+.txn-empty-cell::before {
+  content: "+";
+  color: var(--shekel-accent);
+  opacity: 0;
+}
+
+.txn-empty-cell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.txn-empty-cell:hover::before,
+.txn-empty-cell:focus-visible::before,
+.grid-table td.cell-focused .txn-empty-cell::before {
+  opacity: 1;
+}
+
+.txn-empty-cell:hover::after,
+.txn-empty-cell:active::after,
+.txn-empty-cell:focus-visible::after {
   background-color: rgba(var(--shekel-accent-rgb), 0.15);
 }
 

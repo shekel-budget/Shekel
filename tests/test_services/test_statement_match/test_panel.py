@@ -346,10 +346,10 @@ class TestTheMatchTabOffersThePeriodAndTheSearchReachesFurther:
         not hold.
 
         **The second bank line is what makes the case real rather than
-        arranged**: the pass offers a PLANNED row only inside the span its
-        statements cover (``_held_rows``), so one in a period no
-        statement reaches is a candidate NOWHERE -- and a case that skipped
-        the line would have been asserting against that bound instead of
+        arranged**: the pass offers a PLANNED row only where a recorded line is
+        within 14 days of its paycheck (``_reach.paychecks_in_reach``), so one
+        no line is near is a candidate NOWHERE -- and a case that skipped
+        the line could have been asserting against that bound instead of
         against this one.
         """
         self._a_deposit_and_two_rows(seed_user)

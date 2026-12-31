@@ -21,7 +21,7 @@ rule for what this holds:
   those whose envelopes its lines may go in
   (:class:`~._accounts.PassAccounts`, task#5051) -- nothing here opens,
   archives or re-types an account;
-* the paychecks the recorded lines cover, and what is recorded on the owner's
+* the paychecks a recorded line is near, and what is recorded on the owner's
   OTHER accounts (step#5197) -- nothing here records a line, and an act writes
   movements and claims on the statement's own account alone.  A transfer's far
   side is the exception, and is not among the rows read there.  These two are
@@ -96,11 +96,11 @@ from app.services.cash_ledger import (
 
 from ._accounts import PassAccounts
 from ._candidates import candidates_for
-from ._covered import covered_paychecks
 from ._destinations import destinations_for
 from ._creations import PurchaseDestination
 from ._offers import BankLine
 from ._other_accounts import RowsOnOtherAccounts, rows_on_other_accounts
+from ._reach import paychecks_in_reach
 from ._subjects import Candidates
 from ._vocabulary import FiledMerchants, filed_merchants
 
@@ -321,13 +321,14 @@ class ReviewScope:
         return self.ctx.amounts()
 
     @cached_property
-    def covered_paychecks(self) -> "frozenset[int]":
-        """Return the ids of the paychecks this account's recorded lines cover.
+    def paychecks_in_reach(self) -> "frozenset[int]":
+        """Return the ids of the paychecks this account's recorded lines are near.
 
-        See :func:`~._covered.covered_paychecks`.  Read once for the pass: it
-        bounds the plans of this account and of the others alike.
+        See :func:`~._reach.paychecks_in_reach`.  Read once for the pass: it
+        bounds which plans are read, on this account and on the others alike,
+        and decides nothing about any one line.
         """
-        return covered_paychecks(self.account_id, self.calendar)
+        return paychecks_in_reach(self.account_id, self.calendar)
 
     @cached_property
     def filed(self) -> FiledMerchants:
@@ -350,7 +351,7 @@ class ReviewScope:
         account.
         """
         return rows_on_other_accounts(
-            self.accounts, self.ctx, self.covered_paychecks,
+            self.accounts, self.ctx, self.paychecks_in_reach,
         )
 
     def after_the_matches(self) -> "ReviewScope":

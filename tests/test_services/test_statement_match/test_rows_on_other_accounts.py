@@ -4,10 +4,11 @@
 question of a bank line, *is this money already in the books somewhere else?*,
 and every case here is about WHICH rows that is: each kind of row, on each kind
 of account, both ways round; what a claim takes out; what the statement's own
-span does to a plan; and that nothing a line may MATCH ever holds one.
+days do to a plan; and that nothing a line may MATCH ever holds one.
 
-The seeded bootstrap paycheck runs 2024-01-05 to 2024-01-18 and
-``a_later_period`` opens on 2024-01-19.  The figures are made up.
+The seeded bootstrap paycheck runs 2024-01-05 to 2024-01-18,
+``a_later_period`` opens on 2024-01-19 and :data:`_THIRD_PAYDAY` is the one
+after it.  The figures are made up.
 """
 
 from collections import Counter
@@ -30,6 +31,7 @@ from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     a_later_period,
+    a_payday_on,
     capture_sql_statements,
     create_account_of_type,
     create_settled_transfer,
@@ -40,6 +42,9 @@ from tests._test_helpers import (
 #: A day inside the bootstrap paycheck, and one inside the paycheck after it.
 _INSIDE = date(2024, 1, 10)
 _LATER = date(2024, 1, 24)
+
+#: The payday after that one, 23 days past :data:`_INSIDE`: more than fourteen.
+_THIRD_PAYDAY = date(2024, 2, 2)
 
 
 def _archived(seed_user):
@@ -339,36 +344,50 @@ class TestAnAcceptedMatchTakesARowOut:
             }
 
 
-class TestThePlansAreTheOnesTheStatementCovers:
-    """ruling#4889: recorded money on any day, a plan only inside the span."""
+class TestThePlansAreTheOnesALineIsNear:
+    """Recorded money on any day; a plan within fourteen days of a line.
 
-    def test_a_plan_is_read_inside_the_span_and_not_past_it(self, app, seed_user):
-        """The card's one line is in the first paycheck; Power is planned in both."""
+    ruling#4889 for the first and ruling#7803 for the second.  Bounded by the
+    paychecks the lines themselves were in, a plan for the next paycheck was
+    not read at all.
+    """
+
+    def test_a_plan_is_read_fourteen_days_out_and_not_past_it(self, app, seed_user):
+        """The card's one line is January 10; Power is planned in three paychecks.
+
+        The second opens nine days after the line and the third twenty-three.
+        """
         with app.app_context():
             card = add_card(seed_user)
             later = a_later_period(seed_user)
+            third = a_payday_on(seed_user, _THIRD_PAYDAY)
             _statement_covering(seed_user, card, _INSIDE)
             inside = a_transaction(seed_user, name="Power", amount="95.00")
-            a_transaction(
+            near = a_transaction(
                 seed_user, name="Later Power", amount="96.00", period=later,
+            )
+            a_transaction(
+                seed_user, name="Far Power", amount="97.00", period=third,
             )
             db.session.commit()
 
+            checking = seed_user["account"].name
             assert _held(a_scope(seed_user, card)) == {
-                (RowKind.TRANSACTION, inside.id):
-                    (Decimal("-95.00"), seed_user["account"].name),
+                (RowKind.TRANSACTION, inside.id): (Decimal("-95.00"), checking),
+                (RowKind.TRANSACTION, near.id): (Decimal("-96.00"), checking),
             }
 
     def test_the_span_runs_from_the_first_line_to_the_last(self, app, seed_user):
-        """A second line in the later paycheck brings that paycheck's plan in."""
+        """A second line, January 24, is nine days from the third paycheck's plan."""
         with app.app_context():
             card = add_card(seed_user)
-            later = a_later_period(seed_user)
+            a_later_period(seed_user)
+            third = a_payday_on(seed_user, _THIRD_PAYDAY)
             _statement_covering(seed_user, card, _INSIDE, _LATER)
             rows = [
                 a_transaction(seed_user, name="Power", amount="95.00"),
                 a_transaction(
-                    seed_user, name="Later Power", amount="96.00", period=later,
+                    seed_user, name="Far Power", amount="97.00", period=third,
                 ),
             ]
             db.session.commit()
@@ -378,23 +397,24 @@ class TestThePlansAreTheOnesTheStatementCovers:
             }
 
     def test_an_undone_bill_is_a_plan_and_recorded_money_is_not(self, app, seed_user):
-        """In the paycheck past the span: the undone bill out, a purchase and a payment in."""
+        """In a paycheck no line is near: the undone bill out, a purchase and a payment in."""
         with app.app_context():
             card, savings = add_card(seed_user), add_savings(seed_user)
-            later = a_later_period(seed_user)
+            a_later_period(seed_user)
+            third = a_payday_on(seed_user, _THIRD_PAYDAY)
             _statement_covering(seed_user, card, _INSIDE)
             _undone(
                 seed_user, planned_on=savings, paid_from=seed_user["account"],
-                period=later,
+                period=third,
             )
             envelope = a_transaction(
                 seed_user, name="Groceries", amount="500.00",
-                is_envelope=True, period=later,
+                is_envelope=True, period=third,
             )
-            shop = a_purchase(seed_user, envelope, purchased_on=_LATER)
+            shop = a_purchase(seed_user, envelope, purchased_on=_THIRD_PAYDAY)
             water = a_transaction(
-                seed_user, name="Water", amount="80.00", period=later,
-                status=StatusEnum.DONE, settled_on=_LATER,
+                seed_user, name="Water", amount="80.00", period=third,
+                status=StatusEnum.DONE, settled_on=_THIRD_PAYDAY,
             )
             db.session.commit()
 
@@ -404,7 +424,7 @@ class TestThePlansAreTheOnesTheStatementCovers:
             }
 
     def test_with_no_line_recorded_no_plan_is_read(self, app, seed_user):
-        """No statement could have shown it; the purchase beside it is still there."""
+        """There is no line for it to be; the purchase beside it is still there."""
         with app.app_context():
             card = add_card(seed_user)
             a_transaction(seed_user, name="Power")
@@ -418,23 +438,28 @@ class TestThePlansAreTheOnesTheStatementCovers:
                 (RowKind.PURCHASE, shop.ref),
             }
 
-    def test_a_plan_nothing_can_price_is_counted_inside_the_span_alone(self, app, seed_user):
-        """One unpriced bill in each paycheck: one counted, and neither listed."""
+    def test_a_plan_nothing_can_price_is_counted_only_where_a_line_is_near(self, app, seed_user):
+        """One unpriced bill in each of three paychecks: two counted, none listed."""
         with app.app_context():
             card = add_card(seed_user)
             later = a_later_period(seed_user)
+            third = a_payday_on(seed_user, _THIRD_PAYDAY)
             _statement_covering(seed_user, card, _INSIDE)
             an_unpriced_bill(seed_user, seed_user["account"])
             an_unpriced_bill(
                 seed_user, seed_user["account"], period=later,
                 name="Never Stated Later",
             )
+            an_unpriced_bill(
+                seed_user, seed_user["account"], period=third,
+                name="Never Stated Far",
+            )
             db.session.commit()
 
             others = a_scope(seed_user, card).other_accounts
 
             assert others.rows == EMPTY_TUPLE
-            assert others.unpriceable_count == 1
+            assert others.unpriceable_count == 2
 
 
 class TestItAgreesWithEachAccountsOwnPage:

@@ -621,8 +621,8 @@ def for_card_payment(*, can_match: bool) -> "tuple[Span, ...]":
     from (task#5274 of step#5047).
 
     Args:
-        can_match: Whether this pass offers a transfer the line could be
-            (:meth:`~._already_held.HeldRows.offers_a_transfer_to`).
+        can_match: Whether this pass has a transfer to tell the owner to match
+            it to (:meth:`~._reads.ReviewSet.transfers_named_to`).
 
     Returns:
         The spans.

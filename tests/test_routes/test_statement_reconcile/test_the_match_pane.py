@@ -528,9 +528,7 @@ class TestTheLiveFragmentShowsTheDatesAHumanVerifiesBy(
         CANDIDATE and renders through the same macro, so its dates are
         labelled too.  Asserted on the candidate row's own control id, which
         only the candidate list emits.  It is made on the bank's own day,
-        because the search reaches only rows the recorded statement could
-        have shown (``_covered.covered_paychecks``) and the account holds
-        one recorded line.
+        which is what its label then says of the two.
         """
         line, _, later = self._the_finding_s_case(seed_user)
         envelope = a_transaction(

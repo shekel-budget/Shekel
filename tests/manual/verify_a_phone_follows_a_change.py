@@ -75,6 +75,9 @@ _READ = """() => {
 _ON_A_PHONE = ("header", "cards", "details", "totals", "summary", "plan")
 _ON_THE_TABLE = ("header", "cells", "subtotals", "foot")
 
+#: What one load of the page asks: the page, and then the count of bills to pay in its top bar.
+_A_LOAD = ["GET /grid", "GET /grid/to-pay"]
+
 
 class Grid(AppWindow):
     """The grid in one browser window, and what each place of it says of the money."""
@@ -423,11 +426,11 @@ class TestThePhoneIsTurned:
 
         phone.page.set_viewport_size(PHONE_ON_ITS_SIDE)
         phone.settle()
-        assert phone.sent == ["GET /grid"]
+        assert phone.sent == _A_LOAD
         if back:
             phone.page.set_viewport_size(PHONE)
             phone.settle()
-            assert phone.sent == ["GET /grid"]
+            assert phone.sent == _A_LOAD
         phone.says_what_a_reload_says(_ON_A_PHONE if back else _ON_THE_TABLE)
 
     def test_a_change_made_on_its_side(self, phone, world):

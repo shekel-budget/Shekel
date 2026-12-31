@@ -27,8 +27,8 @@ which table answered.
   :func:`share_of` one.
 * :mod:`._plan` -- the same money asked of a PLAN already in hand:
   :func:`spent_on` how much, :func:`spent_from` how much of it left the accounts asked
-  about, :func:`purchases_of`, :func:`payment_of` and
-  :func:`payments_of` which events, :func:`recorded_for` and :func:`recorded_for_each`
+  about, :func:`purchases_of`, :func:`payments_of`, :func:`payments_of_each` and
+  :func:`payment_of` which events, :func:`recorded_for` and :func:`recorded_for_each`
   both kinds,
   :func:`holds_money` the plans that hold any, :func:`may_count_in` those that could hold
   money counted in a paycheck, and :func:`recorded_load` the one option that loads them
@@ -74,6 +74,7 @@ from ._plan import (
     may_count_in,
     payment_of,
     payments_of,
+    payments_of_each,
     purchases_of,
     recorded_for,
     recorded_for_each,
@@ -136,6 +137,7 @@ __all__ = [
     "own_date_on_a_card",
     "payment_of",
     "payments_of",
+    "payments_of_each",
     "purchases_of",
     "put_down",
     "reached_by_transfer",

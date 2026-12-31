@@ -1,13 +1,12 @@
 """The DC-* checks: a self transfer, an active template on an inactive account, two rows answering
 one occurrence, a user with no settings or no baseline scenario, a deduction aimed at another
-user's account, and a settled row whose money the cash fold cannot see.
+user's account, and a bill paid in two payments, which is no fault.
 """
 
 from datetime import date
 from decimal import Decimal
 
 import pytest
-import sqlalchemy
 
 from app.extensions import db
 from app.models.paycheck_line import PaycheckLine
@@ -25,8 +24,8 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.user import User, UserSettings
 from app.services.auth_service import hash_password
-from app.services import account_service, transaction_service
-from tests._events import paid, payment_of
+from app.services import account_service
+from tests._events import paid, paid_in_part, payments_of
 from tests._test_helpers import (
     create_savings_account,
     definition_firing_twice_in_a_paycheck,
@@ -56,12 +55,13 @@ class TestDataConsistency:
     def test_clean_database_passes(self):
         """All consistency checks pass on a properly seeded database.
 
-        DC-02 through DC-11: DC-01 was removed 2026-06-11 (settling
+        DC-02 through DC-09: DC-01 was removed 2026-06-11 (settling
         without a manual actual is a designed legal state -- see the
         ``check_data_consistency`` docstring); the remaining IDs keep
         their historical numbers.  DC-11 arrived at plan step
         ``balance:X-bi-4a`` with the alarm the cash walk's row read used to
-        raise (a settled row the fold cannot see).  DC-12 arrived at
+        raise (a settled row the fold cannot see), and went at step#6239,
+        which lets a bill hold several payments.  DC-12 arrived at
         ``balance:X-bi-6-3`` with the one the posting writer stopped raising
         (Transfer Invariant 1, a pair missing a shadow) and went at
         ``balance:X-bi-6-4d-2`` with the twin rows it counted (rulings
@@ -72,7 +72,7 @@ class TestDataConsistency:
         left to chain (ruling#5552).
         """
         results = check_data_consistency(db.session)
-        assert len(results) == 8
+        assert len(results) == 7
         # Critical checks must pass on clean data.
         critical_results = [r for r in results if r.severity == "critical"]
         assert all(r.passed for r in critical_results), (
@@ -677,18 +677,11 @@ class TestDataConsistency:
         assert not dc09.passed
         assert dc09.detail_count == 1  # 1 deduction targeting another user's account
 
-    def test_dc11_detects_a_settled_row_that_holds_two_payments(self, seed_user, seed_periods):
-        """No door leaves one, so the second payment is planted by SQL (step#6236's Decision).
+    def test_a_bill_paid_in_two_payments_is_no_fault(self, seed_user, seed_periods):
+        """$148.32 paid $100.00 and then $48.32: every check passes (step#6239).
 
-        A row that holds none and says no day is refused by the database as the save ends
-        (step#6239), so there is nothing for a check to find.
+        DC-11 reported it as critical until a bill could be paid in several.
         """
-        def dc11():
-            return next(
-                r for r in check_data_consistency(db.session)
-                if r.check_id == "DC-11"
-            )
-
         txn = generate_row_of(
             make_expense_template(
                 db.session, seed_user, amount="148.32",
@@ -696,24 +689,8 @@ class TestDataConsistency:
             ),
             seed_periods[0],
         )
-        transaction_service.settle_transaction(txn)
-        db.session.flush()
-        assert dc11().passed
+        paid_in_part(txn, Decimal("100.00"), on=seed_periods[0].start_date)
+        paid(txn, on=seed_periods[0].start_date)
+        assert len(payments_of(txn)) == 2
 
-        db.session.execute(sqlalchemy.text(
-            "WITH event AS (INSERT INTO budget.financial_events"
-            " (owner_id, recorded_by_id, description, occurred_on)"
-            " SELECT user_id, user_id, 'Paid again', CAST(:day AS date)"
-            " FROM budget.transactions WHERE id = :id RETURNING id, owner_id)"
-            ", side AS (INSERT INTO budget.financial_event_sides (event_id, owner_id, account_id)"
-            " SELECT event.id, event.owner_id, plan.account_id"
-            " FROM event, budget.transactions plan WHERE plan.id = :id)"
-            " INSERT INTO budget.financial_event_shares"
-            " (event_id, owner_id, transaction_id, amount, is_purchase)"
-            " SELECT id, owner_id, :id, 1.00, FALSE FROM event"
-        ), {"id": txn.id, "day": payment_of(txn).happened_on})
-
-        assert dc11().details == [{
-            "transaction_id": txn.id, "account_id": txn.account_id, "status": "Paid",
-            "payments": 2,
-        }]
+        assert not [r.check_id for r in check_data_consistency(db.session) if not r.passed]

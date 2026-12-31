@@ -24,6 +24,7 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
+from app.services.money_moved import movement_figure_for
 from app.services.movement_account import admitted_payment_account_id
 from app.services.row_valuation import settled_figure
 from app.services.settle_day import SettleDay
@@ -32,6 +33,7 @@ from app.services.status_seam import (
     apply_status_change,
     correction_record,
     figure_for_status,
+    payment_corrected,
     recorded_settlement,
     tender_account_id_of,
     tender_for_status,
@@ -46,9 +48,9 @@ from app.utils.balance_predicates import enters_settled_band
 
 @dataclass(frozen=True)
 class StatedRecord:
-    """What a DOOR states the settlement record IS: its figure and its tender.
+    """What a DOOR states the settlement record IS: its figure, its tender, and of which payment.
 
-    The two facts of a row's record a submission can state or correct -- what
+    The first two are the facts of a row's record a submission can state or correct -- what
     moved and the account it moved through -- which the settle arm hands the
     verb and the identity arm turns into one corrected record
     (:func:`_correction_for_status`).  One value because the two always
@@ -76,10 +78,15 @@ class StatedRecord:
             when it names an account other than the recorded one, a card's
             among them (ruling#6496);
             ``None`` means nobody named one.
+        payment_id: WHICH payment of the row the figure, the account and the day are of,
+            or which is taken back (``money_moved.Side.id``), for a bill paid in several
+            (step#6239).  ``None`` means its only one.  Not read by the SETTLE arm, which
+            records a new one.
     """
 
     figure: Decimal | None = None
     tender_account_id: int | None = None
+    payment_id: int | None = None
 
 
 #: A door that states nothing about the record -- a revert, a cancel, a
@@ -202,6 +209,7 @@ def apply_requested_status(
     settlement = _correction_for_status(txn, new_status_id, stated)
     apply_status_change(
         txn, new_status_id, settle_day=settle_day, settlement=settlement,
+        payment_id=stated.payment_id,
     )
 
 
@@ -249,7 +257,7 @@ def _correction_for_status(
         new_status_id: The ``ref.statuses.id`` the row is moving to -- the
             SUBMITTED status when the form carried one, else the row's own.
         stated: The figure and the account the door stated, each ``None``
-            where it stated none.
+            where it stated none, and the payment they are of.
 
     Returns:
         A :class:`~app.services.status_seam.Settlement` -- of the stated figure
@@ -264,7 +272,8 @@ def _correction_for_status(
             / :func:`~app.services.status_seam.reject_tender_without_settled_status`),
             when the row takes its
             figure from its own purchases, when a tender arrives for a row
-            recording no payment, or from the tender gate.
+            recording no payment, when the row holds several payments and none is named
+            (:func:`~app.services.status_seam.payment_corrected`), or from the tender gate.
         NotFoundError: When *tender_account_id* names no account of the row's
             owner (the gate's 404).
     """
@@ -276,10 +285,19 @@ def _correction_for_status(
     # what the row RECORDS -- which is what the box was prefilled from.  The
     # tender's reading is the same shape against the same record.  Read ONCE:
     # the echo rule below compares against the same figure.
-    recorded = settled_figure(txn)
+    #
+    # **Against the one payment it is of** (step#6239): $50.00 posted back for the second
+    # payment of a $120.00 bill is an echo, and beside the row's $120.00 it would not be.
+    if stated.figure is None and stated.tender_account_id is None:
+        return None
+    payment = payment_corrected(txn, stated.payment_id)
+    recorded, paid_from = (
+        (settled_figure(txn), tender_account_id_of(txn)) if payment is None
+        else (movement_figure_for(txn, payment.amount), payment.side.account_id)
+    )
     figure = figure_for_status(txn, new_status_id, stated.figure, recorded)
     tender = tender_for_status(
-        txn, new_status_id, stated.tender_account_id, tender_account_id_of(txn),
+        txn, new_status_id, stated.tender_account_id, paid_from,
     )
     if figure is None and tender is None:
         return None
@@ -307,14 +325,14 @@ def _correction_for_status(
         return record
     tender = admitted_payment_account_id(txn, tender)
     if record is None:
-        # A tender alone: the row's own record, whole, re-pointed.  A settled
-        # row records a figure on its payment, or --
+        # A tender alone: that payment's own record, whole, re-pointed.  A settled
+        # row records a figure on a payment, or --
         # a close of nothing (ruling **R-BAL82**) -- nothing at all, and a
         # record with nothing to book names no tender (``Settlement`` refuses
         # it).  The page of an item closed at $0.00 draws "Paid from" beside
         # its amount, so picking another account and typing no amount is an
         # ordinary Save, and this is what it is told.
-        record = recorded_settlement(txn)
+        record = recorded_settlement(txn, stated.payment_id)
         if record is None or record.amount is None:
             named = db.session.get(Account, tender).name
             raise ValidationError(

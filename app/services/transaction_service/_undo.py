@@ -34,18 +34,21 @@ from app.services.balance_at import (
     BalanceContext,
     cash_balance_without_movement,
 )
-from app.services.money_moved import payment_of
+from app.services.money_moved import Share
 from app.services.status_seam import (
-    card_paid_on,
-    is_put_on_a_card,
+    card_it_is_on,
+    card_put_on,
     reject_an_undo_of_nothing,
 )
-from app.services.transaction_service._door import apply_requested_status
+from app.services.transaction_service._door import (
+    StatedRecord,
+    apply_requested_status,
+)
 from app.utils.money import ZERO
 
 
-def undo_payment(txn: Transaction) -> None:
-    """Take *txn* back from paid: its payment goes, and it waits to be paid again.
+def undo_payment(txn: Transaction, payment_id: int | None = None) -> None:
+    """Take a payment of *txn* back: it goes, and the row waits for that money again.
 
     Goes through ``apply_requested_status``, the door every status change of a
     row takes, so the seam's refusals hold it: a card's Cash back row stays
@@ -53,20 +56,31 @@ def undo_payment(txn: Transaction) -> None:
     as unpaid, and an envelope whose leftover was carried into one already paid
     waits for that one (``status_seam.undo_refusal`` names the three, which the
     row's page says before the press).  The figure goes with the payment, so
-    the next Paid books the plan's figure or the one typed then.  The seam logs
+    the next Paid books what the plan then still owes or the figure typed then.  The seam logs
     a payment leaving a card it was put on (``credit_unmarked``).
+
+    **A bill paid in several is open once any of them is taken back** (step#6239), and keeps the
+    others: of $120.00 paid $70.00 and $50.00, undoing the $70.00 leaves $70.00 to come.  One
+    paid in part is open already and stays so.
 
     Args:
         txn: The row pressed, already proven the caller's by the door.
+        payment_id: Which payment (``money_moved.Side.id``); ``None`` for the only one a paid
+            row holds, or to reopen one that no payment finished, which keeps what it holds.
 
     Raises:
-        ValidationError: When *txn* is not paid
-            (``status_seam.reject_an_undo_of_nothing``), or on the seam's
+        ValidationError: When *txn* is not paid and no payment is named
+            (``status_seam.reject_an_undo_of_nothing``), when the one named is gone or none is
+            and *txn* was paid in several, or on the seam's
             refusals above.
         MatchedToABankLine: When a bank line is matched to its payment.
     """
-    reject_an_undo_of_nothing(txn)
-    apply_requested_status(txn, ref_cache.status_id(StatusEnum.PROJECTED))
+    if payment_id is None:
+        reject_an_undo_of_nothing(txn)
+    apply_requested_status(
+        txn, ref_cache.status_id(StatusEnum.PROJECTED),
+        stated=StatedRecord(payment_id=payment_id),
+    )
 
 
 @dataclass(frozen=True)
@@ -88,9 +102,9 @@ class LeftInCredit:
 
 
 def payment_leaves_in_credit(
-    txn: Transaction, ctx: BalanceContext,
+    txn: Transaction, payment: Share, ctx: BalanceContext,
 ) -> LeftInCredit | None:
-    """Return the card *txn*'s payment would leave in credit by going, or ``None``.
+    """Return the card *payment* of *txn* would leave in credit by going, or ``None``.
 
     **Said for the two acts that take a payment off a card** (task#3095,
     ruling#3955): the undo, and a "Paid from" pick that moves it to another
@@ -117,26 +131,23 @@ def payment_leaves_in_credit(
     sent for this purchase.
 
     Args:
-        txn: The row, with what moved for it loaded or loadable.
+        txn: The row.
+        payment: The one of its payments that would go (``money_moved.payments_of``).
         ctx: The route's read pass for the row's owner.
 
     Returns:
-        The :class:`LeftInCredit`, or ``None`` when *txn* is no bill paid on a
+        The :class:`LeftInCredit`, or ``None`` when *payment* is no bill's paid on a
         card, or the card is left at or below ``$0.00``.
 
     Raises:
-        ValueError: From :func:`~app.services.money_moved.payment_of`, on a row
-            holding two payments.
         ForeignAccountError: When *ctx* is another owner's pass.
     """
-    card = card_paid_on(txn)
+    card = None if txn.is_income else card_it_is_on(payment)
     if card is None:
         return None
-    figure = cash_balance_without_movement(
-        card, ctx, ctx.as_of, payment_of(txn).side.id,
-    )
+    figure = cash_balance_without_movement(card, ctx, ctx.as_of, payment.side.id)
     if figure <= ZERO:
         return None
     return LeftInCredit(
-        card=card, figure=figure, by_an_undo=is_put_on_a_card(txn),
+        card=card, figure=figure, by_an_undo=card_put_on(txn, payment) is not None,
     )

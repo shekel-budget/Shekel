@@ -32,6 +32,7 @@ Architecture:
 """
 
 from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
 from decimal import Decimal
 
 from app.exceptions import ValidationError
@@ -46,7 +47,8 @@ from app.services.cash_ledger import (
     remaining_by_key_or_none,
 )
 from app.services.movement_account import admitted_payment_account_id
-from app.services.money_moved import payment_of, spent_on
+from app.services.money_moved import payments_of, spent_on
+from app.services.money_writer import Recorded
 from app.services.settle_day import SettleDay
 from app.services.status_seam import (
     Settlement,
@@ -57,7 +59,7 @@ from app.services.status_seam import (
 from app.services.transaction_service._envelope_close import settle_from_entries
 from app.services.transaction_service._status_rules import settled_status_id
 from app.services.transfer_legs import PlanItem, PlanParent, cell_key, parent_of
-from app.utils.balance_predicates import is_identity_move
+from app.utils.balance_predicates import is_identity_move, settled_status_ids
 
 from ._card_day import settle_day_on_a_card
 from ._row_rules import reject_unsettleable, settles_from_entries
@@ -328,13 +330,30 @@ def is_correction(
     )
 
 
+@dataclass(frozen=True)
+class Settled:
+    """What one settle of a row did.
+
+    Attributes:
+        corrected: Whether it booked a figure somebody stated, a person's or the bank's
+            (:func:`is_correction`): what the reconcile writer counts (finding **N-231**).
+        payment: The payment it recorded, or ``None`` where it recorded none: a row closed on
+            its purchases or with nothing left to pay, and one that was paid already.  What is
+            said of the press is said of this one (step#6239): the balance it was ticked in,
+            and the card it went on.
+    """
+
+    corrected: bool = False
+    payment: Recorded | None = None
+
+
 def settle_transaction(
     txn: Transaction,
     *,
     submitted: Decimal | None = None,
     settle_day: SettleDay | None = None,
     tender_account_id: int | None = None,
-) -> bool:
+) -> Settled:
     """Settle one regular transaction -- what "the money moved" MEANS for a row.
 
     **Ruling R-FA's verb.**  The rule lived in a ROUTE branch
@@ -473,15 +492,14 @@ def settle_transaction(
             such a row and the PATCH door refuses one.
 
     Returns:
-        Whether this settle booked a HUMAN's figure -- what the reconcile
-        writer counts (finding **N-231**).  **Answered by the act itself since
+        What it did (:class:`Settled`).  **Answered by the act itself since
         the developer's 2026-08-17 ruling**, which is the shape
         ``transfer_service._settle.settle`` already had one table over: the
         caller used to ask :func:`is_correction` separately, which re-resolved
         the row's amount to make its comparison, so one ticked row paid for the
         paycheck engine twice and the count could in principle disagree with
         the write.  Asked by the verb, the two cannot differ and the figure is
-        resolved once.  ``False`` for the envelope branch, which books its own
+        resolved once.  The envelope branch corrects nothing: it books its own
         entries and honours no submitted figure at all.
 
     Raises:
@@ -557,7 +575,7 @@ def settle_transaction(
 
 
 def _reject_another_tender_on_a_paid_row(txn: Transaction, tender: int) -> None:
-    """Refuse a Paid press naming *tender* on a row already paid from another account.
+    """Refuse a Paid press naming *tender* on a row already paid, none of it from there.
 
     A settle of a row already settled is a no-op (:func:`_settle`), which is
     right for a press made twice and would drop a named account: a page drawn
@@ -572,12 +590,17 @@ def _reject_another_tender_on_a_paid_row(txn: Transaction, tender: int) -> None:
             records (``status_seam.tender_for_status`` drops that one).
 
     Raises:
-        ValidationError: When *txn* holds a payment.  A 400 at the route.
+        ValidationError: When *txn* is paid, and by no payment on *tender*.  A 400 at the
+            route.
     """
-    payment = payment_of(txn)
-    if payment is None:
+    if txn.status_id not in settled_status_ids():
         return
-    recorded = db.session.get(Account, payment.side.account_id).name
+    paid_from = list(dict.fromkeys(
+        payment.side.account_id for payment in payments_of(txn)
+    ))
+    if not paid_from or tender in paid_from:
+        return
+    recorded = " and ".join(db.session.get(Account, each).name for each in paid_from)
     was, box = (
         ("received into", "Received into") if txn.is_income
         else ("paid from", "Paid from")
@@ -591,7 +614,7 @@ def _reject_another_tender_on_a_paid_row(txn: Transaction, tender: int) -> None:
 
 def settle_onto_card(
     txn: Transaction, card: Account, *, settle_day: SettleDay,
-) -> None:
+) -> Recorded | None:
     """Settle *txn* with its money moved on *card*: what a Credit press books.
 
     :func:`settle_transaction` with the card as its tender
@@ -613,24 +636,27 @@ def settle_onto_card(
         settle_day: The day the press puts the row on the card, and how it
             is known.
 
+    Returns:
+        The payment on the card, or ``None`` for a row with nothing to pay.
+
     Raises:
         ValidationError: From :func:`settle_transaction`'s own refusals but
             the tender gate's: a deleted row, an illegal transition, the
             seam's settle-day refusals.
     """
     reject_unsettleable(txn)
-    _settle(
+    return _settle(
         txn, submitted=None, settle_day=settle_day,
         tender=tender_for_status(
             txn, settled_status_id(txn), card.id, tender_account_id_of(txn),
         ),
-    )
+    ).payment
 
 
 def _settle(
     txn: Transaction, *, submitted: Decimal | None,
     settle_day: SettleDay | None, tender: int | None,
-) -> bool:
+) -> Settled:
     """Settle *txn* on a tender its entry has read and gated: the verb's two acts.
 
     The body of :func:`settle_transaction` and :func:`settle_onto_card`
@@ -640,7 +666,7 @@ def _settle(
     that read it, or ``None`` for the seam's default.
 
     Returns:
-        Whether the settle booked a human's figure (:func:`settle_transaction`).
+        What it did (:class:`Settled`).
     """
     # **A row ALREADY in the status this settle would move it to is an
     # idempotent no-op**, which is the rule
@@ -670,67 +696,65 @@ def _settle(
     # are corrected in place (``_door.apply_requested_status``), and a payment
     # that never happened is undone (step#6229).
     if is_identity_move(txn, settled_status_id(txn)):
-        return False
+        return Settled()
 
-    correction = None
     if settles_from_entries(txn):
         settle_from_entries(txn, settle_day=settle_day)
-    else:
-        # The correction DECISION.  The echo rule -- a figure equal to what the row
-        # would book anyway is not a correction -- is :func:`is_correction`'s,
-        # asked by the verb and by no caller beside it (finding **N-231**): the reconcile
-        # writer's telemetry reads this verb's RETURN rather than asking the
-        # predicate a second time, which is the developer's 2026-08-17 ruling
-        # and what closed finding **N-258**.  Writing an echoed figure would
-        # populate a column that is
-        # NULL on every uncorrected row, destroying the only signal that says a
-        # human typed one, which is what ruling R-FB's own production
-        # measurement is made of ("11 of 93 settled bills carry a hand-typed
-        # correction").  That half is load-bearing rather than tidy: the
-        # reconcile panel PREFILLS its amount box, so an untouched tick submits
-        # the figure the row would have booked anyway.
-        #
-        # **Four doors reach it with a figure**, and naming them replaces a
-        # sentence this comment carried from plan step X-ap ("the panel is the
-        # ONLY caller") that stopped being true when the popover's figure was
-        # threaded through ``apply_requested_status`` (2026-08-17) and the
-        # matcher's transaction arm through the same door: the reconcile
-        # panel's tick, the grid's Mark Paid, the full-edit popover and the
-        # matcher.  A justification naming a caller that does not exist is
-        # the defect ruling R-EC deleted a whole parameter for; it is corrected
-        # here rather than left to read as coverage.
-        #
-        # ONE basis for the whole act (developer ruling, 2026-08-17): the
-        # figure this settle books and the echo rule's comparison are two
-        # questions about one row against one derivation, and building a basis
-        # for each ran the paycheck engine twice per settle.  It was THREE
-        # questions until plan step X-au-d, whose third was a cache refresh
-        # this verb no longer performs -- a derived row holds no cache.
-        basis = derived_amount_basis(txn.account.user_id, txn.scenario_id)
-        # A payment landing on a card is dated as Credit dates one: the row's
-        # own date, not today (task#3234, ruling#3225).
-        if settle_day is None:
-            settle_day = settle_day_on_a_card(txn, tender)
-        # What this settle BOOKS, read from the same published rule the
-        # reconcile panel prefills from, so the figure offered and the figure
-        # recorded cannot differ.
-        #
-        # Asked of the row as a set of one (step#4093, ruling#4123:
-        # callers price a set).
-        booked = settle_amounts_by_key([txn], basis)[txn.id]
-        correction = submitted if is_correction(txn, submitted, booked) else None
-        # Acts 1 and 2 in ONE call: what moved and the day.
-        # The record is written by the seam rather than here so that what moved
-        # and its day have ONE writer (finding **N-185**) -- two writers of one
-        # money fact in one request is the shape this arc removes.
-        #
-        # Nothing an earlier settle recorded is read: a row a settle can move
-        # holds no payment, since setting it back took that away (step#6229).
-        apply_status_change(
-            txn, settled_status_id(txn), settle_day=settle_day,
-            settlement=Settlement.from_settle(
-                booked, correction, tender=tender,
-            ),
-        )
-
-    return correction is not None
+        return Settled()
+    # The correction DECISION.  The echo rule -- a figure equal to what the row
+    # would book anyway is not a correction -- is :func:`is_correction`'s,
+    # asked by the verb and by no caller beside it (finding **N-231**): the reconcile
+    # writer's telemetry reads this verb's RETURN rather than asking the
+    # predicate a second time, which is the developer's 2026-08-17 ruling
+    # and what closed finding **N-258**.  Writing an echoed figure would
+    # populate a column that is
+    # NULL on every uncorrected row, destroying the only signal that says a
+    # human typed one, which is what ruling R-FB's own production
+    # measurement is made of ("11 of 93 settled bills carry a hand-typed
+    # correction").  That half is load-bearing rather than tidy: the
+    # reconcile panel PREFILLS its amount box, so an untouched tick submits
+    # the figure the row would have booked anyway.
+    #
+    # **Four doors reach it with a figure**, and naming them replaces a
+    # sentence this comment carried from plan step X-ap ("the panel is the
+    # ONLY caller") that stopped being true when the popover's figure was
+    # threaded through ``apply_requested_status`` (2026-08-17) and the
+    # matcher's transaction arm through the same door: the reconcile
+    # panel's tick, the grid's Mark Paid, the full-edit popover and the
+    # matcher.  A justification naming a caller that does not exist is
+    # the defect ruling R-EC deleted a whole parameter for; it is corrected
+    # here rather than left to read as coverage.
+    #
+    # ONE basis for the whole act (developer ruling, 2026-08-17): the
+    # figure this settle books and the echo rule's comparison are two
+    # questions about one row against one derivation, and building a basis
+    # for each ran the paycheck engine twice per settle.  It was THREE
+    # questions until plan step X-au-d, whose third was a cache refresh
+    # this verb no longer performs -- a derived row holds no cache.
+    basis = derived_amount_basis(txn.account.user_id, txn.scenario_id)
+    # A payment landing on a card is dated as Credit dates one: the row's
+    # own date, not today (task#3234, ruling#3225).
+    if settle_day is None:
+        settle_day = settle_day_on_a_card(txn, tender)
+    # What this settle BOOKS, read from the same published rule the
+    # reconcile panel prefills from, so the figure offered and the figure
+    # recorded cannot differ.
+    #
+    # Asked of the row as a set of one (step#4093, ruling#4123:
+    # callers price a set).
+    booked = settle_amounts_by_key([txn], basis)[txn.id]
+    correction = submitted if is_correction(txn, submitted, booked) else None
+    # Acts 1 and 2 in ONE call: what moved and the day.
+    # The record is written by the seam rather than here so that what moved
+    # and its day have ONE writer (finding **N-185**) -- two writers of one
+    # money fact in one request is the shape this arc removes.
+    #
+    # Nothing an earlier payment recorded is corrected: this settle books what is
+    # still to come, beside what a bill paid in part already holds (step#6239).
+    payment = apply_status_change(
+        txn, settled_status_id(txn), settle_day=settle_day,
+        settlement=Settlement.from_settle(
+            booked, correction, tender=tender,
+        ),
+    )
+    return Settled(corrected=correction is not None, payment=payment)

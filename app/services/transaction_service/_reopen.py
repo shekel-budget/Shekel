@@ -29,7 +29,7 @@ from collections.abc import Iterable, Mapping
 
 from app.exceptions import ValidationError
 from app.models.transaction import Transaction
-from app.services.money_moved import explained, payment_of
+from app.services.money_moved import explained, payments_of
 from app.services.planned_and_spent import PlannedAndSpent
 from app.services.status_seam import (
     reject_an_undo_of_nothing,
@@ -95,6 +95,9 @@ def companion_reopen_refusal(txn: Transaction, money: PlannedAndSpent) -> str | 
 def _payment_refusal(txn: Transaction, money: PlannedAndSpent) -> str | None:
     """Return what *txn*'s payment says that a companion's press cannot, or ``None``.
 
+    **More than one is the owner's**: their press books one, for the whole of what is left, and
+    says nothing of which to take back.
+
     Their press names no account and no amount, and shows them no bank balance and
     no statement line.  Undone, each of these facts would go with the payment and
     their next press would not put it back:
@@ -114,14 +117,11 @@ def _payment_refusal(txn: Transaction, money: PlannedAndSpent) -> str | None:
     Returns:
         The clause that follows the row's name, or ``None`` for a row holding no
         payment or one a companion's press could have made.
-
-    Raises:
-        ValueError: From :func:`~app.services.money_moved.payment_of`, on a row
-            holding two payments.
     """
-    payment = payment_of(txn)
-    if payment is None:
-        return None
+    payments = payments_of(txn)
+    if len(payments) != 1:
+        return "was paid in more than one payment" if payments else None
+    (payment,) = payments
     if payment.side.account_id != txn.account_id:
         return "was paid from another account"
     if money.spent != money.planned:

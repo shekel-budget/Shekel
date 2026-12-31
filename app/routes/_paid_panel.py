@@ -37,6 +37,7 @@ from app.services.money_moved import (
     matches_of,
     movement_figure_for,
     payment_of,
+    payments_of,
     purchases_of,
 )
 from app.services.old_card_payment import what_an_undo_leaves
@@ -103,9 +104,9 @@ class RowUndo(_Undo):
     """What a paid transaction's page says of undoing it.
 
     Attributes:
-        payment: The payment it takes away, or ``None`` for a row that holds
-            none: an envelope closed from its purchases, or anything closed at
-            ``$0.00``.
+        payment: The payment it takes away, or ``None`` for a row no payment finished:
+            an envelope closed from its purchases, or anything closed with nothing left to
+            pay.
         day: The day the payment moved, or the day the row was closed where it
             holds none (``status_seam.day_on_record``).
         purchases: How many purchases the row keeps.
@@ -121,8 +122,8 @@ class RowUndo(_Undo):
 
     @property
     def reopens(self) -> bool:
-        """Whether this takes no payment away: an envelope closed from its purchases."""
-        return self.act is UndoAct.REOPEN
+        """Whether this takes no payment away: an envelope closed from its purchases, say."""
+        return self.act in (UndoAct.REOPEN, UndoAct.REOPEN_ITEM)
 
 
 @dataclass(frozen=True)
@@ -173,7 +174,8 @@ def row_undo(txn: Transaction, money: PlannedAndSpent) -> RowUndo | None:
     """
     if not txn.status.is_settled:
         return None
-    payment = payment_of(txn)
+    payments = [] if txn.closed_on is not None else payments_of(txn)
+    payment = payments[0] if len(payments) == 1 else None
     settled = day_on_record(txn)
     paid = (
         Decimal("0") if payment is None
@@ -182,7 +184,7 @@ def row_undo(txn: Transaction, money: PlannedAndSpent) -> RowUndo | None:
     return RowUndo(
         act=undo_act(txn),
         refusal=undo_refusal(txn),
-        matches=() if payment is None else tuple(matches_of([payment.side.id]).values()),
+        matches=tuple(matches_of([each.side.id for each in payments]).values()),
         payment=None if payment is None else RowPayment(
             amount=paid,
             moved_on=payment.side.bank_day.civil,

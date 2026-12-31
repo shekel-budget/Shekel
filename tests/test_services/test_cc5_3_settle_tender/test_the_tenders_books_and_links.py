@@ -87,10 +87,10 @@ class TestTheBooksBoundaryIsTheTendersAccounts:
             savings = add_savings(seed_user)
             savings_opening = account_opening_fact(savings.id).opened_on
             txn = _hotel_bill(seed_user, seed_periods[0])
-            settle_transaction(
+            settled = settle_transaction(
                 txn, settle_day=an_entered_day(savings_opening),
             )
-            status_seam.record_clearing(txn, _latest_anchor(checking.id).id)
+            status_seam.record_clearing(settled.payment, _latest_anchor(checking.id).id)
             db.session.commit()
             anchor_id = _payment(txn).side.in_balance_id
             assert anchor_id is not None

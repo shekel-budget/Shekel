@@ -129,17 +129,13 @@ class TestMarkPaidAgainstDelete:
             assert ROW_NO_LONGER_EXISTS_MSG in _body(paid)
             assert _state(row_id) == (None, 0)
 
-    def test_mark_paid_first_the_delete_removes_the_paid_row(self, app, seed_user):
-        """Mark Paid lands first: the delete waits, then reads Hotel Paid and deletes it, payment
-        too.
+    def test_mark_paid_first_the_delete_is_asked_again(self, app, seed_user):
+        """Mark Paid lands first: the delete waits, then is refused for a payment it did not name.
 
-        The delete reads the row after Mark Paid committed, so it deletes what
-        the row now is -- the $120.00 payment goes off the books with it.
-        Until plan step ``balance:X-bn`` the delete had read the row before
-        its row lock, and its version-pinned write answered the change with
-        the route's 409; whether a Delete pressed on a row another tab has
-        since paid should be told so is a stale page's question, plan step
-        ``balance:X-da``'s.
+        The delete's question was drawn over an unpaid Hotel.  It reads the row after Mark Paid
+        committed, and the $120.00 now recorded is money the question never named, so nothing is
+        deleted and the page is asked for again (ruling **R-CC131**, which a Decision on
+        step#6239 puts to a payment as to a purchase).  Until then the payment went with the row.
         """
         with app.app_context():
             _template, row_id = _hotel(seed_user)
@@ -148,12 +144,11 @@ class TestMarkPaidAgainstDelete:
                 seed_user["user"].id,
                 _mark_paid(one, row_id), _delete(two, row_id),
             )
-            # Drawn before the queued delete takes the row, or told there is none after it.
-            assert paid.response.status_code in (200, 404)
+            assert paid.response.status_code == 200
             assert delete.waited
-            assert delete.response.status_code == 200
-            assert _state(row_id) == (None, 0)
-
+            assert delete.response.status_code == 400
+            assert "now holds 1 payment the page did not name" in _body(delete)
+            assert _state(row_id) == (False, 1)
 
 class TestPurchaseAgainstArchive:
     """A purchase on one of a definition's rows against the definition's archive."""
@@ -321,21 +316,15 @@ class TestMarkCreditAgainstDelete:
             assert credit.response.status_code == 404
             assert _state(row_id) == (None, 0)
 
-    def test_mark_credit_first_the_delete_takes_the_payment_too(
+    def test_mark_credit_first_the_delete_is_asked_again(
         self, app, seed_user, seed_periods,
     ):
-        """Mark Credit lands first: the delete waits, then deletes the row and its payment.
+        """Mark Credit lands first: the delete waits, then is refused for the unnamed payment.
 
-        The delete reads Dinner after Mark Credit committed, so it deletes the
-        row and takes its $80.00 off the card with it.  Since
-        task#2929 the press puts the row on the card and writes no payback, so
-        the card the fixture adds is the press's precondition; until then the
-        delete took the Credit row's payback down, as a Delete of a Credit row
-        always does.  Until plan step ``balance:X-bn`` the delete
-        had read the row before its row lock and answered the change with the
-        route's 409, keeping the payback; whether a Delete pressed on a row
-        another tab has since changed should be told so is plan step
-        ``balance:X-da``'s question.
+        The delete reads Dinner after Mark Credit committed, holding $80.00 on the card its
+        question never named, so nothing is deleted (ruling **R-CC131** and a Decision on
+        step#6239, as for Mark Paid above).  Until then the $80.00 came off the card with the
+        row.
         """
         with app.app_context():
             add_card(seed_user)
@@ -345,12 +334,11 @@ class TestMarkCreditAgainstDelete:
                 seed_user["user"].id,
                 _mark_credit(one, row_id), _delete(two, row_id),
             )
-            # Drawn before the queued delete takes the row, or told there is none after it.
-            assert credit.response.status_code in (200, 404)
+            assert credit.response.status_code == 200
             assert delete.waited
-            assert delete.response.status_code == 200
-            assert _state(row_id) == (None, 0)
-
+            assert delete.response.status_code == 400
+            assert "now holds 1 payment the page did not name" in _body(delete)
+            assert _state(row_id) == (False, 1)
 
 class TestActualCorrectionAgainstDelete:
     """The popover's Actual correction on a Paid row against its Delete.

@@ -100,7 +100,9 @@ def _revert_then_cancel(txn):
 
 def _delete(txn):
     """Delete *txn* through the one removal act (soft: its definition recurs)."""
-    transaction_service.delete_transaction(txn, txn.user_id)
+    transaction_service.delete_transaction(
+        txn, txn.user_id, named=transaction_service.preview_deletion(txn).named,
+    )
 
 
 def _delete_transfer(xfer):

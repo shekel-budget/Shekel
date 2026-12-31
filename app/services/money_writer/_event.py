@@ -89,6 +89,12 @@ class Recorded:
         """Return the new records' ids (``money_moved.Side.id``), after a flush."""
         return tuple(side.id for side in self._event.sides)
 
+    @property
+    def amount(self) -> Decimal:
+        """Return how much was recorded, in the plan's own direction."""
+        (share,) = self._event.shares
+        return share.amount
+
 
 def record(
     plan: Transaction | Transfer, sides: Sequence[NewSide], said: NewEvent,

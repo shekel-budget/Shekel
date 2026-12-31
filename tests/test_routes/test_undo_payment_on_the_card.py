@@ -301,6 +301,17 @@ class TestThePageSaysWhatTheCardKeeps:
 
         assert "in credit" not in said(_popover(auth_client, row.id))
 
+    def test_an_unpaid_one_says_nothing_of_it(self, auth_client, seed_user, seed_periods_today):
+        """$800.00 still to be paid from checking: no payment is on the Visa to take away."""
+        add_card(seed_user)
+        row = add_txn(
+            db.session, seed_user, seed_periods_today[_TODAY_PERIOD], "Groceries",
+            _EIGHT_HUNDRED, due_date=display_today(),
+        )
+        db.session.commit()
+
+        assert "in credit" not in said(_popover(auth_client, row.id))
+
     def test_the_cards_own_bill_says_it_for_a_move_and_not_for_an_undo(
         self, auth_client, seed_user, seed_periods_today,
     ):

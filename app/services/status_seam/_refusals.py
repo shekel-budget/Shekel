@@ -19,7 +19,7 @@ questions need ``ref.statuses.is_settled``, which a constraint on
 of a schema; the stated-figure-over-purchases question is a count over
 another table (:func:`reject_stated_figure_over_purchases`), and the spent
 carry's is ANOTHER row's status (:func:`reject_revert_of_a_spent_carry`).
-**One stands for no invariant**: :func:`reject_cancelling_held_purchases` helps
+**One stands for no invariant**: :func:`reject_cancelling_held_money` helps
 the owner, and the balance is right without it.
 One is the WORDS of a key: :func:`reject_settlement_on_a_deleted_row` says what
 ``fk_financial_event_shares_plan_not_deleted`` refuses.  (Another,
@@ -442,10 +442,10 @@ def spent_carry_refusal(row: Transaction) -> Optional[str]:
     )
 
 
-def reject_cancelling_held_purchases(
+def reject_cancelling_held_money(
     row: Transaction, new_status_id: int,
 ) -> None:
-    """Refuse cancelling a plan that holds a purchase, naming what it holds.
+    """Refuse cancelling a plan that money is recorded for, naming what it holds.
 
     **ruling#2033**, step#6230.  Cancelling says that nothing will be spent on
     a plan, and a purchase under it says that something was.  Worked: Groceries
@@ -453,10 +453,15 @@ def reject_cancelling_held_purchases(
     checking of `$1,000.00`.  Cancelled, the `$40.00` would sit under a plan
     the grid says counts for nothing (ruling#6683).
 
+    **So does a payment** (step#6239), which a bill can hold while it is open: `$70.00` paid of
+    `$120.00` left the bank, whatever becomes of the other `$50.00`.
+
     **The words name only what the owner can do today** (**ruling#6721**, in
     place of ruling#2033's own): remove the purchase, where
     it was never real, or mark the plan paid, which closes it at the `$40.00`
-    spent and gives the other `$60.00` back.  Moving it to another plan, which
+    spent and gives the other `$60.00` back.  A bill is not closed so: Paid records the
+    `$50.00` it still owes, so its amount is set to what was paid first.  Moving a purchase to
+    another plan, which
     ruling#2033's words offered, joins them once a screen does it (step#6660).
 
     **No trigger stands behind it, and no balance rests on it**: money that
@@ -464,10 +469,10 @@ def reject_cancelling_held_purchases(
     (``money_moved.moved_on``), so checking stays at
     `$960.00` if this is ever passed.
 
-    **It asks whether there is a purchase, never what they come to**: a
+    **It asks whether there is any, never what it comes to**: a
     `$40.00` purchase and its `$40.00` refund come to `$0.00` and are still two
     records.  Only ENTERING Cancelled is refused, so saving a row that is
-    cancelled already is never stopped.  A transfer holds no purchase, and is
+    cancelled already is never stopped.  A transfer holds money only once it is paid, and is
     not asked.
 
     Args:
@@ -475,18 +480,24 @@ def reject_cancelling_held_purchases(
         new_status_id: The ``ref.statuses.id`` it is moving to.
 
     Raises:
-        ValidationError: When *row* enters Cancelled holding a purchase, dated
+        ValidationError: When *row* enters Cancelled holding a purchase or a payment, dated
             or not, on any account.  A 400.
     """
-    if not enters_cancelled(row, new_status_id):
+    if not enters_cancelled(row, new_status_id) or not row.shares:
         return
+    spent = money_text(spent_on(row))
+    if row.payments:
+        made = "received" if row.is_income else "paid"
+        raise ValidationError(
+            f"{row.name} has {spent} {made} toward it, so it cannot be cancelled. If that did "
+            f"not happen, take it back, then cancel. If it did and nothing more is to come, "
+            f"change its amount to {spent} and mark it {made}."
+        )
     held = purchases_of(row)
-    if not held:
-        return
     noun, them = ("purchase", "it") if len(held) == 1 else ("purchases", "them")
     raise ValidationError(
         f"{row.name} holds {len(held)} {noun} "
-        f"({money_text(spent_on(row))}). Remove {them}, then cancel, "
+        f"({spent}). Remove {them}, then cancel, "
         f"or mark {row.name} paid to close it at what was spent."
     )
 

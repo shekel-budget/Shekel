@@ -19,7 +19,7 @@ from decimal import Decimal
 from app.models.account import Account
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import coverage_for
-from app.services.money_moved import payments_of, reached_by_transfer
+from app.services.money_moved import payments_of_each, reached_by_transfer
 from app.services.pay_calendar import DerivedPeriod
 from app.services.transfer_legs import transfer_side_leg
 
@@ -65,7 +65,7 @@ def already_counted(
         if coverage.anchor_holding(share.side) in balances
     ]
     counted.sort(key=lambda share: (share.side.in_balances_from, share.side.id))
-    left = payments_of(
+    left = payments_of_each(
         transfer_side_leg(share.plan.transfer, is_income=False) for share in counted
     )
     return tuple(
@@ -75,5 +75,5 @@ def already_counted(
             paid_from_id=paid.side.account_id,
             paycheck=paid.counted_in(ctx.calendar()),
         )
-        for share, paid in zip(counted, left, strict=True)
+        for share, (paid,) in zip(counted, left, strict=True)
     )

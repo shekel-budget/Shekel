@@ -122,7 +122,9 @@ def paid(
     return _closed_as_asked(plan, on, amount, account)
 
 
-def paid_in_part(plan: Transaction, amount: Decimal, *, on: date) -> Event:
+def paid_in_part(
+    plan: Transaction, amount: Decimal, *, on: date, account: Account | None = None,
+) -> Event:
     """Record *amount* as a payment of *plan*, which stays as it was.
 
     By the writer, since no page takes a part payment yet (task#7738 gives it a door).
@@ -131,12 +133,14 @@ def paid_in_part(plan: Transaction, amount: Decimal, *, on: date) -> Event:
         plan: The bill or deposit.
         amount: What was paid.
         on: The day the owner says the bank took it.
+        account: The account it was paid from, a card among them; the plan's own by default.
 
     Returns:
         The payment.
     """
+    paid_from = plan.account_id if account is None else account.id
     recorded = money_writer.record(
-        plan, (money_writer.NewSide(plan.account_id, an_entered_day(on)),),
+        plan, (money_writer.NewSide(paid_from, an_entered_day(on)),),
         money_writer.NewEvent(amount, plan.user_id, is_purchase=False, name=plan.name),
     )
     db.session.flush()
@@ -178,6 +182,22 @@ def reopened(plan: Transaction | Transfer) -> None:
             line is matched to among them (:func:`unmatched` first).
     """
     press_undo(plan)
+    db.session.flush()
+
+
+def taken_back(payment: Event) -> None:
+    """Press Undo on one payment of a bill or a deposit: it goes, and the rest stay.
+
+    :func:`reopened` is for a plan that holds one, or was closed with nothing to pay.
+
+    Args:
+        payment: The payment.
+
+    Raises:
+        ValidationError: As :func:`reopened`'s.
+    """
+    [share] = payment.shares
+    transaction_service.undo_payment(db.session.get(Transaction, share.plan.id), payment.ref)
     db.session.flush()
 
 
@@ -410,10 +430,15 @@ def planted(  # pylint: disable=too-many-arguments
 
 
 def _what_closed(plan: Transaction | Transfer) -> Event | None:
-    """The payment that closed *plan*, or the transfer it was; ``None`` where there is none."""
+    """The payment that closed *plan*, or the transfer it was; ``None`` where there is none.
+
+    The last recorded, where a bill was paid in several.  One that names the day it was closed
+    was closed by none, whatever it holds.
+    """
+    if isinstance(plan, Transaction) and plan.closed_on is not None:
+        return None
     closing = [one for one in events_of(plan) if one.kind is not Kind.PURCHASE]
-    assert len(closing) <= 1, f"expected at most one payment on {plan}, found {closing}"
-    return closing[0] if closing else None
+    return closing[-1] if closing else None
 
 
 def _is_paid(plan: Transaction | Transfer) -> bool:
@@ -458,8 +483,8 @@ def _closed_as_asked(
 
 
 def _as_offered(what: Event | Transaction | Transfer) -> Event | Transaction | Transfer:
-    """What the match page offers *what* as: a purchase as itself, a payment as its plan."""
-    if not isinstance(what, Event) or what.kind is Kind.PURCHASE:
+    """What the match page offers *what* as: money as itself, a transfer's side as its plan."""
+    if not isinstance(what, Event) or what.kind is not Kind.TRANSFER:
         return what
     [share] = what.shares
-    return db.session.get(Transfer if share.plan.is_transfer else Transaction, share.plan.id)
+    return db.session.get(Transfer, share.plan.id)

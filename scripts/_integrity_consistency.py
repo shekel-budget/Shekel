@@ -23,7 +23,7 @@ def check_data_consistency(session: scoped_session[Session]) -> list[CheckResult
         session: SQLAlchemy session.
 
     Returns:
-        List of CheckResult for checks DC-02 through DC-11.
+        List of CheckResult for checks DC-02 through DC-09.
 
     Note:
         DC-01 ("done/received transactions without actual_amount") was
@@ -46,6 +46,8 @@ def check_data_consistency(session: scoped_session[Session]) -> list[CheckResult
         payback chains longer than 1 level") was removed at step#1034's
         task#5586: the cutover's migration deleted every CC Payback row and
         no door writes one (ruling#5552), so there is no chain to measure.
+        DC-11 ("settled rows that hold two payments") was removed at
+        step#6239, which lets a bill be paid in several.
         The remaining IDs keep their historical numbers so past run logs
         stay comparable.
     """
@@ -230,28 +232,6 @@ def check_data_consistency(session: scoped_session[Session]) -> list[CheckResult
         JOIN budget.accounts a ON pd.target_account_id = a.id
         WHERE pd.target_account_id IS NOT NULL
           AND sp.user_id != a.user_id
-        """,
-    )))
-
-    # DC-11: A settled row that holds two payments (critical).
-    #
-    # Its page cannot say which of them paid it.  It is no door's: the status seam writes the
-    # status, the day and the payment in one act.  That a settled row holds one at all, or says
-    # the day it was closed, the database asks as a save ends (``app.event_infrastructure``).
-    results.append(run_check(session, CheckSpec(
-        "DC-11", "consistency", "critical",
-        "Settled rows that hold two payments",
-        """
-        SELECT t.id AS transaction_id,
-               t.account_id, s.name AS status, COUNT(share.id) AS payments
-        FROM budget.transactions t
-        JOIN ref.statuses s ON s.id = t.status_id
-        JOIN budget.financial_event_shares share
-          ON share.transaction_id = t.id AND NOT share.is_purchase
-        WHERE s.is_settled
-        GROUP BY t.id, s.id
-        HAVING COUNT(share.id) > 1
-        ORDER BY t.id
         """,
     )))
 

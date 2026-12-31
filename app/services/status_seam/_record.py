@@ -21,6 +21,10 @@ that act itself.
 a write-side field of :class:`Settlement` and, on a read, the payment's own
 account (:func:`tender_account_id_of`, the seam's one default).
 
+**A bill can be paid in several payments** (step#6239), and each is corrected or taken back by
+itself, so what is asked of a paid row's record is asked of one of them: :func:`payment_meant`
+says which.
+
 **Its fourth is the CARRY since plan step ``balance:X-ax``**
 (**ruling#3973**): the row an envelope's unspent budget rolled into, a write-side
 field the seam puts on the row as its link (``Transaction.rolled_into``).
@@ -40,12 +44,13 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Optional
 
 from app.enums import SettledDayBasisEnum
+from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.account_projection import is_revolving
-from app.services.money_moved import payment_of, spent_on
+from app.services.money_moved import Share, movement_figure_for, payments_of
 from app.services.settle_day import (
     SettleDay,
     settle_day_of,
@@ -215,21 +220,98 @@ class Settlement:
         return cls(amount=booked, account_id=tender)
 
 
-def recorded_settlement(parent: "PlanParent") -> Optional[Settlement]:
+def payment_meant(row: Transaction, named: Optional[int] = None) -> Optional[Share]:
+    """Return which payment of *row* an act is about: the one it names, else its only one.
+
+    A $120.00 bill paid $70.00 and then $50.00 holds two (step#6239).  Correcting or undoing
+    one says which, and an act that does not is refused, since either would be a guess.  A page
+    drawn while the bill held one payment names none, and means that one.
+
+    **A row that names the day it was closed was finished by no payment**: an envelope closed on
+    its purchases, or a bill with nothing left to pay.  An act that names no payment is then about
+    the closing, and what the row holds stays.  Nor is an open row finished by what it holds.
+
+    Args:
+        row: The transaction, what moved for it loaded or loadable.
+        named: The payment the act names (``money_moved.Side.id``), or ``None``.
+
+    Returns:
+        The payment; ``None`` where the act is about none.
+
+    Raises:
+        ValidationError: When *named* is no payment of *row*, or it is ``None`` and *row* was
+            paid in several.  A 400.
+    """
+    payments = payments_of(row)
+    if named is not None:
+        meant = next((one for one in payments if one.side.id == named), None)
+        if meant is None:
+            raise ValidationError(
+                f"{row.name} no longer holds that payment. Reload the page; nothing was "
+                "changed."
+            )
+        return meant
+    if row.status_id not in settled_status_ids() or row.closed_on is not None:
+        return None
+    if len(payments) > 1:
+        raise which_payment_refusal(row)
+    return payments[0] if payments else None
+
+
+def payment_corrected(row: Transaction, named: Optional[int] = None) -> Optional[Share]:
+    """Return which payment of paid *row* a figure or an account is stated for.
+
+    :func:`payment_meant`, but that a figure is always one payment's.  So on a row that says the
+    day it was closed and holds payments beside it, one that names none is refused, where a day
+    would be the closing's.
+
+    Args:
+        row: As :func:`payment_meant` takes it, paid.
+        named: As :func:`payment_meant` takes it.
+
+    Returns:
+        The payment; ``None`` for a row holding none, whose first one the figure is.
+
+    Raises:
+        ValidationError: As :func:`payment_meant`, and where the row holds payments and none of
+            them is meant.  A 400.
+    """
+    meant = payment_meant(row, named)
+    if meant is None and row.payments:
+        raise which_payment_refusal(row)
+    return meant
+
+
+def which_payment_refusal(row: Transaction) -> ValidationError:
+    """Return the refusal of an act on one payment of *row* that does not say which.
+
+    Args:
+        row: A row holding several, or one closed on a day of its own beside those it holds.
+    """
+    several = len(row.payments)
+    made = "deposit" if row.is_income else "payment"
+    return ValidationError(
+        f"{row.name} holds {several} {made}{'' if several == 1 else 's'}. Open it and pick "
+        "the one to change; nothing was changed."
+    )
+
+
+def recorded_settlement(
+    parent: "PlanParent", payment_id: Optional[int] = None,
+) -> Optional[Settlement]:
     """Return the settlement *parent* already records, or ``None`` if it has none.
 
-    The read half of the record, for ``transaction_service._door``'s
-    tender-only correction, which re-points a settled row's record whole.
-    Both settle verbs and the offers read it too, to honour a figure a revert
-    had kept, until step#6229: a revert keeps none.
+    The read half of the record, for ``transaction_service._door``'s correction, which
+    compares a figure with it and re-points it whole.
 
     Three answers for a plan row, total over what one can hold:
 
-    * a payment -- what was spent on the row, which is that one payment
-      (ruling **R-BAL78**), by its bank line where one is matched;
+    * the payment the act is about (:func:`payment_meant`) -- its own figure, by its bank line
+      where one is matched, and never the row's total: an envelope closed at one amount can hold
+      purchases beside it;
     * none, and the row is SETTLED -- ``Settlement(None)``: the row's
       purchases ARE its record (or a close of nothing, ruling **R-BAL82**);
-    * none, and the row is not settled -- ``None``: nothing has moved.
+    * none, and the row is not settled -- ``None``: nothing finished it.
 
     And two for a transfer: what moved for it, ``0.00`` for a close of nothing (ruling
     **R-BAL365**), and ``None`` for one not settled.
@@ -237,19 +319,20 @@ def recorded_settlement(parent: "PlanParent") -> Optional[Settlement]:
     Args:
         parent: The plan row or the transfer to read, what moved for it loaded or
             loadable.
+        payment_id: The payment the act names, for a row that can hold several.
 
     Returns:
         The recorded :class:`Settlement`, or ``None``.
 
     Raises:
-        ValueError: From :func:`~app.services.money_moved.payment_of`, on a row
-            holding two payments.
+        ValidationError: From :func:`payment_meant`.
     """
     if isinstance(parent, Transfer):
         moved = parent.settled_figure
         return None if moved is None else Settlement(moved)
-    if payment_of(parent) is not None:
-        return Settlement(spent_on(parent))
+    payment = payment_meant(parent, payment_id)
+    if payment is not None:
+        return Settlement(movement_figure_for(parent, payment.amount))
     if parent.status_id in settled_status_ids():
         return Settlement(None)
     return None
@@ -258,10 +341,11 @@ def recorded_settlement(parent: "PlanParent") -> Optional[Settlement]:
 def day_on_record(row: Transaction) -> Optional[SettleDay]:
     """Return the day *row* was settled on and how it is known, or ``None`` while it is open.
 
-    **The one answer for "what day is this paid item's"**, whichever kind it is: the day its
-    payment moved, or the day it was closed where it holds no payment (an envelope closed
-    from its purchases, or anything closed at ``$0.00``).  The popover's day box shows it, and
-    a save compares what the box posted with it, so an untouched box is read as untouched.
+    **The one answer for "what day is this paid item's"**, whichever kind it is: the day it was
+    closed, where no payment finished it (an envelope closed from its purchases, or anything
+    closed with nothing left to pay), else the day its last payment moved, which is the day it
+    was paid in full.  The popover's day box shows it, and a save compares what the box posted
+    with it, so an untouched box is read as untouched.
 
     **A closed day is known as ENTERED**, the owner's own word: no bank line and no balance
     shows a plan being closed (step#6236).
@@ -270,18 +354,29 @@ def day_on_record(row: Transaction) -> Optional[SettleDay]:
         row: The transaction, what moved for it loaded or loadable.
 
     Returns:
-        The payment's own day, else the day the row was closed, else ``None``.
-
-    Raises:
-        ValueError: From :func:`~app.services.money_moved.payment_of`, on a row
-            holding two.
+        The day the row was closed, else its last payment's own day, else ``None``: an open
+        bill has no such day, whatever was paid toward it.
     """
-    payment = payment_of(row)
-    if payment is not None:
-        return settle_day_of(payment.side.bank_day)
-    if row.closed_on is None:
+    if row.status_id not in settled_status_ids():
         return None
-    return SettleDay(row.closed_on, SettledDayBasisEnum.ENTERED)
+    if row.closed_on is not None:
+        return SettleDay(row.closed_on, SettledDayBasisEnum.ENTERED)
+    return settle_day_of(payments_of(row)[-1].side.bank_day)
+
+
+def _account_paid_from(row: Transaction) -> Optional[int]:
+    """Return the account every payment of paid *row* moved on, or ``None``.
+
+    None for a row holding no payment, and for one paid from two accounts, $70.00 from Checking
+    and $50.00 on the Visa: that is a fact about each payment, and none about the row.
+
+    Args:
+        row: The transaction, what moved for it loaded or loadable.
+    """
+    if row.status_id not in settled_status_ids():
+        return None
+    accounts = {share.event.sides[0].account_id for share in row.payments}
+    return accounts.pop() if len(accounts) == 1 else None
 
 
 def tender_account_id_of(row: Transaction) -> int:
@@ -294,26 +389,22 @@ def tender_account_id_of(row: Transaction) -> int:
     books cannot differ, and an untouched picker posts an ECHO the door
     drops (``_seam.tender_for_status``).
 
-    **A settled row answers its payment's account and every other row its own**
-    -- where it is EXPECTED to be paid from (ruling **R-CC16**).  A payment is
-    held only while its row is paid (step#6229), so a bill planned on Savings,
+    **A settled row answers the account it was paid from and every other row its own**
+    -- where it is EXPECTED to be paid from (ruling **R-CC16**).  Undoing a payment takes
+    where it moved away with it (ruling#2030), so a bill planned on Savings,
     paid from Checking and then undone is on Savings again, and the next Paid
-    books it there unless "Paid from" names another.  Under ruling **R-CC42** a
-    revert kept the account with the figure; ruling#2030 takes the payment
-    away whole.
+    books it there unless "Paid from" names another.  So does the rest of a bill paid
+    in part, whatever account the first part came from.  One paid from two accounts answers
+    its own: each payment's account is read and changed on that payment.
 
     Args:
         row: The transaction about to settle, be corrected or be drawn.
 
     Returns:
-        A ``budget.accounts.id``: its payment's, else the row's own.
-
-    Raises:
-        ValueError: From :func:`~app.services.money_moved.payment_of`, on a row
-            holding two.
+        A ``budget.accounts.id``: the one its payments moved on, else the row's own.
     """
-    payment = payment_of(row)
-    return row.account_id if payment is None else payment.side.account_id
+    paid_from = _account_paid_from(row)
+    return row.account_id if paid_from is None else paid_from
 
 
 def booked_tender_id(row: Transaction, named: Optional[int]) -> int:
@@ -332,10 +423,6 @@ def booked_tender_id(row: Transaction, named: Optional[int]) -> int:
 
     Returns:
         *named* when it is not ``None``, else :func:`tender_account_id_of`.
-
-    Raises:
-        ValueError: From :func:`~app.services.money_moved.payment_of`, on a row
-            holding two.
     """
     return tender_account_id_of(row) if named is None else named
 
@@ -344,11 +431,12 @@ def card_paid_on(row: Transaction) -> Optional[Account]:
     """Return the credit card *row* is Paid on, or ``None``.
 
     **What Credit IS since task#2929** (ruling#2887,
-    ruling#2888): a row put on the card is stored as Paid with its one payment
+    ruling#2888): a row put on the card is stored as Paid with its payment
     on the card, and drawn as Credit
     (``grid_view_service.drawn_status``), so the payment's account is the
-    fact's one home and this asks :func:`~app.services.money_moved.payment_of`
-    for it.  The analytics calendar draws
+    fact's one home and this asks it there.  One paid partly on the card and partly
+    from checking is Paid and not Credit (step#6239): each payment says where it moved.
+    The analytics calendar draws
     the row on the day this card counts it from, whatever account it is filed
     on (``calendar_items._drawn_days``, task#5095); a Credit press naming
     another card or day is refused by it (``transaction_service._credit``);
@@ -368,17 +456,13 @@ def card_paid_on(row: Transaction) -> Optional[Account]:
         row: The transaction, what moved for it loaded or loadable.
 
     Returns:
-        The revolving :class:`~app.models.account.Account` its payment is on
+        The revolving :class:`~app.models.account.Account` every payment of it is on
         when *row* is Paid, else ``None``.
-
-    Raises:
-        ValueError: From :func:`~app.services.money_moved.payment_of`, on a row
-            holding two.
     """
-    payment = payment_of(row) if is_done(row) else None
-    if payment is None:
+    paid_from = _account_paid_from(row) if is_done(row) else None
+    if paid_from is None:
         return None
-    account = db.session.get(Account, payment.side.account_id)
+    account = db.session.get(Account, paid_from)
     return account if is_revolving(account) else None
 
 
@@ -396,43 +480,37 @@ def settled_on_a_card(row: Transaction) -> bool:
         row: The transaction, what moved for it loaded or loadable.
 
     Returns:
-        ``True`` when *row* is Paid and its payment is on a revolving account.
-
-    Raises:
-        ValueError: From :func:`~app.services.money_moved.payment_of`, on a row
-            holding two.
+        ``True`` when *row* is Paid and every payment of it is on one revolving account.
     """
     return card_paid_on(row) is not None
 
 
-def is_put_on_a_card(row: Transaction) -> bool:
-    """Return whether *row* is Paid on a credit card it does not live on.
+def card_it_is_on(payment: Share) -> Optional[Account]:
+    """Return the credit card *payment* moved on, or ``None``.
 
-    **The one answer to "was this row put on the card from another account"**
-    (task#3055, ruling#2887), so to "does an undo take it off the card": the
-    undo removes the payment, and the row is planned on its own account again.
-    A bill that lives on the card is drawn Credit too, and undoing it leaves it
-    planned on the card.  Asked by the popover for the caption that says so, by
-    the status seam for what an undo logs, and by
-    ``transaction_service._credit`` for what the card is left holding.
-
-    A "Paid from" correction moves such a row's payment to another account in
-    place (ruling#6496), and the row is then no longer one.
+    :func:`card_paid_on` asked of one payment, open bill or paid.
 
     Args:
-        row: The transaction, what moved for it loaded or loadable, before
-            its status moves.
-
-    Returns:
-        ``True`` when *row* is Paid on a card (:func:`card_paid_on`) that is not
-        the row's own account.
-
-    Raises:
-        ValueError: From :func:`~app.services.money_moved.payment_of`, on a row
-            holding two.
+        payment: A row's payment.
     """
-    card = card_paid_on(row)
-    return card is not None and card.id != row.account_id
+    account = db.session.get(Account, payment.side.account_id)
+    return account if is_revolving(account) else None
+
+
+def card_put_on(row: Transaction, payment: Share) -> Optional[Account]:
+    """Return the card *payment* of *row* went on from another account, or ``None``.
+
+    What taking it back logs, why it cannot be corrected to ``$0.00``, and whether its undo
+    leaves the card without it: a bill that lives on the card is its again.  An expense's
+    alone, as Credit is: a refund received onto a card was never put there.
+
+    Args:
+        row: The transaction.
+        payment: One of its payments.
+    """
+    if row.is_income or payment.side.account_id == row.account_id:
+        return None
+    return card_it_is_on(payment)
 
 
 def correction_record(

@@ -121,9 +121,9 @@ def settled_figure(parent: PlanParent) -> "Decimal | None":
     already took.
 
     **THE RECORD IS THE MONEY THAT MOVED FOR THE ROW, and the figure is its sum**
-    (plan step ``balance:X-bi-4b-1``, ruling **R-BAL80**).  A bill's, a
-    paycheck's or a transfer's money is its one payment (ruling **R-BAL39**); an
-    envelope's is its purchases; a close of nothing holds neither and records
+    (plan step ``balance:X-bi-4b-1``, ruling **R-BAL80**).  A bill's or a
+    paycheck's money is its payments (step#6239) and a transfer's its one (ruling
+    **R-BAL39**); an envelope's is its purchases; a close of nothing holds neither and records
     ``$0.00`` (ruling **R-BAL82**: a movement of nothing is not one).  One kind-blind reduction
     (:func:`app.services.money_moved.spent_on`), the same one the close that books it reads,
     over the same rows the fold books one by one on their own days (``money_moved.moved_on``

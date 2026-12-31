@@ -117,6 +117,7 @@ from app.services.transaction_service._row_rules import (
     settles_from_entries,
 )
 from app.services.transaction_service._settle import (
+    Settled,
     fixed_settle_amount,
     is_correction,
     settle_amounts_by_key,
@@ -140,6 +141,7 @@ __all__ = [
     "LeftInCredit",
     "NOTHING_STATED",
     "RowDeletion",
+    "Settled",
     "StatedRecord",
     "apply_requested_status",
     "companion_reopen_refusal",

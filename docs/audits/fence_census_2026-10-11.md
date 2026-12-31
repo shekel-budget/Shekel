@@ -163,7 +163,7 @@ tracker's to say (`quill show step#N`), not this table's.
 | part of A-218 | a definition with a schedule | fence | step#1180 deletes it: the first date can be past the last pay period, so it names no wrong row |
 | part of A-218 | a definition with no schedule | fence | step#5968, with A-215 |
 | A-221 | `scripts/_integrity_balance.py:202` (BA-05): an anchor jump over half the balance | fence | step#1180 deletes it: a large change between two stated balances is no wrong row |
-| A-234 | `scripts/_integrity_core.py:91` (`TRANSFER_LEG_RECORDS_JOIN`): the raw-SQL join DC-11 and BA-06 read | fence | step#1180 deletes BA-06, the join's only reader |
+| A-234 | `scripts/_integrity_core.py:91` (`TRANSFER_LEG_RECORDS_JOIN`): the raw-SQL join BA-06 reads | fence | step#1180 deletes BA-06, the join's only reader |
 | T-04 | `tools/pylint/shekel_checkers/disable_rationale.py:54` (W9903): a `pylint: disable` with no written reason | fence | step#5922: a disable that hides a real defect hides it just as well with a reason |
 | T-08 | `tools/pylint/shekel_checkers/package_privacy.py:223` (W9910): a private module reached across a package boundary | fence | step#1217: what it keeps apart is made right for whoever calls it, and it goes last |
 | T-09 | `.pylintrc:26` and the `--fail-on` lists in CI, pre-commit and the per-edit hook: loads the shekel checkers and hard-fails their messages | by part | the 2 rows below |

@@ -39,7 +39,7 @@ from app.services.money_moved import Share
 from app.services.nothing_to_pay import has_nothing_to_pay
 from app.services.plan_parts import PartKey, PlanPart
 from app.services.planned_and_spent import PlannedAndSpent
-from app.services.status_seam import settled_on_a_card
+from app.services.status_seam import card_it_is_on
 from app.services.transfer_legs import PlanItem, cell_key, parent_of
 from app.services.unpaid_item import UnpaidItem, UnpaidSide
 
@@ -263,23 +263,35 @@ def _sent_and_not_shown(
 
 
 def _payment_nobody_has_shown(part: PlanPart) -> Share | None:
-    """Return the payment that closed *part*'s bill, where only its owner says it moved.
+    """Return the oldest payment of *part*'s paid bill that only its owner says moved.
 
     ``None`` for a bill not paid, one closed on its purchases or at ``$0.00``, which holds no
-    payment, and one paid on a card.
+    payment, and one every payment of which its bank has shown or is on a card.  A bill paid
+    in parts waits for the one its bank has had longest (step#6239).
     """
-    if part.settled is None or (
-        isinstance(part.item, Transaction) and settled_on_a_card(part.item)
-    ):
+    if part.settled is None:
         return None
     return next(
         (
             share for share in part.recorded
             if not share.is_purchase
+            and not _went_on_a_card(part, share)
             and share.side.balance_id is None
             and share.side.bank_day.basis is not SettledDayBasisEnum.OBSERVED
         ),
         None,
+    )
+
+
+def _went_on_a_card(part: PlanPart, payment: Share) -> bool:
+    """Return whether *payment* of *part*'s bill was put on a credit card.
+
+    No bank line of checking's will show it, so nothing waits for one.  A refund received onto
+    a card is waited for, as any deposit is.
+    """
+    return (
+        isinstance(part.item, Transaction) and not part.item.is_income
+        and card_it_is_on(payment) is not None
     )
 
 

@@ -42,7 +42,12 @@ from app.services.cash_ledger import (
     carries_by_key,
     own_amounts_by_key,
 )
-from app.services.money_moved import NamedMatch, matches_of, purchases_of
+from app.services.money_moved import (
+    NamedMatch,
+    matches_of,
+    payments_of,
+    purchases_of,
+)
 from app.services.pay_calendar import DerivedPeriod, FiledRow
 from app.services.paycheck_leftover_service import paycheck_answer
 from app.services.scenario_resolver import get_baseline_scenario
@@ -257,12 +262,12 @@ def render_full_edit(txn, *, page_refusal):
         # payment left out, so a payoff already marked Paid shows as money the
         # card keeps.  ``None`` for no bill paid on a card, or a card left at
         # or below $0.00.
-        left_in_credit=transaction_service.payment_leaves_in_credit(txn, ctx),
+        left_in_credit=_left_in_credit(txn, ctx),
         # **Whether a settle would record $0.00**, so the card says there is
         # nothing to put on a credit card before Credit is pressed
-        # (task#3056): the row's PLAN, which is what a settle stating no
+        # (task#3056): what is left of the row's plan, which is what a settle stating no
         # figure books.  The card asks it only where Credit is offered.
-        paid_records_nothing=amounts.budgets[txn.id] == 0,
+        paid_records_nothing=amounts.money[txn.id].left == 0,
         txn=txn,
         categories=item_controls.categories,
         # The row's OWN paycheck, as the DERIVED value (plan step C4-a-5).  The
@@ -297,8 +302,7 @@ def render_full_edit(txn, *, page_refusal):
         own_budgets=own.own,
         carried_in=own.carried,
         # This card reads both maps of :class:`RenderAmounts`: ``budgets``, the
-        # row's whole plan, is what the delete dialog says the balance still
-        # expects and what an undone row is planned at again, and ``settled``
+        # row's whole plan, is what an undone row is planned at again, and ``settled``
         # primes a paid row's amount box.  A draft of plan step
         # X-au-c3 drew that Actual box gated on ``locked`` and then deleted it as
         # unreachable -- every ``is_settled`` status is also ``is_immutable``,
@@ -307,6 +311,9 @@ def render_full_edit(txn, *, page_refusal):
         # what the bank took is an observation.
         budgets=amounts.budgets,
         settled=amounts.settled,
+        # What the balance still expects of it, which the delete's question says: $50.00 of a
+        # $120.00 bill with $70.00 paid, and what an envelope's purchases have left of it.
+        still_to_come=amounts.money[txn.id].left,
         statuses=statuses,
         periods=periods,
         # The settle-day correction's bounds (rulings R-EJ / R-EL) -- see the
@@ -381,6 +388,23 @@ def render_full_edit(txn, *, page_refusal):
         tender_accounts=tender_accounts,
         tender_account_id=tender_account_id,
     )
+
+
+def _left_in_credit(
+    txn: Transaction, ctx: BalanceContext,
+) -> "transaction_service.LeftInCredit | None":
+    """Return the card a paid *txn* would leave in credit with its payment gone, or ``None``.
+
+    Asked of a bill one payment paid.  With several each is asked for itself, on its own line.
+
+    Args:
+        txn: The row the card is drawn for.
+        ctx: The page's read pass.
+    """
+    payments = payments_of(txn) if txn.status.is_settled else []
+    if len(payments) != 1:
+        return None
+    return transaction_service.payment_leaves_in_credit(txn, payments[0], ctx)
 
 
 class _ItemControls(NamedTuple):

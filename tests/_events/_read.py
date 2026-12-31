@@ -557,9 +557,14 @@ def purchases_of(plan: Transaction | Plan) -> tuple[Event, ...]:
     return tuple(one for one in _events_of_a_row(plan) if one.kind is Kind.PURCHASE)
 
 
+def payments_of(plan: Transaction | Plan) -> tuple[Event, ...]:
+    """The payments recorded for *plan*, in the order they were, less any purchase under it."""
+    return tuple(one for one in _events_of_a_row(plan) if one.kind is Kind.PAYMENT)
+
+
 def payment_of(plan: Transaction | Plan) -> Event | None:
     """The payment that closed *plan*, or ``None``; fails on several."""
-    payments = [one for one in _events_of_a_row(plan) if one.kind is Kind.PAYMENT]
+    payments = payments_of(plan)
     assert len(payments) <= 1, f"expected at most one payment on {plan}, found {payments}"
     return payments[0] if payments else None
 

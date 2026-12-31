@@ -28,7 +28,15 @@ from app.models.transaction import Transaction
 from app.services import money_writer, transaction_service, transfer_service
 from app.services.transaction_service import settle_transaction
 from tests._empty import EMPTY_LIST
-from tests._events import event_of, events_of, matched, matches, payment_of, unmatched
+from tests._events import (
+    event_of,
+    events_of,
+    matched,
+    matches,
+    paid_in_part,
+    payment_of,
+    unmatched,
+)
 from tests._explained import lines_explained_on
 from tests._ledger_rows import a_transaction
 from tests._statement_rows import a_bank_line, an_import
@@ -274,19 +282,34 @@ class TestTheRemovedPaymentLeavesWhatItsPlanLoaded:
     """
 
     def test_a_rows_payment_leaves_the_rows_shares(self, app, seed_user):
-        """A Paid $120.00 Hotel's payment, taken off by the act."""
+        """The $70.00 paid of a $120.00 Hotel, taken off by the act.
+
+        The Hotel is open, as the act asks: it refuses to leave a paid plan holding nothing.
+        """
         with app.app_context():
-            hotel = _settled(seed_user, "Hotel", "120.00")
+            hotel = a_transaction(seed_user, name="Hotel", amount="120.00")
+            part = paid_in_part(hotel, Decimal("70.00"), on=_day(seed_user))
             held = hotel.shares
             assert len(held) == 1
 
-            money_writer.remove([payment_of(hotel).ref])
+            money_writer.remove([part.ref])
 
             assert hotel.shares == EMPTY_LIST
             assert hotel.shares is held
-            # Nothing pays the Hotel now, so it is open again in the same save.
-            _undo(hotel)
+            db.session.commit()
             assert not events_of(hotel)
+
+    def test_a_paid_rows_payment_is_not_the_acts_to_take(self, app, seed_user):
+        """A Paid $120.00 Hotel would stay paid with nothing recorded: refused, all kept."""
+        with app.app_context():
+            hotel = _settled(seed_user, "Hotel", "120.00")
+            payment = payment_of(hotel)
+
+            with pytest.raises(ValueError, match="would stay paid with payment"):
+                money_writer.remove([payment.ref])
+
+            db.session.rollback()
+            assert payment_of(hotel).ref == payment.ref
 
     def test_a_transfers_payment_leaves_its_transfer(self, app, seed_user):
         """A Paid $500.00 transfer's payment, both its sides, taken off by the act."""

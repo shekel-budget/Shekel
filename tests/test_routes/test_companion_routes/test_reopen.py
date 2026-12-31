@@ -28,9 +28,10 @@ from app.services.balance_at import BalanceContext
 from app.utils.dates import display_today
 from tests._cards import add_savings
 from tests._events import (
-    in_balance, matched, matches, paid, payment_of, purchases_of, shown,
+    in_balance, matched, matches, paid, paid_in_part, payment_of, payments_of, purchases_of, shown,
 )
 from tests._ledger_rows import an_assertion
+from tests._popup_presses import dialog_delete_values
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import current_pay_period, generate_row_of, resolved_amount
 
@@ -194,6 +195,15 @@ def _at_nothing(seed_user, now):
     return gas
 
 
+def _in_two_payments(seed_user, now):
+    """Gas paid in two, $30.00 and then the $50.00 left: a bill once, paid in part, then turned."""
+    gas = gas_with(seed_user, period=now)
+    paid_in_part(gas, Decimal("30.00"), on=display_today())
+    paid(gas)
+    assert [one.amount for one in payments_of(gas)] == [Decimal("30.00"), Decimal("50.00")]
+    return gas
+
+
 def _in_a_typed_balance(seed_user, now):
     """Gas ticked in a balance the owner typed for checking."""
     gas = gas_with(seed_user, period=now)
@@ -240,6 +250,8 @@ class TestWhatIsTheOwners:
          "Gas was closed at an amount somebody entered, so only the account owner can reopen it."),
         (_at_nothing,
          "Nothing is spent in Gas, so only the account owner can reopen it."),
+        (_in_two_payments,
+         "Gas was paid in more than one payment, so only the account owner can reopen it."),
         (_in_a_typed_balance,
          "Gas is counted in a bank balance the account owner typed, so only the account owner "
          "can reopen it."),
@@ -255,7 +267,7 @@ class TestWhatIsTheOwners:
         """The page draws the sentence and no button; the door refuses with it, writing nothing."""
         gas = closed(seed_user, now)
         db.session.commit()
-        was = (gas.status_id, gas.version_id, payment_of(gas), matches())
+        was = (gas.status_id, gas.version_id, payments_of(gas), matches())
 
         page = companion_client.get("/companion/").get_data(as_text=True)
         assert says in page
@@ -268,7 +280,7 @@ class TestWhatIsTheOwners:
         assert says in said
         assert "THE BANK" not in said + page
         db.session.expire_all()
-        assert (gas.status_id, gas.version_id, payment_of(gas), matches()) == was
+        assert (gas.status_id, gas.version_id, payments_of(gas), matches()) == was
 
 
     @pytest.mark.parametrize("spent, next_one", [
@@ -436,7 +448,9 @@ class TestWhoMayPress:
         page = companion_client.get("/companion/").get_data(as_text=True)
         form = page[page.index(f'hx-post="/transactions/{gas.id}/reopen"'):]
         posted = dict(re.findall(r'<input type="hidden" name="(\w+)" value="([^"]*)">', form))
-        assert auth_client.delete(f"/transactions/{gas.id}").status_code == 200
+        assert auth_client.delete(
+            f"/transactions/{gas.id}", query_string=dialog_delete_values(auth_client, gas.id),
+        ).status_code == 200
 
         answer = companion_client.post(f"/transactions/{gas.id}/reopen", data=posted)
 

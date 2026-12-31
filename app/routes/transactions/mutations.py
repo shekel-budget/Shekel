@@ -593,7 +593,7 @@ def delete_transaction(txn_id):
     Refusals (``deletion_refusal``) come back as the designed error fragment
     the card's other controls use, so a crafted request or a stale card is told
     why rather than swapping a bare string.  A dialog out of date -- it named
-    other purchases (ruling **R-CC131**) than the row holds now -- redraws the
+    other purchases or payments (ruling **R-CC131**) than the row holds now -- redraws the
     popover instead (ruling **R-CC128**).
 
     Optimistic locking (commit C-18 / F-010): the DELETE is version-pinned by
@@ -607,8 +607,8 @@ def delete_transaction(txn_id):
     txn = _get_owned_transaction(txn_id)
     if txn is None:
         raise _RowGone()
-    # The purchases the card's dialog named (ruling **R-CC131**), which htmx sends as a
-    # DELETE's query string.  A request without them named none, from no dialog.
+    # What the card's dialog named of what the row holds (ruling **R-CC131**), which htmx sends
+    # as a DELETE's query string.  A request without it named nothing, from no dialog.
     errors = _delete_dialog_schema.validate(request.values)
     if errors:
         return _error_transaction_response(
@@ -619,12 +619,12 @@ def delete_transaction(txn_id):
     try:
         outcome = transaction_service.delete_transaction(
             txn, current_user.id,
-            purchases_named=dialog.get("shown_purchases") or frozenset(),
+            named=dialog.get("shown_money") or frozenset(),
         )
         db.session.commit()
     except ValidationError as exc:
         return _refused_delete(
-            txn_id, exc, from_popup="shown_purchases" in dialog,
+            txn_id, exc, from_popup="shown_money" in dialog,
         )
     except StaleDataError:
         logger.info(

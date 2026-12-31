@@ -353,7 +353,7 @@ class TestWhatAReSettleBooksIsWhatTheOfferSHOWED:
 
             assert transaction_service.settle_transaction(
                 txn, submitted=Decimal(figure),
-            ) is is_a_correction
+            ).corrected is is_a_correction
             db.session.commit()
 
             reloaded = db.session.get(Transaction, txn_id)

@@ -104,20 +104,20 @@ class Transaction(DueDatedMixin, OptimisticLockMixin, db.Model):
 
     * the **PLAN** is what the row is forecast to cost (``estimated_amount``,
       ``amount_source_id``).  It exists from creation and no settle path writes it;
-    * **WHAT MOVED** is a person's purchases, or the PAYMENT marking the row paid
-      recorded (ruling **R-BAL39**).  Each is a share of an event, which carries its
-      figure, its day and its side.  A settled row is worth the sum of its shares
+    * **WHAT MOVED** is a person's purchases, or the PAYMENTS made for it (ruling
+      **R-BAL39**; a bill takes several, step#6239).  Each is a share of an event, which
+      carries its figure, its day and its side.  A settled row is worth the sum of its shares
       (``row_valuation.settled_figure``), and one with none is the ``$0.00`` record;
-    * **WHEN IT WAS CLOSED** is the row's own (:attr:`closed_on`) only where it holds no
-      payment to say so (step#6236).
+    * **WHEN IT WAS CLOSED** is the row's own (:attr:`closed_on`) only where no payment
+      finished it (step#6236).
 
     This table carried copies of its payment's facts until each was deleted, since the same
     fact in two homes is two sources (rule 14): the figure and how it was known, by migration
     ``45f10b870c8b``; the day, how it is known and the balance, by step#6236's.
 
-    **A revert undoes the payment whole** (step#6229): it says the money did not move, so the
-    payment goes, its day and figure with it, or the day the row was closed does.  Purchases
-    stay.
+    **A payment is taken back whole** (step#6229): that says its money did not move, so it
+    goes, its day and figure with it, and the row is open again with its other payments.  A
+    row closed with nothing left loses the day it was closed alone.  Purchases stay.
 
     **``status_seam.apply_status_change`` is the ONE door that writes ``status_id``**, and it
     writes what moved, or the day the row was closed, in the same call.  The database holds
@@ -443,16 +443,16 @@ class Transaction(DueDatedMixin, OptimisticLockMixin, db.Model):
     # own ``due_date`` stands for it until a schedule's line takes the row in or a repeat's
     # pass keeps it, and saves it here (``ck_transactions_place_has_a_first_day``).
     first_due_on = db.Column(db.Date, nullable=True)
-    # THE DAY THIS ROW WAS CLOSED, where it holds no payment to say so (step#6236): an
-    # envelope closed on its purchases, or a bill closed at $0.00.  A fact about the PLAN,
-    # which no money's day is: an envelope whose last purchase cleared on Oct 6 and that was
-    # marked paid on Oct 9 was closed on Oct 9, and nothing moved that day.
+    # THE DAY THIS ROW WAS CLOSED, where no payment finished it (step#6236): an envelope
+    # closed on its purchases, a bill closed at $0.00, or one closed with nothing left of it
+    # to pay (step#6239), which keeps the payments it holds.  A fact about the PLAN, which no
+    # money's day is: an envelope whose last purchase cleared on Oct 6 and that was marked
+    # paid on Oct 9 was closed on Oct 9, and nothing moved that day.
     #
-    # NULL on an open row, and on one holding a payment, whose own day says when: a settled
-    # row's money is its payment exactly where this is NULL (:attr:`payments`).
+    # NULL on an open row, and on one its last payment finished, whose own day says when.
     # ``status_seam.day_on_record`` answers whichever a row has, and a page shows that.
-    # Written by ``status_seam`` alone, never on a row with a payment.  No bounds: it may
-    # fall outside the row's paycheck and before its account opened, since no money moved.
+    # Written by ``status_seam`` alone.  No bounds: it may fall outside the row's paycheck
+    # and before its account opened, since no money moved.
     closed_on = db.Column(db.Date, nullable=True)
     # WHETHER A ONE-TIME EXPENSE COMES OUT OF ITS PAYCHECK'S UNPLANNED MONEY
     # (:class:`~app.enums.OneTimeAnswerEnum`; step#6129).  The row's and not its item's: a
@@ -600,10 +600,10 @@ class Transaction(DueDatedMixin, OptimisticLockMixin, db.Model):
 
     @DerivedFlag
     def purchases(self) -> list["EventShare"]:
-        """Return what a person recorded against this row, but for its payment (**R-BAL68**).
+        """Return what a person recorded against this row, but for its payments (**R-BAL68**).
 
         Every reader that means the purchases asks this and never :attr:`shares`, which hold a
-        paid bill's payment too: the fold's reservation, the reconcile panel's offer, the close.
+        bill's payments too: the reconcile panel's offer, an envelope's page, the close.
 
         In the order they were recorded; a page's order is ``money_moved.purchases_of``'s.  A
         :class:`~app.models._derived_flag.DerivedFlag`, so a query keyed on the class-level name

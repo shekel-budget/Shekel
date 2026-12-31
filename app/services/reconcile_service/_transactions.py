@@ -180,8 +180,8 @@ def _settle_one(
             written on the row's own account
             (``status_seam.tender_account_id_of``).
 
-    **It takes no press** (step#6229): a row it settles is unpaid, so it holds
-    no payment for the settle to take out of a match.
+    **It takes no press** (step#6229): a row it settles is unpaid, and its settle records a
+    payment of its own, so it takes none out of a match.
 
     Returns:
         Whether the verb booked *submitted* as a correction -- **answered by the
@@ -193,7 +193,7 @@ def _settle_one(
         twice -- and the count and the write were two answers to one question
         (finding **N-231**), which is the shape they can no longer be.
     """
-    corrected = transaction_service.settle_transaction(
+    settled = transaction_service.settle_transaction(
         txn, submitted=submitted, settle_day=statement.settle_day_of(txn),
     )
     # WHICH statement showed this row (ruling **R-FL**), recorded HERE rather
@@ -202,11 +202,12 @@ def _settle_one(
     # statement having shown it, so a link written there would record an
     # observation nobody made.  Ticking a row on this panel IS the observation.
     #
-    # It follows the settle, which makes the payment the tick is of.  Off a card the day the
-    # settle was given is this balance's and has said so already; a bill on a card gave its
-    # own date (``_rows.Statement.settle_day_of``).
-    status_seam.record_clearing(txn, statement.anchor.anchor_id)
-    return corrected
+    # It follows the settle, which makes the payment the tick is of, and that one alone: one
+    # paid toward the bill before is not in this balance for being ticked now (step#6239).
+    # Off a card the day the settle was given is this balance's and has said so already; a
+    # bill on a card gave its own date (``_rows.Statement.settle_day_of``).
+    status_seam.record_clearing(settled.payment, statement.anchor.anchor_id)
+    return settled.corrected
 
 
 def _load(

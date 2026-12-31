@@ -280,15 +280,21 @@ class TestWhatItRefuses:
             "toward principal",
         )
 
-    def test_a_planned_payment_is_asked_about_before_the_month(self, seed_user, seed_periods):
-        """ADD's question first: February's $531.94 is planned in the same paycheck.
+    @pytest.mark.parametrize("paycheck", [3, 4], ids=["the lines own", "the next"])
+    def test_a_planned_payment_is_asked_about_before_the_month(
+        self, seed_user, seed_periods, paycheck,
+    ):
+        """ADD's question first: February's $531.94 is planned and not yet paid.
 
-        The press answers no month either, and the refusal is about the
-        planned payment the line could be, not about the month.
+        In the line's own paycheck, or in the next one, which opens on
+        February 27, eight days after the file's newest line (step#5198).
+        Unasked, both left Checking: 531.94 + 400.00 = $931.94.  The press
+        answers no month either, and the refusal is about the planned payment
+        the line could be, not about the month.
         """
         loan = _a_loan(seed_user, seed_periods)
         create_transfer(
-            seed_user, seed_user["account"], loan, seed_periods[3],
+            seed_user, seed_user["account"], loan, seed_periods[paycheck],
             amount=Decimal("531.94"), due_date=FEBRUARY,
         )
         db.session.commit()

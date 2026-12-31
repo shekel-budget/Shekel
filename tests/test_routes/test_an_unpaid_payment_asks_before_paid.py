@@ -162,10 +162,10 @@ def _status(member):
 
 
 class TestOneClickPaidAsks:
-    """The grid's tick and the phone's Mark Paid, which have nowhere to answer."""
+    """The grid's tick and the Paid on a phone's row, which have nowhere to answer."""
 
     @pytest.mark.parametrize("surface", [
-        {}, {"render": "mobile_card", "card_prefix": "", "can_edit": "1"},
+        {}, {"render": "mobile_card", "card_prefix": "tp"},
     ], ids=["grid", "phone"])
     @pytest.mark.usefixtures("balance")
     def test_it_saves_nothing_and_opens_the_popup(self, client, extra, surface):

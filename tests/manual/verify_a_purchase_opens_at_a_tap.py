@@ -6,9 +6,8 @@ press area comes out, what it covers and what a tap on it does are the styleshee
 browser shows them: ``tests/test_routes/test_a_purchase_opens_at_a_tap.py`` holds what is drawn and
 what each press sends.
 
-A phone is graded at 390 and 360 pixels in each place that draws the list: the card on the owner's
-grid and the companion's page, which a computer is graded on too.  The owner's window has a list of
-its own (``verify_an_envelopes_window.py``).
+The list is the companion's page's, graded on a phone at 390 and 360 pixels and on a computer.  The
+owner's purchases are in the item's window (``verify_an_envelopes_window.py``).
 
 The browser talks to the app in-process (``_app_window.py``).
 
@@ -19,34 +18,27 @@ Usage (a module pytest collects only when named)::
 Preconditions: Playwright's Chromium for the pinned version (``playwright install chromium``).
 """
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from datetime import timedelta
 from decimal import Decimal
-from typing import NamedTuple
 
 import pytest
-from playwright.sync_api import Browser, Locator
+from playwright.sync_api import Locator
 
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.utils.dates import display_today
 from tests._cards import add_card
-from tests._events import Event, bought, matched, purchases_of
-from tests._statement_rows import a_bank_line, an_import
+from tests._events import bought, purchases_of
 from tests._test_helpers import current_pay_period, generate_row_of, make_expense_template
 from tests._two_factor_sign_in import sign_in_seed_companion
 from tests.manual._app_window import (
-    COMPUTER,
     PHONES,
     AppWindow,
-    chromium,
     in_view,
     pressed,
     too_small,
 )
-
-#: Where a phone draws the list.
-PLACES = ("card", "companion")
 
 #: A store as long as the longest on record, 33 letters: it wraps on a narrow phone.
 _LONG_STORE = "Farmers market stand by the river"
@@ -59,26 +51,12 @@ _CHANGES = {
 }
 
 
-class World(NamedTuple):
-    """An envelope and three purchases in it."""
-
-    groceries: Transaction
-    kroger: Event
-    market: Event
-    aldi: Event
-
-
 class Purchases(AppWindow):
-    """The purchase list in one browser window, wherever that window draws it."""
-
-    def __init__(self, page, client, place: str) -> None:
-        """Answer *page* by *client*; the list is the one *place* draws."""
-        super().__init__(page, client)
-        self.place = place
+    """The purchase list of a companion's page in one browser window."""
 
     def show(self, envelope: Transaction) -> None:
         """Open the page and *envelope*'s list on it."""
-        self.visit("/grid" if self.place == "card" else "/companion")
+        self.visit("/companion")
         self.page.locator(f'[data-mobile-txn-id="{envelope.id}"]').first.click()
         self.settle()
 
@@ -118,8 +96,8 @@ class Purchases(AppWindow):
         return pressed(self.list, but=".purchase-form")
 
 
-@pytest.fixture(name="world")
-def _world(request, seed_user) -> World:
+@pytest.fixture(name="groceries")
+def _groceries(request, seed_user) -> Transaction:
     """Kroger on checking, a long-named store on Visa bought before the paycheck, and Aldi."""
     request.getfixturevalue("seed_periods_today")
     request.getfixturevalue("seed_companion")
@@ -133,41 +111,25 @@ def _world(request, seed_user) -> World:
     )
     db.session.commit()
     today = display_today()
-    made = World(
-        row,
-        bought(row, Decimal("12.34"), today, description="Kroger"),
-        bought(row, Decimal("1204.50"), today - timedelta(days=40), account=visa,
-               description=_LONG_STORE),
-        bought(row, Decimal("5.00"), today, description="Aldi"),
+    bought(row, Decimal("12.34"), today, description="Kroger")
+    bought(
+        row, Decimal("1204.50"), today - timedelta(days=40), account=visa,
+        description=_LONG_STORE,
     )
+    bought(row, Decimal("5.00"), today, description="Aldi")
     db.session.commit()
-    return made
-
-
-@pytest.fixture(name="browser", scope="module")
-def _browser() -> Iterator[Browser]:
-    """One Chromium for the module, each case in a window of its own."""
-    with chromium() as browser:
-        yield browser
+    return row
 
 
 @pytest.fixture(name="shown")
-def _shown(app, browser, auth_client, world) -> Iterator[Callable[..., Purchases]]:
-    """Show Groceries' purchases: ``shown("card", 360)``, or ``shown("computer")``."""
-    windows = []
-
-    def show(place: str, width: int = 390) -> Purchases:
-        phone = {"viewport": PHONES[width], "has_touch": True, "is_mobile": True}
-        window = browser.new_context(**({"viewport": COMPUTER} if place == "computer" else phone))
-        windows.append(window)
-        client = auth_client if place == "card" else sign_in_seed_companion(app)
-        purchases = Purchases(window.new_page(), client, place)
-        purchases.show(world.groceries)
+def _shown(a_page, app, groceries) -> Callable[..., Purchases]:
+    """Show Groceries' purchases: ``shown(360)``, or ``shown("computer")``."""
+    def show(size: "str | int") -> Purchases:
+        purchases = Purchases(a_page(size), sign_in_seed_companion(app))
+        purchases.show(groceries)
         return purchases
 
-    yield show
-    for window in windows:
-        window.close()
+    return show
 
 
 def _amounts(envelope: Transaction) -> dict[str, Decimal]:
@@ -177,14 +139,13 @@ def _amounts(envelope: Transaction) -> dict[str, Decimal]:
 
 
 @pytest.mark.parametrize("width", PHONES)
-@pytest.mark.parametrize("place", PLACES)
 class TestAThumbOnAPhone:
-    """Each place a phone draws the list, at each width."""
+    """At each width a phone draws the list."""
 
     @pytest.mark.parametrize("opened", [False, True], ids=["closed", "open"])
-    def test_a_tap_reaches_each_control_over_a_thumbs_width(self, shown, place, width, opened):
+    def test_a_tap_reaches_each_control_over_a_thumbs_width(self, shown, width, opened):
         """The card's own add form, above the list, is step#7082's and is not graded here."""
-        purchases = shown(place, width)
+        purchases = shown(width)
         if opened:
             purchases.tap_the_store("Kroger")
 
@@ -194,9 +155,9 @@ class TestAThumbOnAPhone:
         assert not too_small(controls)
         assert purchases.page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
-    def test_what_a_tap_opens_is_on_the_screen(self, shown, place, width):
+    def test_what_a_tap_opens_is_on_the_screen(self, shown, width):
         """From a row at the screen's foot, its form was drawn below the edge."""
-        purchases = shown(place, width)
+        purchases = shown(width)
         purchases.row("Kroger").evaluate(
             "(row) => row.scrollIntoView({block: 'end', behavior: 'instant'})")
 
@@ -204,20 +165,20 @@ class TestAThumbOnAPhone:
 
         assert in_view(purchases.form)
 
-    def test_a_tap_on_the_store_opens_it_and_save_saves_it(self, shown, world, place, width):
+    def test_a_tap_on_the_store_opens_it_and_save_saves_it(self, shown, groceries, width):
         """The farthest from the pencil a finger can land."""
-        purchases = shown(place, width)
+        purchases = shown(width)
 
         purchases.tap_the_store("Aldi")
         purchases.form.locator('[name="amount"]').fill("6.00")
         purchases.tap(purchases.form.get_by_role("button", name="Save"))
 
-        assert _amounts(world.groceries)["Aldi"] == Decimal("6.00")
+        assert _amounts(groceries)["Aldi"] == Decimal("6.00")
         assert sorted(purchases.stores()) == sorted(["Kroger", _LONG_STORE, "Aldi"])
 
-    def test_a_tap_on_another_opens_it_where_nothing_was_changed(self, shown, place, width):
+    def test_a_tap_on_another_opens_it_where_nothing_was_changed(self, shown, width):
         """A thumb that opened the wrong one goes on to the right one (ruling#7433)."""
-        purchases = shown(place, width)
+        purchases = shown(width)
 
         purchases.tap_the_store(_LONG_STORE)
         purchases.tap_the_store("Aldi")
@@ -225,9 +186,9 @@ class TestAThumbOnAPhone:
         assert purchases.form.locator('[name="description"]').input_value() == "Aldi"
 
     @pytest.mark.parametrize("change", _CHANGES)
-    def test_a_changed_one_stays_open_and_says_why(self, shown, place, width, change):
+    def test_a_changed_one_stays_open_and_says_why(self, shown, width, change):
         """Nothing typed or picked is lost; once Cancel is pressed, the other opens."""
-        purchases = shown(place, width)
+        purchases = shown(width)
         store = purchases.form.locator('[name="description"]')
         why = purchases.form.get_by_text("Save or Cancel this one first.")
 
@@ -242,44 +203,18 @@ class TestAThumbOnAPhone:
         purchases.tap_the_store("Aldi")
         assert store.input_value() == "Aldi"
 
-    def test_delete_asks_and_then_deletes(self, shown, world, place, width):
+    def test_delete_asks_and_then_deletes(self, shown, groceries, width):
         """It is the one way to delete a purchase on a phone: the X is not there."""
-        purchases = shown(place, width)
+        purchases = shown(width)
         assert not purchases.list.locator("[hx-delete]:visible").count()
 
         purchases.tap_the_store("Kroger")
         purchases.tap(purchases.form.get_by_role("button", name="Delete this purchase"))
-        assert "Kroger" in _amounts(world.groceries), "it asks first"
+        assert "Kroger" in _amounts(groceries), "it asks first"
         purchases.tap(purchases.page.locator("#confirmModalYes"))
 
-        assert set(_amounts(world.groceries)) == {_LONG_STORE, "Aldi"}
+        assert set(_amounts(groceries)) == {_LONG_STORE, "Aldi"}
         assert sorted(purchases.stores()) == sorted([_LONG_STORE, "Aldi"])
-
-
-@pytest.fixture(name="one_line")
-def _one_line(seed_user, world) -> None:
-    """Kroger and Aldi share a bank line of $17.34, so neither can be deleted."""
-    matched(
-        a_bank_line(
-            seed_user, an_import(seed_user), amount="-17.34", posted_on=display_today(),
-            description="TWO THINGS",
-        ),
-        world.kroger, world.aldi,
-    )
-    db.session.commit()
-
-
-@pytest.mark.usefixtures("one_line")
-def test_a_purchase_that_shares_its_line_leads_to_the_match_once_open(shown):
-    """The row is one press, with no link in it; the form it opens holds the link."""
-    purchases = shown("card")
-    assert not too_small(purchases.pressed())
-    assert not purchases.list.locator(".purchase a:visible").count()
-
-    purchases.tap_the_store("Kroger")
-    purchases.form.get_by_role("link", name="undo the match").tap()
-
-    purchases.page.wait_for_url("**#act-*")
 
 
 def test_a_computers_pencil_opens_another_over_a_changed_one(shown):
@@ -295,7 +230,7 @@ def test_a_computers_pencil_opens_another_over_a_changed_one(shown):
     assert computer.form.locator('[name="description"]').input_value() == "Aldi"
 
 
-def test_a_computer_keeps_the_pencil_and_the_x(shown, world):
+def test_a_computer_keeps_the_pencil_and_the_x(shown, groceries):
     """Its row is no button, its form ends in the tick and the cross, and the X deletes."""
     computer = shown("computer")
 
@@ -313,4 +248,4 @@ def test_a_computer_keeps_the_pencil_and_the_x(shown, world):
     computer.settle()
     computer.page.locator("#confirmModalYes").click()
     computer.settle()
-    assert set(_amounts(world.groceries)) == {"Kroger", _LONG_STORE}
+    assert set(_amounts(groceries)) == {"Kroger", _LONG_STORE}

@@ -29,7 +29,7 @@ def _lists(envelopes):
     owner_id = envelopes[0].user_id
     return partial(
         build_entry_lists_dict, parts_of(*envelopes), _money(envelopes),
-        calendar_for(owner_id), owner_accounts(owner_id), owner_id,
+        calendar_for(owner_id), owner_accounts(owner_id),
     )
 
 

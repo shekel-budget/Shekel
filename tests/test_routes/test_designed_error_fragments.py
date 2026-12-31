@@ -182,7 +182,6 @@ class TestMobileCardErrorFragment:
                 data={
                     "render": "mobile_card",
                     "card_prefix": "tp",
-                    "can_edit": "1",
                 },
             )
             assert resp.status_code == 400

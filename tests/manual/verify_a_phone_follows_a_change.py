@@ -1,11 +1,12 @@
 """Change an item on the grid in a real browser, and see every place it is drawn follow.
 
 step#4866, on a phone; the table's totals and balances, on a computer, are step#7148's.  A phone
-draws one item in several places: its card, its paycheck's totals, its line
+draws one item in several places: its row, its paycheck's totals, its line
 and every later balance on the Plan tab, and the header's "your bank should show".  After each
-change a card can make, each of them must say what loading the page again says, with an open card
-left open and what was half typed still there; after two changes, the second made while the first
-is being read; and once the phone is turned, which shows the table instead.
+change made on the row or in the window it opens (step#7758), each of them must say what loading
+the page again says, with an open window left open and what was half typed still there; after two
+changes, the second made while the first is being read; and once the phone is turned, which shows
+the table instead.
 
 ``tests/test_routes/test_grid/test_phone_figures.py`` holds the read's answer to the page's.  Only
 a browser shows what this grades: that the read is sent, that its pieces land, what the owner had
@@ -25,7 +26,6 @@ from decimal import Decimal
 from typing import NamedTuple
 
 import pytest
-from playwright.sync_api import Browser
 
 from app.extensions import db
 from app.models.transaction import Transaction
@@ -33,6 +33,7 @@ from app.models.transfer import Transfer
 from app.utils.dates import display_today
 from tests._cards import payoffs_around_a_charge
 from tests._events import bought
+from tests._hand_paid_bills import monthly_bill
 from tests._test_helpers import (
     create_envelope_txn,
     current_pay_period,
@@ -40,13 +41,13 @@ from tests._test_helpers import (
     make_expense_template,
 )
 from tests._two_factor_sign_in import sign_in_seed_companion
-from tests.manual._app_window import COMPUTER, AppWindow, chromium
+from tests.manual._app_window import COMPUTER, AppWindow
 from tests.manual._grid_items import three_items
 
 #: A phone upright and on its side.
 PHONE, PHONE_ON_ITS_SIDE = {"width": 390, "height": 844}, {"width": 844, "height": 390}
 
-#: Longer than a card, a Plan paycheck or a tab takes to open.
+#: Longer than a row, a Plan paycheck or a tab takes to open.
 OPENED_MS = 500
 
 #: What each place says of the money.  A progress bar says its width too, and a table's cell
@@ -60,8 +61,7 @@ _READ = """() => {
     ].join(' '));
     return {
         header: says('#anchor-cell'),
-        cards: says('#mobile-this-period .mobile-txn-card'),
-        details: says('[id^="card-detail-tp-"]'),
+        rows: says('#mobile-this-period .mobile-txn-card'),
         totals: says('[id^="mobile-tp-income-total-"], [id^="mobile-tp-expense-total-"]'),
         summary: says('[id^="mobile-tp-summary-"]'),
         plan: says('#plan-accordion .accordion-item'),
@@ -72,7 +72,7 @@ _READ = """() => {
 }"""
 
 #: The places each layout shows; the other's are hidden, and read again once it is turned.
-_ON_A_PHONE = ("header", "cards", "details", "totals", "summary", "plan")
+_ON_A_PHONE = ("header", "rows", "totals", "summary", "plan")
 _ON_THE_TABLE = ("header", "cells", "subtotals", "foot")
 
 #: What one load of the page asks: the page, and then the count of bills to pay in its top bar.
@@ -127,13 +127,6 @@ def _world(auth_client, seed_user, seed_periods_today) -> World:
     return made
 
 
-@pytest.fixture(name="browser", scope="module")
-def _browser() -> Iterator[Browser]:
-    """One Chromium for the module, each case in a window of its own."""
-    with chromium() as browser:
-        yield browser
-
-
 @pytest.fixture(name="phone")
 def _phone(request, browser, auth_client) -> Iterator[Grid]:
     """The owner's grid on a phone held upright, its items there before it is opened."""
@@ -159,34 +152,40 @@ def _computer(request, browser, auth_client) -> Iterator[Grid]:
 # ── What a finger does ──────────────────────────────────────────────
 
 
+def _row(item: Transaction | Transfer) -> str:
+    """The selector of *item*'s row on This Period."""
+    kind = "txn" if isinstance(item, Transaction) else "xfer"
+    return f'.mobile-txn-card[data-{kind}-id="{item.id}"]'
+
+
 def _open(grid: Grid, item: Transaction | Transfer) -> None:
-    """Open *item*'s card."""
-    grid.tap(
-        f'[data-mobile-txn-id="{item.id}"]' if isinstance(item, Transaction)
-        else f'[data-mobile-leg^="{item.id}-"]'
-    )
+    """Tap *item*'s row, and wait for the window it opens to take a press."""
+    grid.tap(_row(item))
+    grid.page.wait_for_selector("#txn-popover [data-item-name]")
+    grid.page.wait_for_timeout(OPENED_MS)
 
 
-def _announced(grid: Grid, item: Transaction) -> str | None:
-    """Whether *item*'s card says to a screen reader that it is open: ``"true"`` or ``"false"``."""
-    return grid.page.locator(
-        f'[data-mobile-txn-id="{item.id}"]').first.get_attribute("aria-expanded")
+def _shut(grid: Grid) -> None:
+    """Press the window's X."""
+    grid.tap('#txn-popover [data-action="close-popover"]')
 
 
-def _mark_paid(grid: Grid, item: Transaction | Transfer) -> None:
-    """Open *item*'s card and press its Mark Paid."""
+def _pay(grid: Grid, item: Transaction | Transfer) -> None:
+    """Open *item*'s window and press Paid, or the two presses that close an envelope."""
     _open(grid, item)
-    grid.tap('.mobile-card-expansion.show button[aria-label^="Mark "]')
+    closes = isinstance(item, Transaction) and item.tracks_purchases
+    for says in ("Close envelope", "All spent") if closes else ("Paid",):
+        grid.tap(f'#txn-popover button:has-text("{says}")')
     grid.settle()
 
 
 def _buy(grid: Grid, envelope: Transaction, amount: str, *, on_the_card: bool = False) -> None:
-    """Add a purchase of *amount* in the list of *envelope*'s card, which must be open."""
-    form = f"#entry-list-tp-{envelope.id} form[hx-post]"
+    """Add a purchase of *amount* in *envelope*'s window, which must be open."""
+    form = f"#buy-{envelope.id}"
     grid.page.fill(f'{form} [name="amount"]', amount)
     grid.page.fill(f'{form} [name="description"]', "Store")
     if on_the_card:
-        grid.tap(f'{form} label.btn:has-text("Credit card")')
+        grid.tap(f'{form} label:has-text("Credit card")')
     grid.tap(f"{form} button[type=submit]")
     grid.settle()
 
@@ -295,35 +294,60 @@ class TestTheTablesTotals:
 # ── The phone's own places ──────────────────────────────────────────
 
 
-def _edit_the_purchase(grid: Grid, world: World) -> None:
-    """Change the one purchase of Groceries to $80.00, in the card's own list."""
-    entries = f"#entry-list-tp-{world.groceries.id}"
-    grid.tap(f'{entries} button[hx-get*="editing="]')
-    grid.page.fill(f'{entries} form[hx-patch] [name="amount"]', "80.00")
-    grid.tap(f"{entries} form[hx-patch] button[type=submit]")
+def _edit_the_purchase(grid: Grid, _world: World) -> None:
+    """Open the one purchase of Groceries, and change it to $80.00."""
+    grid.tap("#txn-popover .item-window__purchase")
+    opened = "#txn-popover .item-window__opened"
+    grid.page.fill(f'{opened} [name="amount"]', "80.00")
+    grid.tap(f"{opened} button[type=submit]")
     grid.settle()
 
 
-def _delete_the_purchase(grid: Grid, world: World) -> None:
+def _delete_the_purchase(grid: Grid, _world: World) -> None:
     """Open the one purchase of Groceries, press its Delete, and Confirm in the app's window."""
-    entries = f"#entry-list-tp-{world.groceries.id}"
-    grid.tap(f'{entries} button[hx-get*="editing="]')
-    grid.tap(f"{entries} button[hx-delete]")
+    grid.tap("#txn-popover .item-window__purchase")
+    grid.tap("#txn-popover .item-window__opened button[hx-delete]")
     grid.tap("#confirmModalYes")
     grid.settle()
 
 
 class TestEveryPlaceFollowsAChange:
-    """After each change a card can make, every place says what a reload says."""
+    """After each change a row can make, every place says what a reload says."""
 
-    @pytest.mark.parametrize("item", ["groceries", "water", "transfer"])
-    def test_mark_paid(self, phone, world, item):
-        """An envelope, a bill and a transfer: one press, one read of what a phone shows."""
+    @pytest.mark.parametrize("item", ["groceries", "water"])
+    def test_paid_in_its_window(self, phone, world, item):
+        """An envelope and a bill: one save, one read of what a phone shows, no page load."""
         before = phone.says(_ON_A_PHONE)
-        _mark_paid(phone, getattr(world, item))
+        _pay(phone, getattr(world, item))
 
         assert phone.says(_ON_A_PHONE) != before
         assert phone.sent.count("GET /grid/phone") == 1
+        assert "GET /grid" not in phone.sent
+        phone.says_what_a_reload_says(_ON_A_PHONE)
+
+    def test_a_transfer_paid_in_its_window(self, phone, world):
+        """Its door asks for the page, for the other side's sake: loaded once."""
+        _pay(phone, world.transfer)
+
+        assert [read for read in phone.sent if read in _A_LOAD] == _A_LOAD
+        phone.says_what_a_reload_says(_ON_A_PHONE)
+
+    def test_a_bill_paid_by_hand_is_paid_on_its_row(self, phone, seed_user):
+        """One press of the row's own Paid: no window opens, and the page is not loaded."""
+        now = current_pay_period(seed_user["user"].id)
+        gas = monthly_bill(seed_user, now, now.start_date.day)
+        db.session.commit()
+        phone.visit()
+        before = phone.says(_ON_A_PHONE)
+
+        phone.tap(f"{_row(gas)} [data-pays-now]")
+        phone.settle()
+
+        assert phone.says(_ON_A_PHONE) != before
+        assert phone.sent[0] == f"POST /transactions/{gas.id}/mark-done"
+        assert phone.sent.count("GET /grid/phone") == 1
+        assert "GET /grid" not in phone.sent
+        assert not phone.page.locator("#txn-popover:not(.d-none)").count()
         phone.says_what_a_reload_says(_ON_A_PHONE)
 
     @pytest.mark.parametrize(("change", "sent", "says"), [
@@ -334,10 +358,10 @@ class TestEveryPlaceFollowsAChange:
         (_edit_the_purchase, "PATCH", "Groceries $80 / $200"),
         (_delete_the_purchase, "DELETE", "Groceries $200"),
     ], ids=["past the budget", "on the card", "edited", "deleted"])
-    def test_a_purchase_in_an_open_card(
+    def test_a_purchase_in_its_window(
         self, phone, world, change: Callable[[Grid, World], None], sent: str, says: str,
     ):
-        """Its card stays open, and is announced as open, whatever the read put back.
+        """The window stays, the row behind it follows, and shutting it loads nothing.
 
         Groceries holds $30.00 of its $200.00 before each but the first.
         """
@@ -349,18 +373,20 @@ class TestEveryPlaceFollowsAChange:
 
         change(phone, world)
 
-        card = phone.page.locator(f'[data-mobile-txn-id="{world.groceries.id}"]')
+        row = phone.page.locator(_row(world.groceries))
         assert [press.split()[0] for press in phone.sent if not press.startswith("GET")] == [sent]
-        assert " ".join(card.inner_text().split()) == says
-        assert _announced(phone, world.groceries) == "true"
-        assert phone.page.locator(f"#card-expansion-tp-{world.groceries.id}").is_visible()
+        assert " ".join(row.inner_text().split()) == says
+        assert phone.page.locator("#txn-popover .item-window").is_visible()
+        _shut(phone)
+        phone.settle()
+        assert "GET /grid" not in phone.sent
         phone.says_what_a_reload_says(_ON_A_PHONE)
 
     def test_two_changes_the_second_while_the_first_is_read(self, phone, world):
-        """Water and then the transfer are paid, each read held: the last one asked for stands."""
+        """Water and then Groceries are paid, each read held: the last one asked for stands."""
         phone.holding = ("/grid/phone", "/anchor-display")
-        _mark_paid(phone, world.water)
-        _mark_paid(phone, world.transfer)
+        _pay(phone, world.water)
+        _pay(phone, world.groceries)
         assert phone.deliver_the_held() == 4
 
         phone.says_what_a_reload_says(_ON_A_PHONE)
@@ -369,20 +395,18 @@ class TestEveryPlaceFollowsAChange:
 class TestWhatTheOwnerHadOpenStays:
     """The read lands while the owner is doing something else on the page."""
 
-    def test_what_is_half_typed_in_an_open_card(self, phone, world):
+    def test_what_is_half_typed_in_an_open_window(self, phone, world):
         """Water is paid, and while the read is on its way a purchase is begun in Groceries."""
         phone.holding = ("/grid/phone",)
-        _mark_paid(phone, world.water)
+        _pay(phone, world.water)
         _open(phone, world.groceries)
-        amount = phone.page.locator(
-            f'#entry-list-tp-{world.groceries.id} form[hx-post] [name="amount"]')
+        amount = phone.page.locator(f'#buy-{world.groceries.id} [name="amount"]')
         amount.tap()
         phone.page.keyboard.type("12.3")
         assert phone.deliver_the_held() == 1
         phone.page.keyboard.type("4")
 
         assert amount.input_value() == "12.34"
-        assert _announced(phone, world.groceries) == "true"
 
     def test_an_open_paycheck_on_the_plan_tab(self, phone, world):
         """The next paycheck is open there when a purchase is added, and still is, read again."""
@@ -392,6 +416,7 @@ class TestWhatTheOwnerHadOpenStays:
         phone.tap("#mobile-tab-this-period")
         _open(phone, world.groceries)
         _buy(phone, world.groceries, "230.00")
+        _shut(phone)
         phone.tap("#mobile-tab-plan")
 
         body = phone.page.locator(f"#plan-period-{world.next_paycheck}")
@@ -406,7 +431,7 @@ class TestWhatTheOwnerHadOpenStays:
     def test_a_paycheck_tapped_open_as_the_read_lands(self, phone, world):
         """The Plan tab is read again under a paycheck that is still opening."""
         phone.holding = ("/grid/phone",)
-        _mark_paid(phone, world.water)
+        _pay(phone, world.water)
         phone.tap("#mobile-tab-plan")
         phone.page.locator(f"#plan-toggle-{world.next_paycheck}").tap()
         assert phone.deliver_the_held() == 1
@@ -415,13 +440,14 @@ class TestWhatTheOwnerHadOpenStays:
 
 
 class TestThePhoneIsTurned:
-    """On its side a phone is wide enough for the table, which the cards' read does not draw."""
+    """On its side a phone is wide enough for the table, which the rows' read does not draw."""
 
     @pytest.mark.parametrize("back", [False, True], ids=["once", "and back"])
     def test_after_a_change_the_page_is_loaded_again(self, phone, world, back):
-        """The table says what a reload says, and so do the cards once it is turned back."""
+        """The table says what a reload says, and so do the rows once it is turned back."""
         _open(phone, world.groceries)
         _buy(phone, world.groceries, "230.00")
+        _shut(phone)
         phone.sent.clear()
 
         phone.page.set_viewport_size(PHONE_ON_ITS_SIDE)
@@ -434,7 +460,7 @@ class TestThePhoneIsTurned:
         phone.says_what_a_reload_says(_ON_A_PHONE if back else _ON_THE_TABLE)
 
     def test_a_change_made_on_its_side(self, phone, world):
-        """Paid is pressed in the table, and the phone is turned upright: the cards follow."""
+        """Paid is pressed in the table, and the phone is turned upright: the rows follow."""
         phone.page.set_viewport_size(PHONE_ON_ITS_SIDE)
         phone.settle()
         assert not phone.sent
@@ -449,9 +475,10 @@ class TestThePhoneIsTurned:
         phone.says_what_a_reload_says(_ON_A_PHONE)
 
     def test_with_nothing_changed_nothing_happens(self, phone, world):
-        """What is half typed in an open card is there when it is turned and turned back."""
+        """What is half typed in an open window is there when it is turned and turned back."""
         _open(phone, world.groceries)
-        amount = f'#entry-list-tp-{world.groceries.id} form[hx-post] [name="amount"]'
+        phone.sent.clear()
+        amount = f'#buy-{world.groceries.id} [name="amount"]'
         phone.page.fill(amount, "12.34")
         for size in (PHONE_ON_ITS_SIDE, PHONE):
             phone.page.set_viewport_size(size)
@@ -486,10 +513,13 @@ def test_mark_paid_on_a_companions_page(app, browser, seed_user):
     companion = Grid(window.new_page(), sign_in_seed_companion(app))
     companion.visit("/companion")
 
-    _mark_paid(companion, row)
+    card = companion.page.locator(f'[data-mobile-txn-id="{row.id}"]')
+    card.tap()
+    companion.page.wait_for_timeout(OPENED_MS)
+    companion.tap('.mobile-card-expansion.show button[aria-label^="Mark "]')
+    companion.settle()
 
     assert companion.sent == [f"POST /transactions/{row.id}/mark-done"]
-    card = companion.page.locator(f'[data-mobile-txn-id="{row.id}"]')
     now = card.inner_text()
     assert "\u2713" in now
     companion.page.reload()

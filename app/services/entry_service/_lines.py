@@ -119,27 +119,18 @@ class PurchaseList:
             a "Which card" pick (ruling#2888).  A row of a card's own item
             (*card_item*) offers none whatever cards the owner has: its entries are money
             that card itself moved, so no other card can have charged them.
-        owner_viewing: Whether whoever is looking owns the row, so its controls may name
-            the owner's bank lines (rulings **R-CC130**, **R-CC132**).
         closed: Why the row takes no purchase added by hand, in the add door's own words,
             or ``None`` where it takes one (**ruling#4901**).
         card_item: The words of the card's own item the row is of, its Cash back, Interest
-            or Fees, or ``None`` for any other row.  An item budgets nothing, so no
-            Remaining is drawn (step#1038, step#1247).
+            or Fees, or ``None`` for any other row (step#1038, step#1247).
     """
 
     lines: list[PurchaseLine]
     money: PlannedAndSpent
     accounts: tuple[Account, ...]
     tick_cards: tuple[Account, ...]
-    owner_viewing: bool
     closed: str | None
     card_item: CardItemWords | None
-
-    @property
-    def remaining(self) -> Decimal:
-        """What is left of the plan, below zero where more was spent than planned."""
-        return -self.money.variance
 
     @property
     def used_pct(self) -> Decimal:
@@ -165,12 +156,14 @@ class PurchaseList:
 
     @property
     def paid_with_another(self) -> tuple[PayChoice, ...]:
-        """The accounts behind "another account" (ruling#7345), A to Z; none for a companion.
+        """The accounts behind "another account" (ruling#7345), A to Z.
+
+        The owner's window alone asks for them: a companion's form offers :attr:`paid_with`.
 
         The row's own leads them where :attr:`paid_with` is empty, so that the account a
         purchase goes on when nothing is picked is there to be seen.
         """
-        if not self.owner_viewing or len(self.accounts) == 1:
+        if len(self.accounts) == 1:
             return ()
         others = tuple(
             PayChoice(account.id, account.name, False)
@@ -189,7 +182,6 @@ def build_entry_lists_dict(
     money: dict[int | tuple[int, int], PlannedAndSpent],
     calendar: PayCalendar,
     owner: OwnerAccounts,
-    viewer_id: int,
 ) -> dict[PartKey, PurchaseList]:
     """Return the :class:`PurchaseList` of every envelope a screen draws, by its part.
 
@@ -209,7 +201,6 @@ def build_entry_lists_dict(
             one :func:`~app.services.cash_ledger.money_by_key` call.
         calendar: The rows' owner's pay calendar.
         owner: The rows' OWNER's accounts, never a companion's own (ruling **R-CC11**).
-        viewer_id: The SESSION's user, so only the owner's lists name bank lines.
 
     Returns:
         One list per envelope and paycheck; empty when there is none.
@@ -219,7 +210,7 @@ def build_entry_lists_dict(
             rows than it draws, and leaving the figure out would hide it.
     """
     envelopes = [part for part in parts if part.item.tracks_purchases]
-    controls = purchase_controls([part.item for part in envelopes], viewer_id)
+    controls = purchase_controls([part.item for part in envelopes])
     return {
         part.key: entry_list_view(
             part,
@@ -251,7 +242,7 @@ def entry_list_view(
         calendar: The row's owner's pay calendar.
         choices: What the forms offer a purchase under this row, and the accounts its
             purchases were paid from.
-        controls: What the list's controls may do and say, and to whom, read for the rows
+        controls: What the list's controls may do and say, read for the rows
             these purchases are under.
 
     Returns:
@@ -269,7 +260,6 @@ def entry_list_view(
         money=part.against(money),
         accounts=choices.accounts,
         tick_cards=choices.cards if controls.card_item is None else (),
-        owner_viewing=controls.owner_viewing,
         closed=controls.closed,
         card_item=controls.card_item,
     )

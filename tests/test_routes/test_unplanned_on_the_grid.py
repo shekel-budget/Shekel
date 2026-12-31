@@ -386,12 +386,11 @@ class TestAPurchaseStraightFromIt:
 
 
 class TestOnAPhone:
-    """The card says what is left, and a tap opens the popup rather than the card."""
+    """The row says what is left, and a tap opens its window as any row's does."""
 
-    def test_its_card(self, auth_client, seed_user, unplanned):
-        """It names the popup a tap opens and holds nothing to unfold; Groceries unfolds."""
+    def test_its_row(self, auth_client, seed_user, unplanned):
+        """It names the window a tap opens, and holds nothing to unfold."""
         _ordered(seed_user, unplanned, "80.00")
-        groceries = _groceries(seed_user, unplanned.pay_period)
         pieces = _pieces(grid_page(auth_client))
 
         heading = pieces[f"card-heading-tp-{unplanned.id}"]
@@ -402,11 +401,6 @@ class TestOnAPhone:
         )
         assert "aria-expanded" not in heading.attributes
         assert f"card-expansion-tp-{unplanned.id}" not in pieces
-
-        ordinary = pieces[f"card-heading-tp-{groceries.id}"]
-        assert "data-txn-id" not in ordinary.attributes
-        assert ordinary.attributes["aria-expanded"] == "false"
-        assert f"card-expansion-tp-{groceries.id}" in pieces
 
     def test_a_change_draws_it_again_in_its_place(self, auth_client, seed_user, unplanned):
         """Each piece the phone is sent for it has the element it replaces on the page."""

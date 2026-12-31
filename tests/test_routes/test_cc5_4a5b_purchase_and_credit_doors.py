@@ -344,15 +344,14 @@ class TestACompanionIsNeverShownTheOwnersLines:
                 visa.id, Decimal("-60.00"),
             )
 
-    def test_a_crafted_phone_card_draws_no_line_for_a_companion(
+    def test_a_card_drawn_again_names_no_line_to_a_companion(
         self, app, companion_client, seed_user,
     ):
-        """The phone card's ``can_edit`` comes back from the browser; it decides nothing here.
+        """What a card draws is decided by who is signed in, on every answer that draws one.
 
-        A companion's Mark Paid crafted with ``can_edit=1`` and a bad figure
-        answers the re-drawn phone card (422).  Its purchase list is drawn
-        for the SESSION's user, so its lock is hers and no line is named
-        (rulings R-CC130 / R-CC132).
+        A companion's Mark Paid with a bad figure answers their card drawn
+        again (422).  Its purchase list is drawn for the SESSION's user, so
+        its lock is theirs and no line is named (rulings R-CC130 / R-CC132).
         """
         with app.app_context():
             txn, kroger, _line = _matched_kroger(
@@ -362,8 +361,7 @@ class TestACompanionIsNeverShownTheOwnersLines:
             response = companion_client.post(
                 f"/transactions/{txn.id}/mark-done",
                 data={
-                    "render": "mobile_card", "card_prefix": "tp",
-                    "can_edit": "1", "settled_amount": "-5",
+                    "render": "mobile_card", "card_prefix": "tp", "settled_amount": "-5",
                 },
             )
 

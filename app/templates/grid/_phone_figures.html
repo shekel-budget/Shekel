@@ -7,12 +7,12 @@
 
    The Plan tab's body is the answer proper, swapped into ``#mobile-plan``.
    The rest goes to its place by its id: This Period's summary, its two
-   section totals, and each card's heading and detail.  NEVER a whole card:
-   one may be open, with a purchase half typed in it.  So a card's buttons
-   and purchase list are redrawn by what is pressed in that card alone.  The
-   window that follows a typed balance loads the page again as it closes
-   (items_read.js, step#7156); what another person changed waits for a
-   reload.
+   section totals, and each row.  A row that is new, moved or gone waits for
+   the page to be loaded again: the press that did it asks for that in its
+   answer (`gridRefresh`, app.js), and so does the window that follows a typed
+   balance (items_read.js, step#7156).  One moved or deleted on another screen
+   is on the page and not here, which loads it too (mobile_grid.js); one added
+   there waits for the next load.
 
    Expected context: ``_phone_figures``'s own, and
      period *                -- the DerivedPeriod This Period shows.
@@ -20,7 +20,7 @@
      expense_row_keys *
      matched_by_row_period * -- the parts each one draws there.
 #}
-{% from "grid/_grid_row_macros.html" import card_detail, card_heading, section_total %}
+{% from "grid/_grid_row_macros.html" import card_heading, section_total %}
 {% include "grid/_mobile_plan.html" %}
 {% set oob = true %}
 {% include "grid/_mobile_tp_summary.html" %}
@@ -32,6 +32,5 @@
 {% for rk in income_row_keys + expense_row_keys %}
 {% for part in matched_by_row_period.get((rk.category_id, rk.template_id, rk.txn_name, period.period_id), []) %}
 {{ card_heading(rk, part, entry_sums, budgets, payment_notes, bill_marks, 'tp', oob=true) }}
-{{ card_detail(part, entry_sums, payment_notes, 'tp', oob=true) }}
 {% endfor %}
 {% endfor %}

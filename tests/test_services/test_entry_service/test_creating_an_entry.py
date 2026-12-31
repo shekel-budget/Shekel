@@ -190,7 +190,7 @@ class TestCreateEntry:
                 )
 
     def test_create_entry_rejects_cancelled_transaction(self, app, seed_user, seed_entry_template):
-        """Cannot add entries to a cancelled transaction."""
+        """A cancelled transaction takes no purchase, and says to put it back first."""
         with app.app_context():
             txn_id = seed_entry_template["transaction"].id
             user_id = seed_user["user"].id
@@ -203,7 +203,7 @@ class TestCreateEntry:
             txn.status_id = cancelled.id
             db.session.flush()
 
-            with pytest.raises(ValidationError, match="cancelled"):
+            with pytest.raises(ValidationError, match="is skipped, so it takes no new"):
                 entry_service.create_entry(
                     transaction_id=txn_id,
                     user_id=user_id,

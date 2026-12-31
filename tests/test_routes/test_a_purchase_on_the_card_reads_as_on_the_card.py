@@ -26,10 +26,10 @@ day, so the list draws its indicator as it always did.
 
 What is graded is what each screen draws: the desktop cell's title
 (``/transactions/<id>/cell``), the window's purchase list (``/transactions/<id>/entries``)
-and the phone card's inline list and label on the grid's first render, the
-path whose context the grid macro unpacks key by key.  The window marks a purchase
+the phone row's label on the grid's first render, and the list on a companion's page,
+the path whose context the grid macro unpacks key by key.  The window marks a purchase
 on a card with the card's icon, and one that has posted with a green check
-(step#7758); the phone's card says each in words.
+(step#7758); the companion's list says each in words.
 """
 
 from __future__ import annotations
@@ -50,11 +50,11 @@ from tests._test_helpers import (
     make_expense_template,
 )
 
-#: The mark a phone's list draws on a purchase on a card, up to the card's
+#: The mark a companion's list draws on a purchase on a card, up to the card's
 #: name (ruling#6691: one mark, where a CC badge stood beside the account's).
-_PHONES_CARD_MARK = '<span class="badge-credit" title="On '
+_LISTS_CARD_MARK = '<span class="badge-credit" title="On '
 
-#: What a phone's list says of a purchase whose posting day is not recorded.
+#: What a companion's list says of a purchase whose posting day is not recorded.
 _UNPOSTED = "Still outstanding"
 
 #: The window's mark of a purchase on a card, up to the card's name.
@@ -145,23 +145,18 @@ def _line(page, description):
     return page[start:page.index("</button>", at)]
 
 
-def _phones_row(page, description, *, after=0):
-    """A phone's list's row for *description*: its two lines.
+def _lists_row(page, description, *, after=0):
+    """A companion's list's row for *description*: its two lines.
 
     Each display row opens with a ``<div>`` of the class ``purchase``; the row is the text from
-    its opening to the next one (or the Remaining line after the last), so
-    what it holds is that purchase's alone.  *after* starts the search there,
-    for a page holding more than one list.
+    its opening to the next one, so what it holds is that purchase's alone, but for the last
+    row's, which runs to the end of the page.  *after* starts the search there, for a page
+    holding more than one list.
     """
     opener = '<div class="purchase '
     at = page.index(f"{description}\n", page.index(opener, after))
-    start = page.rindex(opener, after, at)
-    ends = [
-        index for index in (
-            page.find(opener, at), page.find("Remaining", at),
-        ) if index != -1
-    ]
-    return page[start:min(ends)]
+    start, following = page.rindex(opener, after, at), page.find(opener, at)
+    return page[start:following if following != -1 else len(page)]
 
 
 class TestTheCellCountsAPurchaseOnTheCardOnCC:
@@ -299,25 +294,27 @@ class TestThePurchaseListMarksAPurchaseOnTheCard:
             assert "checked" in half
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_the_grids_first_render_marks_the_tick_on_the_phone_card(
-        self, app, auth_client, seed_user,
+    def test_a_companions_first_render_marks_the_tick(
+        self, app, auth_client, companion_client, seed_user,
     ):
-        """The phone card's inline list, from the grid macro's unpacked context, marks it too."""
+        """The list on their page, from the grid macro's unpacked context, marks it too."""
         with app.app_context():
             add_card(seed_user, "Visa")
             period = current_pay_period(seed_user["user"].id)
             row = _groceries(seed_user, period)
             _on_the_visa(auth_client, row, "120.00", "Kroger", period.start_date)
+            row.template.companion_visible = True
+            db.session.commit()
 
-            response = auth_client.get("/grid")
+            response = companion_client.get("/companion/")
             assert response.status_code == 200
             page = response.get_data(as_text=True)
-            # This Period's phone card draws its list under the ``tp`` prefix
-            # (``grid/_mobile_this_period.html``).
-            kroger = _phones_row(
+            # Their page draws each list under the ``tp`` prefix
+            # (``companion/_paycheck.html``).
+            kroger = _lists_row(
                 page, "Kroger", after=page.index(f'id="entry-list-tp-{row.id}"'),
             )
-            assert _PHONES_CARD_MARK in kroger
+            assert _LISTS_CARD_MARK in kroger
             assert _UNPOSTED in kroger
 
 

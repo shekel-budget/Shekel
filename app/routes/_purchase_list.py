@@ -6,8 +6,6 @@ answer to each purchase added, changed or deleted.  Both take them from here, so
 cannot open on one list and be answered with another.
 """
 
-from flask_login import current_user
-
 from app.models.transaction import Transaction
 from app.routes._render_helpers import what_is_drawn
 from app.services import entry_service
@@ -23,9 +21,7 @@ def purchase_list_of(
 
     The accounts a new purchase may name and the cards it may go on are the row's
     OWNER's, whoever asks, because the purchase door gates against the row's owner (ruling
-    R-CC11): a companion's list carries the owner's picker.  Which bank line each purchase
-    is matched to, and whether whoever asks may be shown it (ruling R-CC132), is read for
-    the session's user.
+    R-CC11): a companion's list carries the owner's picker.
 
     Args:
         txn: A row that tracks purchases, on a request whose door has checked who asks.
@@ -36,5 +32,5 @@ def purchase_list_of(
         money_by_key([txn], read_pass.amounts())[txn.id],
         read_pass.calendar(),
         purchase_choices(txn, owner_accounts(txn.user_id)),
-        entry_service.purchase_controls([txn], current_user.id)[txn.id],
+        entry_service.purchase_controls([txn])[txn.id],
     )

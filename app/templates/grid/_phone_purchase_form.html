@@ -1,4 +1,4 @@
-{# A phone card's add form (ruling#7345), first in the card because it is what the
+{# A companion's add form (ruling#7345), first in the card because it is what the
    card is opened for (`_purchase_add.html` includes it): a large amount, the
    store, one answer to where the money went, and one wide button.
 
@@ -6,9 +6,9 @@
    its own (`item_window/_purchase_add.html`), at a computer's size.
 
      * **Paid with** is one group of buttons posting `account_id`, the first of them
-       picked to begin with: what `PurchaseList.paid_with` offers, and behind the link
-       what `PurchaseList.paid_with_another` does.  With one account to name there is
-       nothing to ask, and the door files the purchase on the row's (ruling R-CC34).
+       picked to begin with: what `PurchaseList.paid_with` offers.  With one account to
+       name there is nothing to ask, and the door files the purchase on the row's
+       (ruling R-CC34).
      * **The day** is empty and behind the link, and the door dates a purchase
        with none the day it is saved: a page left open overnight would otherwise
        post yesterday from where nobody sees it.  `max` is the user's today, since
@@ -19,16 +19,6 @@
    Nothing typed is under 16 px, or an iPhone zooms the page in.
 #}
 {% set paid_with = purchase_list.paid_with %}
-{% set another = purchase_list.paid_with_another %}
-
-{% macro pay_button(choice, picked) %}
-<div class="col-6 d-grid">
-  <input type="radio" class="btn-check" autocomplete="off" name="account_id" value="{{ choice.account_id }}"
-         id="pay-{{ entry_list_host_id }}-{{ choice.account_id }}"{{ ' checked' if picked }}>
-  <label class="btn btn-touch-44 d-flex align-items-center justify-content-center"
-         for="pay-{{ entry_list_host_id }}-{{ choice.account_id }}"><i class="bi bi-{{ 'credit-card' if choice.is_card else 'bank' }} me-2" aria-hidden="true"></i>{{ choice.words }}</label>
-</div>
-{% endmacro %}
 
 <form class="purchase-form pt-3 pb-2"
       hx-post="{{ url_for('entries.create_entry', txn_id=txn.id, host=entry_list_host) }}"
@@ -51,20 +41,19 @@
   <fieldset class="mb-3">
     <legend class="form-label small text-muted mb-1">Paid with</legend>
     <div class="row g-2">
-      {% for choice in paid_with %}{{ pay_button(choice, picked=loop.first) }}{% endfor %}
+      {% for choice in paid_with %}
+      <div class="col-6 d-grid">
+        <input type="radio" class="btn-check" autocomplete="off" name="account_id" value="{{ choice.account_id }}"
+               id="pay-{{ entry_list_host_id }}-{{ choice.account_id }}"{{ ' checked' if loop.first }}>
+        <label class="btn btn-touch-44 d-flex align-items-center justify-content-center"
+               for="pay-{{ entry_list_host_id }}-{{ choice.account_id }}"><i class="bi bi-{{ 'credit-card' if choice.is_card else 'bank' }} me-2" aria-hidden="true"></i>{{ choice.words }}</label>
+      </div>
+      {% endfor %}
     </div>
   </fieldset>
   {% endif %}
 
   <div class="collapse" id="more-{{ entry_list_host_id }}">
-    {% if another %}
-    <fieldset class="mb-3">
-      <legend class="form-label small text-muted mb-1">{{ 'Or paid with' if paid_with else 'Paid with' }}</legend>
-      <div class="row g-2">
-        {% for choice in another %}{{ pay_button(choice, picked=loop.first and not paid_with) }}{% endfor %}
-      </div>
-    </fieldset>
-    {% endif %}
     <div class="form-check d-flex align-items-center gap-2 btn-touch-44 mb-2">
       <input type="checkbox" class="form-check-input mt-0" name="direction" value="refund"
              id="refund-{{ entry_list_host_id }}">
@@ -81,6 +70,6 @@
   <button type="button" class="btn btn-link w-100 btn-touch-44" data-bs-toggle="collapse"
           data-bs-target="#more-{{ entry_list_host_id }}" aria-expanded="false"
           aria-controls="more-{{ entry_list_host_id }}">
-    {{ 'Refund, another day or another account' if another else 'Refund, or another day' }}
+    Refund, or another day
   </button>
 </form>

@@ -1,10 +1,14 @@
 {% from "_money_macros.html" import money %}
-{% from "_match_macros.html" import line_figures, match_url, other_items, padlock, undo_the_match %}
+{% from "_match_macros.html" import padlock %}
 {% from "grid/_refusal_banner.html" import refusal_banner %}
-{# A phone card's entry list, with its add and edit forms, for entry-capable
-   transactions: on the companion's page, whatever its width, and on the
-   owner's phone grid.  The owner's window draws its own
+{# The purchases of one envelope on a companion's page, whatever its width, with
+   the forms that add and change one.  The owner's are in the item's window
    (`item_window/_purchase_list.html`, step#7758).
+
+   **A companion is shown no bank line of the owner's** (rulings R-CC130 /
+   R-CC132): a purchase matched to one is locked, and nothing here says which.
+   That decides what is drawn, never what is allowed: no one's X or CC tick goes
+   through over a matched purchase (``money_writer``, ruling#563).
 
    Expected context:
      txn               -- parent Transaction object
@@ -22,10 +26,6 @@
                           was rejected by the optimistic-lock check.
                           See commit C-18 of the 2026-04-15 security
                           remediation plan.
-     cash_back_short   -- str, optional -- on a Cash back row, after an edit
-                          or a delete that leaves a redemption the card's cash
-                          back does not cover: what was saved stands, and this
-                          says which day is short (task#6168).
      error             -- str, optional -- rejection message.  When set,
                           surface a danger banner naming why the last
                           submission was refused; the route wraps the
@@ -38,8 +38,7 @@
      the ``hx-target`` of every CRUD control below.  Single source of
      truth so the list and its six self-targeting controls cannot
      drift.  The card sets it to
-     ``entry-list-<prefix-><txn.id>`` (e.g. ``entry-list-tp-42``) so the
-     card's list and the window's for the same txn do not collide.
+     ``entry-list-<prefix-><txn.id>`` (e.g. ``entry-list-tp-42``).
    entry_list_host -- (optional) the prefix segment (e.g. ``tp``)
      appended as ``?host=`` to every CRUD ``url_for`` so the route's
      re-render reconstructs the same ``entry_list_host_id`` and the
@@ -49,16 +48,7 @@
 {% set entry_list_host = entry_list_host | default("") %}
 {% set accounts = purchase_list.accounts %}
 {% set tick_cards = purchase_list.tick_cards %}
-{% set owner_viewing = purchase_list.owner_viewing %}
 {% set card_item = purchase_list.card_item %}
-{#- **Who is looking** (plan step credit_card:CC-5-4a-5, rulings R-CC130 /
-    R-CC132): `owner_viewing`, decided by the producer from the session's
-    user.  This list renders for the row's OWNER (their phone card)
-    and for a COMPANION (the companion page, ruling R-CC11).
-    Only the owner may be shown the owner's bank lines and undo a match, so only
-    the owner's lock names a line and leads to its match.  This decides what is
-    drawn, never what is allowed: no one's X or CC tick goes through over a
-    matched purchase (``money_writer``, ruling#563). -#}
 {#- The press that deletes *line*, its words or icon the caller's: the X of a computer's
     row, or the Delete in what a phone's row opens (ruling#7416). -#}
 {% macro delete_press(line, look, label=none) %}
@@ -83,12 +73,6 @@
     <i class="bi bi-exclamation-triangle text-warning" aria-hidden="true"></i>
     <span>This entry was changed by another action.  The list below shows the latest values.</span>
   </div>
-  {% elif cash_back_short is defined and cash_back_short %}
-  <div class="alert alert-warning py-1 px-2 mb-2 small d-flex align-items-center gap-1"
-       role="alert">
-    <i class="bi bi-exclamation-triangle text-warning" aria-hidden="true"></i>
-    <span>{{ cash_back_short }}</span>
-  </div>
   {% endif %}
   {% include "grid/_purchase_add.html" %}
   {% if purchase_list.lines %}
@@ -98,9 +82,8 @@
   {% set locks = namespace(drawn=false) %}
   {% for line in purchase_list.lines %}
   {#- **There is no Delete over a purchase a bank line is matched to** (ruling#563): a
-      lock stands where the X would, and what it means is said once below the list.  The
-      owner's leads to the match (ruling#7558); a companion is never shown the owner's
-      lines, and is told only the owner can (rulings R-CC132, ruling#7345). -#}
+      lock stands where the X would, and what it means is said once below the list: only
+      the owner can (rulings R-CC132, ruling#7345). -#}
   {% set match = line.match %}
   {% if editing_id == line.id %}
   {# Inline edit form -- replaces the display row for the entry being edited.  Each
@@ -277,11 +260,7 @@
       </div>
       {%- if match %}
       <div class="form-text" id="{{ line_note }}">
-        {%- if owner_viewing %}
-        The amount and the day it posted come from the bank's {{ line_figures(match) }}{% if match.others %}, which this shares with {{ other_items(match) }}{% endif %}. To change them{% if could_move %}, {{ 'take this off ' ~ line.account_name if line.on_a_card else 'put this on a card' }}{% endif %} or delete it, {{ undo_the_match(match) }} first.
-        {%- else %}
         Matched to the bank statement: only the account owner can change its amount or the day it posted.
-        {%- endif %}
       </div>
       {%- endif %}
       {%- if day_caption %}
@@ -291,12 +270,12 @@
       {%- endif %}
     </form>
     {#- A phone's row has no X (ruling#7416).  Outside the form, or htmx would send
-        its boxes with the DELETE.  The owner's note above says it for a matched one. -#}
+        its boxes with the DELETE. -#}
     {% if not match %}
     {% call delete_press(line, "btn-outline-danger btn-touch-44 w-100 mt-3 mb-2 d-md-none") %}
     <i class="bi bi-trash" aria-hidden="true"></i> Delete this {{ card_item.entry if card_item else "purchase" }}
     {% endcall %}
-    {% elif not owner_viewing %}
+    {% else %}
     <div class="txn-card-meta mt-2 d-md-none">Only the account owner can delete it.</div>
     {% endif %}
   </div>
@@ -307,8 +286,7 @@
       rather than being cut.  Everything else is on the second.
 
       On a phone all of it is the pencil's press area, so it holds no other control: the
-      X, and the way to a match that keeps it from being deleted, are in what it opens
-      (ruling#7416; components.css, A PURCHASE ON A PHONE).  Opening one
+      X is in what it opens (ruling#7416; components.css, A PURCHASE ON A PHONE).  Opening one
       redraws the list, so mobile_grid.js holds that press while another's form is changed. -#}
   <div class="purchase py-1 border-bottom small">
     <div class="d-flex justify-content-between align-items-baseline">
@@ -386,14 +364,7 @@
         </button>
         {% if match %}
         {% set locks.drawn = true %}
-        {% if owner_viewing %}
-        <a class="btn btn-link btn-sm border-0 p-0 text-muted d-none d-md-block"
-           href="{{ match_url(match) }}" title="Matched to a bank line"
-           aria-label="{{ line.name }} is matched to a bank line: undo the match"><i class="bi bi-lock-fill" aria-hidden="true"></i></a>
-        <i class="bi bi-lock-fill text-muted d-md-none" role="img" aria-label="{{ line.name }} is matched to a bank line"></i>
-        {% else %}
         <i class="bi bi-lock text-muted" role="img" aria-label="Only the account owner can delete {{ line.name }}"></i>
-        {% endif %}
         {% else %}
         {% call delete_press(line, "btn-link btn-sm border-0 p-0 text-danger d-none d-md-block", "Delete entry") %}
           <i class="bi bi-x-circle"></i>
@@ -404,26 +375,12 @@
   </div>
   {% endif %}
   {% endfor %}
-  {% if locks.drawn and owner_viewing %}
-  <div class="txn-card-meta py-1">
-    {{ padlock() }} Matched to a bank line. To delete one{{ ' or put it on a card' if tick_cards }}, undo its match first: <span class="d-none d-md-inline">press its lock.</span><span class="d-md-none">open it for the link.</span>
-  </div>
-  {% elif locks.drawn %}
+  {% if locks.drawn %}
   <div class="txn-card-meta py-1">
     <i class="bi bi-lock" aria-hidden="true"></i> A lock means the bank has it, so only the account owner can delete it.
   </div>
   {% endif %}
   {% else %}
   <div class="text-muted small py-2 text-center">{{ "No " ~ card_item.entries ~ " recorded" if card_item else "No purchases recorded yet" }}</div>
-  {% endif %}
-
-  {# Remaining balance.  A companion's card says it in its heading (ruling#7349). #}
-  {% if not card_item and owner_viewing %}
-  <div class="d-flex justify-content-between py-1 small fw-semibold">
-    <span>Remaining</span>
-    <span class="font-mono{% if purchase_list.remaining < 0 %} text-danger{% endif %}">
-      {{ money(purchase_list.remaining) }}
-    </span>
-  </div>
   {% endif %}
 </div>

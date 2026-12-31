@@ -203,45 +203,22 @@ class TestMobileThisPeriodPartial:
 
 
 class TestMobileCardActionBar:
-    """Regression locks for the per-card inline action bar (Commit 7
-    of the mobile-first v3 implementation).
+    """What a tap opens under a companion's row, and that the owner's opens a window instead.
 
-    The bar lives in ``app/templates/grid/_mobile_card_actions.html``
-    and is emitted by ``render_row_card`` as a sibling of each card
-    ``<li>``, wrapped together in
-    ``<div class="mobile-card-wrapper">``.  A delegated tap handler in
-    ``app/static/js/mobile_grid.js`` toggles the Bootstrap collapse so
-    the user sees ``[Mark Paid]`` and ``[Open Full]`` directly under
-    the tapped card.  (The original ``[Edit Amount]`` button was
-    removed in the C3 rebuild, audit item C2: its swap target
-    lives inside the CSS-hidden desktop table, so
-    the form it loaded was never visible on mobile -- confirmed dead
-    live on 2026-06-11 -- and the Open Full action card now carries
-    the amount inputs directly.)
+    A companion's page has no window for an item, so their row holds a bill's
+    Mark Paid under it (``grid/_mobile_card_actions.html``), which
+    ``mobile_grid.js`` folds and unfolds.  The owner's row is one line whose tap
+    opens the item's window (step#7758), so it holds none of this.
 
-    These tests pin down the structural contract the JS handler and
-    the action-bar route consumers depend on:
-
-      - Both new partials (``_mobile_plan.html`` and
-        ``_mobile_card_actions.html``) exist at the canonical paths.
-      - The Mark Paid form is conditional on the transaction state -
-        Projected / Received and other non-terminal statuses get it;
-        Done and Settled (the two state-machine terminals for the
-        mark-done path) do not (mark_done would reject them via the
-        state machine, so omitting the affordance is the honest UX).
-      - ``can_edit=False`` (the companion contract per R-7 / D-B of
-        the v3 plan) drops the owner-only ``[Open Full]`` button while
-        keeping ``[Mark Paid]`` (companions are allowed to mark paid
-        per the existing entries-blueprint precedent); ``Edit Amount``
-        stays asserted absent for every render path.
-      - The Mark Paid form posts to ``transactions.mark_done`` with
-        the swap target set to the card itself.
+      - Mark Paid is drawn for a Projected row alone: ``mark_done`` would refuse
+        any other.
+      - It posts to ``transactions.mark_done``, and its answer goes over the card.
+      - Nothing in the bar is a press only the owner has.
     """
 
     @staticmethod
-    def _render_action_bar(app, txn, can_edit=True):
-        """Render ``_mobile_card_actions.html`` directly with the given
-        ``txn`` and ``can_edit``.
+    def _render_action_bar(app, txn):
+        """Render ``_mobile_card_actions.html`` directly with the given ``txn``.
 
         Direct render (rather than scraping a full ``/grid`` response)
         keeps the structural assertions immune to surrounding markup
@@ -254,7 +231,7 @@ class TestMobileCardActionBar:
         """
         template = app.jinja_env.get_template("grid/_mobile_card_actions.html")
         with app.test_request_context("/"):
-            return template.render(txn=txn, can_edit=can_edit)
+            return template.render(txn=txn)
 
     def test_plan_partial_exists(self):
         """C7-1: ``_mobile_plan.html`` exists at the canonical path.
@@ -306,7 +283,7 @@ class TestMobileCardActionBar:
             )
             db.session.commit()
 
-            rendered = self._render_action_bar(app, txn, can_edit=True)
+            rendered = self._render_action_bar(app, txn)
 
             assert f'/transactions/{txn.id}/mark-done' in rendered
             assert "Mark Paid" in rendered
@@ -344,7 +321,7 @@ class TestMobileCardActionBar:
             paid(txn, on=current.start_date)
             db.session.commit()
 
-            rendered = self._render_action_bar(app, txn, can_edit=True)
+            rendered = self._render_action_bar(app, txn)
 
             assert f'/transactions/{txn.id}/mark-done' not in rendered
             assert "Mark Paid" not in rendered
@@ -375,7 +352,7 @@ class TestMobileCardActionBar:
             paid(txn, on=current.start_date)
             db.session.commit()
 
-            rendered = self._render_action_bar(app, txn, can_edit=True)
+            rendered = self._render_action_bar(app, txn)
 
             assert f'/transactions/{txn.id}/mark-done' not in rendered
             assert "Mark Paid" not in rendered
@@ -417,24 +394,17 @@ class TestMobileCardActionBar:
             paid(txn, on=current.start_date)
             db.session.commit()
 
-            rendered = self._render_action_bar(app, txn, can_edit=True)
+            rendered = self._render_action_bar(app, txn)
 
             assert f'/transactions/{txn.id}/mark-done' not in rendered
             assert "Mark Paid" not in rendered
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_action_bar_excludes_edit_when_can_edit_false(self, app, seed_user):
-        """C7-5: ``can_edit=False`` (companion) drops ``[Open Full]``
-        but keeps ``[Mark Paid]``.
+    def test_the_bar_holds_no_press_that_is_the_owners(self, app, seed_user):
+        """C7-5: Mark Paid is the one button of a bill's bar.
 
-        The companion role can mark transactions paid (entries
-        blueprint precedent) but cannot open the full-edit action
-        card.  The action bar partial's ``{% if can_edit %}`` guard is
-        the only thing between the companion render path and the
-        owner-only affordance.  ``Edit Amount`` is asserted absent
-        here too -- it was removed for every render path in the C3
-        rebuild (audit item C2, dead target in the hidden desktop
-        table), so its absence is now unconditional.
+        A companion marks a bill paid, and opens no window and edits no amount:
+        both are the owner's.
         """
         with app.app_context():
             current = current_pay_period(
@@ -453,16 +423,13 @@ class TestMobileCardActionBar:
             )
             db.session.commit()
 
-            rendered = self._render_action_bar(app, txn, can_edit=False)
+            rendered = self._render_action_bar(app, txn)
 
-            # Mark Paid remains -- companions can mark paid.
             assert f'/transactions/{txn.id}/mark-done' in rendered
             assert "Mark Paid" in rendered
-            # Edit Amount and Open Full are gone for the companion path.
-            assert "Edit Amount" not in rendered
-            assert "Open Full" not in rendered
-            assert f'/transactions/{txn.id}/quick-edit' not in rendered
-            assert "txn-expand-btn" not in rendered
+            assert rendered.count("<button") == 1
+            for owners in ("full-edit", "quick-edit", "data-txn-id", 'aria-haspopup="dialog"'):
+                assert owners not in rendered
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_action_bar_hx_post_target_is_cell(self, app, seed_user):
@@ -498,7 +465,7 @@ class TestMobileCardActionBar:
             )
             db.session.commit()
 
-            rendered = self._render_action_bar(app, txn, can_edit=True)
+            rendered = self._render_action_bar(app, txn)
 
             assert f'hx-post="/transactions/{txn.id}/mark-done"' in rendered
             # Prefix-less wrapper id (the helper renders the macro with
@@ -508,17 +475,11 @@ class TestMobileCardActionBar:
             assert 'name="render" value="mobile_card"' in rendered
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_card_wrapper_emits_expansion_sibling_in_grid_page(self, app, auth_client, seed_user):
-        """C7-integration: the full ``/grid`` page emits the expansion
-        sibling next to each mobile card.
+    def test_the_owners_row_unfolds_nothing(self, app, auth_client, seed_user):
+        """C7-integration: on ``/grid`` a row is its one line, and a tap on it opens a window.
 
-        Asserts the macro-level wiring: ``render_row_card`` wraps
-        each ``<li>`` in ``<div class="mobile-card-wrapper">`` and
-        emits a sibling ``<div class="collapse mobile-card-expansion">``
-        bundling progress detail, envelope entries, and the action
-        button row.  Without this integration, the unit-level checks
-        above would pass while the expansion still never appears on
-        the rendered page.
+        The wrapper stays, since a press on the row is answered with the row
+        and swapped over it; under the line there is nothing folded away.
         """
         with app.app_context():
             current = current_pay_period(
@@ -542,41 +503,18 @@ class TestMobileCardActionBar:
             assert response.status_code == 200
             body = response.data.decode("utf-8")
 
-            # Wrapper exists; This Period tab carries the
-            # per-tab-prefixed expansion id (`tp` prefix).  The Plan
-            # tab no longer renders cards via ``render_row_card`` --
-            # it uses the narrower ``render_row_static`` (no
-            # expansion wrapper, no per-card collapse) -- so the
-            # ``plan`` prefix variant is no longer emitted on the
-            # rendered page.  The ``id_prefix`` parameter on the
-            # macro itself still supports a ``plan`` value (locked
-            # by ``test_card_expansion_id_uses_prefix_when_supplied``)
-            # in case a future caller needs it; the integration test
-            # here pins only the live page contract.
-            assert 'class="mobile-card-wrapper"' in body
-            assert f'id="card-expansion-tp-{txn_id}"' in body
+            assert f'id="card-tp-{txn_id}"' in body
+            assert "mobile-card-expansion" not in body
+            assert "data-mobile-txn-id" not in body
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_card_expansion_id_uses_prefix_when_supplied(self, app, seed_user):
-        """C7-integration: ``id_prefix`` namespaces the expansion wrapper id.
+        """C7-integration: ``id_prefix`` namespaces the ids of what a companion's row unfolds.
 
-        The "This Period" and "Plan" tabs render the same window of
-        pay periods at the same time, so without per-tab namespacing
-        the same txn yields a duplicate ``id="card-expansion-<id>"``
-        in two places.  The ``id_prefix`` parameter on
-        ``render_row_card`` is the fix: This Period passes
-        ``id_prefix='tp'``, Plan passes ``id_prefix='plan'``, and an
-        empty prefix preserves the simpler unprefixed form for
-        direct-render call sites.
-
-        Locks the three branches explicitly so a future refactor of
-        the formula cannot regress one without flagging.  Renders the
-        macro through a tiny ``from_string`` template because the
-        per-tab id wiring now lives on the wrapper emitted by
-        ``render_row_card`` rather than the inner action-button
-        partial (the partial used to host its own collapse; the
-        unified collapse covers progress + entries + actions and is
-        owned by the macro).
+        A page that draws one item in two places gives each its own prefix, or
+        it would hold one id twice; with none the ids are the plain form, for a
+        row drawn alone.  All three branches are locked here, so a change of
+        the formula cannot break one unseen.
         """
         with app.app_context():
             current = current_pay_period(
@@ -628,15 +566,15 @@ class TestMobileCardActionBar:
             with app.test_request_context("/"):
                 no_prefix = tmpl.render(
                     rk=rk, period=period, matched=matched, budgets=budgets,
-                    can_edit=True, prefix="",
+                    can_edit=False, prefix="",
                 )
                 tp_prefix = tmpl.render(
                     rk=rk, period=period, matched=matched, budgets=budgets,
-                    can_edit=True, prefix="tp",
+                    can_edit=False, prefix="tp",
                 )
                 plan_prefix = tmpl.render(
                     rk=rk, period=period, matched=matched, budgets=budgets,
-                    can_edit=True, prefix="plan",
+                    can_edit=False, prefix="plan",
                 )
 
             assert f'id="card-expansion-{txn.id}"' in no_prefix
@@ -677,7 +615,7 @@ class TestMobileCardActionBar:
         ``app/__init__.py`` declares ``style-src 'self'`` without
         ``'unsafe-inline'``, so any ``style="..."`` attribute is
         silently dropped by the browser -- which previously left the
-        Mark Paid / Edit Amount / Open Full buttons at Bootstrap's
+        bar's buttons at Bootstrap's
         default ``btn-sm`` height (~38-40 px), 4-6 px short of the
         WCAG 2.5.5 / Apple HIG 44 px touch-target floor enforced by
         the mobile-first v3 plan hard-rule 7.
@@ -711,8 +649,8 @@ class TestMobileNoSwipeAffordances:
         leaked the reveal button at rest, WebKit-based browsers
         layered it behind the amount text mid-swipe, and the
         accidental-tap risk on a state-mutating button outweighed
-        the one-tap shortcut.  Mark Paid is reachable through the
-        inline action bar that expands when the user taps a card.
+        the one-tap shortcut.  Mark Paid is in the
+        window a tap on the row opens.
       - **period-navigation swipe** on the Plan tab-pane, removed
         when the Plan tab was rebuilt as a read-only multi-period
         accordion (the panel-swap logic the gesture drove was the

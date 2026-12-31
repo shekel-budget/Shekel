@@ -21,11 +21,10 @@ var activePopoverOnClose = null;
 // open closes first.
 var activePopoverFetchController = null;
 
-// Whether a phone's card opened the window, not a cell of the table: its answers land in
-// cells a phone hides, so a refusal is said in the window and the page is read again once
-// it closes (step#6598).  Never asked of the screen's width, since a phone can be turned
-// with it open.  A change here runs tests/manual/verify_popup_over_a_card.py: pytest sees
-// none of it.
+// Whether a phone's row opened the window, not a cell of the table: its answers land in
+// cells a phone hides, so a refusal is said in the window (step#6598).  Never asked of the
+// screen's width, since a phone can be turned with it open.  A change here runs
+// tests/manual/verify_popup_over_a_card.py: pytest sees none of it.
 var popupOverCard = false;
 
 // The presses in a window not yet answered, each by its request, and whether the page is to
@@ -36,6 +35,11 @@ var pageReadOwed = false;
 // How long an unanswered press may hold a card's window open: a phone with no signal hears
 // neither an answer nor a failure.
 const LONGEST_WAIT_MS = 20000;
+
+// A phone's sheet, and the shade before it, come up over the row that was tapped, and a tap
+// made this soon after they come was meant for the row.
+const TOO_SOON_MS = 500;
+let cameUpAt = 0;
 
 // Below this the window is a sheet at the screen's foot, which item_window.css places.
 const COMPUTER_MIN_WIDTH = 768;
@@ -160,9 +164,23 @@ function positionPopover(opener) {
         backdrop.addEventListener('click', closeFullEdit);
         document.body.appendChild(backdrop);
         clearPlacement(popover);
+        cameUpAt = performance.now();
     }
     return popover;
 }
+
+// The second tap of an impatient finger lands on whatever has come up under it, a button that
+// pays or the shade that shuts the sheet: too soon after, it does nothing.  A key's click,
+// which counts 0, was meant.  Its "mousedown" too, which would put the keyboard in a box.
+// Capture: before the button's own listeners.
+['mousedown', 'click'].forEach(function(press) {
+    document.addEventListener(press, function(e) {
+        if (!isSheet() || e.detail === 0 || e.timeStamp - cameUpAt > TOO_SOON_MS) return;
+        if (!e.target.closest('#txn-popover, #bottom-sheet-backdrop')) return;
+        e.preventDefault();
+        e.stopPropagation();
+    }, true);
+});
 
 /**
  * Give a phone's sheet its handle, which a finger drags down to shut it, and keep it above
@@ -257,6 +275,7 @@ function renderPopoverContent(popover, html, options) {
     if (isSheet()) {
         document.body.style.overflow = 'hidden';
         applyMobileBottomSheetBehavior(popover);
+        cameUpAt = performance.now();
     }
 
     // Before htmx reads the form.
@@ -319,10 +338,11 @@ function openItemWindow(opener, url, options) {
 /**
  * Shut the window and undo what opening it set up.
  *
- * One a phone's card opened stays while a press in it is unanswered, since its refusal has
- * nowhere else to be said; a sheet being dragged shut goes back up.  Closed after an answer,
- * it reads the page again: one press moves the card, the Plan tab's line and every later
- * balance, and the page is their one producer.
+ * One a phone's row opened stays while a press in it is unanswered, since its refusal has
+ * nowhere else to be said; a sheet being dragged shut goes back up.  Closed after a press that
+ * did not go through, it reads the page again, which may show what is no longer so.  One that
+ * did is drawn by its own answer and mobile_grid.js's read, or says itself that the page must
+ * be read again, as a computer's does.
  *
  * Returns whether it closed.
  */
@@ -400,8 +420,8 @@ document.addEventListener('htmx:beforeRequest', function(e) {
     press.addEventListener('readystatechange', function() {
         if (press.readyState !== XMLHttpRequest.DONE) return;
         waitingPresses.delete(press);
-        // A lost answer too: the press may have been stored.
-        if (overCard) pageReadOwed = true;
+        // Refused, the item changed since the page was drawn; lost (0), it may have been stored.
+        if (overCard && (press.status < 200 || press.status >= 300)) pageReadOwed = true;
         if (!button.isConnected) holder = putBackUnseen(button);
     });
     press.addEventListener('loadend', function() {

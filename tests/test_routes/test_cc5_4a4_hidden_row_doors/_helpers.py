@@ -174,10 +174,10 @@ def _is_the_banner_list(response, row_id, host, sentence):
 
 
 def _card_mark_paid(auth_client, row_id):
-    """The phone card's Mark Paid on *row_id* (This Period's ``tp`` tab)."""
+    """Paid on *row_id*'s phone row (This Period's ``tp`` tab)."""
     return auth_client.post(
         f"/transactions/{row_id}/mark-done",
-        data={"render": "mobile_card", "card_prefix": "tp", "can_edit": "1"},
+        data={"render": "mobile_card", "card_prefix": "tp"},
     )
 
 
@@ -188,9 +188,9 @@ def _a_purchase_form():
             "purchased_on": display_today().isoformat()}
 
 
-#: The five places a gone row is answered (review 6, M2): Mark Paid on the
-#: desktop cell and on the phone card, the popover's Save, and add purchase on
-#: the popover's list and on the phone's (``?host=tp``).
+#: The five places a gone row is answered (review 6, M2): Paid on the table's
+#: cell and on the phone's row, the window's Save, and add purchase in the
+#: window and at the address a companion's list posts to (``?host=tp``).
 _SURFACES = ("cell", "card", "save", "list", "list_tp")
 
 

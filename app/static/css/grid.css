@@ -749,13 +749,11 @@ thead .sticky-col {
 /* Mobile transaction card.  `min-height: 44 px` matches the WCAG
    2.5.5 / Apple HIG touch-target floor; `cursor: pointer` mirrors
    the `role="button"` semantics emitted by `render_row_card` in
-   `app/templates/grid/_grid_row_macros.html`.  The card is the only
-   tap surface that toggles the per-card action bar -- there is no
-   swipe-to-mark-paid affordance any more (the original v3 Commit 9
+   `app/templates/grid/_grid_row_macros.html`.  There is no
+   swipe-to-mark-paid (the original v3 Commit 9
    shortcut was removed after Firefox iOS leaked the reveal button at
    rest and WebKit-based browsers layered it behind the amount text
-   mid-swipe).  The Mark Paid action lives inside the inline action
-   bar one tap below the card; see `_mobile_card_actions.html`. */
+   mid-swipe). */
 .mobile-txn-card {
   cursor: pointer;
   transition: background-color 0.1s;

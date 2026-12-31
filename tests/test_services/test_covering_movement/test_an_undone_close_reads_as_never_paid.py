@@ -141,7 +141,6 @@ class TestAnUndoneCloseReadsAsNeverPaid:
             listed = build_entry_lists_dict(
                 [part], money, calendar_for(envelope.user_id),
                 owner_accounts(envelope.user_id),
-                envelope.user_id,
             )
             assert listed[part.key].lines == EMPTY_LIST
             assert part.purchases == EMPTY_LIST

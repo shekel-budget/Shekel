@@ -73,14 +73,10 @@ class TransferPage(AppWindow):
         )].every((one) => one.closest('.d-none') === null || one.matches(':disabled'))""")
 
     def opens(self, xfer: Transfer) -> None:
-        """Open *xfer*'s window from the budget page, by its cell or its card, then Edit."""
+        """Open *xfer*'s window from the budget page, by its cell or its phone's row, then Edit."""
         self.visit("/grid")
-        if self.page.viewport_size == COMPUTER:
-            self.page.locator(f'.grid-table [data-xfer-id="{xfer.id}"]:visible').first.click()
-        else:
-            self.page.locator(f'[data-mobile-leg^="{xfer.id}-"]:visible').first.click()
-            self.page.wait_for_timeout(500)
-            self.page.locator(f'.txn-expand-btn[data-xfer-id="{xfer.id}"]:visible').first.click()
+        self.page.locator(f'[data-xfer-id="{xfer.id}"]:visible').first.click()
+        self.settle()
         self.page.locator("#txn-popover button:visible", has_text="Edit").click()
         self.settle()
 

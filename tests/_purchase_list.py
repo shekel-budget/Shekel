@@ -1,4 +1,4 @@
-"""The purchase list a phone's card draws, and an envelope to fill one."""
+"""The purchase list a companion's card draws, and an envelope to fill one."""
 
 from flask.testing import FlaskClient
 
@@ -35,7 +35,7 @@ def list_page(client: FlaskClient, url: str) -> Element:
 
 
 def list_url(row: Transaction, opened: int | None = None) -> str:
-    """The address of *row*'s list on a phone's card, with the purchase *opened* as its form.
+    """The address of *row*'s list on a companion's card, with the purchase *opened* as its form.
 
     Without the card's host it is the owner's window's list (``item_window/_purchase_list.html``).
     """

@@ -20,24 +20,23 @@ Usage (a module pytest collects only when named)::
 Preconditions: Playwright's Chromium for the pinned version (``playwright install chromium``).
 """
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from decimal import Decimal
 
 import pytest
-from playwright.sync_api import Browser, Locator
+from playwright.sync_api import Locator
 
 from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
 from app.utils.dates import display_today
 from tests._cards import add_card
-from tests._events import bought, purchases_of
+from tests._events import bought, matched, purchases_of
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import create_envelope_txn, current_pay_period
 from tests.manual._app_window import (
-    COMPUTER,
     PHONES,
     AppWindow,
-    chromium,
     in_view,
     pressed,
     too_small,
@@ -61,14 +60,9 @@ class EnvelopeWindow(AppWindow):
     """The grid in one browser window, with an envelope's window open over it."""
 
     def show(self, envelope: Transaction) -> None:
-        """Open the grid and *envelope*'s window, as a page this wide opens it."""
+        """Open the grid, and *envelope*'s window by its phone's row or its cell's amount."""
         self.visit("/grid")
-        card = self.page.locator(f'[data-mobile-txn-id="{envelope.id}"]:visible')
-        if card.count():
-            self.press(card.first)
-            self.press(self.page.locator(f'.txn-expand-btn[data-txn-id="{envelope.id}"]:visible'))
-        else:
-            self.press(self.page.locator(f'.grid-table [data-txn-id="{envelope.id}"]').first)
+        self.press(self.page.locator(f'[data-txn-id="{envelope.id}"]:visible').first)
         self.window.wait_for()
 
     @property
@@ -126,34 +120,41 @@ def _groceries(request, seed_user, visa) -> Transaction:
     return row
 
 
-@pytest.fixture(name="browser", scope="module")
-def _browser() -> Iterator[Browser]:
-    """One Chromium for the module, each case in a window of its own."""
-    with chromium() as browser:
-        yield browser
-
-
 @pytest.fixture(name="shown")
-def _shown(browser, auth_client, groceries) -> Iterator[Callable[..., EnvelopeWindow]]:
-    """Show Groceries' window: ``shown("computer")`` or ``shown(360)``.  No script error passes."""
-    windows, errors = [], []
-
+def _shown(a_page, auth_client, groceries) -> Callable[..., EnvelopeWindow]:
+    """Show Groceries' window: ``shown("computer")`` or ``shown(360)``."""
     def show(size: "str | int") -> EnvelopeWindow:
-        window = browser.new_context(**(
-            {"viewport": COMPUTER} if size == "computer"
-            else {"viewport": PHONES[size], "has_touch": True, "is_mobile": True}
-        ))
-        windows.append(window)
-        page = window.new_page()
-        page.on("pageerror", lambda error: errors.append(str(error)))
-        opened = EnvelopeWindow(page, auth_client)
-        opened.show(groceries)
-        return opened
+        shows = EnvelopeWindow(a_page(size), auth_client)
+        shows.show(groceries)
+        return shows
 
-    yield show
-    for window in windows:
-        window.close()
-    assert not errors, errors
+    return show
+
+
+@pytest.fixture(name="one_line")
+def _one_line(seed_user, groceries) -> None:
+    """Kroger and Aldi share a bank line of $17.34, so neither can be deleted."""
+    matched(
+        a_bank_line(
+            seed_user, an_import(seed_user), amount="-17.34", posted_on=display_today(),
+            description="TWO THINGS",
+        ),
+        *(one for one in purchases_of(groceries) if one.description != _LONG_STORE),
+    )
+    db.session.commit()
+
+
+@pytest.mark.usefixtures("one_line")
+@pytest.mark.parametrize("size", SIZES)
+def test_a_purchase_a_bank_line_holds_leads_to_its_match(shown, size):
+    """What its press opens has no Delete, and its link opens the bank's page at the match."""
+    shows = shown(size)
+
+    shows.press_the_purchase("Kroger")
+    assert not shows.opened.get_by_role("button", name="Delete").count()
+    shows.opened.get_by_role("link", name="undo the match").click()
+
+    shows.page.wait_for_url("**#act-*")
 
 
 def _amounts(envelope: Transaction) -> dict[str, Decimal]:

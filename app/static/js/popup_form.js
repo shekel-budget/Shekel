@@ -1,7 +1,7 @@
 // What the open window's form does before a press is sent: opens and shuts the parts folded
 // away in it, follows the amount and the account typed, shows the box the browser refuses,
-// ignores the second press of the double click that opened it, holds a press that has
-// nowhere to put a day typed for a payment, and keeps what is typed around a purchase.
+// holds a press that has nowhere to put a day typed for a payment, and keeps what is typed
+// around a purchase.
 //
 // The window itself, and what becomes of a press once sent, are item_window.js's.
 
@@ -55,21 +55,6 @@ document.addEventListener('invalid', function(e) {
     if (!activePopover || !activePopover.contains(e.target)) return;
     const part = e.target.closest('[data-fold-body]');
     if (part && part.hidden) showFold(part, true);
-}, true);
-
-// A double click is one act, on what its first press was on.  The window it opens
-// can stand over the very spot pressed, and the second press would be its Paid's
-// (step#4993): it does nothing there.  `detail` is the browser's own count of a
-// pointer's presses in a row, so 1 begins an act, and a key's click, which counts 0,
-// is never held.  Capture: before the button's own listeners.
-let actBeganInCard = false;
-document.addEventListener('click', function(e) {
-    const inCard = Boolean(activePopover) && activePopover.contains(e.target);
-    if (e.detail === 1) actBeganInCard = inCard;
-    if (e.detail > 1 && inCard && !actBeganInCard) {
-        e.preventDefault();
-        e.stopPropagation();
-    }
 }, true);
 
 // A day changed for the payment has nowhere to go in a press that makes none, a Save or a

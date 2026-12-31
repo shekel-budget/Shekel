@@ -256,17 +256,14 @@ class TestTheSettledOnEditPath:
 class TestEntryMutationSurfaces:
     """The ``host`` query param and the desktop OOB grid-cell refresh.
 
-    Every entries-CRUD control in ``grid/_transaction_entries.html``
-    ships ``?host=<prefix>`` so the route's re-render reconstructs the
-    same entry-list root id the request's ``hx-target`` named (bare
-    ``entry-list-<id>`` for the desktop popover, ``entry-list-tp-<id>``
-    for the inline mobile/companion card list).  Desktop-popover
-    mutations additionally carry an out-of-band re-render of the parent
-    transaction's grid cell, because an entry mutation changes the
-    envelope's "spent / budget" progress display and the primary swap
-    only replaces the entry list inside the popover -- without the OOB
-    fragment the on-grid amount stays stale until a full page reload
-    (the 2026-06-11 grid-bug fix batch).
+    The owner's window asks with no ``host`` and is answered with itself, beside
+    an out-of-band re-render of the parent transaction's grid cell: a purchase
+    changes the envelope's "spent / budget" there, and without the fragment the
+    cell stays stale until a full page reload (the 2026-06-11 grid-bug fix
+    batch).  Every control of a companion's list (``grid/_transaction_entries.html``)
+    sends ``?host=<prefix>``, so the answer draws again the ids the page has: the
+    whole card for a change, the list for a press that opens a purchase.  Whose
+    page asks is decided by who is signed in, never by ``host`` (step#7758).
     """
 
     def test_create_carries_oob_cell_with_updated_progress(
@@ -368,20 +365,48 @@ class TestEntryMutationSurfaces:
             html = resp.data.decode()
             assert _the_cell_out_of_band(txn) in html
 
-    def test_host_tp_reconstructs_inline_card_list_id(self, app, auth_client, seed_entry_template):
-        """``?host=tp`` re-renders under the inline card's prefixed id.
+    def test_a_companions_purchase_is_answered_with_their_card(
+        self, companion_client, seed_entry_template,
+    ):
+        """``?host=tp`` draws again the card the page has, under its prefixed ids.
 
-        The inline mobile/companion card list targets
-        ``#entry-list-tp-<id>``; the response must reconstruct that id
-        (and thread the host through its own CRUD controls) so the swap
-        lands on the element the request named, and it must NOT carry
-        the desktop OOB cell -- the companion page has no
-        desktop cell to swap into.
+        Its list keeps the prefix in its own id and in what each of its
+        controls asks for, and it carries no desktop cell: their page has
+        none to swap one into.
+        """
+        txn = seed_entry_template["transaction"]
+        txn.template.companion_visible = True
+        db.session.commit()
+        resp = companion_client.post(
+            f"/transactions/{txn.id}/entries?host=tp",
+            data={
+                "amount": "50.00",
+                "description": "Kroger",
+                "purchased_on": "2026-01-05",
+            },
+        )
+        assert resp.status_code == 200
+        assert resp.headers["HX-Retarget"] == f"#card-tp-{txn.id}"
+        html = resp.data.decode()
+        assert f'id="card-tp-{txn.id}"' in html
+        assert f'id="entry-list-tp-{txn.id}"' in html
+        assert f'id="entry-list-{txn.id}"' not in html
+        assert f"/transactions/{txn.id}/entries?host=tp" in html
+        assert 'id="txn-cell-' not in html
+
+    @pytest.mark.parametrize("host", ["tp", "NOT%20a%20token!"])
+    def test_an_owner_is_answered_with_the_window_whatever_host_says(
+        self, app, auth_client, seed_entry_template, host,
+    ):
+        """The window and the cell, for a card's prefix and for words that are no prefix.
+
+        No page of the owner's sends either; what one says must not be echoed
+        into a DOM id.
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
             resp = auth_client.post(
-                f"/transactions/{txn.id}/entries?host=tp",
+                f"/transactions/{txn.id}/entries?host={host}",
                 data={
                     "amount": "50.00",
                     "description": "Kroger",
@@ -389,47 +414,26 @@ class TestEntryMutationSurfaces:
                 },
             )
             assert resp.status_code == 200
+            assert "HX-Retarget" not in resp.headers
             html = resp.data.decode()
-            assert f'id="entry-list-tp-{txn.id}"' in html
-            assert f'id="entry-list-{txn.id}"' not in html
-            # CRUD controls inside the list re-carry the host.
-            assert "host=tp" in html
-            # No desktop OOB cell on the inline-card surface.
-            assert 'id="txn-cell-' not in html
-
-    def test_invalid_host_degrades_to_popover_surface(self, app, auth_client, seed_entry_template):
-        """A host outside the short-token shape renders the bare surface.
-
-        Free-form input must not be echoed into a DOM id; the route
-        treats it as the popover surface (bare id + OOB cell).
-        """
-        with app.app_context():
-            txn = seed_entry_template["transaction"]
-            resp = auth_client.post(
-                f"/transactions/{txn.id}/entries?host=NOT%20a%20token!",
-                data={
-                    "amount": "50.00",
-                    "description": "Kroger",
-                    "purchased_on": "2026-01-05",
-                },
-            )
-            assert resp.status_code == 200
-            html = resp.data.decode()
+            assert f'id="txn-full-edit-{txn.id}"' in html
             assert f'id="entry-list-{txn.id}"' in html
+            assert "entry-list-tp-" not in html
             assert "NOT a token" not in html
             assert _the_cell_out_of_band(txn) in html
 
-    def test_list_entries_honors_host(self, app, auth_client, seed_entry_template):
-        """GET list (edit/cancel buttons) reconstructs the prefixed id too."""
-        with app.app_context():
-            txn = seed_entry_template["transaction"]
-            resp = auth_client.get(
-                f"/transactions/{txn.id}/entries?host=tp",
-            )
-            assert resp.status_code == 200
-            html = resp.data.decode()
-            assert f'id="entry-list-tp-{txn.id}"' in html
-            assert f'id="entry-list-{txn.id}"' not in html
+    def test_a_companions_list_keeps_its_ids(self, companion_client, seed_entry_template):
+        """What a press on their purchase asks for is the list under the prefix it stands in."""
+        txn = seed_entry_template["transaction"]
+        txn.template.companion_visible = True
+        db.session.commit()
+        resp = companion_client.get(
+            f"/transactions/{txn.id}/entries?host=tp",
+        )
+        assert resp.status_code == 200
+        html = resp.data.decode()
+        assert f'id="entry-list-tp-{txn.id}"' in html
+        assert f'id="entry-list-{txn.id}"' not in html
 
     def test_a_press_on_a_purchase_draws_the_list_in_its_place(
         self, app, auth_client, seed_entry_template,

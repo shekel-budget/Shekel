@@ -20,6 +20,7 @@ from app.services import (
     transfer_service,
 )
 from app.services.balance_at import BalanceContext
+from app.services.card_payment_notes import payment_notes
 from app.services.card_today import date_left_by_a_move
 from app.services.pay_calendar import FiledRow
 from app.utils.auth_helpers import require_owner
@@ -257,13 +258,16 @@ def _its_figures_and_days(xfer):
 
 
 def _its_plan(xfer, ctx):
-    """Return what a transfer's Edit offers of the transfer itself.
+    """Return why a planned transfer asks what it does, and what its Edit offers of it.
 
     Args:
         xfer: The transfer.
         ctx: The render's pass.
     """
     return {
+        # Why a card's worked-out payment asks more or less, under its amount: a phone's
+        # row has the icons alone.
+        "payment_notes": payment_notes(xfer, ctx),
         # Its own category too when that is archived: the browser posts "None" for a
         # category the list lacks, and every button of the window saves the list.
         "categories": category_service.list_categories_for_edit(

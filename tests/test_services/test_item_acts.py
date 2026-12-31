@@ -57,7 +57,7 @@ def _purchases(row, *lines, closed=None, card_item=None):
     """An envelope's purchase list holding *lines*, of which the acts ask only whether any is."""
     return PurchaseList(
         lines=list(lines), money=_money(), accounts=(row.account,),
-        tick_cards=(), owner_viewing=True, closed=closed, card_item=card_item,
+        tick_cards=(), closed=closed, card_item=card_item,
     )
 
 

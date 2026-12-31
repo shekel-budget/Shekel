@@ -70,14 +70,14 @@ class TestEveryPaidDoor:
         assert payment == (card.id, _JAN_3)
         assert drawn_status(row) == DRAWN_CREDIT
 
-    def test_the_phones_mark_paid(self, auth_client, seed_user, seed_periods):
-        """The phone card's Mark Paid, which asks for its card back: the same Jan 3."""
+    def test_the_phones_paid(self, auth_client, seed_user, seed_periods):
+        """Paid on a phone's row, which asks for its row back: the same Jan 3."""
         card = add_card(seed_user)
         row = _bill(seed_user, seed_periods[0], card)
 
         response = auth_client.post(
             f"/transactions/{row.id}/mark-done",
-            data={"render": "mobile_card", "card_prefix": "tp", "can_edit": "1"},
+            data={"render": "mobile_card", "card_prefix": "tp"},
         )
 
         assert response.status_code == 200
@@ -142,7 +142,7 @@ class TestEveryPaidDoor:
 
         response = companion_client.post(
             f"/transactions/{row.id}/mark-done",
-            data={"render": "mobile_card", "card_prefix": "tp", "can_edit": "0"},
+            data={"render": "mobile_card", "card_prefix": "tp"},
         )
 
         assert response.status_code == 200

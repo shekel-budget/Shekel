@@ -69,7 +69,6 @@ from app.services.transfer_legs import (
     TRANSFER_TO_PREFIX,
     PlanItem,
     TransferLeg,
-    parent_of,
 )
 from app.utils.balance_predicates import is_cancelled
 
@@ -256,21 +255,6 @@ def drawn_status(item: GridItem) -> DrawnStatus | None:
     return DrawnStatus(
         name=stored.name, is_settled=stored.is_settled, on_card=False,
     )
-
-
-def opens_its_popup(item: GridItem, can_edit: bool) -> bool:
-    """Return whether a tap on *item*'s card on a phone opens its popup at once.
-
-    Every other card opens in place, onto its purchases and Mark Paid.  The money set
-    aside for one-time expenses (step#6129) has little under either: what its owner opens
-    it for is the list of what came out of it, which its popup holds.  A companion's page
-    has no popup, so theirs opens in place as any envelope does.
-
-    Args:
-        item: A row or a leg.
-        can_edit: Whether the page is the owner's.
-    """
-    return can_edit and parent_of(item).takes_one_time_expenses
 
 
 def draws_blank(item: GridItem, shown: Decimal) -> bool:

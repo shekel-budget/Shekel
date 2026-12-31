@@ -42,7 +42,7 @@ from tests.figures.page import parsed
 _NOW = 4
 
 #: What a press on the owner's This Period card says of where to answer it.
-_ON_A_CARD = {"render": "mobile_card", "card_prefix": "tp", "can_edit": "1"}
+_ON_A_CARD = {"render": "mobile_card", "card_prefix": "tp"}
 
 
 class _World(NamedTuple):

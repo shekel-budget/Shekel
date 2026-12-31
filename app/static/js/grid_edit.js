@@ -211,9 +211,8 @@ document.addEventListener('keydown', function(e) {
  * Open the action card for whatever a grid cell holds: a transaction (the
  * opener carries data-txn-id) or a transfer LEG (data-xfer-id plus
  * data-leg-account-id, balance:X-bi-6-1).  The one dispatch every opener --
- * the cell's amount, the mobile card's Open Full button, the Enter key and
- * the command palette -- goes through, so a leg cannot reach the
- * transaction popover by any of them.
+ * the cell's amount, a phone's row, the Enter key and the command palette --
+ * goes through, so a leg cannot reach the transaction popover by any of them.
  */
 function openCellFullEdit(opener) {
     if (opener.dataset.xferId) {
@@ -225,7 +224,7 @@ function openCellFullEdit(opener) {
     openFullEdit(parseInt(opener.dataset.txnId, 10), opener);
 }
 
-// A one-click Paid -- the cell's tick, the phone card's Mark Paid -- on a payment
+// A one-click Paid -- the cell's tick, the phone row's Paid -- on a payment
 // nobody has said is in the card's typed balance, or not (ruling#6698).  Nothing was
 // saved, and the server's answer raises this on the button pressed.
 document.addEventListener('askBeforePaid', function(e) {
@@ -277,15 +276,14 @@ document.addEventListener('click', function(e) {
         return;
     }
 
-    // Open full edit popover (expand button in quick-edit mode, and the
-    // mobile card's Open Full button -- for a transaction or a leg -- or
-    // the whole card, for one that opens its popup at a tap: such a card
-    // carries `data-txn-id` where the others carry `data-mobile-txn-id`)
-    var editBtn = e.target.closest(
-        '.txn-expand-btn[data-txn-id], .txn-expand-btn[data-xfer-id], '
-        + '.mobile-txn-card[data-txn-id]');
-    if (editBtn) {
-        openCellFullEdit(editBtn);
+    // The expand button of a cell's quick edit, or a phone's whole row, whose Paid button
+    // answers for itself.  A companion's row carries neither attribute and opens in place
+    // (mobile_grid.js).
+    var opener = e.target.closest(
+        '.txn-expand-btn[data-txn-id], .mobile-txn-card[data-txn-id], '
+        + '.mobile-txn-card[data-xfer-id]');
+    if (opener && !e.target.closest('[data-pays-now]')) {
+        openCellFullEdit(opener);
         return;
     }
 

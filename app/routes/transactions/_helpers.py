@@ -150,19 +150,17 @@ def _mark_done_success_response(txn, target):
         txn: The settled Transaction.
         target: The :class:`RenderTarget` describing the response
             surface.  ``render_mode`` selects the mobile-card vs desktop
-            path; ``card_prefix`` / ``can_edit`` are forwarded to the
-            card render and are only meaningful on the mobile_card path.
+            path; ``card_prefix`` is forwarded to the
+            card render and is only meaningful on the mobile_card path.
 
     Returns:
         A Flask ``(html, status, headers)`` response tuple.
     """
     if target.render_mode == "mobile_card":
-        card = render_mobile_card(
-            txn, card_prefix=target.card_prefix, can_edit=target.can_edit,
-        )
+        card = render_mobile_card(txn, card_prefix=target.card_prefix)
         # Whose row it is decides, as at the purchase doors
-        # (``entries._entry_mutation_response``), never ``can_edit``, which
-        # the browser posts.
+        # (``entries._entry_mutation_response``): a companion's page has nothing
+        # that draws figures again.
         if txn.user_id == current_user.id:
             return card, 200, {"HX-Trigger": "balanceChanged"}
         return card, 200, {}
@@ -200,8 +198,7 @@ def _stale_transaction_response(txn_id, target=None):
             Paid path, or ``None`` (the default) for the desktop-cell
             conflict every non-mobile caller wants.  When present and
             ``render_mode == "mobile_card"`` the 409 body is the mobile
-            card; ``card_prefix`` / ``can_edit`` drive its wrapper id and
-            the owner-vs-companion edit affordance.
+            card, and ``card_prefix`` drives its wrapper id.
 
     Returns:
         Flask response tuple ``(html, 409)``; for a press in a popup a phone's card
@@ -217,12 +214,7 @@ def _stale_transaction_response(txn_id, target=None):
         txn = get_accessible_transaction(txn_id)
         if txn is None:
             raise _RowGone()
-        return (
-            render_mobile_card(
-                txn, card_prefix=target.card_prefix, can_edit=target.can_edit,
-            ),
-            409,
-        )
+        return render_mobile_card(txn, card_prefix=target.card_prefix), 409
     txn = _get_owned_transaction(txn_id)
     if txn is None:
         raise _RowGone()
@@ -276,10 +268,7 @@ def _error_transaction_response(txn_id, message, target=None, status=400):
         if txn is None:
             raise _RowGone()
         return designed_error(
-            render_mobile_card(
-                txn, card_prefix=target.card_prefix,
-                can_edit=target.can_edit, error=message,
-            ),
+            render_mobile_card(txn, card_prefix=target.card_prefix, error=message),
             status,
         )
     txn = _get_owned_transaction(txn_id)

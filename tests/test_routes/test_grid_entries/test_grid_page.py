@@ -25,7 +25,7 @@ class TestGridPageEntrySums:
 
     def test_grid_page_shows_progress(self, app, auth_client,
                                        seed_user, seed_periods_today):
-        """GET /grid renders progress format for tracked txns with entries.
+        """GET /grid renders progress format for tracked txns with entries, in both its sizes.
 
         Creates the transaction in the current period so it appears in
         the default grid view.
@@ -46,24 +46,39 @@ class TestGridPageEntrySums:
             )
             payday = seed_periods_today[period_idx].start_date
             _add_entry(txn, Decimal("180.00"), purchased_on=payday)
-            _add_entry(txn, Decimal("70.00"), purchased_on=payday - timedelta(days=1))
+            _add_entry(txn, Decimal("70.00"), purchased_on=payday)
             db.session.commit()
 
             resp = auth_client.get("/grid")
 
             assert resp.status_code == 200
-            # The desktop grid cell should show progress format.
-            # 180 + 70 = 250 spent on 500 budget.
-            assert b"$250 / $500" in resp.data
-            # **And the out-of-period badge, which puts /grid's OWN span map
-            # under measurement for the first time** (adversarial review of
-            # plan step C4-a-3).  The two purchases are dated on the payday and
-            # the day before it, so exactly ONE is out of period -- and the
-            # route resolves its spans by a different construction from the
-            # unit tests in ``test_entry_dicts.py`` (``_build_entry_lists`` over
-            # ``ctx.all_periods``), which nothing else exercises.  Before this,
-            # the whole route-level evidence for the warning was one assertion
-            # on the entries FRAGMENT.
+            # The table's cell and the phone's row: 180 + 70 = 250 spent of 500.
+            assert resp.data.count(b"$250 / $500") == 2
+
+    def test_a_companions_page_marks_a_purchase_bought_outside_the_paycheck(
+        self, app, companion_client, seed_user, seed_periods_today,
+    ):
+        """One of two purchases, the one made the day before the payday.
+
+        The page works out each paycheck's days by a construction of its own, where
+        the unit tests of ``test_entry_dicts.py`` hand them in, so the mark is
+        measured on the page itself.
+        """
+        with app.app_context():
+            current = current_pay_period(seed_user["user"].id)
+            index = [one.id for one in seed_periods_today].index(current.id)
+            txn, template = _create_tracked_txn(
+                seed_user, seed_periods_today, period_index=index,
+            )
+            template.companion_visible = True
+            payday = current.start_date
+            _add_entry(txn, Decimal("180.00"), purchased_on=payday)
+            _add_entry(txn, Decimal("70.00"), purchased_on=payday - timedelta(days=1))
+            db.session.commit()
+
+            resp = companion_client.get("/companion/")
+
+            assert resp.status_code == 200
             assert resp.data.count(b"Date outside pay period range") == 1
 
 
@@ -74,7 +89,7 @@ class TestTheEntryListContextHasOneProducer:
     posted-purchase indicator drove ``GET /transactions/<id>/entries``
     (``test_entries/test_update_and_delete.py::TestTheDerivedPostedIndicator``)
     -- the ONE render path that supplied its key.  The grid macro, the mobile card,
-    the companion view and the full-edit popover all render the same partial
+    the companion view and the full-edit popover all rendered the same partial
     from :func:`build_entry_lists_dict`, which did not, and Jinja answers
     ``entry.id in Undefined`` as ``False`` silently.  So on every initial
     render an already-posted purchase read *"Still outstanding"* while the

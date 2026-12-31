@@ -197,7 +197,7 @@ class TestBuildEntryListsDict:
         """Envelope txn with entries appears in result with full data.
 
         Arithmetic: $500 estimated, two debit entries $150 + $80 =
-        $230; remaining = 500 - 230 = 270.
+        $230; left = 500 - 230 = 270.
         """
         with app.app_context():
             txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
@@ -211,8 +211,8 @@ class TestBuildEntryListsDict:
             assert txn.id in result
             data = result[txn.id]
             assert len(data.lines) == 2
-            assert data.remaining == Decimal("270.00")
-            assert isinstance(data.remaining, Decimal)
+            assert data.money.left == Decimal("270.00")
+            assert isinstance(data.money.left, Decimal)
             # **EXACT, and both purchases are dated on the PAYDAY itself**, so
             # the answer is known by construction rather than by where in the
             # calendar the suite happens to run.  This read
@@ -289,7 +289,7 @@ class TestBuildEntryListsDict:
                 build_entry_lists_dict(
                     parts_of(txn), _money([txn]),
                     calendar_for(seed_second_user["user"].id),
-                    owner_accounts(txn.user_id), txn.user_id,
+                    owner_accounts(txn.user_id),
                 )
 
     def test_envelope_without_entries_still_included(
@@ -301,7 +301,7 @@ class TestBuildEntryListsDict:
         entries still renders the entries section (showing "No
         purchases recorded yet" + the add-entry form), so the dict
         must carry the empty-list entry rather than excluding the
-        txn.  Remaining equals the full estimated amount.
+        txn.  All of the planned amount is left.
         """
         with app.app_context():
             txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
@@ -312,32 +312,33 @@ class TestBuildEntryListsDict:
             assert txn.id in result
             data = result[txn.id]
             assert data.lines == EMPTY_LIST
-            assert data.remaining == Decimal("500.00")
+            assert data.money.left == Decimal("500.00")
             assert _out_of_period(data) == set()
 
-    @pytest.mark.parametrize("amounts, remaining", [
-        # 500 - (300 + 230): the list prints how far past the plan it went, in red.
-        (("300.00", "230.00"), "-30.00"),
+    @pytest.mark.parametrize("amounts, left_and_over", [
+        # 300 + 230 - 500: the window says how far past the plan it went, in red.
+        (("300.00", "230.00"), ("0", "30.00")),
         # One refund and nothing else: 500 - (-50) (ruling bank_import:R-IK).
-        (("-50.00",), "550.00"),
+        (("-50.00",), ("550.00", "0")),
     ])
-    def test_remaining_is_signed(
-        self, app, seed_user, seed_periods_today, amounts, remaining,
+    def test_what_is_left_is_not_capped_at_the_plan(
+        self, app, seed_user, seed_periods_today, amounts, left_and_over,
     ):
-        """The list prints one signed figure, stopped neither at $0.00 nor at the plan."""
+        """Past the plan is said as over it, and a refund leaves more than was planned."""
         with app.app_context():
             txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
             for amount in amounts:
                 _add_entry(txn, Decimal(amount))
             db.session.commit()
 
-            assert _lists([txn])[txn.id].remaining == Decimal(remaining)
+            money = _lists([txn])[txn.id].money
+            assert (money.left, money.over) == tuple(map(Decimal, left_and_over))
 
-    @pytest.mark.parametrize("figure, remaining", [
-        (None, "0"), ("460.00", "40.00"), ("512.00", "-12.00"),
+    @pytest.mark.parametrize("figure, left_and_over", [
+        (None, ("0", "0")), ("460.00", ("40.00", "0")), ("512.00", ("0", "12.00")),
     ])
-    def test_a_payment_counts_against_remaining(
-        self, app, seed_user, seed_periods_today, figure, remaining,
+    def test_a_payment_counts_against_what_is_left(
+        self, app, seed_user, seed_periods_today, figure, left_and_over,
     ):
         """An envelope closed on one payment and no purchases (**ruling#6878**).
 
@@ -351,7 +352,7 @@ class TestBuildEntryListsDict:
 
             data = _lists([txn])[txn.id]
             assert data.lines == EMPTY_LIST
-            assert data.remaining == Decimal(remaining)
+            assert (data.money.left, data.money.over) == tuple(map(Decimal, left_and_over))
 
     def test_non_envelope_excluded(
         self, app, seed_user, seed_periods_today,
@@ -416,9 +417,9 @@ class TestBuildEntryListsDict:
 
             result = _lists([txn1, txn2])
 
-            assert result[txn1.id].remaining == Decimal("400.00")
+            assert result[txn1.id].money.left == Decimal("400.00")
             assert len(result[txn1.id].lines) == 1
-            assert result[txn2.id].remaining == Decimal("50.00")
+            assert result[txn2.id].money.left == Decimal("50.00")
             assert len(result[txn2.id].lines) == 1
 
     def test_empty_list_returns_empty_dict(self, app):

@@ -383,7 +383,7 @@ class TestTheMobileCardAndThePlanRow:
     def test_the_grid_page_draws_cc_on_the_card_and_the_plan_row(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """This Period's card: CC, "-- Credit", no Mark Paid; the Plan row: CC, no tick."""
+        """This Period's row: CC, "-- Credit", and no tick; the Plan row: CC, no tick."""
         _card, row = _on_the_card(seed_user, seed_periods_today)
 
         response = auth_client.get("/grid")
@@ -396,8 +396,6 @@ class TestTheMobileCardAndThePlanRow:
         assert '<span class="badge-credit ms-1">CC</span>' in card
         assert "badge-done" not in card
         assert "$800.00 -- Credit" in card
-        assert "Mark Paid" not in card
-        assert "Open Full" in card, "precondition: the slice holds the card's actions"
         plan = html[html.index('id="plan-accordion"'):]
         assert '<span class="badge-credit ms-1">CC</span>' in plan
         assert "badge-done" not in plan

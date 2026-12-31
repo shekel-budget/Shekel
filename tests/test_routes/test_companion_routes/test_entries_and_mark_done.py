@@ -256,12 +256,10 @@ class TestMarkDoneIntegration:
     ):
         """Companion mobile Mark Paid swaps the card in place, no reload.
 
-        The companion action bar posts ``render=mobile_card`` with
-        ``can_edit=0``, so mark_done returns the re-rendered companion
-        card (settled badge, no Mark Paid, and -- because can_edit is
-        false -- no owner-only Edit Amount / Open Full), and NO event
-        (step#4866): the page shows none of the figures the owner's is told
-        to draw again.
+        The companion's Mark Paid posts ``render=mobile_card``, so mark_done
+        answers with their card (settled badge, no Mark Paid, and nothing that
+        opens the owner's window), and NO event (step#4866): the page shows
+        none of the figures the owner's is told to draw again.
         """
         template = _make_template(
             seed_user, companion_visible=True, name="Groceries",
@@ -273,7 +271,7 @@ class TestMarkDoneIntegration:
         comp = sign_in_seed_companion(app)
         resp = comp.post(
             f"/transactions/{txn_id}/mark-done",
-            data={"render": "mobile_card", "card_prefix": "tp", "can_edit": "0"},
+            data={"render": "mobile_card", "card_prefix": "tp"},
         )
         assert resp.status_code == 200
         body = resp.data.decode()
@@ -281,9 +279,7 @@ class TestMarkDoneIntegration:
         assert f'id="card-tp-{txn_id}"' in body
         assert "badge-done" in body
         assert "Mark Paid" not in body
-        # can_edit=0 keeps the owner-only affordances out of the swap.
-        assert "Edit Amount" not in body
-        assert "Open Full" not in body
+        assert "aria-haspopup" not in body and "data-txn-id" not in body
         assert "HX-Trigger" not in resp.headers
 
     @pytest.mark.usefixtures("seed_periods_today", "seed_companion")

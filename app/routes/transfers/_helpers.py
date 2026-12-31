@@ -540,13 +540,13 @@ class _LegRequest:
     grid context), a transfer LEG's desktop grid cell, and a leg's mobile
     card (leaf ``X-bi-6-1``, ruling **R-BAL87**).  The form says which by
     ``leg_account_id`` -- the account the leg is on -- plus, for a card,
-    the render-routing fields the card's one form posts for a row and a leg
-    alike (``render=mobile_card``, ``card_prefix``, ``can_edit``).
+    the render-routing fields a phone's row posts for a row and a leg
+    alike (``render=mobile_card``, ``card_prefix``).
 
     **It HOLDS the transaction routes' render target rather than re-reading
     its fields** (**ruling#1983**): until then this class re-read
-    ``render`` and ``card_prefix`` off the form itself and the leg card
-    hard-coded ``can_edit``, a second reading of one form beside
+    ``render`` and ``card_prefix`` off the form itself, a second reading of one
+    form beside
     :meth:`~app.routes._mobile_card.RenderTarget.from_form`.  What a leg
     adds to a row's request is its account, and that is all it states.
 
@@ -564,8 +564,8 @@ class _LegRequest:
 def _resolve_leg_request(xfer) -> "_LegRequest | None":
     """Return the leg a grid-origin request came from, or ``None``.
 
-    When the transfer full-edit popover, the cell's Mark Paid or the card's
-    action bar posts from a LEG's grid cell, the form carries
+    When the transfer full-edit popover, the cell's Mark Paid or a phone row's
+    Paid posts from a LEG's grid cell, the form carries
     ``leg_account_id`` so the handler renders the leg's own cell (or card)
     back -- ``grid/_transaction_cell.html`` drawing a
     :class:`~app.services.transfer_legs.TransferLeg`, targeted by
@@ -631,8 +631,7 @@ def _render_leg_surface(xfer, leg: _LegRequest, **extra):
     side = leg_of(xfer, leg.account_id)
     if leg.target.render_mode == "mobile_card":
         return render_mobile_card(
-            side, card_prefix=leg.target.card_prefix,
-            can_edit=leg.target.can_edit, error=extra.get("error"),
+            side, card_prefix=leg.target.card_prefix, error=extra.get("error"),
         )
     return render_transaction_cell(side, **extra)
 

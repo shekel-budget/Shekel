@@ -9,9 +9,8 @@ whose balance the screen shows.
 **How it is held: by the bytes, not by a spelling.**  Each screen is rendered, the
 owner's accounts are renamed, and each is rendered again: the markup of every item
 below must be the same bytes, so its account's name fails here whatever markup or
-producer brings it.  The purchase list inside an item names the account each
-purchase is on (ruling R-CC15): it is cut out of each phone card, and is the
-control, which the rename does change.
+producer brings it.  The purchase list in an item's window names the account each
+purchase is on (ruling R-CC15), and is the control, which the rename does change.
 
 **The items**, on :mod:`tests._money_moved`'s calendar with the day held at Jan 10,
 seen from checking and from the card: bills and envelopes on checking, on the card
@@ -106,27 +105,18 @@ def _between(html, start, end):
     return html[at:html.index(end, at)]
 
 
-def _phone_cards(html):
-    """*html*'s phone cards, all a tap opens among it, less each one's purchase list.
-
-    The list is the one part that names accounts.  It runs to the card's row of
-    buttons, which every card holding a list draws after it.
-    """
-    lists = html.count('<div id="entry-list-')
-    rest, cut = re.subn(
-        r'<div id="entry-list-.*?(?=<div class="d-flex gap-2 px-3 py-2 bg-surface-raised)',
-        "", html, flags=re.DOTALL,
-    )
-    assert cut == lists
-    assert 'class="mobile-card-wrapper"' in rest
-    return rest
+def _phone_rows(html):
+    """*html*, once it holds a phone's rows and no purchase list, which names accounts."""
+    assert 'class="mobile-card-wrapper"' in html
+    assert "entry-list-" not in html
+    return html
 
 
 def _grid_parts(html):
     """The grid page's three drawings of its items: the desktop table and the phone's two tabs."""
     return {
         "desktop": _between(html, '<table class="table table-bordered', "</table>"),
-        "this period": _phone_cards(
+        "this period": _phone_rows(
             _between(html, 'id="mobile-this-period"', 'id="mobile-plan"'),
         ),
         "plan": _between(
@@ -178,7 +168,7 @@ _DRAWN = {
     "this period": (
         "Phone", "$45", "Groceries", "$165 / $500", "Dining", "$75", _CC_MARK,
         "Internet", "$60", "Haircut", "$25", "Hobbies", "$40 / $90",
-        "$335 left", "Mark Phone as paid",
+        "$335.00 remaining",
     ),
     "plan": (
         "Phone", "$45", "Groceries", "$500", "Dining", "$75", _CC_MARK,
@@ -227,12 +217,12 @@ def _answers(world, bill):
     Each names the row it drew, so its id is taken out: two rows alike in all but
     the id answer alike.
     """
-    form = {"render": "mobile_card", "card_prefix": "tp", "can_edit": "1"}
+    form = {"render": "mobile_card", "card_prefix": "tp"}
     door = f"/transactions/{bill}/mark-done"
-    refused = _phone_cards(_body(world.client.post(
+    refused = _phone_rows(_body(world.client.post(
         door, data={**form, "settled_amount": "not money"},
     ), 422))
-    paid = _phone_cards(_body(world.client.post(door, data=form)))
+    paid = _phone_rows(_body(world.client.post(door, data=form)))
     made = _body(world.client.post("/transactions/inline", data={
         "estimated_amount": "33.00", "account_id": str(world.card.id),
         "category_id": world.seed_user["categories"]["Groceries"].id,

@@ -480,7 +480,6 @@ class TestTheOneClickNamesNoAccount:
                 data={
                     "tender_account_id": str(savings.id),
                     "render": "mobile_card", "card_prefix": "tp",
-                    "can_edit": "0",
                 },
             )
             assert response.status_code == 200

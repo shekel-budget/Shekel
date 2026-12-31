@@ -26,9 +26,9 @@ Rendering pipeline (mobile-first v3 plan Commit 13):
     entry aggregate (credit, total, count, left, over,
     over_budget, pct) consumed by the mobile progress bar.
   * ``companion/_paycheck.html`` renders the cards via the owner's own
-    ``render_row_card`` with ``can_edit`` false, which drops Open Full,
-    says what is left of an envelope and asks before one is closed
-    (ruling#7349).  It shared the whole panel round them with the owner's
+    ``render_row_card`` with ``can_edit`` false, whose row opens in place where
+    the owner's opens the item's window, says what is left of an envelope and
+    asks before one is closed (ruling#7349).  It shared the whole panel round them with the owner's
     phone page, ``grid/_mobile_this_period.html``, until step#7082, whose
     tidier page left nothing of that panel in common but the cards.
 
@@ -135,17 +135,8 @@ def _build_partial_context(
     # the cards "on CC" is asked of.
     accounts = owner_accounts(owner_id)
     entry_sums = build_entry_sums_dict(view.parts, money, accounts)
-    # Pre-render context for the inline envelope entries list -- see
-    # app/routes/grid/_rows.py::_build_entry_lists for the rate-limit
-    # rationale.  Companion shares the macro with owner mobile
-    # (mobile-first v3 plan Commit 13), so it needs the same context shape.
-    entry_lists = build_entry_lists_dict(
-        view.parts, money, ctx.calendar(), accounts,
-        # The COMPANION is looking, never the owner whose rows these are, so
-        # no purchase list here names the owner's bank lines (rulings
-        # R-CC130 / R-CC132, plan step ``credit_card:CC-5-4a-5``).
-        current_user.id,
-    )
+    # What each envelope opens onto, drawn with the page: the builder says why.
+    entry_lists = build_entry_lists_dict(view.parts, money, ctx.calendar(), accounts)
     return {
         "income_row_keys": income_row_keys,
         "expense_row_keys": expense_row_keys,

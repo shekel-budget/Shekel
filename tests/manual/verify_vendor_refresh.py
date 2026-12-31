@@ -337,32 +337,23 @@ def _drive_debt_strategy(page: Page, seen: _Seen, base_url: str) -> list[dict]:
 
 
 def _drive_grid_entries(page: Page, seen: _Seen, base_url: str) -> list[dict]:
-    """grid/_transaction_entries.html: the pencil (hx-get) opens the edit
-    form in place.  The delete button is NOT clicked.
+    """item_window/_purchase_list.html: a press on a purchase (hx-get) opens it in place.
 
-    The inline entries list is server-rendered inside the MOBILE grid's
-    collapsed card (``#card-expansion-tp-<txn>``, opened by tapping the
-    card's summary row), so this surface is driven at phone width and the
-    card is expanded first; at desktop width the same list only exists
-    behind a cell's window.
+    The first envelope on the grid's table with a purchase in it is opened by its amount, as
+    the owner opens it.  Its Delete is NOT clicked.
     """
-    page.set_viewport_size({"width": 390, "height": 844})
-    try:
-        page.goto(f"{base_url}/grid", wait_until="networkidle")
-        pencil = page.locator("button[aria-label='Edit entry']").first
-        if pencil.count() == 0:
-            selector = "button[aria-label='Edit entry']"
-            return [{"page": "/grid entries", "selector": selector, "absent": True}]
-        host = pencil.evaluate("el => el.getAttribute('hx-target')")
-        expansion = host.replace("#entry-list-", "card-expansion-")
-        page.click(f"[aria-controls='{expansion}']")
-        page.wait_for_selector("button[aria-label='Edit entry']:visible", timeout=8000)
-        outcome = _click_and_expect_change(
-            page, seen, "button[aria-label='Edit entry']:visible", host
-        )
-        return [{"page": "/grid entries (mobile)", **outcome}]
-    finally:
-        page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(f"{base_url}/grid", wait_until="networkidle")
+    holds = page.locator(".grid-table [data-envelope]:visible")
+    purchase = "#txn-popover .item-window__purchase"
+    for at in range(holds.count()):
+        holds.nth(at).click()
+        page.wait_for_selector("#txn-popover [data-item-name]", timeout=8000)
+        if page.locator(purchase).count():
+            watched = "#txn-popover [id^=entry-list-]"
+            outcome = _click_and_expect_change(page, seen, purchase, watched)
+            return [{"page": "/grid entries", **outcome}]
+        page.keyboard.press("Escape")
+    return [{"page": "/grid entries", "selector": purchase, "absent": True}]
 
 
 def _drive_interactions(page: Page, seen: _Seen, base_url: str) -> list[dict]:

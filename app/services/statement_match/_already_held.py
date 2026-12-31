@@ -653,13 +653,17 @@ class AlreadyHeld:
             act: What to do, as a clause.
 
         Returns:
-            One sentence for each place, then the act; none for no rows.
+            One sentence for each place, and for each paycheck rows there are
+            only planned in (ruling#7804), then the act; none for no rows.
         """
         if not placed:
             return []
         by_place: "dict[str, list[str]]" = {}
         for row, place in placed:
-            by_place.setdefault(place, []).append(self._named(row))
+            where = place if row.planned_in is None else (
+                f"{place} in the {row.planned_in} paycheck"
+            )
+            by_place.setdefault(where, []).append(self._named(row))
         it_is = "that money" if len(placed) == 1 else "one of those"
         return [
             *(

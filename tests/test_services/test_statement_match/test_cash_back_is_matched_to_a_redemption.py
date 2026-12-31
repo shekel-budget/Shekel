@@ -596,8 +596,9 @@ class TestNothingHeldBackIsFiledInstead:
 
         assert [item.row_id for item in held.rows] == [row.id]
         assert held.what_to_do == (
-            "Rewards ($25.00) is planned on Visa.  If this line is that money, "
-            f"delete that row, and then record this line here.  {_WHY}"
+            "Rewards ($25.00) is planned on Visa in the 01/19 - 02/01 "
+            "paycheck.  If this line is that money, delete that row, and then "
+            f"record this line here.  {_WHY}"
         )
         self._file(seed_user, card, line)
 

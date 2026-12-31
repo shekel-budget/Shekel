@@ -371,6 +371,25 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
         return self.kind is RowKind.PURCHASE or self.is_settled
 
     @property
+    def planned_in(self) -> "str | None":
+        """Return which paycheck this row's money is planned in, while it is only planned.
+
+        What tells two plans of one name apart (ruling#7804): a deposit on a
+        payday is near that day's pay and the next payday's, both called
+        *Salary*.  In the words the MATCH pane prints beside the same row
+        (:func:`~._dating.row_days`), so the owner finds there what the card
+        named.
+
+        Returns:
+            For example ``01/19 - 02/01``.  ``None`` for a row that records
+            money moving, whose paycheck tells nobody where that money is, and
+            for one whose paycheck the calendar could not name.
+        """
+        if self.records_money_moved or self.period is None:
+            return None
+        return self.period.label
+
+    @property
     def is_planned_envelope(self) -> bool:
         """Return whether this row is money set aside and not yet spent.
 

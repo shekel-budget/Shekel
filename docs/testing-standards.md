@@ -207,6 +207,14 @@ it where many tests write the same rows, not where a few do.
     of up to 1,000 tests waits under a minute at the most, one of 1,000 to 6,000 about a minute on
     average, and a full run ends in 13 minutes on average where it took 15 beside the others. All
     tests together held 23 GB at the most, against 75.
+  - **A run whose database goes away stops and says so last** (`tests/_lost_database.py`). A server
+    that loses one process to the kernel closes every connection, and a worker never opens its own
+    again, so such a run printed an error for each test left, up to 25,000, and no totals. Now each
+    worker stops at its first failure with the server gone, and below pytest's totals the run's last
+    line says there is no result and to run it again, with exit code 2. Tried 2026-12-31 on a run of
+    1,045 tests in twelve workers: with one of its database's processes killed partway it ended in 8
+    seconds, and in 5 with the whole container killed partway, as the workers started, or while the
+    run waited its turn. A run whose tests had all passed by then keeps its result.
   - The wrapper names the other runs it can see, with their folders. A tree from before the slots or
     the sizes takes none, and runs beside the others.
 

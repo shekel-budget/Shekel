@@ -232,14 +232,6 @@ def own_database(app, request, setup_database, start_states):
     comment near ``_FIXTURE_PROFILE_ENABLED`` at the top of
     ``tests/_fixture_profile.py``).
     """
-    if WORKER_DB_NAME is None:
-        raise RuntimeError(
-            "own_database invoked from a process that skipped "
-            "bootstrap_worker_database (xdist master?).  The "
-            "master should not run tests; check pytest-xdist's "
-            "scheduling configuration."
-        )
-
     timings = _profile_new_timings()
     # nodeid is only used by the profile CSV writer; skip the
     # attribute lookup when profiling is disabled so the default

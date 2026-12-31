@@ -63,6 +63,9 @@ Must-knows for the test suite. Full standards: `docs/testing-standards.md`
   either. The wrapper names the other runs it can see, by their folder. Two runs share nothing
   else: each has a cluster of its own. **The computer's first two cores are left to Josh's own
   programs** by every program a session starts and by its tests' databases (`scripts/desktop_cores.py`).
+- **A run whose last line is `[tests] No result` lost its database: run it again**, and look for no
+  fault in the code (step#7843). It stops at the first test that met the loss and exits 2; the usual
+  cause is memory, which `journalctl -k` then names (`tests/_lost_database.py`).
 - **A session never starts more than twelve processes at once, lint among them** (Josh, 2026-12-22:
   twelve "is supposed to be the total cap"). The slots hold the tests to it. Lint takes no slot, so
   a session's own full run and lint of several processes (`tools.ci.tests_lint`,

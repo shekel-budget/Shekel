@@ -46,12 +46,14 @@ import pytest
 
 from scripts.desktop_cores import leave_cores_free
 from tests._fixture_profile import _FIXTURE_PROFILE_ENABLED, _profile_print_summary
+from tests._lost_database import LostDatabase, is_lost
+from tests._machine_room import size_of, take_room
 from tests._machine_slots import slots_folder, take_slot
 from tests._shard import SHARD_ENV, apply_shard, parse_shard
 from tests._worker_count import workers_for
 from tests._worker_database import (
     ADMIN_CONNECTION,
-    BOOTSTRAP_RESULT,
+    WORKER_DB_NAME,
     drop_worker_database,
     server_processes,
 )
@@ -71,7 +73,7 @@ from tests._worker_database import (
 # here too: the app reads it at each call, and a session's first owner may be
 # built before any one test's fixtures run.
 #
-# So the three modules imported above import nothing from ``app``, and every
+# So the modules imported above import nothing from ``app``, and every
 # fixture module (:data:`_FIXTURE_MODULES`), which may, is loaded by
 # :func:`pytest_configure`.
 
@@ -117,6 +119,9 @@ _SLOTS = slots_folder()
 #: Where a process keeps the slot it holds while it starts and collects.
 _START_SLOT = pytest.StashKey[IO[bytes]]()
 
+#: Where a run's first process keeps its place among the runs that are open.
+_ROOM = pytest.StashKey[IO[bytes]]()
+
 #: Every module that defines the suite's fixtures.  Each imports ``app``.
 _FIXTURE_MODULES = (
     "tests._app_fixtures",
@@ -141,9 +146,9 @@ def pytest_configure(config):
     """Take a slot to start in, then load the suite's fixtures, once their environment is set.
 
     First the process that starts the run leaves two cores to the computer's owner
-    (:mod:`scripts.desktop_cores`), for itself, its workers and the database server.  It holds
-    the admin connection that names the server, though it may run no test: only a worker carries
-    the variable by which the bootstrap means to skip it.
+    (:mod:`scripts.desktop_cores`), for itself, its workers and the database server, which its
+    admin connection names.  Every process watches its own such connection, to stop once the
+    server has gone (:mod:`tests._lost_database`).
 
     The slot is held through the collection (:func:`pytest_collection_finish`): importing the
     app and collecting keep a processor as busy as a test does.
@@ -158,6 +163,7 @@ def pytest_configure(config):
     if "PYTEST_XDIST_WORKER" not in os.environ:
         leave_cores_free([os.getpid()])
         leave_cores_free(server_processes())
+    config.pluginmanager.register(LostDatabase(ADMIN_CONNECTION), "lost-database")
     if runs_tests(config):
         config.stash[_START_SLOT] = take_slot(_SLOTS)
     for name in _FIXTURE_MODULES:
@@ -192,6 +198,19 @@ def pytest_xdist_auto_num_workers(config):
     if config.option.numprocesses != "auto":
         return None
     return workers_for(config.args, config.invocation_params.dir)
+
+
+@pytest.hookimpl(tryfirst=True, optionalhook=True)
+def pytest_xdist_setupnodes(config):
+    """Take this run's place among those open on the computer, before its first worker starts.
+
+    A run's memory is its workers', so it may start them only where there is room
+    (:mod:`tests._machine_room`).  pytest-xdist calls this once a run, in the process that hands
+    tests out, and never for a run that has no workers or only collects.  The place is held to
+    that process's end.  First, so that a run that waits says so before xdist's own hook says its
+    workers are created.
+    """
+    config.stash[_ROOM] = take_room(size_of(config.args, config.invocation_params.dir), _SLOTS)
 
 
 @pytest.hookimpl(wrapper=True)
@@ -295,9 +314,11 @@ def pytest_sessionfinish():
     an ordinary session the name is already free and this drop finds
     nothing; it is there for a session that ended with a database
     standing under the name (a fixture that never reached its
-    teardown).  No-op when the xdist master process skipped the
-    bootstrap (``BOOTSTRAP_RESULT`` is ``None``); only worker
-    processes own a DB to drop.
+    teardown), and for the process that hands tests to workers, whose
+    bootstrap's nothing else drops.  A server that has gone holds nothing to
+    drop, and a drop that raised here would leave the run without its totals
+    and have xdist start a worker in place of each that ended so
+    (:mod:`tests._lost_database`).
 
     Why the worker's admin connection (not SQLAlchemy):
         Flask-SQLAlchemy 3.x scopes ``db.session`` and ``db.engine``
@@ -342,19 +363,17 @@ def pytest_sessionfinish():
         session databases behind.
 
     It takes neither of the hook's arguments, since pluggy passes a hook
-    only the ones it names: the cleanup keys off the module-level
-    ``BOOTSTRAP_RESULT``, not the session, and the DB is dropped
-    whatever the exit status, because it is throwaway.
+    only the ones it names: the DB is dropped whatever the exit status,
+    because it is throwaway.
     """
-    if BOOTSTRAP_RESULT is not None:
-        db_name, _admin_url = BOOTSTRAP_RESULT
-        # The prepared states are not dropped, here or anywhere: other workers
-        # may still start tests from them, and they go with the run's cluster
-        # (``tests/_seeded_start_states.py``).
-        try:
-            drop_worker_database(db_name)
-        finally:
-            ADMIN_CONNECTION.close()
+    # The prepared states are not dropped, here or anywhere: other workers
+    # may still start tests from them, and they go with the run's cluster
+    # (``tests/_seeded_start_states.py``).
+    try:
+        if not is_lost(ADMIN_CONNECTION):
+            drop_worker_database(WORKER_DB_NAME)
+    finally:
+        ADMIN_CONNECTION.close()
 
     # Only the xdist controller / single-process run aggregates and
     # prints.  Workers (PYTEST_XDIST_WORKER set) are write-only: they

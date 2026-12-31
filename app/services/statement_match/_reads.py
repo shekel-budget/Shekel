@@ -572,13 +572,16 @@ def _held_rows(
     finding#5716): an envelope's money leaves inside its purchases, and
     one holding any is not a candidate at all (ruling **R-BAL81**).
 
-    **A plan is measured by the PAYCHECK it is budgeted in**, the whole of
-    what it says about when its money moves
-    (:func:`~._covered.covered_paychecks`).  Using "undated is always in" put
-    every forward projection on the account into the list: 712 rows on the
-    developer's own, most of them dated months ahead.  A projection the bank
-    could not yet have shown is not a payment the bank failed to make (found
-    by adversarial review 2026-08-17).
+    **A plan is measured by the days its money could move on**
+    (:attr:`~._subjects.CandidateRow.expected_window`, against
+    :func:`~._covered.covered_paychecks`): the PAYCHECK it is budgeted in,
+    which is the whole of what a plan says about it, and for a tax return's
+    the year it is filed in (step#7648), so a refund that comes in February
+    is in the list its March row is matched from.  Using "undated is always
+    in" put every forward projection on the account into the list: 712 rows
+    on the developer's own, most of them dated months ahead.  A projection
+    the bank could not yet have shown is not a payment the bank failed to
+    make (found by adversarial review 2026-08-17).
 
     Args:
         offerable: The candidate rows no accepted match has claimed.
@@ -607,7 +610,10 @@ def _held_rows(
                 suggested_for=suggested_for.get((row.kind, row.row_id)),
             )
             for row in offerable
-            if row.records_money_moved or row.period.period_id in covered
+            if row.records_money_moved or any(
+                paycheck.period_id in covered
+                for paycheck in scope.calendar.overlapping(*row.expected_window)
+            )
         ),
         on_other_accounts=scope.other_accounts.rows,
         account_name=scope.accounts.statement_name,

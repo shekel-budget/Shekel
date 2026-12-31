@@ -4,14 +4,18 @@ What bounds a PLAN in the double-count question (**ruling#4889**): a row that
 records money moving is asked about on any day, and one still planned only
 where the statement could have shown it.  A plan asserts one thing about when
 its money moves, the paycheck it is budgeted in, so *could the statement have
-shown it* is *does the statement cover a day of that paycheck*.
+shown it* is *does the statement cover a day of that paycheck*.  A tax return's
+plan asserts a year instead (:attr:`~._subjects.CandidateRow.open_year`,
+step#7648), and is asked it of any paycheck of that year.
 
 **One spelling, for two readers that ask at different moments** (step#5197).
 :func:`~._reads._held_rows` asks it of rows already priced, and
 :func:`~._other_accounts.rows_on_other_accounts` puts it in the query, so a
-plan outside it is never priced.  Asked of a day window per row, as it was
-until then (``_reads._could_have_been_shown``), it could only be asked after
-the pricing.
+plan outside it is never priced.  The second asks a tax return's row of its
+paycheck alone: one planned on an account other than the one its money came
+to.  Asked of a day window per row, as it was until then
+(``_reads._could_have_been_shown``), it could only be asked after the
+pricing.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): one read, plain
 data out, no Flask import, no clock read.

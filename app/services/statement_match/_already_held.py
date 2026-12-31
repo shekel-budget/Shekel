@@ -24,7 +24,8 @@ task#5717 (finding#5716), after the paybacks did (ruling#5552).
 * A plan the recorded statements do not reach is not held
   (:func:`~._reads._held_rows`, ruling#4889), so a deposit that lands before
   payday, as the newest bank line, is not checked against the paycheck planned
-  for it (step#5198).
+  for it (step#5198).  A tax return's is reached all the year it is filed in
+  (:attr:`~._subjects.CandidateRow.open_year`, step#7648).
 * A transfer between two OTHER accounts is not held either, so one the owner
   recorded from the wrong account is not asked about when the right one's line
   comes in (step#6032).

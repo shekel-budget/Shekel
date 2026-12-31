@@ -114,6 +114,12 @@ def within_window(row: CandidateRow, line: BankLine) -> bool:
     clone at HEAD: 3 offered proposals whose Accept could never succeed, the
     worst pairing a line posted 2026-06-01 with a purchase made 2026-07-27.
 
+    **A tax return's money has a floor of its own** (step#7648): January 1 of
+    the year it is filed in (:attr:`~._subjects.CandidateRow.open_year`).  The
+    year before is not over, so there is no return to pay or refund, and
+    :data:`DAY_WINDOW` does not reach back over it: a December 31 dividend is
+    not asked about.
+
     Args:
         row: The candidate.
         line: The bank line it would be paired with.
@@ -135,6 +141,8 @@ def within_window(row: CandidateRow, line: BankLine) -> bool:
         and line.posted_on < row.expected_on
         and line.states_impossible_days
     ):
+        return False
+    if row.open_year is not None and line.posted_on.year < row.open_year:
         return False
     window = row.expected_window
     if window is None:

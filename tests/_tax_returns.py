@@ -11,6 +11,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.services import recurrence_engine
 from tests._cadences import ANNUAL
 from tests._recurring_items import schedule_of
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     add_test_pay_stub,
     leftover_answer_for,
@@ -42,6 +43,11 @@ STATE_2026 = Decimal("611.85")
 #: And for 2027.  Withheld, on the same $91,250.00 at 3.59%: $3,275.88, $126 a paycheck, so
 #: $126 x 27 = $3,402.00.  Owed on the return, on $108,000.00 less $25,500.00 at 3.49%: $2,879.25.
 STATE_2027 = Decimal("522.75")
+
+#: What the bank shows for 2026's federal refund, and the day it posts: sixteen days before the
+#: paycheck that holds the March 15 it is planned for.
+REFUND_CAME = Decimal("125.00")
+REFUND_DAY = date(2027, 2, 24)
 
 
 def bare_tax_return_item(owner, kind, txn_type=TxnTypeEnum.INCOME, **columns):
@@ -142,6 +148,24 @@ def row_of(item, year=2027):
         )
         .one()
     )
+
+
+def refund_line(owner, amount=str(REFUND_CAME), on=REFUND_DAY, **line):
+    """A line of the bank's on checking, in a file that ends with it, committed.
+
+    The federal refund by default, in the words the bank gives one; *line* is anything else
+    ``a_bank_line`` takes.
+    """
+    stated = {
+        "description": "ACH DEPOSIT IRS TREAS 310 TAX REF (IRS Tax Refund)",
+        "merchant": "IRS Tax Refund", **line,
+    }
+    shown = a_bank_line(
+        owner, an_import(owner, declared=(on.replace(day=1), on)),
+        amount=amount, posted_on=on, **stated,
+    )
+    db.session.commit()
+    return shown
 
 
 def the_four(owner):

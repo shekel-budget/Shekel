@@ -11,7 +11,7 @@ import pytest
 from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.services import recurring_view
-from app.services.obligations_aggregator import TodaysPrice
+from app.services.definition_price import TodaysPrice
 from app.services.pay_calendar import PayCalendar, PayCalendarError
 from app.services.recurrence import RecurrenceResolutionError, read_rule
 from app.utils.dates import display_today

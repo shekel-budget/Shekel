@@ -22,11 +22,11 @@ from app.models.account import Account
 from app.models.scenario import Scenario
 from app.models.ref import AccountType, FilingStatus
 from app.routes.salary import profiles as profiles_mod
+from app.services.definition_price import todays_price
 from app.services.pay_calendar import calendar_for
 from app.services.payroll_basis import PayrollBasis
 from app.services import account_service
 from app.services.balance_at import BalanceContext
-from app.services.obligations_aggregator import todays_price
 from app.utils.dates import display_today
 from tests._form_controls import rendered_form_controls
 from tests._salary_forms import create_through_the_form

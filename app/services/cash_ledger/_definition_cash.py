@@ -37,6 +37,8 @@ definition a saved row's classifier asks too
 * **rule 4** (:func:`_loan_payment_cash`) -- a loan payment, one arm per
   MODE: derive from the loan (:func:`._loan_pricing.derive_cash`), or the
   definition's stated series plus the standing extra;
+* **the tax return's rule** (:func:`_tax_return_cash`) -- a year's refund, or the
+  tax owed, off the pass's one working-out of that tax year (step#7648);
 * **the card's rule** (:func:`_card_payment_refusal`) -- REFUSED here, by
   name.  A card works its payment out inside its own balance, each payment
   priced off what the card owes after the ones before it
@@ -65,12 +67,16 @@ from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING, NoReturn
 
+from app import ref_cache
+from app.enums import TaxReturnKindEnum
 from app.exceptions import AmountUnresolvable
 from app.models.transfer import Transfer
 from app.services import template_amount_service
 from app.services.definition_accounts import accounts_of
 from app.services.recurring_transfer_query import loan_payment_config
 from app.services.salary_row_pricing import salary_net_on
+from app.services.tax_refund import tax_year_settled_on
+from app.services.unpaid_item import ItemDays
 from app.utils.money import round_money
 
 from ._amount_basis import AmountBasis
@@ -83,6 +89,10 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from app.models.transfer_template import TransferTemplate
     from app.services.pay_calendar import DerivedPeriod
     from app.services.unpaid_item import Definition, Record, UnpaidItem
+
+#: What a tax return's item is worth in a year whose money goes the other way, or that cannot be
+#: worked out.
+_NOTHING = Decimal("0.00")
 
 
 @dataclass(frozen=True)
@@ -100,10 +110,9 @@ class DefinitionRow:
     Attributes:
         template: The definition; ``None`` for a row whose definition was deleted in this
             session, which rule 3 refuses.
-        priced_on: The day rule 3 reads the definition's price series on
-            (:attr:`~app.models._due_date.DueDatedMixin.priced_on`).
-        due_date: The day it is due, which says which installment a loan payment pays (ruling
-            **R-R104**).
+        days: Its three days.  Rule 3 reads the definition's price series on the one it is
+            priced on, the day it is due says which installment a loan payment pays (ruling
+            **R-R104**), and the date its repeat names it by says which tax year a refund is.
         to_account_id: The account it pays into; ``None`` for a bill or income.
         series_number: The price series it reads (:func:`~app.services.recurrence
             .price_series_at`, step#5216's task#6205): an older one than its definition's
@@ -120,8 +129,7 @@ class DefinitionRow:
     """
 
     template: Definition | None
-    priced_on: date
-    due_date: date
+    days: ItemDays
     to_account_id: int | None
     series_number: int | None
     is_income: bool
@@ -141,8 +149,7 @@ class DefinitionRow:
         is_transfer = isinstance(record, Transfer)
         return cls(
             template=record.template,
-            priced_on=record.priced_on,
-            due_date=record.due_date,
+            days=ItemDays(record.occurs_on, record.due_date, record.priced_on),
             to_account_id=record.to_account_id if is_transfer else None,
             series_number=record.series_number,
             is_income=not is_transfer and record.is_income,
@@ -154,8 +161,7 @@ class DefinitionRow:
         """Return what prices *item*, an unpaid item of a definition with no saved row."""
         return cls(
             template=item.definition,
-            priced_on=item.days.priced_on,
-            due_date=item.days.due_date,
+            days=item.days,
             to_account_id=item.accounts.to_account_id,
             series_number=item.series_number,
             is_income=item.accounts.to_account_id is None and item.definition.is_income,
@@ -168,7 +174,7 @@ class DefinitionRow:
     ) -> DefinitionRow:
         """Return what prices transfer *template* due on *day*, asked of no one of its rows."""
         return cls(
-            template=template, priced_on=day, due_date=day, to_account_id=to_account_id,
+            template=template, days=ItemDays(day, day, day), to_account_id=to_account_id,
             series_number=None, is_income=False, period=None,
         )
 
@@ -189,7 +195,8 @@ def _stated_amount(
 
     * **the definition does not own its amount**
       (``template_amount_service.owns_its_amount`` is False -- a salary-linked
-      template, a derive-mode loan payment, a card's worked-out payment).  Its
+      template, a tax return's, a derive-mode loan payment, a card's worked-out
+      payment).  Its
       price is COMPUTED by something
       else, so any versions it holds are dormant rather than authoritative.
       **The test for this is not "is the series empty", and a control found the
@@ -260,8 +267,8 @@ def _stated_amount(
         raise AmountUnresolvable(
             f"{subject} is priced by template "
             f"{template.id}, whose own amount is DERIVED rather than stated -- "
-            "a salary-linked template, a loan payment in derive mode, or a "
-            "card's worked-out payment. Its "
+            "a salary-linked template, a tax return's, a loan payment in derive "
+            "mode, or a card's worked-out payment. Its "
             "price series is dormant and may still hold versions stated while "
             "it owned its amount, so reading it here would answer a price "
             "nobody is stating any more. The rule that prices this row is the "
@@ -316,9 +323,10 @@ def definition_cash_by_row(
     1,000 cost the same handful of statements, and a set already loaded costs
     none.  Each is then priced by :func:`_definition_cash`.
 
-    **The basis is handed as its SOURCE, asked only when a paycheck or a loan
-    payment is priced**, the shape ``income_service.paycheck_pricing`` takes its
-    calendar in: rules 2 and 4 read the basis, rule 3 reads none, and
+    **The basis is handed as its SOURCE, asked only when a paycheck, a loan
+    payment or a tax return's money is priced**, the shape
+    ``income_service.paycheck_pricing`` takes its calendar in: rules 2 and 4 and
+    the tax return's read the basis, rule 3 reads none, and
     building a basis refuses an owner with no baseline scenario, which ruling
     **R-R30** allows only for a definition that pays into a loan.  So a set
     rule 3 prices is priced for such an owner, as it was before this door.
@@ -333,8 +341,9 @@ def definition_cash_by_row(
             be, mapped to the subject a refusal names it by (there is no row
             id to name).
         basis_source: Answers the read pass's basis
-            (``BalanceContext.amounts``); called once per paycheck or loan
-            payment priced and never for a set holding none.
+            (``BalanceContext.amounts``); called once per paycheck, loan
+            payment or tax return's money priced and never for a set holding
+            none.
 
     Returns:
         ``{row: cash}`` covering every key of *rows*.
@@ -352,6 +361,53 @@ def definition_cash_by_row(
     }
 
 
+def is_worked_out(row: DefinitionRow, basis_source: Callable[[], AmountBasis]) -> bool:
+    """Return whether *row*'s figure is known, not the ``$0.00`` of a tax year that is not.
+
+    A tax return's item counts nothing for a year that cannot be worked out
+    (:func:`_tax_return_cash`), and a screen showing that ``$0.00`` has to say so.  Every other
+    rule answers a figure or refuses, so ``True`` for a row of any of them.
+
+    Args:
+        row: A definition's row, saved or not, whose own rule prices it: one typed over is its
+            owner's figure, and is not asked about here.
+        basis_source: Answers the read pass's basis, asked for a tax return's row alone.
+
+    Raises:
+        AmountUnresolvable: See :func:`_return_it_settles`.
+        BaselineMissingError: From *basis_source*, for an owner with no baseline scenario.
+    """
+    if not template_amount_service.is_tax_return_template(row.template):
+        return True
+    return _its_half(row, basis_source, "A row being shown") is not None
+
+
+def tax_refund_estimated(
+    row: DefinitionRow, basis_source: Callable[[], AmountBasis],
+) -> Decimal | None:
+    """Return what the Taxes tab says the return *row* settles comes to, for its payment to keep.
+
+    **The return's own figure, whatever *row* is worth** (a Decision on step#7648): below zero
+    where tax is owed, the same asked of the refund or of the tax owed, and of a row typed over.
+
+    Args:
+        row: The row being paid.
+        basis_source: Answers the read pass's basis, asked for a tax return's row alone.
+
+    Returns:
+        The figure; ``None`` for a row of anything else, and where the year cannot be worked
+        out.
+
+    Raises:
+        AmountUnresolvable: See :func:`_return_it_settles`.
+        BaselineMissingError: From *basis_source*, for an owner with no baseline scenario.
+    """
+    if not template_amount_service.is_tax_return_template(row.template):
+        return None
+    kind, year = _return_it_settles(row, "A payment being recorded")
+    return basis_source().tax_years.refund_of(kind, year)
+
+
 def stated_prices(
     asks: Mapping[DefinitionDay, str],
 ) -> dict[DefinitionDay, Decimal]:
@@ -364,7 +420,7 @@ def stated_prices(
     (what an edit stated, from the day it stated it), carry-forward's price
     for the row a rollover generates, and the Recurring and savings pages'
     price of a definition no paycheck, loan or card prices
-    (``obligations_aggregator.todays_price``, by the one reading of which
+    (``definition_price.todays_price``, by the one reading of which
     rule prices a definition, :func:`._amount_rule.transfer_definition_rule`,
     ruling#4548).  A different question from
     :func:`definition_cash_by_row` on exactly one kind: a MANUAL loan
@@ -487,8 +543,8 @@ def _series_cash(
     """Rule 3: a row is worth what its definition states on the day it is priced.
 
     That is its due date, but for one a card dated later
-    (:attr:`DefinitionRow.priced_on`).  Read off the price series the row names, so a bill an
-    old schedule left due keeps that schedule's price (**ruling#4960**).
+    (:attr:`~app.services.unpaid_item.ItemDays.priced_on`).  Read off the price series the
+    row names, so a bill an old schedule left due keeps that schedule's price (**ruling#4960**).
 
     Rule 3 reads no live producer, so the basis source it is handed is never asked.
 
@@ -503,7 +559,7 @@ def _series_cash(
         AmountUnresolvable: See :func:`_stated_amount`.
     """
     return _stated_amount(
-        row.template, row.priced_on, subject,
+        row.template, row.days.priced_on, subject,
         series_number=row.series_number, to_account_id=row.to_account_id,
     )
 
@@ -556,7 +612,7 @@ def _loan_payment_cash(
     """
     derive, extra = loan_payment_config(row.template)
     if derive:
-        live = derive_cash(basis_source(), row.due_date, row.to_account_id, extra)
+        live = derive_cash(basis_source(), row.days.due_date, row.to_account_id, extra)
         if live is None:
             raise AmountUnresolvable(
                 f"{subject} is a DERIVE-mode loan payment and the "
@@ -568,10 +624,68 @@ def _loan_payment_cash(
             )
         return live
     stated = _stated_amount(
-        row.template, row.due_date, subject,
+        row.template, row.days.due_date, subject,
         series_number=row.series_number, to_account_id=row.to_account_id,
     )
     return round_money(stated + extra)
+
+
+def _tax_return_cash(
+    row: DefinitionRow, basis_source: Callable[[], AmountBasis], *, subject: str,
+) -> Decimal:
+    """The tax return's rule: a row is worth its half of what one tax year's return comes to.
+
+    The refund's row what comes back and the tax owed's what is owed, of the year before the
+    date the row's repeat names it by (:meth:`~app.services.tax_refund.TaxYears.half_of`, which
+    says what each is worth and why one of the two is always ``$0.00``).
+
+    **A year that cannot be worked out is worth ``$0.00``** (a Decision on step#7648), so a pay
+    stub not entered, or a job turned off, takes no page down and counts no money nobody can
+    explain.  :func:`is_worked_out` tells it from a year that comes to nothing.
+
+    Args:
+        row: What prices it: its definition, its days and whether it is income.
+        basis_source: Answers the read pass's basis; its ``tax_years`` are read.
+        subject: What is being priced, for the refusal message.
+
+    Returns:
+        What it is worth, never below zero.
+
+    Raises:
+        AmountUnresolvable: See :func:`_return_it_settles`.
+        BaselineMissingError: From *basis_source*, for an owner with no baseline scenario.
+    """
+    half = _its_half(row, basis_source, subject)
+    return _NOTHING if half is None else half
+
+
+def _its_half(
+    row: DefinitionRow, basis_source: Callable[[], AmountBasis], subject: str,
+) -> Decimal | None:
+    """Return what *row* is worth of its return, ``None`` where its year cannot be worked out."""
+    kind, _ = _return_it_settles(row, subject)
+    return basis_source().tax_years.half_of(
+        kind, row.days.occurrence, item_id=row.template.id, is_income=row.is_income,
+    )
+
+
+def _return_it_settles(row: DefinitionRow, subject: str) -> tuple[TaxReturnKindEnum, int]:
+    """Return which tax return *row* settles, and for which tax year.
+
+    Raises:
+        AmountUnresolvable: No date names the row, so nothing says which tax year it is.  No
+            door writes one: a tax return's item always repeats once a year.
+    """
+    if row.days.occurrence is None:
+        raise AmountUnresolvable(
+            f"{subject} is a tax return's money (template {row.template.id}) and no date of "
+            "the item's schedule names it, so nothing says which tax year it is. Its "
+            "item has to repeat once a year."
+        )
+    return (
+        ref_cache.tax_return_kind_member(row.template.tax_return_kind_id),
+        tax_year_settled_on(row.days.occurrence),
+    )
 
 
 def _card_payment_refusal(
@@ -623,6 +737,7 @@ _DEFINITION_RULE_ANSWERS = {
     AmountRule.TEMPLATE: _series_cash,
     AmountRule.LOAN_PAYMENT: _loan_payment_cash,
     AmountRule.CARD_PAYMENT: _card_payment_refusal,
+    AmountRule.TAX_RETURN: _tax_return_cash,
 }
 
 
@@ -630,5 +745,7 @@ __all__ = [
     "DefinitionDay",
     "DefinitionRow",
     "definition_cash_by_row",
+    "is_worked_out",
     "stated_prices",
+    "tax_refund_estimated",
 ]

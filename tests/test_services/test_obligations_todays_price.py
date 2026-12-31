@@ -2,7 +2,7 @@
 Shekel Budget App -- a definition's price on the Recurring and savings pages is
 TODAY's, by the rule that prices its rows (plan step X-bp, ruling#2693).
 
-``obligations_aggregator.todays_price`` is the one producer of what a recurring
+``definition_price.todays_price`` is the one producer of what a recurring
 definition costs on the read pass's day, and every figure those two pages show
 for a definition reads it: the Recurring page's Amount and monthly columns,
 the Archived drawer's Amount, the emergency-fund floor and each goal's monthly
@@ -36,6 +36,7 @@ from app.models.savings_goal import SavingsGoal
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services import (
+    definition_price,
     obligations_aggregator,
     recurring_view,
     savings_dashboard_service,
@@ -322,7 +323,7 @@ class TestALoanPaymentIsPricedByRuleFour:
             )
             db.session.commit()
 
-            price = obligations_aggregator.todays_price(
+            price = definition_price.todays_price(
                 [template], _pass(seed_user, _TODAY),
             )[template]
             assert price.amount == _CONTRACT

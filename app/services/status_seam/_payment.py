@@ -42,11 +42,17 @@ mutates in place and never commits; the caller owns the session boundary.
 from __future__ import annotations
 
 import logging
+from decimal import Decimal
 from typing import Optional
 
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import money_writer
+from app.services.cash_ledger import (
+    DefinitionRow,
+    derived_amount_basis,
+    tax_refund_estimated,
+)
 from app.services.settle_day import SettleDay
 from app.services.status_seam._record import (
     Settlement,
@@ -92,6 +98,10 @@ def _pay(
     Jan 5, its $40.00 purchase left unticked, then emptied and given $40.00, the bank's line
     Jan 7.  $960.00 from Jan 7; handed the tick, it read $1,000.00.
 
+    **A new payment of a tax return's keeps what the return was estimated to come to**
+    (:func:`_refund_estimated`, step#7648), and a correction leaves what it kept.  So a refund
+    closed at ``$0.00`` and later given its real figure keeps one too.
+
     Args:
         row: The row, its status already written.
         held: The id of the payment it held before the act, or none.
@@ -113,7 +123,10 @@ def _pay(
         money_writer.record(
             row, [money_writer.NewSide(account_id, day)],
             # By the owner, whose row it is: the seam records it on their behalf.
-            money_writer.NewEvent(settlement.amount, by_user_id=row.user_id, name=row.name),
+            money_writer.NewEvent(
+                settlement.amount, by_user_id=row.user_id, name=row.name,
+                refund_estimated=_refund_estimated(row),
+            ),
         )
         return True
     (payment_id,) = held
@@ -121,6 +134,27 @@ def _pay(
     money_writer.edit(payment_id, amount=settlement.amount, name=row.name)
     money_writer.state_bank_day({payment_id: day})
     return True
+
+
+def _refund_estimated(row: Transaction) -> Decimal | None:
+    """Return what the tax return *row* settles is estimated to come to, or ``None``.
+
+    What the Taxes tab shows at this moment.  Nothing the act has written of the row changes
+    it, and one save writes the row once, so what it reads flushes nothing.
+
+    Args:
+        row: The row being paid.
+
+    Returns:
+        The figure (:func:`~app.services.cash_ledger.tax_refund_estimated`); ``None`` for a row
+        of anything but a tax return, which nothing is worked out for, and where the year cannot
+        be worked out.
+    """
+    with db.session.no_autoflush:
+        return tax_refund_estimated(
+            DefinitionRow.of_record(row),
+            lambda: derived_amount_basis(row.user_id, row.scenario_id),
+        )
 
 
 def _take_off(held: list[int]) -> None:

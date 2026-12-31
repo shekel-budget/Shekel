@@ -23,10 +23,11 @@ task#5717 (finding#5716), after the paybacks did (ruling#5552).
 (ruling#7803 for a bill, and a Decision on step#5198 for income and transfers).
 A plan's days are its whole paycheck's, so pay that lands up to
 :data:`~._pairing.DAY_WINDOW` days before its payday is asked about, whatever
-day the file ends on.  Until step#5198 a plan was held only where the
-account's lines reached a day of its paycheck: $2,473.38 planned from payday
-and $2,400.00 received the day before both counted, $4,873.38, with no
-question.
+day the file ends on.  A tax return's days are the year it is filed in
+(:attr:`~._subjects.CandidateRow.open_year`, step#7648).  Until step#5198 a
+plan was held only where the account's lines reached a day of its paycheck:
+$2,473.38 planned from payday and $2,400.00 received the day before both
+counted, $4,873.38, with no question.
 
 **Two kinds of row are left out that could be the money all the same.**
 

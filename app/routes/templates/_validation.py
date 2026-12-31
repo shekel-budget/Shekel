@@ -24,7 +24,7 @@ from flask_login import current_user
 from app.extensions import db
 from app.models.account import Account
 from app.models.category import Category
-from app.services import template_amount_service
+from app.services import tax_return_items, template_amount_service
 from app.services.account_projection import (
     AccountProjectionKind,
     classify_account,
@@ -167,33 +167,38 @@ def validate_template_form(data, on_invalid, template=None):
     # template's own series is dormant while it is salary-linked
     # (``template_amount_service.owns_its_amount``).  The honest act is to
     # refuse the edit that creates it.
-    if _changes_type_of_a_salary_template(data, template):
-        flash(
-            "This is a paycheck template -- a salary profile computes what "
-            "its rows are worth, and a salary profile states income. Archive "
-            "the salary profile first if this is no longer a paycheck.",
-            "danger",
-        )
+    #
+    # **A tax return's keeps its type too** (step#7648): it says which half of the
+    # return's figure the item is.
+    refusal = _refusal_of_a_new_type(data, template)
+    if refusal is not None:
+        flash(refusal, "danger")
         return on_invalid.to_response()
     return None
 
 
-def _changes_type_of_a_salary_template(data, template) -> bool:
-    """Return whether this edit would change a salary-linked template's TYPE.
+def _refusal_of_a_new_type(data, template) -> str | None:
+    """Return why this edit may not change the template's TYPE, or ``None``.
 
     Args:
         data: The deserialized form data.
-        template: The template being updated, or ``None`` on a create -- a
-            template cannot be salary-linked before it exists, so a create is
-            always ``False``.
+        template: The template being updated, or ``None`` on a create -- no
+            salary profile or tax return prices one before it exists, so a
+            create is never refused here.
 
     Returns:
-        ``True`` when an ACTIVE salary profile names *template* and the
-        submitted ``transaction_type_id`` differs from the stored one.
+        The sentence when the submitted ``transaction_type_id`` differs from the
+        stored one and an ACTIVE salary profile or a tax return prices
+        *template*; ``None`` otherwise.
     """
     if template is None or "transaction_type_id" not in data:
-        return False
-    return (
-        data["transaction_type_id"] != template.transaction_type_id
-        and template_amount_service.is_salary_linked_template(template)
-    )
+        return None
+    if data["transaction_type_id"] == template.transaction_type_id:
+        return None
+    if template_amount_service.is_salary_linked_template(template):
+        return (
+            "This is a paycheck template -- a salary profile computes what "
+            "its rows are worth, and a salary profile states income. Archive "
+            "the salary profile first if this is no longer a paycheck."
+        )
+    return tax_return_items.refuses_the_type(template)

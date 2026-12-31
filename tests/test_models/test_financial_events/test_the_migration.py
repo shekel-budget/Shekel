@@ -49,6 +49,11 @@ from tests._test_helpers import (
 _MIGRATION = load_migration_module(
     "e4a91c6d7f38_money_that_moved_is_events_sides_and_shares.py",
 )
+#: The revision after it that names a share of the new tables (step#7648), stepped down before it
+#: and up after it: this one's way down drops the table that one's points at.
+_LATER = load_migration_module(
+    "a3f6c8e1d527_the_estimate_is_kept_beside_a_tax_payment.py",
+)
 
 
 class _Was(NamedTuple):
@@ -311,21 +316,33 @@ def _rows() -> dict[str, list[dict]]:
     return {table: sorted(rows, key=lambda row: row["id"]) for table, rows in held.items()}
 
 
+def _down_to_this_one() -> None:
+    """Take the later revision's table away, which leaves the schema this one made."""
+    run_migration_callable(_LATER.downgrade, db.session)
+
+
+def _down_from_this_one() -> None:
+    """Take the database from this revision to the one before it."""
+    run_migration_callable(_MIGRATION.downgrade, db.session)
+
+
 def _down() -> None:
     """Take the database to the revision before this one."""
-    run_migration_callable(_MIGRATION.downgrade, db.session)
+    _down_to_this_one()
+    _down_from_this_one()
 
 
 def _up() -> None:
     """Bring it back."""
     run_migration_callable(_MIGRATION.upgrade, db.session)
+    run_migration_callable(_LATER.upgrade, db.session)
 
 
 def _is_refused(step: Callable[[], None], saying: str) -> None:
     """Expect *step* to refuse, *saying* so, and to leave every table where it was.
 
     Args:
-        step: :func:`_down` or :func:`_up`.
+        step: :func:`_down_from_this_one` or :func:`_up`.
         saying: Part of what it says.
     """
     before = _read(_RULES)
@@ -487,7 +504,8 @@ class TestDownRefuses:
             "WHERE side.id = :power AND rent.event_id = "
             "(SELECT event_id FROM budget.financial_event_sides WHERE id = :id)"
         ), books.named("rent") | {"power": books.records["power"]})
-        _is_refused(_down, "it is for several plans")
+        _down_to_this_one()
+        _is_refused(_down_from_this_one, "it is for several plans")
 
     def test_a_bill_paid_in_two_parts(self, books):
         """Rent holds a second payment."""
@@ -499,4 +517,5 @@ class TestDownRefuses:
             money_writer.NewEvent(Decimal("5.00"), rent.user_id, name=rent.name),
         )
         db.session.commit()
-        _is_refused(_down, "its plan holds several payments")
+        _down_to_this_one()
+        _is_refused(_down_from_this_one, "its plan holds several payments")

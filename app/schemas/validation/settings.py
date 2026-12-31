@@ -12,9 +12,11 @@ from marshmallow import (
 from app.schemas.validation._helpers import (
     BaseSchema,
     RowId,
+    _NON_NEGATIVE_MONETARY,
     _normalize_empty_inputs,
     _normalize_percent_fields,
 )
+from app.utils.digit_strings import MAX_INTEGER_COLUMN
 
 
 class UserSettingsSchema(BaseSchema):
@@ -57,5 +59,11 @@ class UserSettingsSchema(BaseSchema):
     )
     anchor_staleness_days = fields.Integer(
         validate=validate.Range(min=1),
+    )
+    close_within_amount = fields.Decimal(
+        places=2, validate=_NON_NEGATIVE_MONETARY,
+    )
+    early_late_days = fields.Integer(
+        validate=validate.Range(min=0, max=MAX_INTEGER_COLUMN),
     )
     default_grid_account_id = RowId(allow_none=True)

@@ -119,23 +119,22 @@ class TestTheGrid:
     """The figure at the top of the budget grid, and the line under it."""
 
     def test_it_shows_what_the_bank_should_show(self, auth_client, checking):
-        """$760.00 to the cent, said to be today's, over how the last check came out."""
+        """$760.00 to the cent, over what it is and how the last check came out."""
         _typed_on(checking, "760.00", _JAN_22)
 
         page = _get(auth_client, "/grid")
 
         cell = page.split('id="anchor-cell"', 1)[1]
-        assert "your bank should show, today" in _words(page)
         assert "$760.00" in cell.split("</div>", 1)[0]
-        assert _line(cell) == (
-            "check-line", "matched your bank on Jan 22 · $40.00 not posted yet",
-        )
+        # The words before the line name the bank, so the line does not name it again.
+        assert "your bank should show matched Jan 22 · $40.00 not posted yet" in _words(cell)
+        assert _line(cell) == ("check-line", "matched Jan 22 · $40.00 not posted yet")
         # The day is the line's now, so no second caption stands beside it.
         assert 'id="anchor-as-of"' not in page
 
     @pytest.mark.parametrize(("typed", "said"), [
-        ("735.00", "your bank had $25.00 less on Jan 22"),
-        ("790.00", "your bank had $30.00 more on Jan 22"),
+        ("735.00", "it had $25.00 less on Jan 22"),
+        ("790.00", "it had $30.00 more on Jan 22"),
     ])
     def test_a_difference_is_a_warning(self, auth_client, checking, typed, said):
         """735 - 760 = -25 and 790 - 760 = 30, and the figure above is $760.00 still."""

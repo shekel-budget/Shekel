@@ -55,67 +55,77 @@ from app.routes.grid.to_pay import what_is_to_pay
 logger = logging.getLogger(__name__)
 
 
-# The grid's date-range quick-select buttons that name a SPAN OF TIME, as
-# `(span in months, button label, tooltip)`.
+# What the list at the head of the grid offers that names a SPAN OF TIME, as
+# `(span in months, its words)`.
 #
 # **Resolved into a count of the owner's paychecks** by
 # `period_projections.offered_spans` (ruling **R-R31**).  The template held
 # these as a literal pairing each label with a hardcoded biweekly period count
-# until plan step R-F17 -- 6M with thirteen periods, 1Y with twenty-six -- so a
-# weekly-paid owner pressing `1Y` got six months of columns and a monthly-paid
-# one got two years, each under a button naming a year.  Ledger row **F-17**.
-_RANGE_MONTHS: tuple[tuple[int, str, str], ...] = (
-    (SIX_MONTHS, "6M", "6 months"),
-    (ONE_YEAR_MONTHS, "1Y", "1 year"),
-    (TWO_YEARS_MONTHS, "2Y", "2 years"),
+# until plan step R-F17, so a weekly-paid owner asking for a year got six
+# months of columns and a monthly-paid one got two years, each under words
+# naming a year.  Ledger row **F-17**.
+_RANGE_MONTHS: tuple[tuple[int, str], ...] = (
+    (SIX_MONTHS, "6 months"),
+    (ONE_YEAR_MONTHS, "1 year"),
+    (TWO_YEARS_MONTHS, "2 years"),
 )
 
-# The same selector's buttons that name a COUNT OF PAYCHECKS, which is a
-# different question and needs no derivation: "3 pay periods" means three
-# columns for every owner.  They are listed separately rather than folded in
-# with a sentinel, so nothing has to test which kind a row is.
-_RANGE_PAYCHECKS: tuple[tuple[str, int, str], ...] = (
-    ("3P", 3, "3 pay periods"),
-    ("6P", 6, "6 pay periods"),
-)
+# The same list's answers that name a COUNT OF PAYCHECKS, which is a different
+# question and needs no derivation: three paychecks are three columns for every
+# owner.  Listed apart rather than folded in with a sentinel, so nothing has to
+# test which kind a row is.
+_RANGE_PAYCHECKS: tuple[int, ...] = (3, 6)
 
 
-def _range_options(cadence: PayCadence) -> list[tuple[str, int, str]]:
-    """Build the date-range quick-select buttons for one owner's cadence.
+def _paychecks(count: int) -> str:
+    """Return *count* paychecks in words: ``1 paycheck``, ``8 paychecks``."""
+    return f"{count} paycheck{'' if count == 1 else 's'}"
 
-    The paycheck-count buttons first (they are absolute), then each time-span
-    button resolved into however many of THIS owner's paychecks fall inside it.
 
-    **Each distinct window is offered ONCE**, and that is a defect this step
-    created and its adversarial review caught.  The deleted literal was
-    `3 / 6 / 13 / 26 / 52`, which can never collide; deriving the span buttons
-    makes one land on the fixed 3 or 6 of a paycheck button at **64 of the 365
-    legal cadences, the shortest being 28 days** -- so a monthly-paid owner got
-    `6P` and `6M` both linking to `?periods=6`, and since the template marks a
-    button active with `num_periods == count`, BOTH lit up.  The paycheck
-    labels are exact and cadence-independent, so the DERIVED label is the one
-    that yields.
+def _range_options(cadence: PayCadence) -> list[tuple[str, int]]:
+    """Build what the list at the head of the grid offers, for one owner's cadence.
+
+    The counts of paychecks first (they are absolute), then each span of time
+    resolved into however many of THIS owner's paychecks fall inside it.
+
+    **Each distinct window is offered ONCE.**  A derived span lands on the fixed
+    3 or 6 at **64 of the 365 legal cadences, the shortest being 28 days**: a
+    monthly-paid owner's 6 months ARE 6 paychecks, and offered twice both would
+    be marked as the one shown.  The paycheck words are exact for every cadence,
+    so the DERIVED ones are those that yield.
 
     **A span no paycheck reaches is not offered at all** (ruling **R-R31**),
     which here is also what keeps the control working rather than merely
     honest: an owner paid every 300 days has no paycheck inside six months, and
-    a `6M` button linking to `?periods=0` renders the empty-schedule page for a
+    an answer linking to `?periods=0` renders the empty-schedule page for a
     user whose schedule is not empty.
 
     Args:
         cadence: The owner's :class:`~app.services.pay_calendar.PayCadence`.
 
     Returns:
-        The `(label, column count, tooltip)` rows, in display order, one per
-        distinct window.
+        The `(words, column count)` rows, in display order, one per distinct
+        window.
     """
-    options = list(_RANGE_PAYCHECKS)
-    offered = {count for _, count, _ in options}
-    for count, label, tooltip in offered_spans(cadence, _RANGE_MONTHS):
+    options = [(_paychecks(count), count) for count in _RANGE_PAYCHECKS]
+    offered = set(_RANGE_PAYCHECKS)
+    for count, label in offered_spans(cadence, _RANGE_MONTHS):
         if count not in offered:
-            options.append((label, count, tooltip))
+            options.append((label, count))
             offered.add(count)
     return options
+
+
+def _range_shown(options: list[tuple[str, int]], num_periods: int) -> str:
+    """Return the words for the range the page shows, which the closed list reads.
+
+    One of *options* where it is one; else its count, which Settings' "Default
+    Grid Periods" and an address can each ask for freely.
+    """
+    for label, count in options:
+        if count == num_periods:
+            return label
+    return _paychecks(num_periods)
 
 
 class _GridContext(NamedTuple):
@@ -403,6 +413,7 @@ def index():
         return ctx
 
     figures = _read_figures(ctx.balance_ctx, ctx.cash_flow)
+    range_options = _range_options(ctx.balance_ctx.calendar().cadence)
     show_all = request.args.get("show_all", type=integer_arg) == 1
 
     row_data = _build_grid_row_data(
@@ -443,12 +454,11 @@ def index():
         statuses=db.session.query(Status).all(),
         transaction_types=db.session.query(TransactionType).all(),
         num_periods=ctx.num_periods,
-        # The date-range quick-select buttons, resolved from the OWNER's
-        # cadence (plan step R-F17, ruling R-R31).  They were a Jinja literal
-        # pairing each month label with a hardcoded biweekly period count, so
-        # the labels told the truth for one cadence; a template cannot ask a
-        # value object a question, so the resolution belongs here.
-        range_options=_range_options(ctx.balance_ctx.calendar().cadence),
+        # What the list between the arrows offers, resolved from the OWNER's
+        # cadence (plan step R-F17, ruling R-R31): a template cannot ask a value
+        # object a question.
+        range_options=range_options,
+        range_shown=_range_shown(range_options, ctx.num_periods),
         start_offset=ctx.start_offset,
         show_all=show_all,
         col_size=(

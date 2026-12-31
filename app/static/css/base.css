@@ -122,14 +122,21 @@
   background-color: color-mix(in srgb, var(--shekel-header-text) 15%, transparent);
 }
 
-/* Ctrl+K palette hint (grid pages, md+ only). */
+/* The Ctrl K button (the grid page, md+ only): it says the keys, and a press
+   opens the list of commands as they do. */
 .shekel-kbd-hint {
+  background: none;
   padding: 2px 7px;
   margin-right: 0.375rem;
   border: 1px solid color-mix(in srgb, var(--shekel-header-text) 18%, transparent);
   border-radius: 5px;
   font-size: 0.7rem;
-  color: color-mix(in srgb, var(--shekel-header-text) 45%, transparent);
+  color: color-mix(in srgb, var(--shekel-header-text) 62%, transparent);
+}
+
+.shekel-kbd-hint:hover {
+  color: var(--shekel-header-text);
+  background-color: color-mix(in srgb, var(--shekel-header-text) 7%, transparent);
 }
 
 /* Identity menu: initials avatar + first name.  Replaces the inert

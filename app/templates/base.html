@@ -197,14 +197,9 @@
           </ul>
           {% endif %}
           <ul class="navbar-nav align-items-md-center">
-            {% if request.path.startswith('/grid') %}
-            {# The Ctrl+K palette exists only where a grid table renders
-               (command_palette.js guards on gridTable()), so the hint is
-               scoped to grid pages and desktop widths. #}
-            <li class="d-none d-md-flex align-items-center">
-              <span class="shekel-kbd-hint font-mono" title="Open the command palette">Ctrl K</span>
-            </li>
-            {% endif %}
+            {# The Ctrl K button, which grid/grid.html fills in: the list of commands
+               opens only on a page that has the grid's table (command_palette.js). #}
+            {% block palette_button %}{% endblock palette_button %}
             <li class="nav-item d-flex align-items-center">
               <button type="button" id="theme-toggle" class="shekel-icon-btn"
                       title="Toggle theme" aria-label="Toggle light/dark theme">

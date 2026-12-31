@@ -3,6 +3,14 @@
 {# The number of bills to pay stands in the table's corner and above a phone's tabs too,
    so it is asked for with both.  Drawn here at once, as it is known by now. #}
 {% block to_pay_address %}{{ url_for('grid.to_pay', on_grid=1) }}{% endblock to_pay_address %}
+{# The list of commands is this page's (command_palette.js), so its button in the top bar is
+   drawn here.  Ctrl+K opens it too. #}
+{% block palette_button %}
+<li class="d-none d-md-flex align-items-center">
+  <button type="button" id="cmdk-open-btn" class="shekel-kbd-hint font-mono"
+          title="Find a bill or a command" aria-label="Find a bill or a command (Ctrl K)">Ctrl K</button>
+</li>
+{% endblock palette_button %}
 
 {% block content %}
 {% from "grid/_grid_row_macros.html" import render_row_cells, mstart %}
@@ -12,192 +20,7 @@
 {% from "pay_periods/_payday_macros.html" import payday_button %}
 {# --- Scenario Controls (Phase 7) --- #}
 <div class="d-none" id="scenario-controls-slot">{# Phase 7: Scenario controls will go here. This row will contain: (1) a scenario selector dropdown, (2) a "Compare" mode toggle button, and (3) when compare mode is active, a second scenario selector for the comparison target. This row is separate from period navigation to avoid crowding the header. #}</div>
-{# --- Anchor Balance Display --- #}
-<div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
-  <div class="d-flex align-items-center gap-3">
-    <div>
-      <h5 class="mb-0">{{ account.name if account else 'Account' }} Balance</h5>
-      {# The day the balance was TRUE, from the assertion itself (ruling R-EP).
-         It read ``account.updated_at`` -- the row's last-touched instant, which
-         any account edit moved and which a true-up stopped moving once the
-         true-up stopped writing the row. #}
-      {% if check %}
-      {# Its records are its balance (ruling#5020), so what is said here is what to hold
-         against the bank, and the line in the cell says how the last check came out. #}
-      <small class="text-muted">your bank should show, today</small>
-      {% elif anchor_as_of %}
-      <small class="text-muted" id="anchor-as-of">as of {{ anchor_as_of.strftime('%b %-d, %Y') }}</small>
-      {% endif %}
-    </div>
-    {% if account %}
-    <div>
-      {% if check %}
-      {% include "grid/_checked_balance.html" %}
-      {% else %}
-      {% include "grid/_anchor_edit.html" with context %}
-      {% endif %}
-      {# What may already have left this account for a card (ruling#7208, 3B).  It asks for
-         itself after a change and its answer goes inside it, so it is never replaced, and
-         `this:replace` drops a read a newer change has overtaken.  Outside the balance's
-         cell, which the editor takes the place of. #}
-      <div id="waiting-payments"
-           hx-get="{{ url_for('grid.waiting_payments', account_id=account.id) }}"
-           hx-trigger="balanceChanged from:body"
-           hx-swap="innerHTML"
-           hx-sync="this:replace">
-        {% include "grid/_waiting_payments.html" %}
-      </div>
-    </div>
-    {% else %}
-    <span class="text-muted">No account configured</span>
-    {% endif %}
-
-    {# The door into what the BANK said, beside the anchor because they answer
-       the same question: the anchor is this balance typed from memory, and an
-       imported statement is the bank's own account of how it got there.  It
-       was reachable only from the account detail page (three levels from
-       here), which is where the developer went looking for it and did not
-       find it.
-
-       ALWAYS rendered when the account can hold statements, badge or no
-       badge: a control that appeared only once lines existed could not be
-       found by someone who had never imported one, which is the exact failure
-       being fixed.  The badge is accent, not a money token -- lines awaiting
-       review are work outstanding, not a money state (design language D11) --
-       and the count never stands alone as the signal, since the icon and
-       label carry the meaning without it.
-
-       DESKTOP ONLY (``d-none d-md-inline-block``), matching the date-range
-       controls above rather than the Add buttons beside it.  Importing means
-       picking a downloaded CSV off a filesystem, which is a desktop act, and
-       below ``sm`` the label collapses and it renders as a bare unlabelled
-       bank glyph.  Developer decision 2026-08-20.  To surface it on mobile,
-       delete the two classes -- nothing else is conditioned on width.
-
-       ``inline-block`` and NOT ``inline-flex``: a flex container collapses
-       the leading space inside the label span, which rendered the control as
-       a glyph jammed against its own text.  Every sibling button here is
-       Bootstrap's default inline-block for the same reason. #}
-    {# **The BADGE and the destination answer the same question, so they may not
-       disagree.**  The count is ``awaiting_review_count`` -- the bank lines the
-       review is still asking about -- and this control linked unconditionally
-       to the IMPORT screen, which never mentions them.  So a developer who
-       clicked a "16" landed on an upload form that explained nothing about the
-       16 and offered no way to act on it; the review screen was reachable only
-       from a second click there, or from the command palette.  Reported by the
-       developer on 2026-08-21 after their first real import.
-
-       **THE DESTINATION IS THE RECONCILE PAGE since plan step
-       bank_import:X-gm** (developer 2026-09-05), and moving it is what makes
-       the sentence above TRUE rather than merely written down.  It opened
-       `accounts.review_statements`, the queue bank_import:X-gi-2 has since
-       deleted, which listed the parked
-       card payments a source files as paying an account the owner holds; the
-       Reconcile page holds those on its Transfers tab and does not count them
-       as work.  That step made the badge the Reconcile inbox's own membership,
-       so leaving the link on the queue would have shipped a button reading 18
-       over a page listing 27 -- the disagreement this comment forbids, pointed
-       the other way.  These two attributes were the grid's half of the inbound
-       links and plan step bank_import:X-gi-1 took the rest.  NO link into a
-       retired page survives: the last one was `_statement_queue_macros.html`'s
-       `match_by_hand`, and bank_import:X-gi-2 PRUNED that macro while keeping
-       its file, which the Reconcile macros import `books_already_hold` from.
-
-       The two URLs are therefore both carried as DATA and ``href`` is whichever
-       is the live act: with work outstanding, the door opens on the work.  The
-       palette reads the data attributes rather than ``href`` for the same
-       reason -- it offers BOTH acts by name and so cannot take the primary one
-       as a proxy for either. #}
-    {% if bank_control %}
-    <a class="btn btn-sm btn-outline-secondary grid-bank-door d-none d-md-inline-block"
-       href="{% if bank_control.awaiting %}{{ url_for('accounts.statement_reconcile', account_id=bank_control.account_id) }}{% else %}{{ url_for('accounts.statements', account_id=bank_control.account_id) }}{% endif %}"
-       data-import-url="{{ url_for('accounts.statements', account_id=bank_control.account_id) }}"
-       data-review-url="{{ url_for('accounts.statement_reconcile', account_id=bank_control.account_id) }}"
-       title="{% if bank_control.awaiting %}Review {{ bank_control.awaiting }} imported bank line{{ '' if bank_control.awaiting == 1 else 's' }} your records do not explain{% else %}Import a bank statement, or review what is already imported{% endif %}">
-      <i class="bi bi-bank"></i><span class="d-none d-sm-inline"> {% if bank_control.awaiting %}Review statements{% else %}Import statements{% endif %}</span>
-      {% if bank_control.awaiting %}
-      <span class="badge rounded-pill grid-bank-badge">{{ bank_control.awaiting }}</span>
-      <span class="visually-hidden">
-        bank line{{ '' if bank_control.awaiting == 1 else 's' }} awaiting review
-      </span>
-      {% endif %}
-    </a>
-    {% endif %}
-  </div>
-
-  {# --- Date Range Controls (desktop only) --- #}
-  <div class="d-none d-md-flex align-items-center gap-2">
-    {# Left arrow -- shift window back #}
-    <a href="{{ url_for('grid.index', periods=num_periods, offset=start_offset - 1) }}"
-       class="btn btn-sm btn-outline-secondary" title="Earlier" aria-label="Show earlier periods">
-      <i class="bi bi-chevron-left"></i>
-    </a>
-
-    {# Quick-select buttons.  `range_options` is built by the ROUTE
-       (`grid.page._range_options`) from the owner's own pay cadence: the
-       time-span buttons (6M / 1Y / 2Y) name a number of MONTHS and are
-       resolved into however many of this owner's paychecks fall inside it,
-       where this template paired each of them with a hardcoded period count
-       that was only ever true biweekly -- 6M with thirteen periods, 1Y with
-       twenty-six (recurrence plan step R-F17, ledger row F-17). #}
-    <div class="btn-group period-btn-group">
-    {% for label, count, tooltip in range_options %}
-    <a href="{{ url_for('grid.index', periods=count, offset=0) }}"
-       class="btn btn-sm {{ 'btn-primary' if num_periods == count else 'btn-outline-secondary' }}"
-       title="{{ tooltip }}">
-      {{ label }}
-    </a>
-    {% endfor %}
-    </div>
-
-    {# Right arrow -- shift window forward #}
-    <a href="{{ url_for('grid.index', periods=num_periods, offset=start_offset + 1) }}"
-       class="btn btn-sm btn-outline-secondary" title="Later" aria-label="Show later periods">
-      <i class="bi bi-chevron-right"></i>
-    </a>
-
-    {# Row scope toggle -- compact (visible-window only) vs. full projection.
-       Default is compact so the grid stays focused on what's active in
-       the visible periods; show_all reveals every row from anchor forward. #}
-    {% if show_all %}
-    <a href="{{ url_for('grid.index', periods=num_periods, offset=start_offset) }}"
-       class="btn btn-sm btn-primary"
-       title="Hide rows with no activity in the visible window"
-       aria-label="Switch to compact view">
-      <i class="bi bi-funnel-fill"></i> Compact
-    </a>
-    {% else %}
-    <a href="{{ url_for('grid.index', periods=num_periods, offset=start_offset, show_all=1) }}"
-       class="btn btn-sm btn-outline-secondary"
-       title="Show every row from your full forward projection"
-       aria-label="Show all rows">
-      <i class="bi bi-list-ul"></i> All Rows
-    </a>
-    {% endif %}
-
-    {# Command palette trigger (rebuild decision 4); Ctrl+K also opens it #}
-    <button type="button" class="btn btn-sm btn-outline-secondary" id="cmdk-open-btn"
-            title="Command palette (Ctrl+K)" aria-label="Open command palette">
-      <i class="bi bi-terminal"></i> Ctrl K
-    </button>
-  </div>
-
-  {# --- Add buttons (all screen sizes) --- #}
-  <div class="d-flex align-items-center gap-2">
-    {# Before he adds it, whether he can afford it: a page of its own (ruling#7679). #}
-    <a href="{{ url_for('afford.page') }}" class="btn btn-sm btn-outline-secondary"
-       aria-label="Can I afford it?">
-      <i class="bi bi-bag-check" aria-hidden="true"></i><span class="d-none d-sm-inline"> Can I afford it?</span>
-    </a>
-    <a href="#" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal"
-       data-bs-target="#addTransactionModal">
-      <i class="bi bi-plus-circle"></i><span class="d-none d-sm-inline"> Add Transaction</span>
-    </a>
-    <a href="{{ url_for('transfers.new_transfer_template') }}" class="btn btn-sm btn-outline-secondary">
-      <i class="bi bi-arrow-left-right"></i><span class="d-none d-sm-inline"> Add Transfer</span>
-    </a>
-  </div>
-</div>
+{% include "grid/_head.html" %}
 
 {# --- Desktop Grid (hidden on mobile) --- #}
 <div class="d-none d-md-block">

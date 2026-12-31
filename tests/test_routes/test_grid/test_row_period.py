@@ -94,7 +94,7 @@ class TestGridMatchedByRowPeriod:
         with app.app_context():
             response = auth_client.get("/grid")
             assert response.status_code == 200
-            assert b"Checking Balance" in response.data
+            assert b"your bank should show" in response.data
             assert b"Projected End Balance" in response.data
 
     @pytest.mark.usefixtures("seed_periods_today")

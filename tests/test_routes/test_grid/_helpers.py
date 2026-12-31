@@ -21,6 +21,10 @@ from tests._test_helpers import one_off_row_of
 #: it into a package (991 of pylint's 1000-line ceiling).
 _GRID_ROUTE_PACKAGE = Path("app/routes/grid")
 
+#: What the figure at the grid's head is called where it is the seeded Checking's, which opened
+#: with $1,000.00 and has nothing recorded since.
+_CHECKING_AT_THE_HEAD = 'aria-label="Checking: your bank should show $1,000.00 today.'
+
 
 def _grid_route_source() -> str:
     """Return every module of the grid route package, concatenated.

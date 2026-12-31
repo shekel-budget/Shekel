@@ -79,6 +79,15 @@ class WaitingLine:
     is_open: bool
 
     @property
+    def order(self) -> str:
+        """Return where the line stands in its list: the greatest first, so the newest bank day.
+
+        The page carries it, so a line put back in a list there lands where a page drawn
+        afresh has it.
+        """
+        return f"{self.line.posted_on.isoformat()}-{self.line.line_id:010d}"
+
+    @property
     def turned_down(self) -> "tuple[CandidateRow, ...]":
         """Return the items any answer but a Yes says this line is not: its suggested match's."""
         return () if self.suggested is None else self.suggested.proposal.rows
@@ -166,9 +175,7 @@ def waiting_lines(
         )
         for item in items
     ]
-    return Waiting(lines=tuple(sorted(
-        lines, key=lambda one: (one.line.posted_on, one.line.line_id), reverse=True,
-    )))
+    return Waiting(lines=tuple(sorted(lines, key=lambda one: one.order, reverse=True)))
 
 
 def _waiting_line(

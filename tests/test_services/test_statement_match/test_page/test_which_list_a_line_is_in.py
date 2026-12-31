@@ -5,6 +5,7 @@ change an amount or a date he typed stands apart with its own.  A line one of hi
 has an envelope for has its own Yes too; the rest ask what they were.
 """
 
+from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal
 
@@ -240,7 +241,13 @@ def test_the_order_is_the_banks_day_and_then_the_newest_line(seed_user, statemen
     )
     db.session.commit()
 
-    assert ids(waiting(seed_user).unanswered) == [newest.id, second.id, first.id]
+    lines = waiting(seed_user).unanswered
+    assert ids(lines) == [newest.id, second.id, first.id]
+    # The page's script compares the order as text, where a ninth line must not beat a tenth.
+    ninth, tenth = (
+        replace(lines[0], line=replace(lines[0].line, line_id=number)) for number in (9, 10)
+    )
+    assert tenth.order > ninth.order
 
 
 class TestALineThatCameBack:

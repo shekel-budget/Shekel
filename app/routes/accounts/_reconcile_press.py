@@ -199,7 +199,7 @@ def _matches(
             ),
         ),
         "refused_matches": refused,
-        # htmx runs only where script does, and a list with no script to search it holds every
+        # Script sends this header, and a list with no script to search it holds every
         # item (ruling R-BI1).
         "reach": (
             MatchReach.THE_PERIOD if request.headers.get("HX-Request")

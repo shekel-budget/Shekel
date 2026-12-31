@@ -221,7 +221,7 @@ class BankPage:
             line_id: The line it is on, or ``None`` for the page's own.
             typed: What its owner changed first, by the control's name: a box's text, a list's
                 pick, or the values left ticked of the boxes sharing a name.
-            script: Whether htmx sends it.
+            script: Whether the page's script sends it, or htmx.
 
         Returns:
             The :class:`BankPage` it was answered with.
@@ -255,8 +255,8 @@ class BankPage:
         fields = self._filled(button.form, dict(typed or {}))
         if button.name is not None:
             fields.append((button.name, button.value))
-        form = self._forms[button.form]
-        return form.attributes["hx-post" if script else "action"], fields
+        sends = self._forms[button.form].attributes
+        return sends.get("hx-post", sends["action"]) if script else sends["action"], fields
 
     def _filled(self, form, typed, *, holds=True) -> "list[tuple[str, str]]":
         """Return what the controls of one form send, with what was *typed* in them.
@@ -346,7 +346,7 @@ def _words(button) -> str:
     """Return what a button says, without the small words that say what it does.
 
     The shared Yes holds what it says once a line is taken out of it too, which the stylesheet
-    shows in place of the count.
+    shows in place of the rest.
     """
     said = [
         held if isinstance(held, str)

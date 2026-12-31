@@ -2,15 +2,16 @@
 {% from "_acct_macros.html" import detail_endpoint %}
 {% from "_money_macros.html" import money, worded %}
 {% from "_page_note_macros.html" import opens_the_note, note_box %}
-{% from "accounts/_statement_line_macros.html" import waiting_line, done_line with context %}
+{% from "accounts/_statement_line_macros.html" import waiting_line, done_line, why_not with context %}
 {% block title %}{{ account.name }} -- Reconcile -- Shekel{% endblock title %}
 
 {# WHAT EACH BANK LINE WAS (step#7759; the picture is ruling#7757's, that a press is an answer
    saved is ruling#7756's).  How many lines need him and how far apart the bank and Shekel are,
    the lines with a match, the lines with none, then what has an answer, each with an Undo.
 
-   Every list is in the page whether or not it holds a line, folded away while it holds none, so
-   a line can move to the list it is in now (`data-list`).
+   statement_reconcile.js sends each press and moves its line.  Every list is in the page whether
+   or not it holds a line, folded away while it holds none, so a line can move to the list it is
+   in now (`data-list`), and a heading carries what it says over one line and over several.
 
    Context (_reconcile_answer.page): page (a ReconcilePage), account, view, categories, and what
    the last press's lines are told: offers, said. #}
@@ -18,7 +19,7 @@
 {# One list of waiting lines under its heading. #}
 {% macro waiting_list(name, heading, lines, many=none) %}
 <section class="bank-section" id="bank-{{ name }}"{% if not lines %} hidden{% endif %}>
-  <div class="bank-head"><h2>{{ many if many and lines | length > 1 else heading }}</h2>{% if caller %}{{ caller() }}{% endif %}</div>
+  <div class="bank-head"><h2{% if many %} data-one="{{ heading }}" data-many="{{ many }}"{% endif %}>{{ many if many and lines | length > 1 else heading }}</h2>{% if caller %}{{ caller() }}{% endif %}</div>
   <ul class="bank-list" data-list="{{ name }}">
     {% for one in lines %}{{ waiting_line(one, page.opened.of(one.line.line_id), shares=name == "together" and lines | length > 1) }}{% endfor %}
   </ul>
@@ -42,8 +43,7 @@ No day can be compared with your bank yet.
 {% set done = page.done %}
 {% set waiting = page.waiting %}
 {% set home = url_for('accounts.statement_reconcile', account_id=account.id) %}
-{% set answers = url_for('accounts.answer_statement_lines', account_id=account.id, **view.args) %}
-<div class="bank-page" hx-swap="none" hx-sync="this:queue all">
+<div class="bank-page" data-again="{{ home }}">
   <div class="bank-top">
     <div>
       {% if done.is_the_skipped %}
@@ -52,7 +52,7 @@ No day can be compared with your bank yet.
       <p class="bank-sub">Money your bank moved that you said goes with nothing here.</p>
       {% else %}
       <a class="bank-back" href="{{ url_for(detail_endpoint(account) | trim, account_id=account.id) }}"><i class="bi bi-chevron-left" aria-hidden="true"></i>{{ account.name }}</a>
-      <div id="bank-sums">
+      <div id="bank-sums" aria-live="polite">
         <h1>{% if page.is_caught_up %}All caught up{% elif waiting.count == 0 %}No lines need you{% elif waiting.count == 1 %}1 line needs you{% else %}{{ waiting.count }} lines need you{% endif %}</h1>
         <p class="bank-sub">{{ how_far_apart(page.compared) }}</p>
       </div>
@@ -80,16 +80,16 @@ No day can be compared with your bank yet.
     {% for fact in page.facts %}
     <p>{{ fact.text }}{% if fact.is_the_opening %} <a href="{{ url_for('accounts.edit_account', account_id=account.id, _anchor='books-opening') }}">Change what it started with</a>{% endif %}</p>
     {% endfor %}
+    <p class="bank-keys" hidden><kbd>j</kbd> and <kbd>k</kbd> move from line to line, <kbd>o</kbd> opens one.</p>
   {% endcall %}
 
   {% if not done.is_the_skipped %}
-  <form method="post" action="{{ answers }}" hx-post="{{ answers }}" id="bank-yes">
+  <form method="post" action="{{ url_for('accounts.answer_statement_lines', account_id=account.id, **view.args) }}" data-press id="bank-yes">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   </form>
   {% call waiting_list("together", "Is this right?", waiting.together, many="Are these right?") %}
-    {% if waiting.together | length > 1 %}
-    <button type="submit" form="bank-yes" class="bank-yes bank-yes-all"><span class="bank-all">Yes, all {{ waiting.together | length }}</span><span class="bank-the-others">Yes, the others</span></button>
-    {% endif %}
+    {% set several = waiting.together | length %}
+    <button type="submit" form="bank-yes" class="bank-yes bank-yes-all"{% if several < 2 %} hidden{% endif %}>Yes<span class="bank-all">, all <span class="bank-count">{{ several }}</span></span><span class="bank-the-others">, the others</span></button>
   {% endcall %}
   {{ waiting_list("alone", "Check this one", waiting.alone, many="Check each of these") }}
   {{ waiting_list("unanswered", "What was this?", waiting.unanswered, many="What were these?") }}
@@ -107,5 +107,16 @@ No day can be compared with your bank yet.
   {% elif not done.is_the_skipped and done.left_out_count %}
   <p class="bank-rest"><a href="{{ url_for('accounts.statement_reconcile', account_id=account.id, all=1, _anchor='bank-done') }}">Everything you've answered</a> ({{ done.left_out_count }} more)</p>
   {% endif %}
+
+  {# What a line says between its press and its answer, and when none comes; and what the
+     sentence on top does when the page could not be read again. #}
+  <template id="bank-is-saving"><span class="bank-state" role="status">Saving...</span></template>
+  <template id="bank-no-answer">{{ why_not("No answer came back, so this may not be saved.") }}</template>
+  <template id="bank-not-saved">{{ why_not("That wasn't saved. Press it again.") }}</template>
+  <template id="bank-out-of-date"><p class="bank-sub bank-old">This may be out of date. <a href="{{ home }}">Load the page again</a></p></template>
 </div>
 {% endblock content %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/statement_reconcile.js') }}"></script>
+{% endblock scripts %}

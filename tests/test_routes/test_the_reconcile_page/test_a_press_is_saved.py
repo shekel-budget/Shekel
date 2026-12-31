@@ -41,9 +41,6 @@ def _pressed(answer, *lines):
     assert answer.status == 200
     assert sorted(answer.ids("done")) == sorted(line.id for line in lines)
     assert len(answer.tree.children) == len(lines), "a press redraws only the lines it pressed"
-    assert all(
-        one.attributes["hx-swap-oob"] == "true" for one in answer.tree.children
-    ), "each takes the place of the line of its own id"
 
 
 class TestYes:

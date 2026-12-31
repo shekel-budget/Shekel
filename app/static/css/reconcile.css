@@ -23,6 +23,7 @@
 .bank-page [hidden] { display: none; }
 
 .bank-back,
+.bank-sub a,
 .bank-note a,
 .bank-rest a { color: var(--shekel-accent); }
 
@@ -60,6 +61,14 @@
 .bank-sub b { font-weight: 500; color: var(--shekel-text-secondary); }
 .bank-sub .bi { color: var(--shekel-done); }
 .bank-apart { color: var(--shekel-warning); }
+
+/* The sentence on top from a press until the page has caught up: what it says is of before. */
+.bank-stale > :not(.bank-old) { opacity: 0.5; }
+
+/* What the keys do is for who has them. */
+@media (hover: none) {
+  .bank-keys { display: none; }
+}
 
 .bank-tools {
   display: flex;
@@ -100,9 +109,30 @@
 .bank-list-done .bank-line { padding-block: 0.5rem; }
 
 /* The line a link led to: one among up to several hundred alike. */
-.bank-line:target {
-  background: color-mix(in srgb, var(--shekel-accent) 12%, transparent);
-  scroll-margin-top: 5rem;
+.bank-line:target { background: color-mix(in srgb, var(--shekel-accent) 12%, transparent); }
+
+/* The line a key is on, and what is brought into view, clear of the bar stuck to the top. */
+.bank-line:focus { outline: none; }
+
+.bank-line:focus-visible {
+  outline: 2px solid var(--shekel-accent);
+  outline-offset: -2px;
+}
+
+.bank-line,
+.bank-line :is(.bank-quiet, .bank-choices, .bank-choice, summary, .bank-fields, .bank-held-match) {
+  scroll-margin-block: 5rem 1rem;
+}
+
+/* Pressed and not answered yet: its row alone, saying so where its buttons were.  The form of an
+   Undo is laid out by a utility class no rule here outranks, so what it holds goes. */
+.bank-saving > :not(.bank-row),
+.bank-saving .bank-answer > :not(.bank-state),
+.bank-saving .bank-answer form > * { display: none; }
+
+.bank-state {
+  font-size: 0.86rem;
+  color: var(--shekel-text-muted);
 }
 
 .bank-line-new { animation: bank-line-new 1.4s ease-out; }

@@ -1,6 +1,6 @@
 """The page in a browser that runs no script: every press is answered with the page.
 
-step#7759.  htmx draws the lines a press answered over themselves; without it the same form goes
+step#7759.  Script puts the lines a press answered in their lists; without it the same form goes
 to the same address, and what comes back is the whole page, holding what it held.
 """
 

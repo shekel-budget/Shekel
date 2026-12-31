@@ -1,6 +1,7 @@
 {% from "_money_macros.html" import money %}
 {% from "_balance_question.html" import balance_answers, payer_question %}
 {% from "_opening_question.html" import opening_of_a_line %}
+{% from "accounts/_statement_line_macros.html" import why_not %}
 
 {# HIS ITEMS ONE BANK LINE COULD BE, and what the ticked ones come to (rulings R-HU, R-FN;
    step#7759).  It is the inside of the line's *On my grid already* form, and it is drawn again
@@ -93,10 +94,6 @@
 </div>
 {%- endmacro %}
 
-{% macro warned(sentence) %}
-<p class="bank-refusal" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ sentence }}</p>
-{% endmacro %}
-
 <div class="bank-items" id="items-{{ opened.line.line_id }}">
   {# WHAT ASKS AGAIN IS ON THIS ELEMENT and not on the one it replaces, because the choice about
      the difference is outside it: ticking that must redraw nothing, or it would come back
@@ -147,7 +144,7 @@
     {% endif %}
   </div>
 
-  {% if refusal %}{{ warned(refusal) }}{% endif %}
+  {% if refusal %}{{ why_not(refusal) }}{% endif %}
 
   {% set adds_up = opened.totals and not opened.totals.needs_consent and opened.totals.consent is not none %}
   {% if opened.totals and opened.ticked and (not adds_up or not opened.re_fetches) %}
@@ -156,7 +153,7 @@
     comes to <b class="font-mono">{{ opened.totals.app | bank_figure }}</b>, a difference of
     <b class="font-mono">{{ opened.totals.difference | bank_figure }}</b>.</p>
   {% endif %}
-  {% if opened.totals and opened.totals.refusal %}{{ warned(opened.totals.refusal) }}{% endif %}
+  {% if opened.totals and opened.totals.refusal %}{{ why_not(opened.totals.refusal) }}{% endif %}
 
   {# A MATCH STATES THE DIFFERENCE IT WAS LOOKED AT WITH, whatever it is, and the door refuses
      where its own differs.  Where there is something to agree to, each thing that can be done

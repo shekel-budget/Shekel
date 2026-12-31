@@ -19,7 +19,6 @@ from app.services import bank_agreement
 from app.services.balance_at import BalanceContext
 from app.services.category_service import list_active_categories
 from app.services.statement_match import ReviewScope, lines_now, reconcile_page
-from app.utils.error_fragments import designed_error
 
 #: The page, and the lines alone.
 _PAGE = "accounts/statement_reconcile.html"
@@ -64,8 +63,8 @@ def answered(
         answer: What its lines are told.
 
     Returns:
-        The lines it pressed, or the page where the browser runs no script; as an error htmx
-        will draw where nothing was done (:mod:`app.utils.error_fragments`).
+        The lines it pressed, which the page's script puts in their lists, or the page where
+        the browser runs none; as an error where nothing was done.
     """
     if request.headers.get("HX-Request"):
         body = render_template(
@@ -74,7 +73,7 @@ def answered(
         )
     else:
         body = page(account, view, ctx, answer)
-    return designed_error(body, 400) if answer.was_refused else body
+    return (body, 400) if answer.was_refused else body
 
 
 def _line_words(

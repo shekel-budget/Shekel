@@ -12,8 +12,8 @@
    A PRESS IS A FORM, and each holds only the fields of its own act (a recorded Decision): Enter
    in a box can then do nothing but what the box is for.  Each form names its act (`act-<line>`),
    the line as this page shows it (`line-<line>`), and the items it says the line is NOT
-   (`separate-<line>`), which the door holds it to.  With script the press answers with the line;
-   without it, with the page.
+   (`separate-<line>`), which the door holds it to.  `data-press` is what the page's script sends
+   itself (statement_reconcile.js), answered with the line; without it the answer is the page.
 
    NO IS A TICK BOX, ticked for yes and drawn as the words beside it.  On a line under the shared
    Yes it is the tick that button sends, so unticking it takes the line out; everywhere it shows
@@ -21,6 +21,11 @@
 
 {% macro words(said) -%}
 {% for part in said %}{% if part.strong %}<b>{{ part.text }}</b>{% else %}{{ part.text }}{% endif %}{% endfor %}
+{%- endmacro %}
+
+{# Why nothing was saved for a line. #}
+{% macro why_not(sentence) -%}
+<p class="bank-refusal" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ sentence }}</p>
 {%- endmacro %}
 
 {% macro csrf() -%}
@@ -39,8 +44,7 @@
 {# A form that answers one line. #}
 {% macro act_form(waiting, act, look="", rules_out=true) %}
 {% set id = waiting.line.line_id %}
-{% set here = url_for('accounts.answer_statement_lines', account_id=account.id, **view.args) %}
-<form method="post" action="{{ here }}" hx-post="{{ here }}" autocomplete="off"{% if look %} class="{{ look }}"{% endif %}>
+<form method="post" action="{{ url_for('accounts.answer_statement_lines', account_id=account.id, **view.args) }}" data-press autocomplete="off"{% if look %} class="{{ look }}"{% endif %}>
   {{ csrf() }}
   <input type="hidden" name="act-{{ id }}" value="{{ act }}">
   <input type="hidden" name="line-{{ id }}" value="{{ waiting.line | reviewed_line_token }}">
@@ -309,10 +313,10 @@
 {% endmacro %}
 
 {# A LINE WITH NO ANSWER.  `shares` says the one Yes above its list answers for it. #}
-{% macro waiting_line(waiting, pane, shares=false, swaps=false) %}
+{% macro waiting_line(waiting, pane, shares=false) %}
 {% set line = waiting.line %}
 {% set under = waiting.suggested.says if waiting.suggested else waiting.by_rule %}
-<li class="bank-line" id="line-{{ line.line_id }}" data-list="{{ waiting.standing.value }}"{% if swaps %} hx-swap-oob="true"{% endif %}>
+<li class="bank-line" id="line-{{ line.line_id }}" data-list="{{ waiting.standing.value }}" data-order="{{ waiting.order }}">
   <div class="bank-row{% if under and not shares %} bank-row-own{% endif %}">
     {% call facts_of(line, under) %}{{ line.merchant_label }}{% endcall %}
     <span class="bank-answer">{{ yes_or_no(waiting, shares) }}</span>
@@ -320,7 +324,7 @@
   {% if waiting.suggested %}{% for change in waiting.suggested.changes %}
   <p class="bank-changes">Yes {{ change }}.</p>
   {% endfor %}{% endif %}
-  {% if waiting.refusal %}<p class="bank-refusal" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ waiting.refusal }}</p>{% endif %}
+  {% if waiting.refusal %}{{ why_not(waiting.refusal) }}{% endif %}
   {{ choices_of(waiting, pane) }}
 </li>
 {% endmacro %}
@@ -330,8 +334,7 @@
 {% macro always(line, offer) %}
 {% set id = line.line_id %}
 {% set key = offer.rule.merchant_id %}
-{% set there = url_for('accounts.state_reconcile_merchant_rules', account_id=account.id, **view.args) %}
-<form method="post" action="{{ there }}" hx-post="{{ there }}" class="bank-always" id="always-{{ id }}">
+<form method="post" action="{{ url_for('accounts.state_reconcile_merchant_rules', account_id=account.id, **view.args) }}" data-press class="bank-always" id="always-{{ id }}">
   {{ csrf() }}
   <input type="hidden" name="answered_line" value="{{ id }}">
   <input type="hidden" name="rule_merchant-{{ key }}" value="{{ key }}">
@@ -349,10 +352,10 @@
 
 {# A LINE WITH ITS ANSWER, and Undo.  Undo of a match asks first, listing what it changes; Undo
    of a skipped line puts it straight back (a recorded Decision). #}
-{% macro done_line(done, swaps=false) %}
+{% macro done_line(done) %}
 {% set line = done.line %}
 {% set what = line.merchant_label ~ ' ' ~ (line.amount | bank_figure) %}
-<li class="bank-line{% if swaps %} bank-line-new{% endif %}" id="line-{{ line.line_id }}" data-list="done"{% if swaps %} hx-swap-oob="true"{% endif %}>
+<li class="bank-line" id="line-{{ line.line_id }}" data-list="done">
   <div class="bank-row bank-row-done">
     {% call facts_of(line) %}{{ line.merchant_label }}
     {%- if done.is_skip %} <span class="bank-where">skipped</span>
@@ -378,7 +381,7 @@
 
 {# A line the page has no longer: its import was taken back in another window. #}
 {% macro gone_line(line_id) %}
-<li class="bank-line" id="line-{{ line_id }}" data-list="gone" hx-swap-oob="true">
+<li class="bank-line" id="line-{{ line_id }}" data-list="gone">
   <p class="bank-note mb-0" role="status">That line isn't here any more.</p>
 </li>
 {% endmacro %}

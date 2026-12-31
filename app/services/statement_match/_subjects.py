@@ -368,13 +368,32 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
         marked paid.  What is left is a PLAN: a bill, an envelope or a
         transfer still projected, which asserts only the paycheck it is
         budgeted in.  :func:`~._reads._held_rows` is the
-        reader, and why the two are asked about differently is its subject
-        (**ruling#4889**).
+        reader: a record is read whatever its day, and a plan where a line is
+        near its paycheck.
 
         Returns:
             ``True`` for a purchase and for a settled row of any kind.
         """
         return self.kind is RowKind.PURCHASE or self.is_settled
+
+    @property
+    def planned_in(self) -> "str | None":
+        """Return which paycheck this row's money is planned in, while it is only planned.
+
+        What tells two plans of one name apart (ruling#7804): a deposit on a
+        payday is near that day's pay and the next payday's, both called
+        *Salary*.  In the words the MATCH pane prints beside the same row
+        (:func:`~._dating.row_days`), so the owner finds there what the card
+        named.
+
+        Returns:
+            For example ``01/19 - 02/01``.  ``None`` for a row that records
+            money moving, whose paycheck tells nobody where that money is, and
+            for one whose paycheck the calendar could not name.
+        """
+        if self.records_money_moved or self.period is None:
+            return None
+        return self.period.label
 
     @property
     def is_planned_envelope(self) -> bool:

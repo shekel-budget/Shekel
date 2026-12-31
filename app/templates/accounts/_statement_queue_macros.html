@@ -30,6 +30,10 @@
    followed by what to do about them (task#6030).  The refusals print the same
    sentences, where no money macro reaches, so they carry their own figures.
 
+   A ROW ONLY PLANNED SAYS WHICH PAYCHECK IT IS PLANNED IN (ruling 7804), in
+   the words the MATCH pane prints for the same row: on a payday two rows of one
+   name can be near the line, that day's pay and the next payday's.
+
    A ROW THE APP HAS SUGGESTED FOR ANOTHER LINE SAYS WHICH LINE, because
    matching it here ends that suggestion and the owner is the one who knows
    which line it is.
@@ -53,7 +57,7 @@
    told to go looking: one on this account in the card's own MATCH pane, and one
    on another account, which no pane here ever lists, on the grid (step#5197).
    It is not a suggestion that this line IS them. #}
-{{ held.who_holds }} {{ held.rows | length }} row(s) totalling {{ money(held.total) }} {{ held.which }}{% for row in held.listed_rows %}{% if loop.first %}: {% else %}, {% endif %}{{ row.label }} {{ money(row.cash_amount) }}{% set other = held.suggested_for(row) %}{% if other %} (suggested for {{ other.merchant_label }} {{ other.posted_on }}){% endif %}{% endfor %}. {{ held.what_to_do }}
+{{ held.who_holds }} {{ held.rows | length }} row(s) totalling {{ money(held.total) }} {{ held.which }}{% for row in held.listed_rows %}{% if loop.first %}: {% else %}, {% endif %}{{ row.label }} {{ money(row.cash_amount) }}{% if row.planned_in %} (planned in the {{ row.planned_in }} paycheck){% endif %}{% set other = held.suggested_for(row) %}{% if other %} (suggested for {{ other.merchant_label }} {{ other.posted_on }}){% endif %}{% endfor %}. {{ held.what_to_do }}
 {%- endmacro %}
 
 {% macro held_alert(held) %}

@@ -19,13 +19,18 @@ separate tests; ruling#5151 and ruling#5150 made them one.
 A fourth test, that it is not a credit-card payback, went at step#1034's
 task#5717 (finding#5716), after the paybacks did (ruling#5552).
 
-**Three kinds of row are left out that could be the money all the same.**
+**A row still only PLANNED is a candidate on the same tests as one recorded**
+(ruling#7803 for a bill, and a Decision on step#5198 for income and transfers).
+A plan's days are its whole paycheck's, so pay that lands up to
+:data:`~._pairing.DAY_WINDOW` days before its payday is asked about, whatever
+day the file ends on.  A tax return's days are the year it is filed in
+(:attr:`~._subjects.CandidateRow.open_year`, step#7648).  Until step#5198 a
+plan was held only where the account's lines reached a day of its paycheck:
+$2,473.38 planned from payday and $2,400.00 received the day before both
+counted, $4,873.38, with no question.
 
-* A plan the recorded statements do not reach is not held
-  (:func:`~._reads._held_rows`, ruling#4889), so a deposit that lands before
-  payday, as the newest bank line, is not checked against the paycheck planned
-  for it (step#5198).  A tax return's is reached all the year it is filed in
-  (:attr:`~._subjects.CandidateRow.open_year`, step#7648).
+**Two kinds of row are left out that could be the money all the same.**
+
 * A transfer between two OTHER accounts is not held either, so one the owner
   recorded from the wrong account is not asked about when the right one's line
   comes in (step#6032).
@@ -70,8 +75,7 @@ deposit was counted twice with no warning.
 
 **A card's cash-back line may be matched to a redemption alone** (task#6256,
 :mod:`._cash_back_lines`), so any other row that is the same money is one to
-delete.  One the search paired it with and may not suggest counts too, in a
-paycheck the statements do not reach included.
+delete.  One the search paired it with and may not suggest counts too.
 
 **A row the app has suggested for ANOTHER line** counts only where it names
 this line's merchant and not that line's (ruling#5151).  An exact figure is
@@ -185,8 +189,8 @@ class HeldRows:
 
     Attributes:
         rows: One :class:`HeldRow` each, on the statement's own account: every
-            row that records money moving, and each plan the recorded
-            statements could have shown.
+            row that records money moving, and each plan of a paycheck one of
+            the recorded lines is near (:func:`~._reach.paychecks_in_reach`).
         on_other_accounts: The same of the owner's other accounts, each with
             what its account is called
             (:attr:`~._other_accounts.RowsOnOtherAccounts.rows`).  **No
@@ -226,9 +230,8 @@ class HeldRows:
 
         Returns:
             Each of :attr:`unexplained` that is a candidate for it, in offer
-            order, then any other row the search turned it away from: one in a
-            paycheck the statements do not reach, or one of a group it paired
-            with another line as well.  None is a row
+            order, then any other row the search turned it away from: one of a
+            group it paired with another line as well.  None is a row
             :meth:`suggested_away_from` answers with, so no row counts twice.
         """
         near = tuple(row for row in self.unexplained if _could_be(row, line))
@@ -326,28 +329,39 @@ class HeldRows:
         """
         return any(self._offers(held, line) for held in self.rows)
 
-    def offers_a_transfer_to(self, line: "BankLine") -> bool:
-        """Return whether a transfer this line could be is offered to it.
+    def transfers_to_match(self, line: "BankLine") -> "tuple[CandidateRow, ...]":
+        """Return the transfers a payment to this account is told to match.
 
         task#5274 of step#5047: where the books hold one, MATCH is what the
         card names (item 4 of the card).  **A transfer that fits THIS line**:
         one side of a transfer, moving the line's way near its day
         (:func:`_could_be`, the test TRANSFER's own question asks), that the
-        line's MATCH pane offers.  *It was any transfer arriving in the
-        account, at any day* (``ReviewSet.offers_a_transfer_in``), so one
-        planned for next spring told a payment today to match it.
+        line's MATCH pane offers.
+
+        **One only planned must be planned in the line's own paycheck** (a
+        Decision on step#5198).  A card is paid once a paycheck, so every
+        payment is near the next paycheck's plan too, and a second payment in
+        one paycheck is what TRANSFER is for (ruling#5048).  Told to match
+        that plan, $300.00 paid on December 27 used up the $407.76 planned
+        from December 31, and Checking read $107.76 too high until the payment
+        after.  TRANSFER's question still names it, once the account is
+        picked.
 
         Args:
             line: The bank line a card is about.
 
         Returns:
-            Whether any such row is offered to it.
+            Each such row, in offer order.
         """
-        return any(
-            held.row.transfer_id is not None
+        return tuple(
+            held.row for held in self.rows
+            if held.row.transfer_id is not None
             and _could_be(held.row, line)
             and self._offers(held, line)
-            for held in self.rows
+            and (
+                held.row.records_money_moved
+                or held.row.period.covers(line.posted_on)
+            )
         )
 
 
@@ -651,13 +665,17 @@ class AlreadyHeld:
             act: What to do, as a clause.
 
         Returns:
-            One sentence for each place, then the act; none for no rows.
+            One sentence for each place, and for each paycheck rows there are
+            only planned in (ruling#7804), then the act; none for no rows.
         """
         if not placed:
             return []
         by_place: "dict[str, list[str]]" = {}
         for row, place in placed:
-            by_place.setdefault(place, []).append(self._named(row))
+            where = place if row.planned_in is None else (
+                f"{place} in the {row.planned_in} paycheck"
+            )
+            by_place.setdefault(where, []).append(self._named(row))
         it_is = "that money" if len(placed) == 1 else "one of those"
         return [
             *(

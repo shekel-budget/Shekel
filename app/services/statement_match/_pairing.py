@@ -33,6 +33,26 @@ from ._subjects import CandidateRow, RowKind
 DAY_WINDOW: int = 14
 
 
+def widened(span: "tuple[date, date]") -> "tuple[date, date]":
+    """Return *span* with :data:`DAY_WINDOW` days added at each end.
+
+    The one place the window is applied (step#5198).  :func:`within_window`
+    widens a ROW's days to ask whether a line is near them, and
+    :func:`~._reach.paychecks_in_reach` widens the recorded LINES' days to
+    leave unread the plans no line is near.  Widened by the same days, the
+    second cannot leave out a row the first would pair.
+
+    Args:
+        span: A ``(first, last)`` span of days, both ends inclusive.
+
+    Returns:
+        The wider span, both ends inclusive.
+    """
+    first, last = span
+    slack = timedelta(days=DAY_WINDOW)
+    return first - slack, last + slack
+
+
 def day_distance(row: CandidateRow, posted_on: date) -> "int | None":
     """Return how far *row*'s recorded day sits from *posted_on*.
 
@@ -155,9 +175,8 @@ def within_window(row: CandidateRow, line: BankLine) -> bool:
         # declines the same row for the same reason, so the two passes cannot
         # disagree about what an undatable row is worth.
         return False
-    first, last = window
-    slack = timedelta(days=DAY_WINDOW)
-    return first - slack <= line.posted_on <= last + slack
+    first, last = widened(window)
+    return first <= line.posted_on <= last
 
 
 #: What the pass SAYS about a line whose exact counterpart the WINDOW refused.

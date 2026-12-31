@@ -29,8 +29,9 @@ no value here: an OPEN SKIP renders what the act does and what it does not do,
 because there is nothing for the owner to choose between.
 
 **The MATCH tab opens on the line's own pay period and the SEARCH reaches
-further** (developer, 2026-08-30, on the measurement below).  Both halves are
-load-bearing:
+further** (developer, 2026-08-30, on the measurement below); since ruling#7804
+it opens with the rows the card is asking about too, wherever they are planned
+(:mod:`._named_rows`).  Both halves are load-bearing:
 
 * the PERIOD is what the card renders with the page, so the group the owner
   actually builds is one click deep and needs no JavaScript.  Measured
@@ -41,7 +42,9 @@ load-bearing:
   difference of `$0.04` (finding **salary:N-391**, which is the bank half
   of the retired **N-239**);
 * the SEARCH is over every unexplained row the line may be matched to (every
-  one on the account, but for cash back, task#6256), because a bound
+  one on the account that records money, and every plan of a paycheck a
+  recorded line is near, :func:`~._reach.paychecks_in_reach`; but for cash
+  back, task#6256), because a bound
   that cannot be widened is the cap finding **N-374** refused -- *the row that
   explains a line may be number 51*.  Measured on the same data: all 9 of the
   9 card payments had rows to match that their own period did NOT hold (CC
@@ -477,7 +480,9 @@ class MatchCandidates:
     Attributes:
         every: Every row offered, in the pass's own order: what the search
             reaches.
-        in_period: The ones the card opens on, before any search.
+        in_period: The ones in the line's own pay period, which the card opens
+            on before any search, beside the rows it is asking about
+            (:func:`~._named_rows.named_rows`).
     """
 
     every: "tuple[CandidateRow, ...]"
@@ -547,7 +552,7 @@ class MatchCandidates:
     def matching(self, query: str) -> "tuple[CandidateRow, ...]":
         """Return every row this line may take that matches *query*.
 
-        **Over the whole account and never bounded**, which is the half of the
+        **Over every row offered and never one pay period**, the half of the
         developer's 2026-08-30 ruling that keeps a card payment groupable:
         finding **N-374** refused a cap on this list, and a search that could
         only reach one pay period would be one.

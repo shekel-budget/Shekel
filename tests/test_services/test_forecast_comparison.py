@@ -24,9 +24,9 @@ from app.services.definition_delete import permanently_delete_definition
 from app.services.forecast_comparison import Why, how_close
 from app.services.transaction_service import delete_transaction
 from tests._card_charges import groceries_envelope, post_charge, swipe_card, visa_at_29_owing_800
-from tests._card_items import charged_under
+from tests._card_items import charged_under, redeemed_by_hand
 from tests._card_payments import one_off_payment, settle_payment
-from tests._card_terms import a_visa, visa_opened_owing
+from tests._card_terms import a_visa, visa_earning_cash_back, visa_opened_owing
 from tests._empty import EMPTY_TUPLE
 from tests._events import bought, paid, reopened
 from tests._kept_forecasts import settings_of, write_down
@@ -384,6 +384,53 @@ class TestCheckingAndItsCard:
             ItemlessMoneyEnum.CARD_INTEREST: {Why.AMOUNT_OFF: _dollars("-0.21")},
         }
         assert [owed.more_owed for owed in close.cards] == [_dollars("0.21")]
+
+    def test_less_interest_than_worked_out_is_not_late(self, seed_user, seed_periods):
+        """$19.94 was worked out for the February 5 close, and the bank charged $12.00.
+
+        $900.00 was bought on February 6, so the closes after it charge more than was worked out
+        for them, and what is missing from this one is still not on its way.
+        """
+        card = visa_at_29_owing_800(seed_user, seed_periods)
+        write_down(seed_user, date(2026, 1, 31))
+        charged_under(
+            seed_user, seed_periods, card, CardItemKindEnum.INTEREST,
+            ("12.00", date(2026, 2, 5), date(2026, 2, 5)),
+        )
+        post_charge(seed_user, card, seed_periods[2], "900.00", date(2026, 2, 6))
+
+        assert _why(_close(seed_user)) == {
+            "Groceries": {Why.ADDED_SINCE: _dollars("-900.00")},
+            ItemlessMoneyEnum.CARD_INTEREST: {Why.AMOUNT_OFF: _dollars("7.94")},
+        }
+
+    @pytest.mark.usefixtures("seed_periods")
+    def test_cash_back_worked_out_and_cash_back_redeemed_are_one_thing(self, seed_user):
+        """The card holds $25.00 as February begins, when it starts to redeem that by itself.
+
+        It was planned for February 2, and is in its list for that day.
+        """
+        card = visa_earning_cash_back(seed_user, opening="25.00")
+        write_down(seed_user, _KEPT)
+        redeemed_by_hand(seed_user, card, "25.00", on=date(2026, 2, 2))
+
+        close = _close(seed_user)
+
+        assert close.items == EMPTY_TUPLE
+        assert [(owed.shown, owed.more_owed) for owed in close.cards] == [
+            (_dollars("25.00"), _dollars("0.00")),
+        ]
+
+    @pytest.mark.usefixtures("seed_periods", "seed_second_periods")
+    def test_another_owners_card_is_no_part_of_it(self, seed_user, seed_second_user):
+        """Their forecasts were written down the same day, their card's among them."""
+        theirs = a_visa(seed_second_user)
+        assert theirs.id in [kept.account_id for kept in write_down(seed_second_user, _KEPT)]
+        write_down(seed_user, _KEPT)
+
+        close = _close(seed_user)
+
+        assert (close.items, close.cards) == (EMPTY_TUPLE, EMPTY_TUPLE)
 
 
 def _paid_by_its_banks(payment, left_on, reached_on):

@@ -99,6 +99,7 @@ class Why(Enum):
     Members:
 
       ``LATE``              -- planned by the paycheck's last day, and came or is planned after it.
+                               Money no item holds is never this, nor the next.
       ``EARLY``             -- planned after the paycheck's last day, and came by it.
       ``ADDED_SINCE``       -- it was not in the plan.
       ``NO_LONGER_PLANNED`` -- it was, and is gone.
@@ -606,14 +607,11 @@ def _items(
     user_id: int, sides: "list[_Side]", kept_on: date, ends_on: date,
 ) -> "tuple[ItemDifference, ...]":
     """Return each thing that came out different over all of *sides* together, largest first."""
-    planned, now = defaultdict(list), defaultdict(list)
+    planned = _by_thing((side.planned for side in sides), ends_on)
+    now = _by_thing((side.now for side in sides), ends_on)
     names = {}
     for side in sides:
         names |= side.names
-        for amount in side.planned:
-            planned[amount.thing].append(amount)
-        for amount in side.now:
-            now[amount.thing].append(amount)
     things = {thing for side in sides for thing in side.had_moved} | set(now)
     names |= names_today(user_id, things)
     found = []
@@ -630,6 +628,23 @@ def _items(
                 days_off=days_off,
             ))
     return tuple(sorted(found, key=lambda one: (-abs(one.difference), one.thing)))
+
+
+def _by_thing(
+    accounts: "Iterable[list[_Amount]]", ends_on: date,
+) -> "defaultdict[Thing, list[_Amount]]":
+    """Return the amounts of all *accounts* together, by the thing each is of.
+
+    **Money no item holds is never early or late**, so what comes of it after *ends_on* is left
+    out.  A card's interest is one thing with no month on it: held against what comes later, a
+    charge that was only smaller, with more charged in the months after, would read as late.
+    """
+    grouped = defaultdict(list)
+    for amounts in accounts:
+        for amount in amounts:
+            if amount.day <= ends_on or amount.thing.money_kind is None:
+                grouped[amount.thing].append(amount)
+    return grouped
 
 
 @dataclass(frozen=True)

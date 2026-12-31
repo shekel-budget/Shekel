@@ -34,7 +34,7 @@ _LISTED_AT_FIRST = 6
 #: How many names a reason's caption gives, where it has more items than this.
 _NAMED_IN_A_LONG_CAPTION = 2
 
-#: What money no item holds is called: Budget's own names for it.
+#: What money no item holds is called, "Book vs bank" as Budget calls it.
 _ITEMLESS_NAMES = {
     ItemlessMoneyEnum.OPENING: "What the account opened with",
     ItemlessMoneyEnum.TYPED_BALANCE: "Book vs bank",
@@ -308,9 +308,8 @@ def _rows(close: HowClose, ends_on: date) -> tuple[Row, ...]:
     ) + tuple(
         Row(
             f"Owed on {card.card.name}",
-            f"more than shown, so it was still in {close.account.name}"
-            if card.more_owed > ZERO
-            else f"less than shown, so it had already left {close.account.name}",
+            f"more than shown, which {close.account.name} has not paid" if card.more_owed > ZERO
+            else "less than shown",
             card.more_owed,
             *diverging_bar(card.more_owed, largest),
         )

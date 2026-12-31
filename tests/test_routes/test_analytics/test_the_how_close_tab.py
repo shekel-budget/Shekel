@@ -241,7 +241,7 @@ class TestTheReasonsWords:
             "Added since Jan 17 Thing 3, Thing 2, Thing 1 -$6.00",
         ]
 
-    def test_more_owed_on_a_card_was_still_in_checking(self, auth_client, seed_user, seed_periods):
+    def test_more_owed_on_a_card_is_not_paid_yet(self, auth_client, seed_user, seed_periods):
         """$80.00 of groceries, planned from checking, went on the Visa."""
         card = a_visa(seed_user)
         groceries = groceries_envelope(seed_user, seed_periods[1], "80.00")
@@ -252,16 +252,19 @@ class TestTheReasonsWords:
         tab = _tab(auth_client)
 
         assert _said(tab, "hc-row") == [
-            "Owed on Visa more than shown, so it was still in Checking +$80.00",
+            "Owed on Visa more than shown, which Checking has not paid +$80.00",
         ]
         assert _said(tab, "hc-close") == [
             "Close? Close Exactly as shown with timing set aside · within $250",
         ]
 
-    def test_less_owed_on_a_card_had_already_left_checking(
+    def test_less_owed_on_a_card_says_no_more_than_that(
         self, auth_client, seed_user, seed_periods,
     ):
-        """$60.00 nobody planned was paid to a Visa owed $800.00."""
+        """$60.00 nobody planned was paid to a Visa owed $800.00.
+
+        Less would be owed too had $60.00 less been bought on it, with nothing out of checking.
+        """
         card = a_visa(seed_user)
         post_charge(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
         write_down(seed_user, _JAN_17)
@@ -269,7 +272,7 @@ class TestTheReasonsWords:
         settle_payment(one_off_payment(seed_user, card, seed_periods[1], "60.00", on), on)
 
         assert _said(_tab(auth_client), "hc-row") == [
-            "Owed on Visa less than shown, so it had already left Checking -$60.00",
+            "Owed on Visa less than shown -$60.00",
         ]
 
     def test_a_card_owed_what_was_shown_has_no_line(self, auth_client, seed_user):
@@ -281,9 +284,7 @@ class TestTheReasonsWords:
             "Everything came as it was planned. Difference $0.00",
         ]
 
-    def test_money_no_item_holds_has_budgets_name_for_it(
-        self, auth_client, seed_user, seed_periods,
-    ):
+    def test_money_no_item_holds_is_named(self, auth_client, seed_user, seed_periods):
         """$19.94 of interest was worked out for the card's February 5 close; $20.15 charged."""
         card, closed_on = visa_at_29_owing_800(seed_user, seed_periods), date(2026, 2, 5)
         write_down(seed_user, date(2026, 1, 31))

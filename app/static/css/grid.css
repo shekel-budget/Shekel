@@ -952,11 +952,11 @@ thead .sticky-col {
 
   /* A bottom sheet's Save and Close: at its foot as it scrolls, above the
      iOS keyboard and, by the safe-area inset, the home indicator; a thumb's
-     size, 12px apart with the row's own gap (ruling#7431).  A computer's
-     popover is short, so it has no rule. */
+     size, 12px apart with the row's own gap (ruling#7431).  Over the
+     sheet's own padding, where the text behind it would show. */
   .popover-action-footer {
     position: sticky;
-    bottom: 0;
+    bottom: calc(-16px - env(safe-area-inset-bottom));
     padding: 8px 16px;
     padding-bottom: calc(8px + env(safe-area-inset-bottom));
     background: var(--bs-body-bg);

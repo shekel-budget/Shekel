@@ -889,3 +889,36 @@ draws. Read on the app at `9514714a0`, over a copy of production made the same d
 is the last of the row on a wide screen, and the first of it on a phone, where the row is a stack
 and the question is what he came for. It holds an amount alone: Check opens the page with today and
 the account this page is about filled in, and the answer drawn.
+
+## What needs him first, each thing said once (step#7763, 2026-12-31): the audit
+
+Read on the app at `be2341e69`, over a copy of production made the same day, by the rule in
+`fable5-design-language.md`, "What a screen shows first". The counts are of words, figures and
+things to press inside the page, the menu left out: 135, 59 and 12 at 1440 px (1.3 screens); 77, 25
+and 11 on a phone (1.7 screens), which draws no day strip.
+
+**What he does here**, by production's web log from 2026-06-12, when the page took this form: he
+opened the Budget page from it 268 times, twice by a link to a paycheck ("view in grid", "Open in
+grid"), and never opened the box that types a balance. He reads this page and goes on to the Budget
+page, by the menu or by "Open Grid", which the log cannot tell apart.
+
+| Surface | What it shows | What is wrong with it | Verdict |
+|---|---|---|---|
+| Sky, the hero | What this paycheck ends with, the account, the day, the last bank check, the next payday | The next payday is the day after the day it names | Keep the figure first; one caption |
+| Sky, the three chips | Still due, the lowest and the highest point ahead | "view in grid" three times; the lowest point names its own day alone, and the first paycheck to end below $0, where there is one, is a dot with no words | Each chip pressed as a whole; the two points go to the chart they are read off, with the first paycheck below $0 |
+| Sky, "Can I afford it?" | An amount, and Check | Nothing: it is the one act on the page | Keep, as ruling#7679 |
+| Sky, "Open Grid" | The way to the Budget page | One of six on the page, the menu's among them | One way, on what is still due |
+| Chart | Six months of paychecks' ends, and the low balance | Nothing | Keep |
+| Day strip | Every unpaid item of the paycheck, a box to a day | Nine of fourteen boxes held no bill; groceries and spending money stand first, though nothing is due; what is still due and what the paycheck ends with are said again; a phone has none of it | Josh's to pick: a list, the boxes without the empty days, or the total alone |
+| Position tracks | Each goal and the debt: how far, how fast, by when | Four links to one page; "no recurring contribution" on each goal | One line each, pressed as a whole |
+
+**What no part of it says:** whether anything needs him. Since step#7066 only a bill he ticked as
+his to pay is called out, so on most days the page has nothing amber or red and does not say that
+this means "nothing to pay". The Budget page's corner does.
+
+**A bill, or money to spend.** Josh took the list of bills off this page on 2026-06-12, and said why
+on 2026-12-24 (step#7067): it cluttered the page, and it held "expenses that don't have a true "Due
+Date" like groceries and spending money". An item that takes purchases and repeats every paycheck is
+money to spend: over a year of his plan that picks out groceries, gas, spending money and Unplanned,
+and nothing else. That it takes purchases is not enough, since birthdays and some one-time payments
+do too.

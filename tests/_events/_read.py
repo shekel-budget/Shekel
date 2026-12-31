@@ -26,7 +26,7 @@ from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.models.account_opening import AccountOpening
 from app.models.financial_event import EventShare, EventSide, FinancialEvent
-from app.models.ref import AccountType, Status
+from app.models.ref import AccountType
 from app.models.statement_import import BankStatementLine, StatementLineSighting
 from app.models.statement_match import StatementMatch, StatementMatchCreation
 from app.models.transaction import Transaction
@@ -64,7 +64,7 @@ _OF_AN_EVENT = (
 _OF_A_SIDE = (
     "account_id", "match_id", "stated_bank_day", "in_balance_id", "after_balance_id",
 )
-_OF_A_SHARE = ("transaction_id", "amount")
+_OF_A_SHARE = ("transaction_id", "amount", "is_purchase")
 
 
 def _days_lines_were_made():
@@ -93,8 +93,6 @@ def _stored(*where) -> list[Row]:
             *(getattr(FinancialEvent, name) for name in _OF_AN_EVENT),
             *(getattr(EventSide, name) for name in _OF_A_SIDE),
             *(getattr(EventShare, name) for name in _OF_A_SHARE),
-            Status.is_settled.label("plan_is_paid"),
-            Transaction.closed_on.label("plan_closed_on"),
             AccountType.has_revolving_credit.label("on_a_card"),
             AccountType.has_amortization.label("on_a_loan"),
             BankStatementLine.posted_on,
@@ -104,23 +102,12 @@ def _stored(*where) -> list[Row]:
         .join(EventShare, EventShare.event_id == EventSide.event_id)
         .join(Account, Account.id == EventSide.account_id)
         .join(AccountType, AccountType.id == Account.account_type_id)
-        .outerjoin(Transaction, Transaction.id == EventShare.transaction_id)
-        .outerjoin(Status, Status.id == Transaction.status_id)
         .outerjoin(StatementMatch, StatementMatch.id == EventSide.match_id)
         .outerjoin(BankStatementLine, BankStatementLine.id == StatementMatch.bank_line_id)
         .outerjoin(made, made.c.line_id == BankStatementLine.id)
         .where(*where)
         .order_by(EventSide.id)
     ).all()
-
-
-def _is_payment(row: Row) -> bool:
-    """Whether *row* is the payment of its plan, and not a purchase under it.
-
-    A paid plan's is, but where the plan keeps the day it was closed: it then holds purchases
-    alone, and no payment (step#6236).
-    """
-    return bool(row.plan_is_paid) and row.plan_closed_on is None
 
 
 def _amounts_by_the_bank() -> dict[int, Decimal]:
@@ -210,8 +197,7 @@ def _of_one_plan(row: Row, by_the_bank: dict[int, Decimal]) -> Event:
     reading says so: a defect that moved one copy alone is caught here.
     """
     held = _bank_day(row)
-    is_payment = _is_payment(row)
-    if not is_payment:
+    if row.is_purchase:
         happened_on = _bought_on(row, held)
     elif held.known is HowKnown.OWNER:
         assert row.occurred_on == held.day, (
@@ -223,7 +209,7 @@ def _of_one_plan(row: Row, by_the_bank: dict[int, Decimal]) -> Event:
         happened_on = _BANK_ONLY
     return Event(
         record=Record(row.id, row.version_id, row.owner_id, row.recorded_by_id),
-        kind=Kind.PAYMENT if is_payment else Kind.PURCHASE,
+        kind=Kind.PURCHASE if row.is_purchase else Kind.PAYMENT,
         description=row.description,
         sides=(Side(row.account_id, row.in_balance_id, held),),
         shares=(_share_of(Plan(row.transaction_id), row, by_the_bank),),
@@ -571,9 +557,14 @@ def purchases_of(plan: Transaction | Plan) -> tuple[Event, ...]:
     return tuple(one for one in _events_of_a_row(plan) if one.kind is Kind.PURCHASE)
 
 
+def payments_of(plan: Transaction | Plan) -> tuple[Event, ...]:
+    """The payments recorded for *plan*, in the order they were, less any purchase under it."""
+    return tuple(one for one in _events_of_a_row(plan) if one.kind is Kind.PAYMENT)
+
+
 def payment_of(plan: Transaction | Plan) -> Event | None:
     """The payment that closed *plan*, or ``None``; fails on several."""
-    payments = [one for one in _events_of_a_row(plan) if one.kind is Kind.PAYMENT]
+    payments = payments_of(plan)
     assert len(payments) <= 1, f"expected at most one payment on {plan}, found {payments}"
     return payments[0] if payments else None
 

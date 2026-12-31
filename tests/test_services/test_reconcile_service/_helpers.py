@@ -12,6 +12,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.services import reconcile_service
 from tests._events import bought, numbered
 from tests._reconcile_ticks import OBSERVED_ON, panel_typed_for
+from tests._shown_amounts import shown_on
 from tests._test_helpers import leftover_answer_for, outstanding_set_of
 from tests._test_helpers import (
     generate_row_of,
@@ -139,14 +140,16 @@ def _transaction_arm_settle(seed_user, ids, corrections=None,
     leaves the session boundary to its caller, so a case that re-read the
     rows without a commit would read what a flush happened to have sent.
     """
+    statement = panel_typed_for(seed_user, observed_on=observed_on)
     landed = reconcile_service.record_reconciliation(
-        panel_typed_for(seed_user, observed_on=observed_on),
+        statement,
         reconcile_service.Ticks(
             entry_ids=set(),
             transaction_ids=set(ids),
             corrections=corrections or {},
             transfer_ids=set(transfer_ids),
             transfer_corrections=transfer_corrections or {},
+            shown=shown_on(statement),
         ),
     )
     db.session.commit()

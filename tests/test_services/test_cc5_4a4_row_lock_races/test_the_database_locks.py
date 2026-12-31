@@ -167,8 +167,8 @@ def _raw_purchase(row_id):
                 "  SELECT bought.id, plan.user_id, plan.account_id FROM bought, plan"
                 ") "
                 "INSERT INTO budget.financial_event_shares "
-                "(event_id, owner_id, transaction_id, amount) "
-                "SELECT bought.id, plan.user_id, plan.id, 12.34 FROM bought, plan"
+                "(event_id, owner_id, transaction_id, amount, is_purchase) "
+                "SELECT bought.id, plan.user_id, plan.id, 12.34, TRUE FROM bought, plan"
             ),
             {"i": row_id, "day": display_today()},
         )
@@ -259,8 +259,9 @@ class TestTheDatabaseLocksTheTransfer:
                     "  SELECT id, :o, CAST(:f AS integer), CAST(:t AS integer), NULL FROM moved "
                     "  UNION ALL SELECT id, :o, :to, NULL, :t FROM moved"
                     ") "
-                    "INSERT INTO budget.financial_event_shares (event_id, owner_id, amount) "
-                    "SELECT id, :o, 500.00 FROM moved"
+                    "INSERT INTO budget.financial_event_shares "
+                    "(event_id, owner_id, amount, is_purchase) "
+                    "SELECT id, :o, 500.00, FALSE FROM moved"
                 ),
                 {
                     "t": transfer_id, "f": from_account_id, "to": to_account_id,

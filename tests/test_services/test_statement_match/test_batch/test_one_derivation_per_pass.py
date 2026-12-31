@@ -11,7 +11,7 @@ from app.services import statement_match
 from app.services.balance_at import BalanceContext
 from app.services.statement_match import MatchSubmission, Consent, ReviewedBatch
 
-from tests._events import event, matches, purchases_of
+from tests._events import event, match_on, matches, payment_of, purchases_of
 from tests._ledger_rows import a_purchase, a_transaction
 from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, an_import
@@ -71,9 +71,9 @@ class TestOneDerivationStAYSCorrectAcrossThePass:
         the proposal explains money the records already hold against a line the
         bank showed, where the line can be re-aimed next pass.
 
-        It also has to be refused for a money reason.  An envelope's cash leg
-        already covers its own outstanding purchases, so a match on the
-        envelope AND a new purchase inside it would count that purchase twice.
+        It also has to be refused for a money reason.  A purchase added to an
+        envelope closed at one amount takes that amount's place (step#6239), so
+        the $57.96 would wipe the $500.00 the bank has just shown.
         """
         with app.app_context():
             statement = an_import(seed_user)
@@ -107,9 +107,9 @@ class TestOneDerivationStAYSCorrectAcrossThePass:
             )
             assert outcome.refused[0].line_ids == (swipe.id,)
             # No PURCHASE was created; the envelope the match closed holds
-            # only the covering movement the seam wrote for its close (plan
-            # step X-bi-3a).
+            # only the payment that closed it.
             assert not purchases_of(envelope)
+            assert match_on(matched_line.id).event_refs == {payment_of(envelope).ref}
 
     def test_a_matched_purchase_blocks_a_later_match_on_its_parent(self, app, seed_user):
         """The interaction that makes a shared PRICE safe at all.

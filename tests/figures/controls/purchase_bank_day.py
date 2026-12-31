@@ -31,8 +31,8 @@ SELECT side.id, side.match_id, side.account_id, bank.day, share.amount, t.catego
     p.start_date
 FROM budget.financial_events e
 JOIN budget.financial_event_sides side ON side.event_id = e.id
-JOIN budget.financial_event_shares share ON share.event_id = e.id
-JOIN budget.transactions t ON t.id = share.transaction_id AND t.closed_on IS NOT NULL
+JOIN budget.financial_event_shares share ON share.event_id = e.id AND share.is_purchase
+JOIN budget.transactions t ON t.id = share.transaction_id
 JOIN ref.statuses s ON s.id = t.status_id AND s.is_settled
 JOIN budget.pay_periods p ON p.id = t.pay_period_id
 LEFT JOIN budget.statement_matches m ON m.id = side.match_id

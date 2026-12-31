@@ -8,7 +8,6 @@ from decimal import Decimal
 from app.enums import StatusEnum
 from app.extensions import db
 from app.models.category import Category
-from app.services import money_writer
 from app.services.money_moved import spent_on
 from app.services.balance_at import BalanceContext
 from app.services.cash_flow_set import CashFlowSet
@@ -19,7 +18,6 @@ from app.services.spending_report_service._window import _spent_total
 from tests._test_helpers import (
     create_spent_envelope,
 )
-from tests._events import payment_of
 
 from ._helpers import _txn, _pp_window, _group
 
@@ -143,11 +141,8 @@ class TestBreakdown:
         stored in Credit was excluded beside them until step#1034: no row
         stores Credit since (ruling#5552).
 
-        The deleted expense is built as the delete door leaves it (ruling
-        R-CC75): settled, its payment taken off through the one removal act,
-        then hidden -- the database refuses a payment under a hidden row
-        (R-CC89) and a row hidden holding one (R-CC92).  Rule-5
-        re-expression, developer-confirmed 2026-09-23.
+        The deleted expense closed at $0.00: the database lets a hidden row hold no
+        payment (R-CC92).
         """
         with app.app_context():
             _txn(seed_user, seed_periods[0], "Kept", "Rent", "500.00")
@@ -158,8 +153,7 @@ class TestBreakdown:
             _txn(seed_user, seed_periods[0], "Inc", "Salary", "999.00",
                  actual="999.00", is_income=True, status_enum=StatusEnum.RECEIVED)
             deleted = _txn(seed_user, seed_periods[0], "Del", "Rent",
-                           "999.00", actual="999.00")
-            money_writer.remove([payment_of(deleted).ref])
+                           "999.00", actual="0.00")
             deleted.is_deleted = True
             _txn(seed_user, seed_periods[1], "Other", "Rent", "999.00")
             db.session.commit()

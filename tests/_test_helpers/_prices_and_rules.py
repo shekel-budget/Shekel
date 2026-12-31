@@ -54,8 +54,8 @@ def priced_alone(door, parent, basis):
 
     Args:
         door: The set door to ask: ``cash_ledger.amounts_by_key`` (what the
-            parent's amount IS), ``cash_ledger.contributions_by_key`` (what it
-            is WORTH) or ``transaction_service.settle_amounts_by_key`` (what a
+            parent's amount IS), ``cash_ledger.remaining_by_key`` (what of it
+            is still to come) or ``transaction_service.settle_amounts_by_key`` (what a
             settle of it would BOOK).
         parent: A ``Transaction`` or a ``Transfer``.
         basis: The ``AmountBasis`` to price it against.

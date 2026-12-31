@@ -244,10 +244,6 @@ def drawn_status(item: GridItem) -> DrawnStatus | None:
     Returns:
         The :class:`DrawnStatus`; ``None`` only for a status id no
         ``ref.statuses`` row holds.
-
-    Raises:
-        ValueError: From ``status_seam.settled_on_a_card``, on a row holding
-            two payments.
     """
     if isinstance(item, TransferLeg):
         stored = item.status

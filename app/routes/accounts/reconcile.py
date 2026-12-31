@@ -48,7 +48,7 @@ delegates every read and write to :mod:`app.services.reconcile_service` and
 """
 
 from dataclasses import replace
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from flask import render_template, request
 from flask_login import current_user
@@ -187,6 +187,32 @@ def _submitted_amounts(form, prefix: str) -> dict[int, Decimal]:
     return corrections
 
 
+def _shown_amounts(form: MultiDict) -> dict[int, Decimal]:
+    """Return ``{row id: amount}``, what the page says each row's tick was shown to book.
+
+    A value that is no amount is left out, and its row's tick is then refused as one the page
+    did not show (:func:`~app.services.reconcile_service.record_reconciliation`).  It may be
+    below zero, which no amount box may: an envelope whose refunds came to more than its
+    purchases closes at one.
+
+    Args:
+        form: The submitted form.
+    """
+    prefix = reconcile_service.SHOWN_AMOUNT_PREFIX
+    shown: dict[int, Decimal] = {}
+    for field, raw in form.items():
+        row_id = parse_row_id(field[len(prefix):]) if field.startswith(prefix) else None
+        if row_id is None:
+            continue
+        try:
+            amount = Decimal(raw)
+        except InvalidOperation:
+            continue
+        if amount.is_finite():
+            shown[row_id] = amount
+    return shown
+
+
 def submitted_ticks(form: MultiDict) -> "reconcile_service.Ticks":
     """Return what *form* says was ticked on an account's list.
 
@@ -210,6 +236,7 @@ def submitted_ticks(form: MultiDict) -> "reconcile_service.Ticks":
         corrections=_submitted_amounts(form, rows.amount_prefix),
         transfer_ids=parse_row_ids(form.getlist(legs.ids_field)),
         transfer_corrections=_submitted_amounts(form, legs.amount_prefix),
+        shown=_shown_amounts(form),
     )
 
 

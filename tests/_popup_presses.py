@@ -1,7 +1,7 @@
 """What a popup's Delete sends, and how the answer to a press is read.
 
-A popup's Delete sends the purchases its question counted (ruling **R-CC131**), read here
-off the button as the page draws it, never written by hand.
+A popup's Delete sends the purchases and payments its question named (ruling **R-CC131**), read
+here off the button as the page draws it, never written by hand.
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ def refused(response, sentence):
 
 
 def delete_values(html, txn_id):
-    """What the popup's Delete button sends: the purchases its question counted.
+    """What the popup's Delete button sends: the purchases and payments its question named.
 
     Args:
         html: The popup's page.

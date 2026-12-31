@@ -37,21 +37,25 @@ from app.utils.balance_predicates import is_projected
 
 
 def has_nothing_to_pay(item: PlanItem, figure: Decimal) -> bool:
-    """Return whether *item* is unpaid, comes to ``$0.00`` and has nothing recorded under it.
+    """Return whether *item* is unpaid, comes to ``$0.00`` and holds no purchase.
 
-    **Nothing recorded is part of the question**, because an open envelope with purchases has
+    **No purchase is part of the question**, because an open envelope with purchases has
     three figures and any of them can be ``$0.00`` while it is still to be closed.  An empty
-    row with ``$20.00`` bought under it is still planned at ``$0.00``, the figure the dashboard
+    row with ``$20.00`` bought under it has ``$0.00`` left, the figure the dashboard
     holds, and is ``$20.00`` over.  One planned at ``$100.00`` with ``$40.00`` bought and
     ``$40.00`` refunded would be recorded at ``$0.00``, the figure Reconcile holds, and lets
-    ``$100.00`` go when it closes.  With nothing recorded the three are one number (what it is
-    planned at, what it comes to in all, what a tick would record), so each list passes the
+    ``$100.00`` go when it closes.  With nothing recorded the three are one number (what is left
+    of it, what it comes to in all, what a tick would record), so each list passes the
     one it has.
 
-    **Money set aside for one-time expenses is the exception** (step#6129), since they come out
-    of it with nothing recorded under it.  ``$350.00`` with an ``$80.00`` order out of it is
-    planned at ``$350.00``, the figure the dashboard passes before asking what is left; it comes
-    to ``$270.00`` in all, the calendar's; and a tick would record ``$0.00``, Reconcile's, which
+    **A bill paid in part is asked of what is left to pay** (step#6239), which is also what a tick
+    would record.  $120.00 paid of $120.00, and not marked Paid because more is owed than was
+    planned, has nothing to pay until its amount is raised.  The calendar passes what it comes to
+    in all, $120.00, and draws it: that money moved.
+
+    **Money set aside for one-time expenses** (step#6129) can come to nothing with nothing
+    recorded under it.  ``$350.00`` with an ``$80.00`` order out of it has ``$270.00`` left, the
+    dashboard's figure and the calendar's, and a tick would record ``$0.00``, Reconcile's, which
     so offers none.
 
     An item marked Paid or Received at ``$0.00`` is not unpaid: it is a record that nothing
@@ -60,7 +64,7 @@ def has_nothing_to_pay(item: PlanItem, figure: Decimal) -> bool:
     Args:
         item: A row, with its purchases loaded, or one side of a transfer.  Income counts the
             same way: a deposit of nothing brings nothing in.
-        figure: What it comes to, money carried into it included.
+        figure: What is left of it, or what it comes to in all, money carried into it included.
 
     Returns:
         ``True`` when a list of what is due leaves it out.

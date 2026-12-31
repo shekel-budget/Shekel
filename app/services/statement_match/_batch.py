@@ -69,11 +69,11 @@ can submit the pair -- :func:`~app.schemas.validation.statement_reconcile
 crafted body gets.  It is a real decision rather than an arbitrary one: two ticked items can
 collide, because an envelope a match names may also be the destination a
 recorded line was aimed at, and one of them has to be refused.  The matches
-run first, so the match settles the envelope on a payment, and a
-settled row holding a payment takes no purchase (ruling **R-BAL78**): the
-creation is refused by the destination re-ask
-(:func:`~._destinations.current_destinations`), which asks the envelope as
-the match left it (``test_batch/test_one_derivation_per_pass.py``'s
+run first, so the match closes the envelope at one amount, and no line is
+added to one closed so (a Decision on step#6239): the creation is refused by
+the destination re-ask (:func:`~._destinations.current_destinations`), which
+asks the envelope as the match left it
+(``test_batch/test_one_derivation_per_pass.py``'s
 ``test_a_creation_cannot_target_an_envelope_a_match_claimed`` grades it).
 Measured on the developer's own statement, 4 envelopes are
 both named by a proposal and offered as a destination, and **15 of the 91

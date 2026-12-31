@@ -30,6 +30,7 @@ from app.utils.error_fragments import ROW_NO_LONGER_EXISTS_MSG
 from tests._cards import add_card, add_savings
 from tests._events import events_of, payment_of
 from tests._form_controls import BrowserHoldsThePress, press
+from tests._popup_presses import dialog_delete_values
 from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
@@ -301,7 +302,9 @@ class TestARowDeletedInAnotherTab:
             payday_of(seed_periods_today),
         )
         button = undo_button(page_of(auth_client, row))
-        assert auth_client.delete(doors_of(row)[1]).status_code == 200
+        assert auth_client.delete(
+            doors_of(row)[1], query_string=dialog_delete_values(auth_client, row.id),
+        ).status_code == 200
 
         response = button.press(auth_client)
 

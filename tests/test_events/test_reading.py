@@ -13,6 +13,8 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import text
 
+from app import ref_cache
+from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import money_writer
@@ -133,8 +135,9 @@ def _write_beside(of_event, amount):
         ", side AS (INSERT INTO budget.financial_event_sides (event_id, owner_id, account_id)"
         " SELECT event.id, owner_id, account_id"
         " FROM event, budget.financial_event_sides WHERE event_id = :event)"
-        " INSERT INTO budget.financial_event_shares (event_id, owner_id, transaction_id, amount)"
-        " SELECT event.id, owner_id, transaction_id, :amount"
+        " INSERT INTO budget.financial_event_shares"
+        " (event_id, owner_id, transaction_id, amount, is_purchase)"
+        " SELECT event.id, owner_id, transaction_id, :amount, is_purchase"
         " FROM event, budget.financial_event_shares WHERE event_id = :event"
     ), {"event": of_event, "amount": amount})
 
@@ -367,18 +370,31 @@ class TestAPayment:
             event_of(bill)
 
     def test_a_payment_is_told_from_a_purchase(self, seed_user):
-        """The plan's own word alone moves an event from one list to the other.
+        """The share's own word alone moves an event from one list to the other.
 
-        A plan closed with no payment keeps the day it closed, so what it holds are purchases.
+        Nothing the plan says does: not that it closed on a day of its own, nor that it is open
+        again (the first Decision on step#6239).
         """
         bill = _bill(seed_user)
         ref = event_of(bill).ref
         assert (payment_of(bill).ref, purchases_of(bill)) == (ref, ())
 
+        for of_the_plan in ("closed_on = :day", "closed_on = NULL, status_id = :projected"):
+            db.session.execute(
+                text(f"UPDATE budget.transactions SET {of_the_plan} WHERE id = :id"),
+                {
+                    "day": day_of(seed_user, 1), "id": bill.id,
+                    "projected": ref_cache.status_id(StatusEnum.PROJECTED),
+                },
+            )
+            assert (payment_of(bill).ref, purchases_of(bill)) == (ref, ())
+
         db.session.execute(
-            text("UPDATE budget.transactions SET closed_on = :day WHERE id = :id"),
-            {"day": day_of(seed_user, 1), "id": bill.id},
+            text("UPDATE budget.financial_event_shares SET is_purchase = TRUE "
+                 "WHERE transaction_id = :id"),
+            {"id": bill.id},
         )
+        db.session.expire_all()
 
         assert payment_of(bill) is None
         assert [one.ref for one in purchases_of(bill)] == [ref]
@@ -659,7 +675,8 @@ class TestThePlansLoadedList:
         money_writer.record(
             envelope, (money_writer.NewSide(envelope.account_id, None),),
             money_writer.NewEvent(
-                Decimal("5.00"), envelope.user_id, name="Aldi", own_day=day_of(seed_user, 2),
+                Decimal("5.00"), envelope.user_id, is_purchase=True, name="Aldi",
+                own_day=day_of(seed_user, 2),
             ),
         )
         assert len(envelope.shares) == 2

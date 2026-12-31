@@ -16,7 +16,7 @@ from app.services import carry_forward_service, recurrence_engine
 from app.services import balance_at, status_seam
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
-from app.services.cash_ledger import contributions_by_key, derived_amount_basis
+from app.services.cash_ledger import derived_amount_basis, remaining_by_key
 from app.services.row_valuation import settled_figure
 from tests._carried_envelopes import assert_rolled_into, envelope_item, purchase_on_jan_5
 from tests._events import payment_of
@@ -270,18 +270,8 @@ class TestCarryForwardEnvelopeBalanceInvariant:
                 - balances[seed_periods[1].id]
             ) == Decimal("135.00")
 
-            # Period subtotal: sum what the PROJECTED rows in period 1
-            # contribute.  Same projected-only filter, same answer.
-            #
-            # Asked of the amount model since plan step X-bx: every row in this
-            # sum is Projected by the filter one line down, and
-            # ``row_valuation.settled_contribution`` refuses a row that has not
-            # settled rather than reading its plan column (finding BAL-465).
-            # ``_contribution_of`` is the producer for a row that may not have
-            # settled, and it always was.  The rows are asked of its set door,
-            # ``contributions_by_key``, as one set against one basis since
-            # step#4093 (ruling#4123: callers price a set), where
-            # each was valued alone against a basis of its own.
+            # Period subtotal: sum what is still to come of the PROJECTED rows in
+            # period 1.  Same projected-only filter, same answer.
             period_1_txns = [
                 t for t in txns
                 if t.pay_period_id == seed_periods[1].id
@@ -292,7 +282,7 @@ class TestCarryForwardEnvelopeBalanceInvariant:
                 seed_user["user"].id, seed_user["scenario"].id,
             )
             subtotal = sum(
-                contributions_by_key(projected, basis).values(), Decimal("0"),
+                remaining_by_key(projected, basis).values(), Decimal("0"),
             )
             assert subtotal == Decimal("135.00")
 

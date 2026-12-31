@@ -380,8 +380,9 @@ class TestATenderCorrectionOnASettledRow:
             savings_ledger = linked_key(savings)
             checking_before = ledger_net(db.session, checking_ledger, scenario_id)
             savings_before = ledger_net(db.session, savings_ledger, scenario_id)
-            settle_transaction(txn)
-            status_seam.record_clearing(txn, _latest_anchor(checking.id).id)
+            status_seam.record_clearing(
+                settle_transaction(txn).payment, _latest_anchor(checking.id).id,
+            )
             db.session.commit()
             payment = _payment(txn)
             assert payment.side.in_balance_id is not None
@@ -416,9 +417,9 @@ class TestATenderCorrectionOnASettledRow:
             checking = seed_user["account"]
             _card(seed_user)
             txn = _hotel_bill(seed_user, seed_periods[0])
-            settle_transaction(txn)
+            settled = settle_transaction(txn)
             anchor_id = _latest_anchor(checking.id).id
-            status_seam.record_clearing(txn, anchor_id)
+            status_seam.record_clearing(settled.payment, anchor_id)
             db.session.commit()
             version_before = txn.version_id
 

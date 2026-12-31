@@ -30,10 +30,10 @@ from sqlalchemy.orm import joinedload
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import entry_service
 from app.services.balance_at import unpaid
 from app.services.card_item import not_a_card_item
 from app.services.money_moved import recorded_load
+from app.services.status_seam import closed_at_one_amount
 from app.utils.balance_predicates import balance_contributing_clause, settled_status_ids
 
 from ._creations import PurchaseDestination
@@ -96,17 +96,15 @@ def destinations_for(
       (:func:`~app.services.balance_at.unpaid`, step#5219), or paid; never
       deleted, and never Cancelled: ``create_entry`` refuses a purchase under a
       Cancelled plan, which expects no more spending;
-    * if it has SETTLED, it holds NO payment: its recorded figure
-      IS its purchases (or nothing, ruling **R-BAL82**).  **This is the money
-      clause**, asked of the purchase doors' own rule
-      (:func:`~app.services.entry_service.purchases_are_closed`): with no
-      payment a new purchase raises what the row cost by exactly its own
-      amount and is money of its own, so it is recorded; beside a
-      payment it would count on top of the one
-      that already carries the close (ruling **R-BAL80**) -- measured on a
-      production clone through ``X-bi-3e``, when the row's own leg subtracted
-      it from a gross that never held it: `-163.95` became `+203.67` while the
-      anchor true-up moved `$0.00`.  What was recorded for each row travels
+    * if it has SETTLED, it was not closed at one amount with nothing listed in it
+      (``status_seam.closed_at_one_amount``).  **This is the money clause**, and a
+      Decision on step#6239: a purchase added there by hand takes the amount's place,
+      but one a line made would be removed by undoing its match, and the amount could
+      not come back.  Gas closed at `$80.00`, a `$41.25` line filed in it and then
+      undone, would be closed at `$0.00` with `$80.00` back in checking.  The owner
+      adds the purchase and the line is matched to it.  Any other settled row takes one:
+      its figure is what is listed in it (or nothing, ruling **R-BAL82**), which a
+      purchase raises by exactly its own amount.  What was recorded for each row travels
       with the scan for it (``money_moved.recorded_load``): a predicate in
       the comprehension must not cost a query per row.
 
@@ -124,9 +122,9 @@ def destinations_for(
     statement, 4 envelopes (2225, 2228, 2389, 2581) are both named by a
     proposal and offered as a destination, so **15 of the 91 creatable lines
     aim at an envelope an earlier item in the same pass settles** -- and a
-    match settling an empty envelope writes a COVERING MOVEMENT, which the
+    match settling an empty envelope closes it at one amount, which the
     money clause then refuses, with the sentence about the envelope being
-    gone rather than one from a tier deeper.  **Whether a match NAMES the row
+    gone.  **Whether a match NAMES the row
     is not a clause, and was until plan step ``credit_card:CC-5-4a-5``** (leaf
     5c-2b, finding **CC-385**, ruling **R-CC141**, developer 2026-10-04: *"The
     user should be allowed to add purchases from various sources to an
@@ -147,7 +145,7 @@ def destinations_for(
     twin guard.  What the deleted clause once guarded beside that -- a
     Projected envelope holding no entries, matched -- was already
     unreachable through it: a match SETTLES the envelope it names, and a
-    zero-entry settle at the bank's figure writes a COVERING MOVEMENT, which
+    zero-entry settle at the bank's figure closes it at that one amount, which
     the money clause above refuses.
 
     Args:
@@ -224,7 +222,7 @@ def takes_a_purchase(txn: Transaction) -> bool:
     """Return whether a bank line may become a purchase under *txn* as it stands.
 
     The Python clauses of :func:`destinations_for`'s scope -- it tracks
-    purchases, it is not income, and a settled row holds no payment
+    purchases, it is not income, and it was not closed at one amount
     (the money clause) -- in ONE place, for the producer and for
     :func:`current_destinations`' re-ask.
 
@@ -237,7 +235,7 @@ def takes_a_purchase(txn: Transaction) -> bool:
     return (
         txn.tracks_purchases
         and not txn.is_income
-        and not entry_service.purchases_are_closed(txn)
+        and not closed_at_one_amount(txn)
     )
 
 
@@ -247,7 +245,7 @@ def current_destinations(
     """Return the *destinations* whose row, as it stands NOW, still takes a purchase.
 
     A pass derives :func:`destinations_for` once, and its own acts move rows
-    under it: a match settling an empty envelope records a payment,
+    under it: a match settling an empty envelope closes it at one amount,
     which the money clause refuses.  So the screen and the write door
     (:func:`~._container._existing_envelope`) narrow the pass's set by
     re-asking, in one statement and flushed state included, every clause of

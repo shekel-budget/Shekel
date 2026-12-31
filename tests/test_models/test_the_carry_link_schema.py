@@ -306,14 +306,14 @@ class TestWhatTheSourceMustBe:
         _refused_by(db.session, "fk_transactions_closed_is_settled")
 
     def test_a_row_that_carries_cannot_leave_the_settled_statuses(self, seed_user, seed_periods):
-        """The other way in: a status set back by itself, the link left standing."""
+        """The other way in: opened again, its day taken off with it, the link left standing."""
         template = _envelope(db.session, seed_user)
         source = _closed_with_no_payment(template, seed_periods[0])
         source.rolled_into = generate_row_of(template, seed_periods[1])
-        source.closed_on = None
         db.session.commit()
 
         source.status_id = ref_cache.status_id(StatusEnum.PROJECTED)
+        source.closed_on = None
         _refused_by(db.session, "fk_transactions_closed_is_settled")
 
     def test_a_row_carried_into_itself_is_refused(self, seed_user, seed_periods):

@@ -102,7 +102,7 @@ class TestRunAllChecks:
             f"{[(r.check_id, r.description, r.detail_count) for r in critical_failures]}"
         )
         # Total check count should cover all 4 categories:
-        # 15 FK + 5 OR + 3 BA + 9 DC = 32 checks (DC-01 removed
+        # 15 FK + 5 OR + 3 BA + 7 DC = 30 checks (DC-01 removed
         # 2026-06-11 -- estimated-only settles are a legal state; DC-10,
         # added at plan step balance:X-bi-3e-2 when a revert began keeping
         # the covering movement un-dated and its ledger legs became the
@@ -127,5 +127,6 @@ class TestRunAllChecks:
         # rows it counted (rulings R-BAL166, R-BAL258), and to 32 at
         # task#3077, which deleted DC-10 with the deploy's ledger hooks
         # (step#2914), and to 31 at step#1034's task#5586, which deleted
-        # DC-04 with the CC Payback rows it chained (ruling#5552).
-        assert len(results) == 31
+        # DC-04 with the CC Payback rows it chained (ruling#5552), and to 30
+        # at step#6239, which deleted DC-11: a bill can be paid in several.
+        assert len(results) == 30

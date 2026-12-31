@@ -745,8 +745,9 @@ def record_settled(
     of this arm's ticked items before it settles any: a ticked ``$0.00`` box
     (:func:`~._zero_payment.refuse_a_zero_payment`, ruling **R-CC125**).
 
-    **No settle here frees a bank line** (step#6229): an item it settles is
-    unpaid, so it holds no payment for a match to name.
+    **No settle here frees a bank line** (step#6229): what a tick writes is a
+    payment of its own.  One the item was paid in part with before stays as it
+    is, and so does the bank line matched to it (step#6239).
 
     **Recording WHICH statement showed the item is the ARM's** (ruling
     **R-FL**), and that is not a preference: for the transfer arm the item is

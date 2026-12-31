@@ -502,7 +502,7 @@ class TestTheRowDoorsDeleteOfAMonth:
             with pytest.raises(MatchedToABankLine):
                 transaction_service.delete_transaction(
                     row, seed_user["user"].id,
-                    purchases_named=transaction_service.preview_deletion(row).purchase_ids,
+                    named=transaction_service.preview_deletion(row).named,
                 )
             db.session.rollback()
             db.session.expire_all()
@@ -533,7 +533,7 @@ class TestTheRowDoorsDeleteOfAMonth:
             outcome = transaction_service.delete_transaction(
                 row, seed_user["user"].id,
                 # What the dialog names, as the card posts it back (ruling R-CC131).
-                purchases_named=preview.purchase_ids,
+                named=preview.named,
             )
             db.session.commit()
             db.session.expire_all()
@@ -589,9 +589,7 @@ class TestTheRowDoorsDeleteOfAMonth:
                 row, seed_user["user"].id,
                 # The purchases the dialog names, as the card posts them back
                 # (plan step credit_card:CC-5-4a-5, ruling R-CC131).
-                purchases_named=(
-                    transaction_service.preview_deletion(row).purchase_ids
-                ),
+                named=transaction_service.preview_deletion(row).named,
             )
             db.session.commit()
             user_id = seed_user["user"].id

@@ -28,7 +28,7 @@ from app.enums import StatusEnum
 from app.exceptions import ForeignAccountError
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import transaction_service
+from app.services import money_moved, transaction_service
 from app.services.balance_at import (
     BalanceContext,
     balance_at,
@@ -57,6 +57,11 @@ def _pass(seed_user):
     return BalanceContext.build(seed_user["user"].id, as_of=_JAN_20)
 
 
+def _left_in_credit(row, ctx):
+    """What the card would keep with paid *row*'s one payment gone."""
+    return transaction_service.payment_leaves_in_credit(row, money_moved.payment_of(row), ctx)
+
+
 def _on_the_visa(seed_user, seed_periods):
     """The Visa with its payoff, and the $800 groceries put on it by Credit."""
     card = a_visa(seed_user)
@@ -81,6 +86,15 @@ def _card_after_the_press(seed_user, card, row, day):
 class TestTheLineSaysWhatTheCardKeeps:
     """The card's balance without the payment, and the line drawn from it."""
 
+    def test_a_row_paid_from_checking_draws_no_line(self, seed_user, seed_periods):
+        """$800 paid from checking: its payment is on no card."""
+        a_visa(seed_user)
+        row = _groceries(seed_user, seed_periods[0])
+        transaction_service.settle_transaction(row)
+        db.session.commit()
+
+        assert _left_in_credit(row, _pass(seed_user)) is None
+
     def test_a_payoff_marked_paid_leaves_the_card_800_in_credit(
         self, seed_user, seed_periods,
     ):
@@ -98,7 +112,7 @@ class TestTheLineSaysWhatTheCardKeeps:
         ctx = _pass(seed_user)
         assert cash_balance_at(card, ctx, _JAN_20) == _ZERO
 
-        left = transaction_service.payment_leaves_in_credit(row, ctx)
+        left = _left_in_credit(row, ctx)
 
         assert (left.card.id, left.figure) == (card.id, _EIGHT_HUNDRED)
         assert left.by_an_undo is True
@@ -134,7 +148,7 @@ class TestTheLineSaysWhatTheCardKeeps:
         movement_id = payment_of(row).ref
 
         assert cash_balance_without_movement(card, ctx, _JAN_20, movement_id) == _ZERO
-        assert transaction_service.payment_leaves_in_credit(row, ctx) is None
+        assert _left_in_credit(row, ctx) is None
         assert _card_after_the_press(seed_user, card, row, _JAN_20) == _ZERO
 
     def test_a_payoff_not_yet_marked_has_sent_nothing(
@@ -159,7 +173,7 @@ class TestTheLineSaysWhatTheCardKeeps:
             cash_balance_without_movement(card, ctx, day, movement_id)
             for day in (_JAN_20, _JAN_21)
         ] == [_ZERO, _ZERO]
-        assert transaction_service.payment_leaves_in_credit(row, ctx) is None
+        assert _left_in_credit(row, ctx) is None
         assert _card_after_the_press(seed_user, card, row, _JAN_21) == _ZERO
 
 
@@ -210,7 +224,7 @@ class TestTheReadChangesNothing:
         settle_payment(payment_due(template, _JAN_16), _JAN_16)
 
         with pytest.raises(ForeignAccountError):
-            transaction_service.payment_leaves_in_credit(
+            _left_in_credit(
                 row, BalanceContext.build(seed_second_user["user"].id, as_of=_JAN_20),
             )
 
@@ -235,7 +249,7 @@ class TestABillThatLivesOnTheCard:
         settle_payment(payment_due(template, _JAN_16), _JAN_16)
         ctx = _pass(seed_user)
         assert cash_balance_at(card, ctx, _JAN_20) == _ZERO, "CONTROL: -800 + 800"
-        return card, row, transaction_service.payment_leaves_in_credit(row, ctx)
+        return card, row, _left_in_credit(row, ctx)
 
     def test_moved_to_checking_it_leaves_the_card_800_in_credit(
         self, seed_user, seed_periods,
@@ -264,23 +278,3 @@ class TestABillThatLivesOnTheCard:
         assert [cash_balance_at(card, after, day) for day in (_JAN_20, _JAN_31)] == [
             _ZERO, _ZERO,
         ]
-
-
-class TestNoLineWhereNothingIsOnACard:
-    """No payment on a card: there is no line to draw."""
-
-    def test_a_row_not_paid(self, seed_user, seed_periods):
-        """$800 still Projected on checking: nothing is on a card."""
-        a_visa(seed_user)
-        row = _groceries(seed_user, seed_periods[0])
-
-        assert transaction_service.payment_leaves_in_credit(row, _pass(seed_user)) is None
-
-    def test_a_row_paid_from_checking(self, seed_user, seed_periods):
-        """$800 paid from checking: its payment is on no card."""
-        a_visa(seed_user)
-        row = _groceries(seed_user, seed_periods[0])
-        transaction_service.settle_transaction(row)
-        db.session.commit()
-
-        assert transaction_service.payment_leaves_in_credit(row, _pass(seed_user)) is None

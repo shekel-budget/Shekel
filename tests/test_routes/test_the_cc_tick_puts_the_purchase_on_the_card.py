@@ -265,7 +265,7 @@ class TestAPartCardEnvelope:
         """$800.00 budgeted, $120.00 ticked: checking holds $680.00, the card -$120.00.
 
         The envelope's hold on checking is its budget less every purchase on
-        any account (``cash_ledger._amounts._entry_aware_amount``, read through
+        any account (``cash_ledger._amount_source._remaining``, read through
         the package's ``planned_deltas``, which signs money out negative):
         800.00 - 120.00 = 680.00.  The purchase is in flight on the CARD from
         the day it was bought, and checking carries no movement for it.

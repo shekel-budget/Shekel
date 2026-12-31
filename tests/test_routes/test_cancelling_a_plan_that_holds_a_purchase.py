@@ -18,7 +18,7 @@ from app.services.balance_at import BalanceContext, cash_balance_at
 from app.services.row_valuation import settled_figure
 from app.utils.dates import display_today
 from tests._cards import add_card
-from tests._events import bought, purchases_of
+from tests._events import bought, payment_of, purchases_of
 from tests._form_controls import press
 from tests._popups import bills_popup
 from tests._test_helpers import (
@@ -203,12 +203,12 @@ class TestWhatTheWordsSayToDo:
     def test_mark_it_paid_where_its_item_takes_no_purchases(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """What it holds is what it closes at, whatever its item says since (R-BAL78).
+        """A bill is paid what is left of it, beside what was bought (step#6239, not R-BAL78).
 
         A one-time Groceries with $40.00 bought, its item made "Unpaid until paid" behind
         the doors, which refuse it while the row holds a purchase (step#6530).
-        Cancelling is refused as before, and Paid, which the refusal names, closes it at
-        the $40.00.
+        Cancelling is refused as before, and Paid, which the refusal names, records the
+        $60.00 left of its $100.00: checking is at 1000 - 40 - 60.
         """
         groceries = one_off_row_of(
             seed_periods_today[_NOW], name="Groceries", amount="100.00",
@@ -233,9 +233,10 @@ class TestWhatTheWordsSayToDo:
         assert _HOLDS_ONE in refused.get_data(as_text=True)
         assert paid.status_code == 200
         assert _is(groceries, StatusEnum.DONE)
-        assert settled_figure(groceries) == Decimal("40.00")
+        assert payment_of(groceries).amount == Decimal("60.00")
+        assert settled_figure(groceries) == Decimal("100.00")
         assert purchases_of(groceries) == held
-        assert _checking(seed_user) == Decimal("960.00")
+        assert _checking(seed_user) == Decimal("900.00")
 
 
 class TestARowCancelledByHand:

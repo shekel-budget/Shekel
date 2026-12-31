@@ -610,7 +610,7 @@ class TestNoActLoadsMoneyByReadingIt:
                     panel_typed_for(seed_user, observed_on=display_today()),
                     reconcile_service.Ticks(
                         entry_ids=set(), transaction_ids=set(), corrections={},
-                        transfer_ids=ticked, transfer_corrections={},
+                        transfer_ids=ticked, transfer_corrections={}, shown={},
                     ),
                 )
 
@@ -765,7 +765,7 @@ class TestAReconcileFetchesItsTransfersRecordsOnce:
                     panel_typed_for(seed_user, observed_on=display_today()),
                     reconcile_service.Ticks(
                         entry_ids=set(), transaction_ids=set(), corrections={},
-                        transfer_ids=ticked, transfer_corrections={},
+                        transfer_ids=ticked, transfer_corrections={}, shown={},
                     ),
                 )
 

@@ -19,9 +19,9 @@ from app.services.cash_ledger import (
     PricingDays,
     amount_rule,
     amounts_by_key,
-    contributions_by_key,
     definition_cash_by_row,
     is_loan_payment_definition,
+    remaining_by_key,
 )
 from app.services.cash_ledger import transfer_amount_rule
 from app.services.row_valuation import settled_contribution
@@ -319,18 +319,17 @@ class TestTheBatchTier:
 class TestABudgetIsNotAContribution:
     """Ruling E-21's base, and the two accessors that answer it.
 
-    A row's BUDGET and what it CONTRIBUTES are different questions, and plan
+    A row's BUDGET and what is still TO COME of it are different questions, and plan
     step X-au-c2b's reader routing turns on their being different: an
     entry-tracked row's remaining, its over-budget flag and its amount cell all
     answer on the budget, which E-21 fixes on the row's own amount
     unconditionally -- never the entered actual, never status-dependent.  A
-    reader handed a contribution instead would answer ``$0.00`` for a Cancelled
-    envelope whose budget is still its budget, and would re-base a settled row's
-    variance on the very number it is being compared against.
+    reader handed the other instead would answer ``$0.00`` for a Cancelled
+    envelope whose budget is still its budget, and for a settled one.
     """
 
     def test_a_cancelled_envelopes_budget_is_still_its_budget(self, seed_user, seed_periods):
-        """The batch answers the amount; the contribution answers zero.
+        """The batch answers the amount; nothing is still to come.
 
         Both are correct answers to their own question, which is why the reader
         has to pick.  ``$0.00`` on a Cancelled row is what a balance should
@@ -344,7 +343,7 @@ class TestABudgetIsNotAContribution:
         basis = _basis_for(seed_user)
 
         assert amounts_by_key([txn], basis) == {txn.id: Decimal("400.00")}
-        assert contributions_by_key([txn], basis) == {txn.id: Decimal("0")}
+        assert remaining_by_key([txn], basis) == {txn.id: Decimal("0")}
 
     def test_an_entered_actual_does_not_move_the_budget(self, seed_user, seed_periods):
         """What a row RECORDED is what it cost, never what it was budgeted.

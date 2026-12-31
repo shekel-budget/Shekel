@@ -69,6 +69,7 @@ from tests._events import (
     match_on,
     matched,
     paid,
+    paid_in_part,
     reopened,
     transferred,
     undone_by,
@@ -82,6 +83,7 @@ from tests._test_helpers import (
     an_entered_day,
     capture_sql_statements,
     create_transfer,
+    leftover_answer_for,
     one_off_row_of,
 )
 
@@ -408,6 +410,26 @@ class TestWhatAPlanHolds:
         assert spent_on(gift) == Decimal("100.00")
         assert payment_of(gift).amount == Decimal("-100.00")
         assert purchases_of(gift) == EMPTY_LIST
+
+    def test_part_of_an_open_bill(self, seed_user):
+        """$70.00 of a $120.00 bill is its payment before the bill is paid, on the bank's day.
+
+        It stays one when the bill is made an envelope: what the plan is, or becomes, says
+        nothing of what the money was (the first Decision on step#6239).
+        """
+        electric = a_plan(seed_user, "Electric", "120.00")
+        part = paid_in_part(electric, Decimal("70.00"), on=day_of(seed_user, 3))
+        db.session.commit()
+
+        for is_envelope in (False, True):
+            electric.template.leftover_answer_id = leftover_answer_for(is_envelope=is_envelope)
+            db.session.commit()
+            assert electric.tracks_purchases is is_envelope
+            payment = payment_of(electric)
+            assert (payment.side.id, payment.amount) == (part.ref, Decimal("-70.00"))
+            assert payment.happened == HappenedDay(day_of(seed_user, 3), DayKnown.BY_THE_BANK)
+            assert spent_on(electric) == Decimal("70.00")
+            assert purchases_of(electric) == EMPTY_LIST
 
     def test_a_transfer(self, world, seed_user):
         """One figure, $500.00, and a payment on each account on that account's own day."""

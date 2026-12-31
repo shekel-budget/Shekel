@@ -15,6 +15,7 @@ from app.services import account_service
 from app.services.row_valuation import settled_figure
 from tests._cards import add_card
 from tests._events import bought
+from tests._shown_amounts import shown_fields
 from tests._test_helpers import (
     LoanSpec,
     create_account_of_type,
@@ -378,6 +379,7 @@ class TestTheReconcileRoute:
                 data={
                     "entry_ids": [str(entry_id)],
                     "transaction_ids": [str(txn.id)],
+                    **shown_fields(auth_client, seed_user["account"].id),
                 },
             )
 
@@ -411,6 +413,7 @@ class TestTheReconcileRoute:
                 data={
                     "transaction_ids": [str(txn.id)],
                     f"settled_amount-{txn.id}": "412.09",
+                    **shown_fields(auth_client, seed_user["account"].id),
                 },
             )
 
@@ -421,6 +424,46 @@ class TestTheReconcileRoute:
             # The correction is the RECORD's; the plan the row derives from
             # its definition is untouched by it.
             assert resolved_amount(settled) == Decimal("500.00")
+
+    def test_a_figure_that_moved_since_the_page_was_drawn_is_shown_again(
+        self, app, auth_client, seed_user, seed_periods_today,
+    ):
+        """Groceries drawn at $500.00, and $40.00 bought in another tab before the save.
+
+        Closing it now would record the $40.00 and drop the $480.00 typed, so nothing is
+        saved, and the list comes back saying $40.00, which its next save records (step#6239).
+        """
+        with app.app_context():
+            txn = make_grocery_txn_with_entries(seed_user, seed_periods_today, [])
+            account_id = seed_user["account"].id
+            true_up(auth_client, account_id, "4537.66")
+            drawn = shown_fields(auth_client, account_id)
+            assert list(drawn.values()) == ["500.00"]
+            bought(txn, Decimal("40.00"), display_today() - timedelta(days=1))
+            db.session.commit()
+            save = {"transaction_ids": [str(txn.id)], f"settled_amount-{txn.id}": "480.00"}
+
+            refused = auth_client.post(
+                f"/accounts/{account_id}/reconcile", data={**save, **drawn},
+            )
+
+            assert refused.status_code == 400
+            assert refused.headers["Shekel-Designed-Fragment"] == "1"
+            page = refused.get_data(as_text=True)
+            assert (
+                "Groceries comes to $40.00 now, which is not what the page showed."
+            ) in page
+            assert f'name="{next(iter(drawn))}" value="40.00"' in page
+            db.session.expire_all()
+            assert db.session.get(Transaction, txn.id).closed_on is None
+
+            del save[f"settled_amount-{txn.id}"]
+            assert auth_client.post(
+                f"/accounts/{account_id}/reconcile",
+                data={**save, **shown_fields(auth_client, account_id)},
+            ).status_code == 200
+            db.session.expire_all()
+            assert settled_figure(db.session.get(Transaction, txn.id)) == Decimal("40.00")
 
     def test_a_malformed_amount_refuses_and_commits_nothing(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -451,6 +494,7 @@ class TestTheReconcileRoute:
                 data={
                     "entry_ids": [str(entry_id)],
                     "transaction_ids": [str(txn.id)],
+                    **shown_fields(auth_client, seed_user["account"].id),
                     f"settled_amount-{txn.id}": "-12",
                 },
             )
@@ -480,16 +524,20 @@ class TestTheReconcileRoute:
                 seed_user, seed_periods_today, [],
             )
             true_up(auth_client, seed_user["account"].id, "4537.66")
+            ticked = {
+                "transaction_ids": [str(txn.id)],
+                **shown_fields(auth_client, seed_user["account"].id),
+            }
             # Settle it out from under the panel, exactly as another device
             # would, then submit the tick the stale panel still shows.
             auth_client.post(
                 f"/accounts/{seed_user['account'].id}/reconcile",
-                data={"transaction_ids": [str(txn.id)]},
+                data=ticked,
             )
 
             response = auth_client.post(
                 f"/accounts/{seed_user['account'].id}/reconcile",
-                data={"transaction_ids": [str(txn.id)]},
+                data=ticked,
             )
 
             assert response.status_code == 200
@@ -497,41 +545,41 @@ class TestTheReconcileRoute:
                 b"changed while you were reconciling" in response.data
             )
 
-    def test_a_row_inside_a_block_gets_no_box_whatever_its_flag_says(
+    def test_a_row_inside_a_block_gets_a_box_where_its_tick_would_take_one(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Ruling **R-FF** is honoured in BOTH renderings of a settle row.
 
         The panel had two copies of that row and read ``is_correctable`` in only
         one, so a block with purchases printed a static figure whatever the
-        producer said.  Through plan step ``X-bi-3e`` this case turned
-        purchase-tracking off after the rows carried entries, which made the
-        block's settle correctable, and graded that the box appeared.  Since
-        ``balance:X-bi-4a`` a row holding purchases takes its figure from them
-        whatever its definition's flag says (ruling **R-BAL78**;
-        ``settles_from_entries`` reads the purchases alone), so the same act
-        leaves the block NOT correctable and BOTH renderings must agree on
-        that: no box, in the with-children arm the flag used to reach.
+        producer said.  $50.00 is bought of $500.00: as an envelope it closes on the
+        $50.00 and its block has no box.  As a bill it is owed the $450.00 left (a
+        Decision on step#6239, departing from ruling **R-BAL78**, under which any row
+        holding a purchase closed on it), so the same block has one, holding $450.00.
         """
         with app.app_context():
             past = display_today() - timedelta(days=1)
             txn = make_grocery_txn_with_entries(
                 seed_user, seed_periods_today, [("50.00", past, False, None)],
             )
+            true_up(auth_client, seed_user["account"].id, "4537.66")
+            page = f"/accounts/{seed_user['account'].id}/reconcile"
+            box = f'name="settled_amount-{txn.id}"'
+
+            # The entry checkbox proves the block took the WITH-CHILDREN arm,
+            # which is the arm that used to ignore the flag.
+            as_an_envelope = auth_client.get(page).data.decode()
+            assert 'name="entry_ids" value="' in as_an_envelope
+            assert box not in as_an_envelope
+
             # Put there past the doors: a save that would make a bill of a paycheck
             # holding purchases is refused (step#6530).
             txn.template.leftover_answer_id = leftover_answer_for()
             db.session.commit()
-            true_up(auth_client, seed_user["account"].id, "4537.66")
-
-            body = auth_client.get(
-                f"/accounts/{seed_user['account'].id}/reconcile",
-            ).data.decode()
-
-            # The entry checkbox proves the block took the WITH-CHILDREN arm,
-            # which is the arm that used to ignore the flag.
-            assert 'name="entry_ids" value="' in body
-            assert f'name="settled_amount-{txn.id}"' not in body
+            as_a_bill = auth_client.get(page).data.decode()
+            assert 'name="entry_ids" value="' in as_a_bill
+            drawn = as_a_bill[as_a_bill.index(box):]
+            assert 'value="450.00"' in drawn[:drawn.index(">")]
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_the_write_door_still_404s_a_kind_this_panel_does_not_serve(

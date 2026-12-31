@@ -30,11 +30,12 @@ from app.routes._render_helpers import (
     render_changed_cells,
     what_is_drawn,
 )
+from app.routes.transactions.forms import full_edit_dom_id, render_full_edit
 from app.schemas.validation import (
     EntryCreateSchema,
     EntryUpdateSchema,
 )
-from app.services import entry_service
+from app.services import entry_service, transaction_service
 from app.services.balance_at import BalanceContext
 from app.services.card_cash_back import short_after_the_press
 from app.services.card_item import item_kind_of_row
@@ -42,6 +43,8 @@ from app.services.cash_ledger import money_by_key
 from app.services.grid_view_service import card_dom_id
 from app.services.movement_account import owner_accounts, purchase_choices
 from app.services.money_moved import Share, recorded_for
+from app.services.planned_and_spent import PlannedAndSpent
+from app.services.status_seam import closed_at_one_amount
 from app.services.unplanned_paycheck import unplanned_paycheck
 from app.exceptions import MatchedToABankLine, NotFoundError, ValidationError
 from app.utils.auth_helpers import (
@@ -137,6 +140,33 @@ class _Notice(NamedTuple):
     value: "bool | str"
 
 
+def _purchase_controls(
+    txn: Transaction, money: PlannedAndSpent | None = None,
+) -> entry_service.PurchaseControls:
+    """Return what *txn*'s purchase list may do and say for the session's user.
+
+    The list draws from it and :func:`create_entry` refuses by it, so a form never stands
+    where the door says no.
+
+    Args:
+        txn: The row, on a request whose door has checked who asks.
+        money: What it was to cost and what was spent on it, where the caller has priced it.
+            A companion's answer rests on it (``companion_reopen_refusals``), and an
+            owner's does not.
+
+    Returns:
+        The controls.
+    """
+    refusals = {}
+    if txn.user_id != current_user.id:
+        if money is None:
+            money = money_by_key([txn], fragment_pass(txn).amounts())[txn.id]
+        refusals = transaction_service.companion_reopen_refusals([txn], {txn.id: money})
+    return entry_service.purchase_controls(
+        [txn], entry_service.ListViewer(current_user.id, refusals),
+    )[txn.id]
+
+
 def _render_entry_list(
     txn: Transaction,
     editing_id: int | None = None,
@@ -196,12 +226,13 @@ def _render_entry_list(
     # (ruling R-CC11), so a companion's refresh carries the owner's picker.
     # The match naming each purchase, and whether the session's user may be shown it
     # (ruling **R-CC132**), read off the same row the list is.
+    money = money_by_key([txn], read_pass.amounts())[txn.id]
     purchase_list = entry_service.entry_list_view(
         what_is_drawn(txn, read_pass).part,
-        money_by_key([txn], read_pass.amounts())[txn.id],
+        money,
         read_pass.calendar(),
         purchase_choices(txn, owner_accounts(txn.user_id)),
-        entry_service.purchase_controls([txn], current_user.id)[txn.id],
+        _purchase_controls(txn, money),
     )
     return render_template(
         "grid/_transaction_entries.html",
@@ -340,7 +371,9 @@ def _cash_back_notice(
     return None if short is None else _Notice("cash_back_short", short)
 
 
-def _entry_mutation_response(txn: Transaction, host: str) -> ResponseReturnValue:
+def _entry_mutation_response(
+    txn: Transaction, host: str, *, amount_gave_way: bool = False,
+) -> ResponseReturnValue:
     """Build the shared success response for an entries mutation.
 
     **A companion's card is answered whole and open**, in place of the list alone
@@ -360,6 +393,11 @@ def _entry_mutation_response(txn: Transaction, host: str) -> ResponseReturnValue
 
     On a card's Cash back row, for the owner, the list says where a redemption
     is left short (:func:`_cash_back_notice`).
+
+    **The owner's popup is drawn again whole where a purchase took the place of the amount
+    the envelope was closed at** (*amount_gave_way*, ruling#7829), by the same retarget: its
+    amount box, its Undo and the version it posts back were about the payment that is gone.
+    It asks for its own list.
 
     Two gates on the fragments, both required:
 
@@ -382,6 +420,7 @@ def _entry_mutation_response(txn: Transaction, host: str) -> ResponseReturnValue
     Args:
         txn: The parent transaction, post-mutation and post-commit.
         host: The validated host prefix from :func:`_request_host`.
+        amount_gave_way: Whether the purchase just saved took such an amount's place.
 
     Returns:
         Flask response tuple ``(html, 200, headers)``.
@@ -393,11 +432,17 @@ def _entry_mutation_response(txn: Transaction, host: str) -> ResponseReturnValue
         }
     # One pass for all of it, opened after the save: nothing below writes.
     read_pass = fragment_pass(txn)
-    response = _render_entry_list(
-        txn, host=host, read_pass=read_pass,
-        notice=_cash_back_notice(txn, read_pass) if is_owner else None,
-    )
-    if host == "" and is_owner:
+    in_popup = host == "" and is_owner
+    headers = {"HX-Trigger": refresh_after(txn)} if is_owner else {}
+    if in_popup and amount_gave_way:
+        headers["HX-Retarget"] = f"#{full_edit_dom_id(txn.id)}"
+        response = render_full_edit(txn, page_refusal=None, read_pass=read_pass)
+    else:
+        response = _render_entry_list(
+            txn, host=host, read_pass=read_pass,
+            notice=_cash_back_notice(txn, read_pass) if is_owner else None,
+        )
+    if in_popup:
         response += render_changed_cells(
             txn, txn.rolled_into, read_pass, wrap_div=True, wrap_oob=True,
         )
@@ -407,7 +452,7 @@ def _entry_mutation_response(txn: Transaction, host: str) -> ResponseReturnValue
                 "grid/_unplanned_panel.html", txn=txn, unplanned=unplanned,
                 shown_in=paycheck_shown(txn, read_pass), oob=True,
             )
-    return response, 200, {"HX-Trigger": refresh_after(txn)} if is_owner else {}
+    return response, 200, headers
 
 
 def _refused_reference_response(txn_id: int, host: str) -> ResponseReturnValue:
@@ -592,12 +637,11 @@ def create_entry(txn_id):
         data.pop("amount"),
         records_a_refund=data.pop("direction") == entry_service.REFUND,
     )
+    amount_gave_way = closed_at_one_amount(txn)
     try:
-        # The list draws this sentence where its Add form would stand, so only
-        # a stale page or a crafted post reaches it (step#1038).
-        refused = entry_service.hand_purchase_refusal(
-            txn, item=item_kind_of_row(txn),
-        )
+        # The list draws no Add form where it has this to say, so only a stale page or a
+        # crafted post reaches it (step#1038).
+        refused = _purchase_controls(txn).closed
         if refused is not None:
             raise ValidationError(refused)
         entry_service.create_entry(
@@ -622,7 +666,7 @@ def create_entry(txn_id):
     except ValidationError as exc:
         return _error_entry_response(txn, str(exc), host)
 
-    return _entry_mutation_response(txn, host)
+    return _entry_mutation_response(txn, host, amount_gave_way=amount_gave_way)
 
 
 def _execute_entry_update(

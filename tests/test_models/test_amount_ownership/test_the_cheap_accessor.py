@@ -101,7 +101,7 @@ class TestTheCheapAccessorRefusesAnUnsettledRow:
             assert txn.estimated_amount == Decimal("100.00")
 
             with pytest.raises(
-                AmountUnresolvable, match="cash_ledger.contributions_by_key",
+                AmountUnresolvable, match="cash_ledger.remaining_by_key",
             ):
                 _ = settled_contribution(txn)
 

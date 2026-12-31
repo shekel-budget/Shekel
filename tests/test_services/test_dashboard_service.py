@@ -71,25 +71,17 @@ class TestBillRowSingleBase:
     def _bill(seed_user, txn):
         """Build ``txn``'s bill dict, pricing it the way the producer does.
 
-        ``txn_to_bill_dict`` takes the row's contribution as an argument since
-        plan step X-au-c2 (``Transaction.effective_amount`` could not answer for
-        a row whose amount is derived).  These tests resolve it through the same
-        :func:`app.services.cash_ledger.contributions_by_key` the pulse producer
-        calls rather than passing a literal, so the non-entry-tracked
-        assertions below still grade what the row is actually worth instead of
-        a number the test handed itself.
-
-        The BUDGET, and what was used of it, is resolved the same way and off the
-        SAME basis (plan step X-au-c2b): an entry-tracked row answers on ruling
-        E-21's base rather than on its contribution, and the producer takes both.
+        The figures come through the same
+        :func:`app.services.cash_ledger.money_by_key` the pulse producer
+        calls rather than a literal, so the assertions below grade what the row
+        really is planned at and has left instead of a number the test handed itself.
         """
         basis = cash_ledger.derived_amount_basis(
             seed_user["user"].id, txn.scenario_id,
         )
-        contributions = cash_ledger.contributions_by_key([txn], basis)
         money = cash_ledger.money_by_key([txn], basis)
         return dashboard_service.txn_to_bill_dict(
-            txn, None, contributions[txn.id], money[txn.id],
+            txn, None, money[txn.id],
         )
 
     @staticmethod
@@ -98,8 +90,8 @@ class TestBillRowSingleBase:
         for amt in amounts:
             bought(txn, Decimal(amt), date(2026, 1, 5), description="purchase")
 
-    def test_an_untracked_bill_shows_what_it_contributes(self, app, seed_user, seed_periods):
-        """C30-2: a $75.00 bill that tracks no purchases shows its $75.00 contribution."""
+    def test_an_untracked_bill_shows_what_is_left_to_pay(self, app, seed_user, seed_periods):
+        """C30-2: a $75.00 bill with nothing paid of it shows $75.00."""
         with app.app_context():
             plain = _add_txn(
                 db.session, seed_user, seed_periods[0],

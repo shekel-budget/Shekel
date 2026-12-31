@@ -24,7 +24,6 @@ from app.services import balance_at, cash_ledger
 from app.services.bank_check import bank_check, is_old
 from app.services.hand_paid_bills import mark_of
 from app.services.nothing_to_pay import has_nothing_to_pay
-from app.services.planned_and_spent import PlannedAndSpent
 from app.services.transfer_legs import PlanItem, cell_key, parent_of
 from app.utils.money import round_money
 from app.utils.period_projections import SIX_MONTHS
@@ -249,19 +248,15 @@ def compute_pulse_section(
     # keyed by ``cell_key`` and valued by the item's parent
     # (ruling#1983) -- an ``int`` and a tuple cannot collide, so one dict serves
     # both shapes (``routes/grid/_figures._read_figures``).
-    contributions = cash_ledger.contributions_by_key(
-        unpaid, balance_ctx.amounts(),
-    )
-    # The second question the same items must answer, off the SAME basis (plan
-    # step X-au-c2b): what an envelope's BUDGET is, which ruling E-21 fixes on
-    # the row's own amount unconditionally -- never the entered actual, never
-    # status-dependent -- so a contribution cannot stand in for it; and what is
-    # left of it (step#6129).
+    #
+    # An envelope's BUDGET, which ruling E-21 fixes on the row's own amount
+    # unconditionally, and what is left to pay of every item are two of the
+    # three figures it answers.
     money = cash_ledger.money_by_key(unpaid, balance_ctx.amounts())
 
     due_soon = _due_soon(
         _by_paycheck(unpaid, balance_ctx)[current_period.period_id],
-        contributions, money, current_period, balance_ctx,
+        money, current_period, balance_ctx,
     )
 
     return {
@@ -298,7 +293,7 @@ def compute_pulse_section(
                 ],
                 balance_ctx,
             ),
-            contributions, money, current_period, next_period,
+            money, current_period, next_period,
         ),
         "street": _street(current_period, due_soon, balance_ctx.as_of),
         "due_soon": due_soon,
@@ -451,7 +446,7 @@ def _anchor_is_stale(
     owned now share the pass's day.  ``BalanceContext.amounts()`` still reads
     ``date.today()`` for its loan half, which is finding **N-40** and plan step
     **X-i2**, and this region reaches it through
-    :func:`~app.services.cash_ledger.contributions_by_key`.  That read is
+    :func:`~app.services.cash_ledger.money_by_key`.  That read is
     disclosed on the memo rather than fixed here, because X-i2 MOVES MONEY.  It was a bare
     ``date.today()`` here -- one of three this region resolved for itself,
     beside the street's "Today" marker and the due-soon list's days-until-due
@@ -689,7 +684,6 @@ def _by_paycheck(
 
 def _still_due(
     due_in: defaultdict[int | None, list[PlanItem]],
-    contributions: dict,
     money: dict,
     current_period: "DerivedPeriod",
     next_period: "DerivedPeriod | None",
@@ -698,14 +692,16 @@ def _still_due(
 
     Locked basis (Gate B4, data-value pass):
 
-      * Untracked projected expense rows contribute what the row is worth
-        (the row's displayed obligation: actual when populated, else its
-        resolved amount; never negative for an expense).
-      * Entry-tracked rows contribute their entries-aware remaining
-        (the row's resolved BUDGET minus the sum of recorded entries) FLOORED
-        AT ZERO -- an over-budget envelope contributes ``0``, never a
-        negative that would understate the total (its overspend already
-        left the as-of-today balance).
+      * Each item contributes what is LEFT to pay of it
+        (:attr:`~app.services.planned_and_spent.PlannedAndSpent.left`): its
+        resolved amount less what was recorded for it, the figure the forecast
+        holds back for the same item, so ``$50.00`` of a ``$120.00`` bill with
+        ``$70.00`` paid (step#6239).  It is never below zero: an over-budget
+        envelope's overspend already left the as-of-today balance.  It is
+        deliberately not capped at the plan (developer ruling 2026-09-01,
+        plan step ``bank_import:X-gj-2b-3``): a ``$100.00`` envelope holding a
+        ``-$50.00`` refund alone has ``$150.00`` left, since its plan is
+        ``$100.00`` of NET spending.
       * A transfer's EXPENSE LEG IS included (B4b): a still-due total is
         an obligation figure -- what the paycheck still owes out of the
         balance account -- and the loader carries each transfer in as the
@@ -730,17 +726,11 @@ def _still_due(
             :func:`_query_unpaid_expense_rows` load (made once by
             :func:`compute_pulse_section` and shared with :func:`_due_soon`),
             each under the paycheck it is in (:func:`_by_paycheck`).
-        contributions: ``{cell_key: Decimal}`` over exactly those items,
-            from the caller's one :func:`~app.services.cash_ledger
-            .contributions_by_key` call, and
-            shared with :func:`_due_soon`.  Indexed with ``[]``: an item
+        money: ``{cell_key: PlannedAndSpent}`` over exactly those items, from the
+            caller's one :func:`~app.services.cash_ledger.money_by_key`
+            call, and shared with :func:`_due_soon`.  Indexed with ``[]``: an item
             missing from it is a caller that priced a different set, and a
             default here would be a fabricated figure in a total.
-        money: ``{cell_key: PlannedAndSpent}`` over the same items, from the
-            caller's one :func:`~app.services.cash_ledger.money_by_key`
-            call -- what an entry-tracked row's
-            remaining is read off.  Indexed with ``[]`` for the
-            reason the contributions are.
         current_period: The period containing today.
         next_period: The period after the current one, or ``None``.
 
@@ -758,12 +748,7 @@ def _still_due(
         if period is None:
             return round_money(_ZERO)
         return round_money(sum(
-            (
-                _row_still_due(
-                    txn, contributions[cell_key(txn)], money[cell_key(txn)],
-                )
-                for txn in due_in[period.period_id]
-            ),
+            (money[cell_key(txn)].left for txn in due_in[period.period_id]),
             _ZERO,
         ))
 
@@ -777,54 +762,6 @@ def _still_due(
             next_period.end_date if next_period is not None else None
         ),
     }
-
-
-def _row_still_due(
-    txn: PlanItem, contribution: Decimal, money: PlannedAndSpent,
-) -> Decimal:
-    """Return one row's still-due contribution on the locked basis (B4a).
-
-    An envelope contributes what it has LEFT, its resolved budget less
-    everything spent of it
-    (:attr:`~app.services.planned_and_spent.PlannedAndSpent.left`, the
-    figure the forecast holds back for the same row), so an over-budget
-    one contributes ``0`` rather than a negative.
-
-    **It is floored BELOW and deliberately not above** (developer ruling
-    2026-09-01, plan step ``bank_import:X-gj-2b-3``).  Since ruling
-    **bank_import:R-II** a refund files as a negative purchase, so an
-    envelope's remaining can EXCEED its budget -- `$150.00` still due against a
-    `$100.00` plan, for one holding a `-$50.00` refund and nothing else -- and
-    that figure is what the ruled net basis means: the envelope's plan is
-    `$100.00` of NET spending and `-$50.00` of it has happened.  Capping it at
-    the budget was refused with those numbers, because the dashboard would then
-    disagree with the balance projection beside it.  A
-    non-tracked row contributes what the row is WORTH (the obligation the
-    bill row already displays; positive for an expense).  Returned
-    unrounded; the caller rounds the period sum once at the boundary.
-
-    Args:
-        txn: A projected expense row with its purchases eager-loaded (the
-            canonical load loads them), or a transfer's expense leg, which
-            tracks no purchases and so contributes what it is worth.
-        contribution: What this row contributes, from the caller's one
-            :func:`~app.services.cash_ledger.contributions_by_key` call --
-            the replacement for ``txn.effective_amount``, which could not
-            answer for a row whose amount is DERIVED (plan step X-au-c2).
-            Read only for a non-tracked row; an envelope answers on its
-            E-21 budget base instead.
-        money: The row's figures, its resolved amount the E-21 base, from the
-            caller's one :func:`~app.services.cash_ledger.money_by_key` call.  Read
-            only for an entry-tracked row.  An ARGUMENT rather than a read of
-            ``txn.estimated_amount`` since plan step X-au-c2b: a derived row
-            stores no figure in that column.
-
-    Returns:
-        The row's still-due ``Decimal`` contribution (>= 0).
-    """
-    if txn.tracks_purchases:
-        return money.left
-    return contribution
 
 
 def _street(
@@ -897,7 +834,6 @@ def _call_out_order(bill: dict) -> int:
 
 def _due_soon(
     rows: list[PlanItem],
-    contributions: dict,
     money: dict,
     current_period: "DerivedPeriod",
     balance_ctx: "BalanceContext",
@@ -918,7 +854,8 @@ def _due_soon(
     those that have nothing to pay (ruling#5174, ruling#7018: a list of what
     is due holds no card payment and no empty envelope due at ``$0.00``;
     :func:`~app.services.nothing_to_pay.has_nothing_to_pay`), and without the money
-    set aside for one-time expenses once none of it is left (step#6129).  Rows
+    set aside for one-time expenses once none of it is left, though something was
+    bought straight from it (step#6129).  Rows
     are sorted by ``due_date`` ascending (undated rows last, by name) so
     the list reads chronologically.
 
@@ -928,14 +865,11 @@ def _due_soon(
             load (made once by :func:`compute_pulse_section` and shared with
             :func:`_still_due`).  The next paycheck's, which that load also
             holds, are the still-due totals' concern, not this list's.
-        contributions: ``{cell_key: Decimal}`` over exactly those items,
-            from the caller's one :func:`~app.services.cash_ledger
-            .contributions_by_key` call, and
-            shared with :func:`_still_due`, so a bill's amount cell and the
-            still-due total it feeds price the item ONCE.
-        money: ``{cell_key: PlannedAndSpent}`` over the same items, shared the
-            same way -- the E-21 base an entry-tracked bill's amount cell and
-            its progress fields both answer on.
+        money: ``{cell_key: PlannedAndSpent}`` over exactly those items,
+            from the caller's one :func:`~app.services.cash_ledger.money_by_key`
+            call, and shared with :func:`_still_due`, so a bill's amount cell and the
+            still-due total it feeds price the item ONCE.  It holds the E-21 base an
+            entry-tracked bill's amount cell and its progress fields both answer on.
         current_period: The period containing the pass's day.
         balance_ctx: The read pass, which says how each bill its owner pays by
             hand stands (:func:`~app.services.hand_paid_bills.mark_of`) on its
@@ -947,12 +881,13 @@ def _due_soon(
     held, due_soon = balance_at.unpaid(balance_ctx), []
     for txn in rows:
         key = cell_key(txn)
-        if has_nothing_to_pay(txn, contributions[key]) or (
-            parent_of(txn).takes_one_time_expenses and money[key].left == _ZERO
+        left = money[key].left
+        if has_nothing_to_pay(txn, left) or (
+            parent_of(txn).takes_one_time_expenses and left == _ZERO
         ):
             continue
         due_soon.append(txn_to_bill_dict(
-            txn, mark_of(txn, held, balance_ctx.as_of), contributions[key], money[key],
+            txn, mark_of(txn, held, balance_ctx.as_of), money[key],
         ))
 
     # Dated rows first, sorted by due_date; undated rows last, by name.  Of one day's,

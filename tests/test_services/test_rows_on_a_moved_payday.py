@@ -38,7 +38,6 @@ from tests._card_payments import (
 from tests._card_terms import a_visa
 from tests._events import event_of, paid, reopened, transferred
 from tests._every_balance import every_balance
-from tests._held_clock import held_at
 from tests._moved_paydays import put_payday_on
 from tests._recurring_items import (
     every_row_of,
@@ -57,6 +56,7 @@ from tests._test_helpers import (
     cancelled_by_hand,
     create_loan_account,
     create_transfer,
+    freeze_today,
     insert_trueup_event,
     make_cadence_rule,
     make_income_template,
@@ -79,10 +79,9 @@ class _Typed(NamedTuple):
 
 
 @pytest.fixture(name="on_feb_2", autouse=True)
-def _on_feb_2():
+def _on_feb_2(monkeypatch):
     """Today is Feb 2, inside Jan 30's paycheck."""
-    with held_at(_feb(2)):
-        yield
+    freeze_today(monkeypatch, _feb(2))
 
 
 @pytest.fixture(name="kind", params=["bill", "transfer"])
@@ -391,14 +390,14 @@ class TestALimitOfSoManyAMonth:
             _all_on(day) for day in (_jan(2), _jan(16), _feb(1), _feb(13), _mar(13))
         ]
 
-    def test_one_paid_stays_in_the_paycheck_that_paid_it(self, seed_user, kind):
+    def test_one_paid_stays_in_the_paycheck_that_paid_it(self, monkeypatch, seed_user, kind):
         """Feb 13's, paid, is not carried back to a paycheck it was not paid from."""
         definition = _by_paycheck(seed_user, kind, max_per_month=2)
         row = row_answering(definition, _feb(13))
-        with held_at(_feb(13)):
-            _pay(row, on=_feb(13))
+        freeze_today(monkeypatch, _feb(13))
+        _pay(row, on=_feb(13))
 
-            _put(seed_user, _jan(30), _feb(1))
+        _put(seed_user, _jan(30), _feb(1))
 
         assert _dates(row) == _all_on(_feb(13))
         assert _paycheck(row) == _feb(13)

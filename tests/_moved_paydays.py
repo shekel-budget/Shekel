@@ -19,7 +19,7 @@ def put_payday_on(user_id, payday, now):
         {PayPeriod.start_date: now}, synchronize_session=False,
     )
     ids = {day: row_id for row_id, day in after.paydays}
-    plan.restate_answers()
+    plan.restate_starts()
     plan.settle_bills(ids)
     plan.restate_rules(ids)
     db.session.commit()

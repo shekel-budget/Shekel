@@ -796,8 +796,8 @@ def _apply(change: PaydayChange) -> "list[PayPeriod]":
     3. MOVE the earliest era's phase in place, when the change carries that instead: down
        with a batch recorded below the record (ruling **R-PC105**), up with a removal
        that takes the record's first paydays (ruling **R-PC110**), which records nothing.
-    4. INSERT one row per new payday, store each change of an item's answer for money left
-       over on the payday its paycheck has now, and put each kept bill in its paycheck.
+    4. INSERT one row per new payday, store each thing that starts with a paycheck (a price,
+       a pay stub) on the payday that one has now, and put each kept bill in its paycheck.
     5. DELETE the paychecks that are gone, in one bulk statement, after step 4 has taken
        the kept bills out of them.  **A paycheck both retired and recorded is the same
        one** and its row stays: it cannot be inserted beside itself
@@ -842,7 +842,7 @@ def _apply(change: PaydayChange) -> "list[PayPeriod]":
         change.user_id, [day for day in change.recording if day not in ids],
     )
     ids |= {period.start_date: period.id for period in created}
-    change.lines.restate_answers()
+    change.lines.restate_starts()
     change.lines.settle_bills(ids)
     if gone:
         db.session.query(PayPeriod).filter(

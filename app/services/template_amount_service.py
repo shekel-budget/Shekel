@@ -42,7 +42,8 @@ docstring holds the supersession argument and this one holds the rules.
    corrected in place through a third door** (:func:`restate_in_effect`,
    plan step ``balance:X-bi-7b``, ruling **R-BAL29**): its series holds one
    version and a typed figure corrects the version the row's date reads,
-   so the series never grows past one.
+   so the series never grows past one.  **A price that starts with a paycheck goes with
+   it** when the paydays change (:func:`redate_changes`, step#7747), which states none.
 
 4. **Whose price it is.**  A definition has one series for each schedule it has had, and
    one for before its first (step#5216's task#6205 and task#6441): a schedule added, or a
@@ -88,8 +89,9 @@ Boundary discipline: no Flask import.  Inputs are ORM rows and plain data,
 outputs are plain data (``CLAUDE.md::Architecture``).
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import inspect
@@ -709,6 +711,48 @@ def _state_from(template, amount: Decimal, effective_on: date) -> None:
     _keep_only_changes(template)
 
 
+def redate_changes(
+    template, days: Mapping[TemplateAmountVersion, date],
+) -> None:
+    """Put each dated price of *template* on its day in *days*: the paydays it is by have moved.
+
+    No price is stated: $60.00 from Dec 31's paycheck is from Dec 30, the day it came.
+    **The latest first, and one that would start on or after the next goes**, as a change of
+    the answer for money left over does (:meth:`~app.utils.leftover.LeftoverSetting.redated`):
+    the next is what its owner last said of every bill from there on.
+
+    A price already on a day one goes to is written over, since a new row for that day would
+    meet the old one's key.
+
+    Args:
+        template: The transaction or transfer template.
+        days: Every dated price it has, whichever series it is in, with its day.
+    """
+    with db.session.no_autoflush:
+        for number in {version.series_number for version in days}:
+            wanted: dict[date, tuple[Decimal, datetime]] = {}
+            dated = [
+                version for version in amount_versions(template, number) if version in days
+            ]
+            for version in reversed(dated):
+                if not wanted or days[version] < min(wanted):
+                    wanted[days[version]] = (version.amount, version.created_at)
+            for version in dated:
+                if version.effective_date in wanted:
+                    version.amount, version.created_at = wanted.pop(version.effective_date)
+                else:
+                    template.amount_versions.remove(version)
+            template.amount_versions.extend(
+                TemplateAmountVersion(
+                    series_number=number, effective_date=day,
+                    amount=amount, created_at=recorded,
+                )
+                for day, (amount, recorded) in wanted.items()
+            )
+            _keep_only_changes(template, number)
+        _series_changed(template)
+
+
 def restate_in_effect(
     template, amount: Decimal, *, on: date, series_number: int,
 ) -> None:
@@ -847,6 +891,7 @@ __all__ = [
     "open_next_series",
     "open_series",
     "owns_its_amount",
+    "redate_changes",
     "restate_in_effect",
     "series_image",
     "set_amount",

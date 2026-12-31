@@ -82,3 +82,25 @@ def test_the_first_day_of_an_answer(first, begins):
 def test_the_first_day_of_an_answer_that_never_changed():
     """The day asked from."""
     assert ByDay("only").first_day(_FEB_9, lambda one: one == "only") == _FEB_9
+
+
+@pytest.mark.parametrize("starts, ended", [
+    # Neither moves.
+    ({_FEB_10: _FEB_10, _MAR_1: _MAR_1}, ((_FEB_9, "old"), (_FEB_28, "middle"))),
+    # Each to a day of its own, one later and one earlier.
+    ({_FEB_10: date(2026, 2, 12), _MAR_1: date(2026, 2, 27)},
+     ((date(2026, 2, 11), "old"), (date(2026, 2, 26), "middle"))),
+    # "middle" would start on the day "new" does, or after it, so "old" holds up to that day.
+    ({_FEB_10: _MAR_1, _MAR_1: _MAR_1}, ((_FEB_28, "old"),)),
+    ({_FEB_10: _MAR_1, _MAR_1: _FEB_10}, ((_FEB_9, "old"),)),
+])
+def test_each_answer_starts_on_the_day_it_is_given(starts, ended):
+    """The first held since ever, so it is asked of the two after it alone."""
+    assert _CHANGED_TWICE.starting(starts.__getitem__) == ByDay("new", ended)
+
+
+def test_two_that_agree_once_the_one_between_them_goes():
+    """On, then off for some days, then on: with no day left to be off, it never changed."""
+    assert ByDay("on", ((_FEB_9, "on"), (_FEB_28, "off"))).starting(
+        lambda day: _MAR_1,
+    ) == ByDay("on")

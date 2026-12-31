@@ -97,6 +97,13 @@ class RowMoved:
         """Whether it leaves the paycheck it was in."""
         return self.period.period_id != self.row.pay_period_id
 
+    @property
+    def stays_before_its_payday(self) -> bool:
+        """Whether it stays due on a day before the payday of the paycheck it is in."""
+        return self.dates is not None and self.dates.due_date is not None and (
+            self.dates.due_date < self.payday
+        )
+
 
 def rows_moved(
     move: PaydayMove, rules: Mapping[RecurrenceRule, RuleMoved],
@@ -126,7 +133,7 @@ def rows_moved(
         period = move.before.period_containing(was)
         found += [
             _undated_row_moved(row, move.after.period_by_id(period.period_id), was, typed)
-            for row in _undated_rows(period.period_id)
+            for row in undated_rows(period.period_id)
         ]
     return tuple(row for row in found if row is not None)
 
@@ -152,7 +159,7 @@ def _rows_with_a_place(period_ids: list[int]) -> list[Transaction | Transfer]:
     ]
 
 
-def _undated_rows(period_id: int) -> list[Transaction | Transfer]:
+def undated_rows(period_id: int) -> list[Transaction | Transfer]:
     """Return the rows of *period_id* nobody gave a day, each due on its payday by that alone."""
     return [
         row for model in (Transaction, Transfer)
@@ -402,4 +409,10 @@ def re_date_by_its_schedule(
     re_date(row, occurs_on, pay_period_id, dates)
 
 
-__all__ = ["RowMoved", "put_on_their_days", "re_date_by_its_schedule", "rows_moved"]
+__all__ = [
+    "RowMoved",
+    "put_on_their_days",
+    "re_date_by_its_schedule",
+    "rows_moved",
+    "undated_rows",
+]

@@ -23,10 +23,12 @@ Three answers rest on it, each stated once here:
 * **Where a kept bill goes** (:func:`_kept_bill`).
 * **Which paycheck a change of an item's answer for money left over starts with**
   (:func:`_answers_moved`, step#6852).  It is stored as that paycheck's payday, so it is
-  restated here, for every item that has one, whatever the item repeats by.
+  restated here, for every item that has one, whatever the item repeats by.  So is
+  everything else that starts with a paycheck, a price, an account, a change of pay and a pay
+  stub: :mod:`app.services.starts_on_new_paydays`.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain values and rows in, a plan
-out; no Flask symbol.  :meth:`LinesPlan.restate_answers`, :meth:`LinesPlan.settle_bills` and
+out; no Flask symbol.  :meth:`LinesPlan.restate_starts`, :meth:`LinesPlan.settle_bills` and
 :meth:`LinesPlan.restate_rules` are the writes, and they never commit.
 """
 
@@ -69,6 +71,7 @@ from app.services.rows_on_a_payday import (
     re_date_by_its_schedule,
     rows_moved,
 )
+from app.services.starts_on_new_paydays import StartsMoved, starts_moved
 from app.utils.leftover import LeftoverSetting, leftover_setting_of
 
 
@@ -100,6 +103,7 @@ class LinesPlan:
     Attributes:
         answers: Each item with a change of its answer for money left over that moves, with
             its setting afterwards.
+        starts: Everything else that starts with a paycheck, on the day it is paid now.
         rules: Each rule with terms that repeat by paycheck where the start of any of them
             or the end moves, with its line afterwards.
         bills: Every bill the change keeps out of a paycheck it deletes or rebuilds.
@@ -110,6 +114,7 @@ class LinesPlan:
     """
 
     answers: tuple[tuple[TransactionTemplate, LeftoverSetting], ...] = ()
+    starts: StartsMoved = StartsMoved()
     rules: tuple[tuple[RecurrenceRule, AuthoredLine], ...] = ()
     bills: tuple[KeptBill, ...] = ()
     rows: tuple[RowMoved, ...] = ()
@@ -159,15 +164,16 @@ class LinesPlan:
                 turned.append(bill)
         return turned
 
-    def restate_answers(self) -> None:
-        """Store each change of an item's answer on the payday its paycheck has now.
+    def restate_starts(self) -> None:
+        """Store each thing that starts with a paycheck on the payday that one has now.
 
         **Before** :meth:`settle_bills`, which dates a card's bills by whether their item is
-        an envelope in the paycheck they go to, and reads that from what is stored.
+        an envelope in the paycheck they go to, puts each on the account its item is on that
+        day, and reads both from what is stored.
         """
         for definition, setting in self.answers:
             leftover_setting_service.restate_changes(definition, setting)
-        db.session.flush()
+        self.starts.restate()
 
     def settle_bills(self, ids: Mapping[date, int]) -> None:
         """Put each kept bill in its paycheck, on its date, with what was chosen for it.
@@ -228,6 +234,10 @@ def planned(
 
     Returns:
         The :class:`LinesPlan`.
+
+    Raises:
+        ValidationError: Two pay stubs, or two changes of pay, would be on one day
+            (:func:`~app.services.starts_on_new_paydays.starts_moved`).
     """
     if not move.after.periods:
         return LinesPlan()
@@ -235,14 +245,16 @@ def planned(
     rules = {
         rule: _rule_moved(rule, move, answers) for rule in _rules_by_paycheck(user_id)
     }
+    rows = rows_moved(move, rules)
     return LinesPlan(
         answers=tuple(answers.items()),
+        starts=starts_moved(user_id, move, rows),
         rules=tuple(
             (rule, moved.after) for rule, moved in rules.items()
             if moved.after != moved.before
         ),
         bills=_kept_bills(move, rebuilt, rules),
-        rows=rows_moved(move, rules),
+        rows=rows,
         after=move.after,
     )
 

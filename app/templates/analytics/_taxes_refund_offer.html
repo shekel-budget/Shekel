@@ -1,0 +1,34 @@
+{# The Taxes tab's offer to count the refunds in the balances to come (step#7648,
+   ruling#7781): the button, or in its place what the offer waits for.  Included with
+
+     offer -- a RefundOffer on its usual days, or none: every refund is counted, or
+              there is no account to count one in.
+     year  -- the tax year the tab shows.
+
+   The form (_taxes_refund_form.html) swaps into #refund-offer. #}
+{% if offer %}
+{% set waits_for = offer.year_not_worked_out %}
+<div id="refund-offer" class="tax-offer">
+  {% if waits_for == year %}
+  <p class="tax-offer__says mb-0">
+    Once it is worked out, you can count your refunds in {{ offer.account.name }} from here.
+  </p>
+  {% elif waits_for %}
+  <p class="tax-offer__says mb-0">
+    You can count your refunds in {{ offer.account.name }} once
+    <a href="{{ url_for('analytics.taxes_tab', year=waits_for) }}"
+       hx-get="{{ url_for('analytics.taxes_tab', year=waits_for) }}"
+       hx-target="#tab-content" hx-swap="innerHTML" hx-indicator="#tab-spinner">your {{ waits_for }} taxes</a>
+    can be worked out.
+  </p>
+  {% else %}
+  <button type="button" class="btn btn-primary"
+          hx-get="{{ url_for('analytics.refund_form', year=year) }}"
+          hx-target="#refund-offer" hx-swap="outerHTML">
+    <i class="bi bi-plus-lg" aria-hidden="true"></i>
+    Count my {{ "refunds" if offer.choices|length > 1 else offer.choices[0].return_name ~ " refund" }}
+    in {{ offer.account.name }}
+  </button>
+  {% endif %}
+</div>
+{% endif %}

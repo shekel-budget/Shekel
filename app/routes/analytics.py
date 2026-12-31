@@ -22,27 +22,36 @@ from flask import (
     Blueprint, abort, redirect, render_template, request, url_for,
 )
 from flask_login import current_user
+from marshmallow import ValidationError
 
-from app.routes import analytics_view
+from app.routes import _tax_returns_view, analytics_view
 from app.routes._low_balance import low_balance_threshold
-from app.utils.auth_helpers import get_or_404, require_owner
+from app.utils.auth_helpers import full_page_redirect, get_or_404, require_owner
 from app.utils.dates import display_today, to_display_date
 from app.utils.digit_strings import integer_arg
+from app.utils.error_fragments import designed_error
 
+from app.enums import TaxReturnKindEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.pay_period import PayPeriod
 from app.models.user import UserSettings
+from app.schemas.validation import RefundDaysSchema
 from app.services import (
     calendar_service,
     ledger_report_service,
     spending_report_service,
     tax_report_service,
+    tax_return_offer,
+    tax_return_outlook,
 )
+from app.services.account_resolver import resolve_grid_account
 from app.services.balance_at import BalanceContext
 from app.services.calendar_service import CalendarAccountNotResolvableError
 
 analytics_bp = Blueprint("analytics", __name__)
+
+_refund_days_schema = RefundDaysSchema()
 
 
 def _validate_owned_or_abort(model, pk):
@@ -225,10 +234,12 @@ def calendar_tab():
 @analytics_bp.route("/analytics/taxes")
 @require_owner
 def taxes_tab():
-    """HTMX partial: the Taxes tab (refund hero, W-2 preview, Schedule A).
+    """HTMX partial: the Taxes tab (the two refunds, W-2 preview, Schedule A).
 
     Renders :func:`app.services.tax_report_service.compute_tax_report` for
-    one tax year: the refund hero band with rate/timing chips, the
+    one tax year: the federal and the state figure, each with what the plan
+    holds for it or what came of it, and the offer to count them (step#7648),
+    the rate/timing chips, the
     year-to-date card (each job's measured figures, linked to the pay stub
     they were read from, step#2637), the assumptions card, the derivation
     ledger, the hybrid W-2 preview, and the Schedule A check.  A year with a
@@ -243,28 +254,67 @@ def taxes_tab():
     A direct (non-HTMX) request renders the shell with the Taxes tab active
     (D13), which then auto-loads this partial.
     """
-    today = to_display_date(datetime.now(timezone.utc))
-    year = request.args.get("year", today.year, type=integer_arg)
-    year = max(2000, min(2100, year))
-
     shell = _tab_shell_if_not_htmx("taxes")
     if shell is not None:
         return shell
-
-    ctx = BalanceContext.build(current_user.id, as_of=today)
-    report = tax_report_service.compute_tax_report(ctx, year)
-    available_years = _get_available_years(ctx.calendar(), today.year)
-
-    return render_template(
-        "analytics/_taxes.html",
-        report=report,
-        year=year,
-        available_years=available_years,
-        display=(
-            analytics_view.build_taxes_display(report)
-            if isinstance(report, tax_report_service.TaxReport) else None
-        ),
+    today = display_today()
+    return _render_taxes(
+        BalanceContext.build(current_user.id, as_of=today), _tax_year_asked(today),
     )
+
+
+@analytics_bp.route("/analytics/taxes/refunds")
+@require_owner
+def refund_form():
+    """HTMX partial: the form that counts the refunds in the balances to come (step#7648).
+
+    One day for each refund the plan does not count yet.  A day is in the address where the
+    owner changed one, and the form comes back saying what that day counts now, or why it
+    cannot.  With nothing left to offer, another tab having counted them, the page goes back
+    to the Taxes tab.
+
+    Query parameters:
+        year: The tax year the tab shows, as :func:`taxes_tab`'s.
+        federal_on, state_on: The day picked for a refund, each optional.
+    """
+    shell = _tab_shell_if_not_htmx("taxes")
+    if shell is not None:
+        return shell
+    today = display_today()
+    ctx = BalanceContext.build(current_user.id, as_of=today)
+    offer = _refund_offer(ctx, _refund_days(request.args))
+    year = _tax_year_asked(today)
+    if offer is None:
+        return full_page_redirect(url_for("analytics.taxes_tab", year=year))
+    return render_template("analytics/_taxes_refund_form.html", offer=offer, year=year)
+
+
+@analytics_bp.route("/analytics/taxes/refunds", methods=["POST"])
+@require_owner
+def count_refunds():
+    """Count the refunds in the plan, each from the day picked, and draw the tab (step#7648).
+
+    A day that cannot be counted from draws the form again with why beside it, and nothing is
+    written.  A press with nothing left to add writes nothing and shows the tab as it is.
+
+    Query parameters:
+        year: The tax year the tab shows, as :func:`taxes_tab`'s.
+    """
+    today = display_today()
+    ctx = BalanceContext.build(current_user.id, as_of=today)
+    offer = _refund_offer(ctx, _refund_days(request.form))
+    year = _tax_year_asked(today)
+    if offer is None:
+        return _render_taxes(ctx, year)
+    if offer.is_refused:
+        return designed_error(
+            render_template("analytics/_taxes_refund_form.html", offer=offer, year=year),
+            422, retarget="#refund-offer", reswap="outerHTML",
+        )
+    tax_return_offer.count_refunds(offer, ctx)
+    db.session.commit()
+    # A new pass: the one above answered before the items were there.
+    return _render_taxes(BalanceContext.build(current_user.id, as_of=today), year)
 
 
 @analytics_bp.route("/analytics/spending")
@@ -680,11 +730,67 @@ def _resolve_window_params(calendar, today):
     return window_type, period_id, month, year
 
 
-def _get_available_years(calendar, current_year):
+def _tax_year_asked(today):
+    """Return the tax year the address names, *today*'s where it names none, within reason."""
+    return max(2000, min(2100, request.args.get("year", today.year, type=integer_arg)))
+
+
+def _refund_days(given):
+    """Return the day picked for each refund *given* names, ``None`` where it is not a day.
+
+    Args:
+        given: The form or the address, whichever carries them.
+
+    Returns:
+        ``{the return: the day}``.  A return *given* does not name is not in it.
+    """
+    try:
+        days = _refund_days_schema.load(given)
+    except ValidationError as refused:
+        # Each box is judged on its own, so one that is no day costs the other nothing.
+        days = {**refused.valid_data, **dict.fromkeys(refused.messages)}
+    return {
+        kind: days[box] for kind in TaxReturnKindEnum if (box := f"{kind.value}_on") in days
+    }
+
+
+def _refund_offer(ctx, picked=None):
+    """Return the refunds the owner can still count, in the account the Budget page is on."""
+    return tax_return_offer.refund_offer(
+        ctx, resolve_grid_account(ctx.user_id, current_user.settings), picked,
+    )
+
+
+def _render_taxes(ctx, year):
+    """Draw the Taxes tab for tax year *year*, every part of it on the one read pass *ctx*."""
+    report = tax_report_service.compute_tax_report(ctx, year)
+    # The state of the filer's state return: none only with no active job, and no report.
+    state_code = ctx.amounts().tax_years.state_code
+    last_planned = tax_return_outlook.last_year_in_plan(ctx)
+    return render_template(
+        "analytics/_taxes.html",
+        report=report,
+        year=year,
+        # Every year whose refund the owner can meet in the grid has its page.
+        available_years=_get_available_years(
+            ctx.calendar(), max(ctx.as_of.year, last_planned or ctx.as_of.year),
+        ),
+        display=(
+            analytics_view.build_taxes_display(report)
+            if isinstance(report, tax_report_service.TaxReport) else None
+        ),
+        returns=() if report is None else _tax_returns_view.returns_shown(
+            tax_return_outlook.tax_return_outlooks(ctx, year), state_code,
+        ),
+        offer=_refund_offer(ctx),
+    )
+
+
+def _get_available_years(calendar, last_year):
     """Build the list of years for the year selector dropdown.
 
-    Spans from the user's earliest pay period year through the
-    current year, or just the current year if no periods exist.
+    Spans from the user's earliest pay period year through *last_year*, or
+    just *last_year* if no periods exist.
 
     **It was its own ``ORDER BY start_date ... .first()`` query** until plan
     step C2-f3a, which is a fourth read of ``budget.pay_periods`` on a render
@@ -695,14 +801,15 @@ def _get_available_years(calendar, current_year):
 
     Args:
         calendar: The render's :class:`~app.services.pay_calendar.PayCalendar`.
-        current_year: Today's year as an upper bound.
+        last_year: The last year offered: today's, or on the Taxes tab a later one
+            whose refund is in the plan.
 
     Returns:
         List of year integers in descending order.
     """
     opening = calendar.opening_bound()
-    start_year = opening.year if opening is not None else current_year
-    return list(range(current_year, start_year - 1, -1))
+    start_year = opening.year if opening is not None else last_year
+    return list(range(last_year, start_year - 1, -1))
 
 
 # ── Balance sheet helpers ──────────────────────────────────────────

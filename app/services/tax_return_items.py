@@ -5,7 +5,8 @@ A refund, or the tax owed, federal and state apart: four recurring items at most
 the return its money comes from (``TransactionTemplate.tax_return_kind_id``, step#7648).  Its
 rows are priced by the Taxes tab's own figure for the year before each one's date
 (``AmountRule.TAX_RETURN``), so this module says what such an item must be for that date to
-say one tax year and no other, for each door that saves a change to it or brings it back.
+say one tax year and no other, for each door that saves a change to it or brings it back, and
+which of the four an owner has (:func:`live_items`).
 
 Boundary discipline (``CLAUDE.md`` Architecture): no Flask import; each answer is the
 sentence its door shows, and nothing is written here.
@@ -17,7 +18,7 @@ from collections import Counter
 from itertools import takewhile
 
 from app import ref_cache
-from app.enums import RecurrenceUnitEnum
+from app.enums import RecurrenceUnitEnum, TaxReturnKindEnum
 from app.extensions import db
 from app.models.transaction_template import TransactionTemplate
 from app.services._line_dates import endless
@@ -79,6 +80,29 @@ def refuses_the_type(definition: TransactionTemplate) -> str | None:
     )
 
 
+def live_items(user_id: int) -> dict[tuple[TaxReturnKindEnum, bool], TransactionTemplate]:
+    """Return the items *user_id*'s plan counts their returns by, none of them archived.
+
+    Args:
+        user_id: The owner.
+
+    Returns:
+        ``{(the return, whether it is the refund): item}``, four at most.
+    """
+    items = (
+        db.session.query(TransactionTemplate)
+        .filter(
+            TransactionTemplate.user_id == user_id,
+            TransactionTemplate.tax_return_kind_id.is_not(None),
+            TransactionTemplate.is_active,
+        )
+    )
+    return {
+        (ref_cache.tax_return_kind_member(item.tax_return_kind_id), item.is_income): item
+        for item in items
+    }
+
+
 def another_is_live(definition: TransactionTemplate) -> str | None:
     """Return why *definition* may not be added or brought back, or ``None``.
 
@@ -94,16 +118,8 @@ def another_is_live(definition: TransactionTemplate) -> str | None:
     """
     if not is_tax_return_template(definition):
         return None
-    live = (
-        db.session.query(TransactionTemplate)
-        .filter(
-            TransactionTemplate.user_id == definition.user_id,
-            TransactionTemplate.tax_return_kind_id == definition.tax_return_kind_id,
-            TransactionTemplate.transaction_type_id == definition.transaction_type_id,
-            TransactionTemplate.is_active,
-        )
-        .one_or_none()
-    )
+    kind = ref_cache.tax_return_kind_member(definition.tax_return_kind_id)
+    live = live_items(definition.user_id).get((kind, definition.is_income))
     if live is None:
         return None
     return (
@@ -149,4 +165,4 @@ def _has_money_left_over(definition: TransactionTemplate) -> bool:
     )
 
 
-__all__ = ["another_is_live", "refusal_of", "refuses_the_type"]
+__all__ = ["another_is_live", "live_items", "refusal_of", "refuses_the_type"]

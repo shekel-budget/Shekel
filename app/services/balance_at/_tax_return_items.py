@@ -1,9 +1,10 @@
-"""Balance-at-T seam -- the next of a tax return's refunds, or taxes owed, still to come.
+"""Balance-at-T seam -- a tax return's refunds, or taxes owed, still to come.
 
-What the Recurring page shows of such an item (step#7648).  Its amount is a different tax
-year's each time, so no one figure is "what it costs"; the page shows the next one not yet
-received or paid, its amount and its day from this one answer, as a card's worked-out payment
-does (:func:`~._card_payment_doors.next_card_payment`).
+What the plan holds for such an item (step#7648).  Its amount is a different tax year's each
+time, so no one figure is "what it costs".  The Recurring page shows the next one not yet
+received or paid (:func:`next_on_tax_return`), as it shows a card's worked-out payment
+(:func:`~._card_payment_doors.next_card_payment`); the Taxes tab shows the one for the year it
+is on (:func:`tax_return_money_for`).
 
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes.
 """
@@ -17,11 +18,12 @@ from app.models.transaction_template import TransactionTemplate
 from app.services.amount_ownership import owns_its_amount
 from app.services.cash_ledger import DefinitionRow, amounts_by_key, is_worked_out
 from app.services.recurrence import definition_recurs
+from app.services.tax_refund import tax_year_settled_on
 from app.services.unpaid_item import UnpaidItem
 from app.utils.dates import add_months
 from app.utils.money import MONTHS_PER_YEAR
 
-from ._cash_estimate import priced_occurrences
+from ._cash_estimate import PricedOccurrence, priced_occurrences
 from ._owner_definitions import definition_key
 from ._unpaid import unpaid
 
@@ -32,8 +34,8 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True)
-class NextOnTaxReturn:
-    """The next refund, or tax owed, of one item.
+class TaxReturnMoney:
+    """One refund, or tax owed, still to come.
 
     Attributes:
         dated_on: The day it is due.
@@ -49,7 +51,7 @@ class NextOnTaxReturn:
 
 def next_on_tax_return(
     template: TransactionTemplate, ctx: "BalanceContext",
-) -> NextOnTaxReturn | None:
+) -> TaxReturnMoney | None:
     """Return the first of *template*'s refunds, or taxes owed, still to come.
 
     The first unpaid one due on or after the pass's day, so one already received is never it,
@@ -60,37 +62,78 @@ def next_on_tax_return(
         ctx: The read pass.
 
     Returns:
-        The :class:`NextOnTaxReturn`, or ``None`` with none to come: an archived item, and one
+        The :class:`TaxReturnMoney`, or ``None`` with none to come: an archived item, and one
         whose schedule has ended.
 
     Raises:
         BaselineMissingError: This pass has no baseline scenario.
     """
-    saved = [
-        item for item in unpaid(ctx).items
-        if item.definition is template and item.days.due_date >= ctx.as_of
-    ]
+    saved = [item for item in _saved(template, ctx) if item.days.due_date >= ctx.as_of]
     if saved:
         return _of_a_row(min(saved, key=lambda item: item.days.due_date), ctx)
-    if not definition_recurs(template):
-        return None
     # It repeats once a year, so the first one past the saved paychecks is within a year of them.
     through = add_months(max(ctx.as_of, ctx.calendar().horizon()), int(MONTHS_PER_YEAR))
-    estimated = priced_occurrences([template], ctx, through=through)[definition_key(template)]
-    for occurrence in estimated:
-        item = occurrence.unwritten
-        if item.days.due_date >= ctx.as_of:
-            return NextOnTaxReturn(
-                dated_on=item.days.due_date, amount=occurrence.cash,
-                is_worked_out=is_worked_out(DefinitionRow.of_item(item), ctx.amounts),
-            )
+    for occurrence in _past_the_saved(template, ctx, through):
+        if occurrence.unwritten.days.due_date >= ctx.as_of:
+            return _of_an_occurrence(occurrence, ctx)
     return None
 
 
-def _of_a_row(item: UnpaidItem, ctx: "BalanceContext") -> NextOnTaxReturn:
+def tax_return_money_for(
+    template: TransactionTemplate, ctx: "BalanceContext", year: int,
+) -> TaxReturnMoney | None:
+    """Return *template*'s refund, or tax owed, for tax year *year*, while it is still to come.
+
+    One whose day is past and that nobody has marked received is still to come.  The year is
+    the one its repeat's date says (:func:`~app.services.tax_refund.tax_year_settled_on`),
+    whatever day it was moved to.
+
+    Args:
+        template: A tax return's item, of the pass's owner.
+        ctx: The read pass.
+        year: The tax year.
+
+    Returns:
+        The :class:`TaxReturnMoney`, or ``None`` where the plan holds none for the year: it was
+        received or paid, its owner deleted it, or the item's dates do not reach it.
+
+    Raises:
+        BaselineMissingError: This pass has no baseline scenario.
+    """
+    for item in _saved(template, ctx):
+        if _is_for(item, year):
+            return _of_a_row(item, ctx)
+    # A year is settled in the one after it.
+    for occurrence in _past_the_saved(template, ctx, date(year + 1, 12, 31)):
+        if _is_for(occurrence.unwritten, year):
+            return _of_an_occurrence(occurrence, ctx)
+    return None
+
+
+def _saved(template: TransactionTemplate, ctx: "BalanceContext") -> list[UnpaidItem]:
+    """Return *template*'s unpaid ones in the saved paychecks."""
+    return [item for item in unpaid(ctx).items if item.definition is template]
+
+
+def _past_the_saved(
+    template: TransactionTemplate, ctx: "BalanceContext", through: date,
+) -> list[PricedOccurrence]:
+    """Return *template*'s own past the last saved paycheck, to *through*, soonest first."""
+    if not definition_recurs(template):
+        return []
+    return priced_occurrences([template], ctx, through=through)[definition_key(template)]
+
+
+def _is_for(item: UnpaidItem, year: int) -> bool:
+    """Whether *item* is the money of tax year *year*; one no schedule names is of no year."""
+    named_by = item.days.occurrence
+    return named_by is not None and tax_year_settled_on(named_by) == year
+
+
+def _of_a_row(item: UnpaidItem, ctx: "BalanceContext") -> TaxReturnMoney:
     """Return *item*, which has a saved row, at that row's own amount."""
     row = item.saved_row
-    return NextOnTaxReturn(
+    return TaxReturnMoney(
         dated_on=item.days.due_date,
         amount=amounts_by_key([row], ctx.amounts())[row.id],
         is_worked_out=(
@@ -99,4 +142,15 @@ def _of_a_row(item: UnpaidItem, ctx: "BalanceContext") -> NextOnTaxReturn:
     )
 
 
-__all__ = ["NextOnTaxReturn", "next_on_tax_return"]
+def _of_an_occurrence(
+    occurrence: PricedOccurrence, ctx: "BalanceContext",
+) -> TaxReturnMoney:
+    """Return *occurrence*, which no row is saved for, at the figure its schedule gives it."""
+    item = occurrence.unwritten
+    return TaxReturnMoney(
+        dated_on=item.days.due_date, amount=occurrence.cash,
+        is_worked_out=is_worked_out(DefinitionRow.of_item(item), ctx.amounts),
+    )
+
+
+__all__ = ["TaxReturnMoney", "next_on_tax_return", "tax_return_money_for"]

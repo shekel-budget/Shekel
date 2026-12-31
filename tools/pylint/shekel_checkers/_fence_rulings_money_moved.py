@@ -92,6 +92,9 @@ MONEY_MOVED_NON_PRODUCERS = frozenset({
     "recorded_for",
     "recorded_for_each",
     "recorded_load",
+    # What a tax return was expected to come to on the day its money was recorded (step#7648):
+    # one stored figure of one payment, and no account's.
+    "refund_estimated",
     # Which plans hold any (step#6232), which could hold money counted in a paycheck
     # (step#6533), and which rows have a movement on an account (ruling#4938): SQL clauses
     # for a loader's filter, which answer no figure.

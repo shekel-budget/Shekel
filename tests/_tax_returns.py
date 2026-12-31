@@ -9,6 +9,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services import recurrence_engine
+from tests import _events
 from tests._cadences import ANNUAL
 from tests._recurring_items import schedule_of
 from tests._statement_rows import a_bank_line, an_import
@@ -166,6 +167,18 @@ def refund_line(owner, amount=str(REFUND_CAME), on=REFUND_DAY, **line):
     )
     db.session.commit()
     return shown
+
+
+def record(row, amount, on):
+    """Record *amount* on *row*, one of a return's, dated *on*, committed.
+
+    Args:
+        row: The refund's plan row, or the tax owed's.
+        amount: What moved, as a string.
+        on: The day it did.
+    """
+    _events.paid(row, amount=Decimal(amount), on=on)
+    db.session.commit()
 
 
 def the_four(owner):

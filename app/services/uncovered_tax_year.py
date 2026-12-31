@@ -108,6 +108,16 @@ class UncoveredTaxYear:
     records_start: date | None
     jobs: tuple[UncoveredJob, ...]
 
+    def is_before_records(self, year: int) -> bool:
+        """Whether the app holds no payday of *year*, so nothing entered could answer it.
+
+        A pay stub is entered on a payday the app holds.
+
+        Args:
+            year: The tax year this answers for.
+        """
+        return self.records_start is None or self.records_start.year > year
+
 
 def uncovered_year(
     year: int, records_start: date | None, job_years: list,

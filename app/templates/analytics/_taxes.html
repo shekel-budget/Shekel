@@ -1,10 +1,12 @@
 {% from "_money_macros.html" import money %}
 {% from "_tax_rules_macros.html" import rules_year_phrase, rules_note %}
+{% from "analytics/_taxes_returns.html" import return_figure %}
 {% from "analytics/_taxes_year_to_date.html" import printed_year_to_date %}
 {# Taxes tab -- HTMX partial (T-P4), per the locked anatomy in
-   docs/design/analytics_audit.md: hero band (refund hero + chips +
-   year-to-date card + assumptions card) over the derivation ledger, the
-   hybrid W-2 preview, and the Schedule A check. NO chart in v1 (the
+   docs/design/analytics_audit.md: lead band (the federal and the state figure, each with
+   what the plan holds for it or what came of it, the offer to count them, and the rate
+   chips: step#7648, ruling#7781), year-to-date card and assumptions card, over the
+   derivation ledger, the hybrid W-2 preview, and the Schedule A check. NO chart in v1 (the
    estimate-convergence line stays deferred).
 
    Context contract (analytics.taxes_tab):
@@ -16,6 +18,9 @@
      display          -- route-computed magnitudes/flags/percents
                          (analytics_view.build_taxes_display; templates do no money math);
                          None but for a TaxReport.
+     returns          -- the year's two returns as _taxes_returns.html draws them; empty
+                         in the empty state.
+     offer            -- the RefundOffer, or none (_taxes_refund_offer.html).
 
    Basis honesty: every figure on this tab is a MODELED estimate (the
    audit's "modeled, labeled, calibrated" cell); the caption and the
@@ -65,42 +70,14 @@
 {% else %}
 {% set state_code = report.assumptions.filing.state_code %}
 
-{# ── Hero band: refund hero + chips (read-only nw-sky vocabulary) ── #}
+{# ── Lead band: each return's figure and its story, the offer, chips ── #}
 <div class="pulse-canvas mb-3">
-  <div class="nw-sky">
-    <div class="nw-hero">
-      <div class="pulse-hero__label">
-        {{ "Estimated refund" if display.hero_is_refund else "Estimated amount owed" }}
-      </div>
-      <div class="nw-hero__num font-mono {{ 'tax-refund' if display.hero_is_refund else 'tax-owed' }}">
-        {{ money(display.hero_amount) }}
-      </div>
-      {# "modeled after that date", not the dangling "modeled after"
-         (P-AN18: the caption read as truncated). #}
-      <div class="nw-hero__cap">
-        {{ year }} federal + {{ state_code }} combined &middot;
-        {%- if report.withholding.measured_through %}
-        withholding measured through {{ report.withholding.measured_through.strftime('%b %-d') }}, modeled after that date
-        {%- else %}
-        withholding fully modeled
-        {%- endif %}
-      </div>
+  <div class="nw-sky tax-lead">
+    <div class="tax-lead__pair">
+      {% for shown in returns %}{{ return_figure(shown) }}{% endfor %}
     </div>
+    {% include "analytics/_taxes_refund_offer.html" %}
     <div class="pulse-statrow nw-statrow">
-      <div class="pulse-chip">
-        <div class="pulse-chip__label">Federal</div>
-        <div class="pulse-chip__value font-mono {{ 'tax-refund' if display.federal_is_refund else 'tax-owed' }}">
-          {{ money(display.federal_amount) }}
-        </div>
-        <div class="calendar-chip-cap">{{ "refund" if display.federal_is_refund else "owed" }}</div>
-      </div>
-      <div class="pulse-chip">
-        <div class="pulse-chip__label">{{ state_code }} state</div>
-        <div class="pulse-chip__value font-mono {{ 'tax-refund' if display.state_is_refund else 'tax-owed' }}">
-          {{ money(display.state_amount) }}
-        </div>
-        <div class="calendar-chip-cap">{{ "refund" if display.state_is_refund else "owed" }}</div>
-      </div>
       {# Caption names the combined basis (P-AN18: bare "of Box 1 wages"
          beside the federal-bracket marginal chip read as federal-only). #}
       {% if display.effective_pct is not none %}

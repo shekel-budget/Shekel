@@ -60,6 +60,8 @@ from app.utils.balance_predicates import settled_status_ids
 from app.utils.money import ZERO
 
 if TYPE_CHECKING:
+    from sqlalchemy.orm import Query
+
     from app.models.pay_stub import PayStub
     from app.models.salary_profile import SalaryProfile
     from app.services.income_service import PaycheckPricing, ProfilePaychecks
@@ -260,6 +262,18 @@ class TaxYears:
         """Each half of a return that has been paid (:func:`_paid_halves`)."""
         return _paid_halves(self._paychecks.user_id, self._scenario_id)
 
+    @property
+    def state_code(self) -> str | None:
+        """The state the filer's state return is filed with, or ``None`` with no active job.
+
+        The primary job's, as every state figure here is (the module docstring).
+        """
+        return self._jobs[0].state_code if self._jobs else None
+
+    def is_recorded(self, kind: TaxReturnKindEnum, year: int) -> bool:
+        """Whether the plan has recorded any money of *kind*'s return for *year*, either way."""
+        return any((kind, year, is_income) in self._paid_halves for is_income in (True, False))
+
     def of(self, year: int) -> EstimatedTaxYear | UncoveredTaxYear | None:
         """Return tax year *year* worked out, or what keeps it from being.
 
@@ -325,10 +339,8 @@ class TaxYears:
         return max(ZERO, refund if is_income else -refund)
 
 
-def _paid_halves(
-    user_id: int, scenario_id: int,
-) -> frozenset[tuple[TaxReturnKindEnum, int, bool]]:
-    """Return which halves of which returns the plan has recorded money for.
+def recorded_rows(user_id: int, scenario_id: int) -> "Query[Transaction]":
+    """Return the query for the plan's rows a tax return's money has been recorded for.
 
     **Money, and not the word Paid alone**: a row marked paid at ``$0.00`` records none and says
     when it was closed (:attr:`app.models.transaction.Transaction.holds_payments`), so marking
@@ -336,18 +348,14 @@ def _paid_halves(
 
     Args:
         user_id: The filer.
-        scenario_id: The scenario of the plan being priced.
+        scenario_id: The scenario of the plan being read.
 
     Returns:
-        ``{(the return, the tax year, whether it is the refund)}``.  An archived item's rows
-        count: its return was settled all the same.
+        The query, each row with its item joined.  An archived item's rows count: its return
+        was settled all the same.
     """
-    paid = (
-        db.session.query(
-            TransactionTemplate.tax_return_kind_id,
-            Transaction.occurs_on,
-            Transaction.transaction_type_id,
-        )
+    return (
+        db.session.query(Transaction)
         .join(Transaction.template)
         .filter(
             Transaction.user_id == user_id,
@@ -358,6 +366,25 @@ def _paid_halves(
             Transaction.closed_on.is_(None),
             Transaction.occurs_on.is_not(None),
         )
+    )
+
+
+def _paid_halves(
+    user_id: int, scenario_id: int,
+) -> frozenset[tuple[TaxReturnKindEnum, int, bool]]:
+    """Return which halves of which returns the plan has recorded money for.
+
+    Args:
+        user_id: The filer.
+        scenario_id: The scenario of the plan being priced.
+
+    Returns:
+        ``{(the return, the tax year, whether it is the refund)}``.
+    """
+    paid = recorded_rows(user_id, scenario_id).with_entities(
+        TransactionTemplate.tax_return_kind_id,
+        Transaction.occurs_on,
+        Transaction.transaction_type_id,
     )
     income = ref_cache.txn_type_id(TxnTypeEnum.INCOME)
     return frozenset(

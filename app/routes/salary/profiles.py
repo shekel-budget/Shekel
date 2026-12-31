@@ -21,7 +21,6 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.salary_profile import SalaryProfile
 from app.models.transaction_template import TransactionTemplate
-from app.models.category import Category
 from app.models.ref import (
     CalcMethod,
     FilingStatus,
@@ -32,6 +31,7 @@ from app.enums import LeftoverAnswerEnum, RecurrenceUnitEnum, TxnTypeEnum
 from app.schemas.validation import state_certificate_refusal
 from app.services import (
     account_service,
+    category_service,
     pay_list_service,
     recurrence_engine,
     salary_pay_period,
@@ -149,37 +149,6 @@ def new_profile():
             _NC4_STATE, today.year,
         ),
     )
-
-
-def _salary_category(user_id: int) -> Category:
-    """Return this owner's ``Income: Salary`` category, creating it if absent.
-
-    Every salary profile files its paycheck under one category, and a new owner
-    has none until their first profile is created -- so the read and the create
-    are one operation rather than a caller's two-step.
-
-    Args:
-        user_id: The owner.
-
-    Returns:
-        The persisted :class:`~app.models.category.Category`, flushed when
-        newly created so it carries an id the caller can link.
-    """
-    existing = (
-        db.session.query(Category)
-        .filter_by(user_id=user_id, group_name="Income", item_name="Salary")
-        .first()
-    )
-    if existing:
-        return existing
-    category = Category(
-        user_id=user_id,
-        group_name="Income",
-        item_name="Salary",
-    )
-    db.session.add(category)
-    db.session.flush()
-    return category
 
 
 def _paycheck_starts_on(created_on: date, first_payday: date) -> date:
@@ -322,7 +291,9 @@ def create_profile():
         ), "danger")
         return redirect(url_for("salary.cockpit"))
 
-    salary_category = _salary_category(current_user.id)
+    salary_category = category_service.category_named(
+        current_user.id, "Income", "Salary",
+    )
 
     # Get the default deposit account -- a NON-LOAN (non-amortizing) account
     # that is not a credit card either.

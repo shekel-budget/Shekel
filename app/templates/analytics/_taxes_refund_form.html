@@ -1,0 +1,60 @@
+{# The form behind "Count my refunds in checking" (step#7648, ruling#7781): one day for each
+   refund the plan does not count yet.  Swapped into the Taxes tab's #refund-offer.
+
+     offer -- the RefundOffer on the days picked, each choice with what it would count or
+              why it cannot.
+     year  -- the tax year the tab shows, to come back to.
+
+   A day in another year is another year's refund, so a changed day asks the server what it
+   counts now (hx-select takes that one sentence out of this same form), and the box he is
+   typing in is never replaced. #}
+{% from "_money_macros.html" import money %}
+{% set several = offer.choices|length > 1 %}
+<form id="refund-offer" class="tax-offer tax-offer--form"
+      hx-post="{{ url_for('analytics.count_refunds', year=year) }}"
+      hx-target="#tab-content" hx-swap="innerHTML"
+      hx-indicator="#tab-spinner" hx-disabled-elt="find button[type=submit]">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <p class="tax-offer__says">
+    {{ "Each one goes into your plan on its day, every year." if several else "It goes into your plan on its day, every year." }}
+    The amount follows this page until you mark it received. In a year you owe instead, it goes
+    in as a bill due April 15.
+  </p>
+  <div class="tax-offer__days">
+    {% for choice in offer.choices %}
+    {% set field = choice.kind.value ~ "_on" %}
+    <div class="tax-offer__day">
+      <div id="{{ field }}-says" aria-live="polite">
+        <label class="form-label" for="{{ field }}">
+          {% if choice.refund is none -%}
+          {{ choice.title }} refund comes on
+          {%- elif choice.refund >= 0 -%}
+          {{ choice.year }} {{ choice.return_name }}, <span class="font-mono">{{ money(choice.refund) }}</span>, comes on
+          {%- else -%}
+          {{ choice.year }} {{ choice.return_name }}, <span class="font-mono">{{ money(choice.tax) }}</span> owed. A refund comes on
+          {%- endif %}
+        </label>
+        {% if choice.refusal %}
+        <p class="text-danger small mb-1" id="{{ field }}-refused">
+          <i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ choice.refusal }}
+        </p>
+        {% endif %}
+      </div>
+      <input type="date" class="form-control" id="{{ field }}" name="{{ field }}" required
+             value="{{ choice.day.isoformat() if choice.day else '' }}"
+             min="{{ offer.days[0].isoformat() }}" max="{{ offer.days[1].isoformat() }}"
+             {% if loop.first %}autofocus{% endif %}
+             aria-describedby="{{ field }}-says"
+             hx-get="{{ url_for('analytics.refund_form', year=year) }}"
+             hx-trigger="change delay:200ms" hx-sync="this:replace"
+             hx-target="#{{ field }}-says" hx-select="#{{ field }}-says > *" hx-swap="innerHTML">
+    </div>
+    {% endfor %}
+    <div class="tax-offer__acts">
+      <button type="submit" class="btn btn-primary">{{ "Count them" if several else "Count it" }}</button>
+      <button type="button" class="btn btn-outline-secondary"
+              hx-get="{{ url_for('analytics.taxes_tab', year=year) }}"
+              hx-target="#tab-content" hx-swap="innerHTML" hx-indicator="#tab-spinner">Cancel</button>
+    </div>
+  </div>
+</form>

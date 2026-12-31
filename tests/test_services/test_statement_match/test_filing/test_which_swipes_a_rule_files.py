@@ -307,13 +307,24 @@ class TestARuleFilesANewSwipeByItself:
                 Decimal("50.00"),
             ]
 
-    def test_a_bill_planned_for_the_next_paycheck_withholds_nothing(self, app, seed_user):
-        """The other half of the ruling: a plan is not a record."""
+    @pytest.mark.parametrize("bill, filed, withheld", [
+        ("Food Lion Plus", 0, [
+            "your records already hold $9.99 leaving that no bank line "
+            "explains, named for Food Lion, so recording it automatically "
+            "could count the same money twice",
+        ]),
+        ("Delivery plan", 1, []),
+    ])
+    def test_a_bill_planned_for_the_next_paycheck_withholds_by_its_name(
+        self, app, seed_user, bill, filed, withheld,
+    ):
+        """**ruling#7803**: two days before its paycheck, a bill named for the
+        store holds the `$54.12` back for the owner, and any other does not."""
         with app.app_context():
             envelope = _groceries(seed_user)
             later = a_later_period(seed_user)
             a_transaction(
-                seed_user, name="Food Lion Plus", amount="9.99", period=later,
+                seed_user, name=bill, amount="9.99", period=later,
             )
             a_rule(seed_user, MERCHANT, template_id=envelope.template_id)
             statement = an_import(seed_user)
@@ -327,11 +338,11 @@ class TestARuleFilesANewSwipeByItself:
             db.session.flush()
 
             assert _story(filing) == {
-                "filed": 1, "withheld": [], "refused": [],
+                "filed": filed, "withheld": withheld, "refused": [],
             }
-            assert [p.amount for p in _purchases_in(envelope)] == [
-                Decimal("54.12"),
-            ]
+            assert [p.amount for p in _purchases_in(envelope)] == (
+                [Decimal("54.12")] * filed
+            )
 
     def test_an_empty_envelope_named_for_the_merchant_takes_both_swipes(self, app, seed_user):
         """An envelope with nothing bought from it yet is a plan, not money.

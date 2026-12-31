@@ -223,7 +223,7 @@ ADD_SHUT_BY_A_PROPOSAL = (
 #: and it is a real state: an account whose every row this statement already
 #: explains has nothing left to pair.
 MATCH_SHUT_NO_ROWS = (
-    "Your records hold no unexplained row over the days these statements "
+    "Your records hold no unexplained row near the days these statements "
     "cover, so there is nothing here to match this against."
 )
 

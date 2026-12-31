@@ -29,6 +29,7 @@ Services boundary: these are HTTP-shaped concerns.  What they import from the
 service package is only the VALUES they hand back --
 :class:`~app.services.statement_match.Tab`,
 :class:`~app.services.statement_match.OpenedAsk`,
+:class:`~app.services.statement_match.CardPicks`,
 :class:`~app.services.statement_match.MatchSubmission` and
 :class:`~app.services.statement_match.PurchaseCreation`.  Each form reader is
 the validation package's payload reader and schema for its tab, and the
@@ -43,6 +44,7 @@ from app.routes.accounts._statement_doors import (
     submitted_match,
 )
 from app.schemas.validation.statement_reconcile import (
+    other_account_field,
     reconcile_creation_payload,
     reconcile_match_payload,
 )
@@ -51,6 +53,7 @@ from app.schemas.validation.statements import (
     StatementPurchaseSchema,
 )
 from app.services.statement_match import (
+    CardPicks,
     FormEcho,
     MatchReach,
     MatchSubmission,
@@ -274,6 +277,34 @@ def read_creation(
     if errors:
         return None, refusal_sentence(errors)
     return purchase_creation(_purchase_schema.load(payload)), None
+
+
+def read_picks(form, line_id: int) -> CardPicks:
+    """Return what *form* holds picked on one card's ADD and TRANSFER tabs.
+
+    What the MATCH pane opens with beside the line's own pay period turns on
+    both (ruling#7804): each names the rows the line could already be.  Each is
+    read as its own route reads it when the owner picks (:mod:`.statement_held`,
+    :mod:`.statement_transfer`).
+
+    **A pick that cannot be read is no pick here**, and nothing is refused: its
+    own tab says what is wrong with it, and the owner is looking at MATCH.  A
+    deposit's ADD is one, since it is filed in no envelope and picks none.
+
+    Args:
+        form: The request's ``MultiDict``.
+        line_id: The bank line whose card to read.
+
+    Returns:
+        The :class:`~app.services.statement_match.CardPicks`.
+    """
+    creation, _refusal = read_creation(form, line_id)
+    return CardPicks(
+        creation=creation,
+        other_account_id=parse_row_id(
+            form.get(other_account_field(str(line_id)), ""),
+        ),
+    )
 
 
 def opened_ask(line_id: "int | None", submitted=None) -> "OpenedAsk | None":

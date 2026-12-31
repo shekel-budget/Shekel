@@ -454,6 +454,32 @@ class TestWhatTheMatchTabSays:
             )
         ] == [(RowKind.PURCHASE, entry.ref)]
 
+    def test_the_pane_opens_on_it_alone_though_the_card_names_the_income_too(
+        self, seed_user, card,
+    ):
+        """MATCH opens with the rows a card names (ruling#7804), of those it may match."""
+        income = _income(seed_user, card, "24.00")
+        entry = _by_hand(seed_user, card, "20.00", on=_LINE_DAY)
+        line = _line(seed_user, card)
+        named = held_as(seed_user, card, line).rows
+        assert {(row.kind, row.transaction_id or row.row_id) for row in named} == {
+            (RowKind.SETTLEMENT, income.id), (RowKind.PURCHASE, entry.ref),
+        }
+        scope = a_scope(seed_user, card)
+        review = review_set(scope)
+        subject = review.card_subject(line.id)
+
+        pane = statement_match.opened_match(scope, review, statement_match.MatchAsk(
+            subject=subject,
+            submitted=statement_match.proposed_submission(subject), query="",
+            reach=statement_match.MatchReach.THE_PERIOD,
+            picks=statement_match.CardPicks(),
+        ))
+
+        assert [(row.kind, row.row_id) for row in pane.rows] == [
+            (RowKind.PURCHASE, entry.ref),
+        ]
+
     def test_any_other_line_is_told_the_books_hold_nothing(
         self, seed_user, card,
     ):
@@ -581,8 +607,9 @@ class TestNothingHeldBackIsFiledInstead:
     ):
         """$25.00 planned for the paycheck after the statement's newest line.
 
-        The double-count list leaves a plan that far out alone (ruling#4889),
-        so only the search ever found it, by suggesting it.
+        Near enough to be the line's money, wherever the statement ends.  Until
+        step#5198 the double-count list left a plan that far out alone, and
+        only the search found it, by suggesting it.
         """
         row = a_transaction(
             seed_user, name="Rewards", amount="25.00", income=True,
@@ -595,8 +622,9 @@ class TestNothingHeldBackIsFiledInstead:
 
         assert [item.row_id for item in held.rows] == [row.id]
         assert held.what_to_do == (
-            "Rewards ($25.00) is planned on Visa.  If this line is that money, "
-            f"delete that row, and then record this line here.  {_WHY}"
+            "Rewards ($25.00) is planned on Visa in the 01/19 - 02/01 "
+            "paycheck.  If this line is that money, delete that row, and then "
+            f"record this line here.  {_WHY}"
         )
         self._file(seed_user, card, line)
 

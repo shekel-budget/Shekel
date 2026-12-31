@@ -2,6 +2,27 @@
 
 Research for step#7707, 2026-12-30. Nothing is built by it. Every dollar figure in it is made up.
 
+## 1. The answer
+
+**Plans: yes, one kind.** A bill, an envelope, a paycheck and a transfer should be one thing, stored
+in one place and handled by one set of code. A plan says which of his accounts the money leaves and
+which it reaches, and either end may be outside his accounts. Today a transfer is a second kind of
+plan with tables, rules and code of its own.
+
+**Money that moved: keep it as it is.** It is stored as an event, one row for each of his accounts
+it touched, and one row for each plan it was for. The amount is stored once. The one change is that
+a transfer's money names its plan the way every other payment does.
+
+**The far end: nothing stands there.** Groceries and an employer are not accounts. What the money
+was for is the plan's category.
+
+So Josh's idea is right about what matters most: transfers and bills should be handled the same way,
+and that goes further than sharing code. One part of it does not hold, that the far side should be
+an expense account (sections 8 and 10).
+
+No figure he sees would change. What changes is that a rule about plans is written once and holds
+for all of them. Section 11 draws the design, section 15 gives the stages, and section 16 the cost.
+
 ## 2. The question, and how it was kept fair
 
 If Shekel were designed today from nothing, how should it store what Josh plans (bills, envelopes,
@@ -487,6 +508,219 @@ parts, no longer says that 90.00 was owed.
 It cannot disagree with itself (section 11), but whoever writes a row must state it, and whoever
 reads the tables has to learn why. A store trip that also puts cash into savings takes two events.
 
+## 8. What decided it
+
+**One plan table, against two (A) or one and two beside it (E).** The facts that differ between a
+bill and a transfer are which ends are his. Everything else a plan has is the same fact in both: its
+item, schedule, price, paycheck, due date, note, whether it is done. Two tables make every rule
+about those facts a rule written twice, and the second copy has been forgotten before (section 9). E
+stores the shared facts once, but keeps apart the one thing nearly every reader asks: which account.
+
+**Nothing at the far end, against a second kind of account (H, C).** This is Josh's own idea, so it
+was drawn at its strongest and looked at longest.
+
+- Below the item, H and B are the same line for line: the same tables, keys and cash. Calling
+  Groceries an account changes nothing about how money is stored.
+- It costs something at the item. A mortgage payment goes from checking to the loan and is counted
+  as spending on Home. Both ends are his own accounts, so Home cannot be an end, and H needs a
+  second column to hold it. What a payment was for is then in one of two places, by kind. That is
+  the split he wants gone, moved to a new place.
+- An account answers *where*. A category answers *what for*. One trip to one store for groceries, a
+  lamp and a gift goes to one place for three purposes.
+
+**A row for each side, against both ends on the event (I).** This was the closest. I is the better
+way to say that a transfer has two ends, because one without them cannot be written. But a side has
+five facts of its own (its account, its bank line, a day he stated, and the two typed balances it is
+or is not in), and what reads them asks by account. I writes each of the five twice. If a side ever
+had only one or two facts, I would be right.
+
+**An unpaid month is stored only once something has been said of it.** Of 635 unpaid rows, 630 say
+nothing that their item does not. A stored copy of what can be worked out goes stale, and code must
+keep it in step. The balance code already works later months out from the item. This is what
+step#5221 is already going to build, so the design agrees with the plan there. It is a separate
+choice from the other three, and it is best built after there is one plan table, so that it is built
+once.
+
+## 9. What already leaned one way, and what it adds
+
+Read only after the judge had answered: `docs/design/event_model.md`,
+`from_scratch_architecture.md`, and four papers of 2026-10-23 in the handoffs folder. Nothing in
+them overturns the result.
+
+- **A rule given to bills has to be given to transfers again.** Money under a deleted plan was
+  refused for bills and let through for transfers until `16d234c61`. Every bill has had to have an
+  item since `fec09e323` (2026-12-22), and three open steps (step#1187 to step#1189) are there to
+  say the same of transfers. A bill takes several payments by step#6239, and step#7733 is there to
+  build it again for transfers.
+- **The event model takes the two plan tables as they are.** It gives no reason for there being two,
+  and calls a transfer with no item "a gap in the plan tables".
+- **One paper proposed "a shared table with two subtypes".** That is E, judged in section 7.
+- **The same paper found that today's twin keys store no fact twice.** That is right, and it is why
+  A's cost is rules and code written twice, and not money stored twice.
+- **Transfers were rows of the bills table once, and were taken out.** A transfer was then a pair of
+  bill-like rows, one for each account, which had to agree in amount and state, and five rules kept
+  them so. B is not that. A transfer is one row with two ends, so there is no second row to agree
+  with. What it does share with that time is a danger, and section 12 takes it up.
+
+### What other products do
+
+| Product | How it stores a payment | What it shows here |
+|---|---|---|
+| [TigerBeetle](https://docs.tigerbeetle.com/reference/transfer/), a ledger database | one amount, an account to debit and one to credit | C's payment. It has no plans, categories or bank lines |
+| [Firefly III](https://docs.firefly-iii.org/explanation/data-classification/what-to-use/), a household budget | every payment runs between two accounts, with shops as "expense accounts" and employers as "revenue accounts" | Josh's idea, built. It still needs categories and budgets as labels of their own |
+| [YNAB](https://github.com/ynab/ynab-sdk-python/blob/main/docs/TransactionDetail.md), a household budget | an account and a category; a transfer is two rows that name each other | A category as a label. Its transfers are what Shekel's used to be |
+
+Firefly III is the useful one. It is the only one of the three that is both a budget and built on
+this idea, and in it "what for" is still a label beside the two accounts.
+[Its first tables](https://github.com/firefly-iii/firefly-iii/blob/main/database/migrations/2016_06_16_000002_create_main_tables.php)
+also give each account's row an amount of its own, which is D.
+
+## 10. Josh's reasons, one at a time
+
+| What he said | Does it hold? | Why |
+|---|---|---|
+| "My general leaning is that transfers and bills should be handled the same way." | **Yes.** His strongest reason | They share their item, schedule, price, paycheck, note and state, and each is kept twice today |
+| "I'm considering doing away with the distinction between them entirely." | **Mostly.** | Two sets of tables and code can become one. That a payment touched one of his accounts or two stays true, whatever it is called |
+| "... so that every payment is a transfer between accounts." | **As a plan, yes. As two accounts, no.** | Every plan runs from somewhere to somewhere. But a Groceries account would have no balance, no bank and no statement, and the mortgage would still need a separate label for Home |
+| "This would make the financial calculations more robust by enforcing the matching legs like the transfer already do." | **No.** | What makes a transfer safe is that one amount is stored, not that two are compared. A bill's second leg would be the same number copied, and nothing outside Shekel could show it wrong |
+| "I believe that is how double-entry ledgers work." | **Yes, for the report.** | A ledger shows each amount at both ends. Shekel's reports already do, worked out from the one amount: `$118.25` out of checking is `$118.25` into Electric |
+| "I already want to combine them so that every transaction is also an envelope." | **Yes, and it needs none of this.** | A payment names a plan of any kind already. step#6376 builds it. With one plan table its rule reaches every plan |
+| "It might be a second phase after every payment is an envelope." | **Either order works.** | They touch different things: his is a choice on the item, this is where items are kept |
+| "Having one model for everything would be a simpler model." | **For plans, yes.** | One table, one set of rules. Making categories accounts as well adds a table and a second label, and takes nothing away |
+| "I'm not even sure how outside money is added like my paycheck." | A question | A paycheck is an event with one side, checking, and it names the paycheck plan. `$1,812.40` reaches checking, and nothing has to be taken from anywhere. A report shows the other end as Pay, his category for it |
+
+**What he asked for on 2026-12-30, the advantages and disadvantages of making everything a
+transfer:**
+
+- *Advantages.* One kind of plan. No empty end. The ledger is the payments read twice. A trip with
+  cash back can be one event.
+- *Disadvantages.* A second kind of account that every screen about real accounts must leave out. A
+  second label for loan payments. In the forms where each payment names its far account, filing
+  Groceries under another category rewrites every payment ever made from it.
+- *What one plan table gives of these:* the first, in full. The third is there already, in the
+  reports. It does not give the second or the fourth: an end stays empty, and a trip with cash back
+  is two events.
+
+## 11. The design named
+
+B, with three things added: a transfer's money is held to the account its plan names (today's rule,
+kept), prices and accounts kept by date on the item (today's rule, kept), and a plan's row stored
+only once something has been said of it. It was built whole and run (sections 5 and 6, the Named
+column).
+
+```text
+items           name, category (may be empty), from account, to account, way
+                  at least one end filled; the two differ; way is worked out from them
+prices          item, from this day, amount                              one key, not two
+ended accounts  item, until this day, from account, to account           one table, not two
+schedules, deleted months, merchant rules                                one key each to the item
+beside an item  only what one kind has: an envelope's leftover answer, a loan's or a card's payment
+                  settings, the goals a transfer saves to
+
+plans           item, way, place in the schedule, his own price, his own date, note, closed on,
+                the account it reaches (a transfer's alone)
+                  one row for each place in a schedule, and only where something was said
+
+events          way, day it happened, words, who recorded it
+sides           event, from or to, account, bank line, stated day, in this balance, after this one
+shares          event, plan, amount, the account it reaches (a transfer's alone)
+```
+
+Each table also holds its owner's id, and the keys carry it, as they do today.
+
+### How `way` holds the rules
+
+`way` is `out`, `in` or `between`. The database works it out on the item, and keys carry it to the
+plan, the event, the side and the share. So:
+
+- a transfer's event must have both sides, and a bill's just its from side;
+- money can only name a plan that goes the same way;
+- an envelope's settings can only sit beside an item that goes out;
+- an item that holds money cannot be turned from spending into income under it.
+
+Each stored copy was changed alone, and each change was refused. The word is the same kind of thing
+as the owner's id: written on several rows so that keys can compare them, and unable to differ. It
+works because it never changes. A category does change, which is why C and D, which copy one, must
+rewrite every payment when he files something elsewhere.
+
+### One rule for what is still planned
+
+What a plan has still to move is what was planned less what has moved, never below nothing, and
+nothing once it is closed. It is one rule for a bill, an envelope, a paycheck and a transfer. It is
+what step#6239 is building for bills now.
+
+### What it does away with
+
+- `budget.transfers`, `budget.transfer_templates` and `budget.transfer_ended_accounts`.
+- The event's own key to a transfer, the two keys from a side to a transfer, and the columns that
+  say which of the two kinds an event is (`is_transfer`, `transfer_deleted`). Two helper columns
+  stay, now read from `way`: they are how a key demands both sides of a transfer.
+- Eight pairs of keys, each pair pointing at one kind or the other, become one key each.
+- `transfer_legs`, which makes a transfer answer what a bill answers, for everything but the two
+  ends.
+- The state "a transfer with no item", and three steps written to end it.
+
+### What stays code, or a check as a save ends
+
+- Money that moved knows some day; a day he stated is not before the day it happened; a transfer
+  that is all of a bank line at both accounts is one amount. Each compares several rows, and today's
+  checks carry over. The fourth, that a transfer holding money is marked Paid, goes when step#7733
+  is built.
+- A plan's row may reach another account than its item does now, since an item's accounts change by
+  date. Code keeps that right, as it does today.
+
+### Left to whoever builds it
+
+- **Does a repeating item's paid past move when he files it elsewhere?** Today a one-time item's
+  does and a repeating item's does not. With the category on the item alone it would. He has only
+  ever re-filed one-time items. If past reports must stand still, the category is kept by date, as
+  the price and the accounts are.
+- **What only one kind of plan row has.** A bill's has four such columns (what it was carried into,
+  what paycheck it comes out of, its one-paycheck answer about money left over, and a flag worked
+  out from its state). A transfer's has four (two about typed balances, two about goals). The steps
+  already planned remove some; the rest sit beside the plan as the item's do.
+- **One row is called something its item is not.** Of 1,143 rows, one has a name of its own. The
+  design has no place for one, so that row's name is kept as its note, or it is given an item of its
+  own.
+
+## 12. The strongest case against it
+
+**A forgotten question would count a transfer as spending.** This is the most serious one. Today,
+code that reads bills cannot meet a transfer: they are in another table. Forgetting transfers leaves
+them out. With one table, code that forgets to ask which way a plan goes gets the transfers too, and
+the card's payment is counted as spending on top of the purchases it pays for. Shekel has been
+there: when a transfer was two rows of the bills table, every reader had to leave them out by hand.
+
+*The answer:* the danger is real, and the design must close it. A reader asks for a *kind*, never
+for the table. The two names the code uses today, a bill and a transfer, can stand on one table, and
+the database library then adds "which way" to every query for one of them (tried in a scratch
+script). Asking for all plans at once has to be written out. That is a rule for the build, with a
+lint check beside it, and it is a fence: it guards something the two tables make impossible today.
+
+**An empty end carries a meaning.** Empty can mean "outside" or "somebody forgot", and this
+project's habit is that a column is filled.
+
+*The answer:* it cannot be both. One end is always filled, `way` is read from which, and a plan with
+neither is refused. Giving the empty end a name (H) was drawn, and moves the trouble to the label.
+
+**`way` is written on five tables and a transfer's account on four.** The project's own rule is that
+where two places must agree, one of them should go.
+
+*The answer:* neither can be changed alone, so there is nothing to keep in step. But whoever writes
+a row must state it, and the tables take explaining. That is why the design was given a B and not an
+A.
+
+**A trip that mixes kinds is two events.** Groceries and `$20.00` cash into savings in one trip
+takes two, tied by one bank line. C would store it as one.
+
+*The answer:* his records hold no way to count these, since the app has never offered one. If it
+became common, only the payment half would change.
+
+**It moves everything and shows him nothing.** Every figure is meant to come out the same.
+
+*The answer:* that is true, and it is a question of cost and order, not of which design is best. It
+is taken in section 16.
+
 ## 13. What reads and writes a plan today
 
 Counted at `ef3cee20b`, whose code in `app/` is `dev`'s of 2026-12-30. Names are resolved through
@@ -554,3 +788,85 @@ What each option does to each. "One table" is any of B, C, D, H and I.
 | step#2236, a merchant rule names its definition by key | no change | no change; the key is to the one item table |
 | step#2280, a paycheck's name is stored once | no change | no change |
 | step#2254, an account's kind is one value | no change | no change, and the plan's ends can ask it |
+
+## 15. The stages, and how every figure is compared
+
+Each stage is a release that can stand on its own. None of the first three should move a figure.
+
+| Stage | What is done | What proves it |
+|---|---|---|
+| 0. First | step#6239 and step#6240 land. They are changing how money names its plan now | their own release checks |
+| 1. One item table | the 27 transfer items join the 149 others, and the keys that come in pairs become one. The ad-hoc transfer goes, so that every plan has an item (what is left of step#1188) | the rows and the figures, below |
+| 2. One plan table | the 262 transfers join the 881 other rows. A share names every plan, and the event's own key to a transfer goes. The rule for what is still planned becomes every plan's | the same |
+| 3. One set of code | the twins are folded, a group at a time: the schedule, the acts, the pages, the readers. The two class names stand on the one table until the last group is done | the same after each group, and no change to the tables |
+| 4. Unpaid months | step#5221, as it is written now, but once for every plan | its own checks. Pages that show a month nothing has been said of read it from the item |
+
+**The steps that would be written twice wait for stages 1 and 2 alone** (section 16 names them).
+Once there is one table, a rule about plans can be written once, though the old code around it is
+not all folded yet.
+
+### Every stored row
+
+Each stage is run on a copy of production made the same day. Then:
+
+- every old row has exactly one new row, and every new row came from exactly one old one, counted
+  both ways;
+- every column of an old row is either equal on its new row, or on the list of columns that go. Each
+  on that list is shown to be said elsewhere before it goes: a row's category, direction and account
+  equal its item's in all 1,143 rows today, and a stage stops if one does not;
+- transfers get new numbers, since bill 5 and transfer 5 both exist. The map of old to new is kept
+  in the database. The audit log names a row by its table and number, and without the map the
+  history of every transfer would lose its subject;
+- the way back is run too, and gives the first copy again.
+
+### Every figure
+
+`tools/rehearsal/figures.py` works out every figure the app shows, before and after, on the same
+copy: each account's balance on each day, each paycheck, each cell of the grid, each report, each
+loan and card, what the bank agrees with. `tests/figures/` holds the fifteen kinds. Two things are
+needed for this work:
+
+- a figure named by a transfer's number is matched through the map;
+- a change is planted in each kind first, to prove that the comparison sees one. `planted.py` does
+  this today, and gains one for a transfer read as a bill, which is the danger section 12 names.
+
+**The right result for stages 1 to 3 is no difference at all**, to the cent. One that appears is a
+fault in the stage, or a fault in today's app that it brought to light. Either way it is traced
+before the stage goes out, and Josh is asked if a real balance would move.
+
+## 16. What it costs
+
+Kept apart, and weighed only after the design was named.
+
+**An estimate, not a count: 12 to 18 sessions, in three or four releases.** It is judged from the
+nearest thing this project has done, the money tables (step#6237). That was put to Josh as about 12
+sessions, and replacing the tables themselves (step#7254) was sized at 4. Stages 1 and 2 are each
+such a replacement, so about 8 together. Stage 3 is the wide one: 231 modules of 982 name one of
+these tables, and the twins it folds are about 26,000 lines. It can be done in pieces beside other
+work.
+
+**What it saves, counted only as steps.** step#1186 has nothing left to build. step#1187 to
+step#1189 become part of stage 1. Much of step#7733 is done by stage 2. step#4559, step#5903 and
+step#5968 are each built once. step#5220, step#5221, step#6532, step#6534 and step#6538 would each
+be written for two kinds of plan, and then written again as one if this came later. How many
+sessions that is has not been measured. It is likely less than the cost.
+
+**What waiting costs.** step#6534 and step#6538 are two of the largest steps open. Built before
+stages 1 and 2, they go into both sets of code, and stage 3 then has that much more to fold.
+
+**What going first costs.** Ten of goal 1's 41 open steps would wait about 8 sessions longer:
+step#7733, step#5220, step#5221, step#5222, step#6208, step#6532, step#6534, step#6535, step#6538
+and step#6539. So would step#7071, saving up for a large purchase over several paychecks. The other
+31 go on. Nothing on the screen changes meanwhile. That is the choice only Josh can make.
+
+## 17. What would change the answer
+
+| If this were so | Then |
+|---|---|
+| Only one or two facts were ever kept about a side | I's event, with both ends on it |
+| Every category needed a balance or a statement of its own | H, with categories as accounts |
+| Trips that mix kinds were common, and he wanted each shown as one event | C's payments, for the money half |
+| He stopped planning ahead, and spent only from what is already set aside | F's pots |
+| Transfers never needed a category | H and B would be nearly even |
+
+One friend who owes him money is none of these. That is one more account of his own, and B holds it.

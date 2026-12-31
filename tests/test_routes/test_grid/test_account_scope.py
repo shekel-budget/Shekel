@@ -333,13 +333,13 @@ class TestAccountScopedGrid:
 
     @pytest.mark.usefixtures("auth_client", "seed_periods_today")
     def test_grid_shows_correct_account_name_in_header(self, auth_client, seed_user):
-        """The grid header shows the viewed account's name."""
+        """The figure at the grid's head is said to be the viewed account's."""
         savings = self._create_savings_account(seed_user["user"])
         db.session.commit()
 
         resp = auth_client.get(f"/grid?account_id={savings.id}")
         html = resp.data.decode()
-        assert "Savings Balance" in html
+        assert 'aria-label="Savings: your bank should show $5,000.00 today.' in html
 
     # --- Balance correctness tests ---
 

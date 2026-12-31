@@ -8,6 +8,7 @@ import pytest
 
 from app.extensions import db
 from app.models.ref import TransactionType
+from app.utils.dates import display_today
 
 from tests._events import paid
 from tests._grid_reads import table_read
@@ -26,7 +27,15 @@ class TestPeriodHeaderDateFormat:
     Headers show only the paycheck date (start_date), not the period range.
     Current-year periods omit the year suffix (e.g., '3/26').
     Non-current-year periods include 2-digit year (e.g., '3/26/27').
+
+    The current year is the user's (``display_today``), as the page's is.
     """
+
+    @staticmethod
+    def _headings(html):
+        """The paycheck dates over the table's columns, as the page says them."""
+        head = html[html.index("<thead"):html.index("</thead>")]
+        return re.findall(r'<button [^>]*class="payday-btn"[^>]*>([^<]*)</button>', head)
 
     def _make_periods(self, seed_user, start_date, num_periods=6):
         """Helper: generate pay periods and set anchor to the first one."""
@@ -48,7 +57,7 @@ class TestPeriodHeaderDateFormat:
         generated period.
         """
         with app.app_context():
-            today = date.today()
+            today = display_today()
             start = today - timedelta(days=28)
             self._make_periods(seed_user, start)
 
@@ -65,7 +74,7 @@ class TestPeriodHeaderDateFormat:
             # The current period's start_date should appear in compact
             # format (no year suffix) since it's in the current year.
             expected = current.start_date.strftime("%-m/%-d")
-            assert expected in html
+            assert self._headings(html)[0] == expected
             # Should NOT contain a range separator IN THE HEADER.  The scope
             # matters and this assertion did not have it: the mobile
             # "this period" card renders ``period.label`` -- a real range --
@@ -96,7 +105,7 @@ class TestPeriodHeaderDateFormat:
     def test_period_header_full_format_for_cross_year(self, app, auth_client, seed_user):
         """A period starting in a non-current year shows the year suffix."""
         with app.app_context():
-            today = date.today()
+            today = display_today()
             start = today - timedelta(days=28)
             # Generate enough periods to REACH the next calendar year on every
             # day of the year, rather than assuming a fixed count does.  A flat
@@ -134,12 +143,12 @@ class TestPeriodHeaderDateFormat:
 
             # Expect paycheck date with year suffix.
             expected = next_year_period.start_date.strftime("%-m/%-d/%y")
-            assert expected in html
+            assert self._headings(html)[0] == expected
 
     def test_period_header_full_format_for_past_year(self, app, auth_client, seed_user):
         """Periods in the previous year show the year suffix."""
         with app.app_context():
-            today = date.today()
+            today = display_today()
             past_start = date(today.year - 1, 6, 1)
             days_to_today = (today - past_start).days
             num = (days_to_today // 14) + 4
@@ -157,12 +166,12 @@ class TestPeriodHeaderDateFormat:
             html = resp.data.decode()
 
             expected = past_start.strftime("%-m/%-d/%y")
-            assert expected in html
+            assert self._headings(html)[0] == expected
 
     def test_period_header_full_format_for_future_year(self, app, auth_client, seed_user):
         """Periods in the next year show the year suffix."""
         with app.app_context():
-            today = date.today()
+            today = display_today()
             start = today - timedelta(days=28)
             days_to_next_year = (date(today.year + 1, 2, 1) - start).days
             num = (days_to_next_year // 14) + 2
@@ -188,12 +197,12 @@ class TestPeriodHeaderDateFormat:
             html = resp.data.decode()
 
             expected = future_period.start_date.strftime("%-m/%-d/%y")
-            assert expected in html
+            assert self._headings(html)[0] == expected
 
     def test_period_header_mixed_formats_same_page(self, app, auth_client, seed_user):
         """Current-year and non-current-year headers coexist on the same page."""
         with app.app_context():
-            today = date.today()
+            today = display_today()
             start = today - timedelta(days=28)
             days_to_next_year = (date(today.year + 1, 2, 1) - start).days
             num = (days_to_next_year // 14) + 2
@@ -224,18 +233,18 @@ class TestPeriodHeaderDateFormat:
 
             # Current-year: paycheck date without year.
             compact = last_current.start_date.strftime("%-m/%-d")
-            assert compact in html
+            assert self._headings(html)[0] == compact
 
             # Next-year: paycheck date with year suffix.
             full = first_next.start_date.strftime("%-m/%-d/%y")
-            assert full in html
+            assert self._headings(html)[1] == full
 
     def test_carry_forward_button_still_present_after_format_change(
         self, app, auth_client, seed_user
     ):
         """Carry forward button renders correctly alongside the new date format."""
         with app.app_context():
-            today = date.today()
+            today = display_today()
             start = today - timedelta(days=56)
             periods = self._make_periods(seed_user, start)
 
@@ -268,16 +277,17 @@ class TestPeriodHeaderDateFormat:
 
             # Carry forward button present.
             assert "carry-forward" in html
-            # Paycheck date without year (current year period).
-            expected = periods[0].start_date.strftime("%-m/%-d")
-            assert expected in html
+            # Its paycheck's date beside it.  56 days ago is last year until February 25,
+            # and then says its year.
+            shown = "%-m/%-d" if start.year == today.year else "%-m/%-d/%y"
+            assert self._headings(html)[0] == start.strftime(shown)
 
     def test_grid_renders_without_error_after_format_change(
         self, app, auth_client, seed_user
     ):
         """Smoke test: grid renders with correct table structure after date format change."""
         with app.app_context():
-            today = date.today()
+            today = display_today()
             start = today - timedelta(days=14)
             self._make_periods(seed_user, start)
 
@@ -293,7 +303,7 @@ class TestPeriodHeaderDateFormat:
     ):
         """The table's read still renders after the thead date change."""
         with app.app_context():
-            today = date.today()
+            today = display_today()
             start = today - timedelta(days=14)
             self._make_periods(seed_user, start)
 
@@ -302,7 +312,7 @@ class TestPeriodHeaderDateFormat:
     def test_period_header_handles_january_1st(self, app, auth_client, seed_user):
         """A period starting January 1 of the current year uses compact format."""
         with app.app_context():
-            today = date.today()
+            today = display_today()
             jan1 = date(today.year, 1, 1)
             days_to_today = (today - jan1).days
             num = max((days_to_today // 14) + 4, 6)
@@ -320,12 +330,12 @@ class TestPeriodHeaderDateFormat:
             html = resp.data.decode()
 
             # Jan 1 in current year -- no year suffix.
-            assert "1/1" in html
+            assert self._headings(html)[0] == "1/1"
 
     def test_period_header_handles_december_31st(self, app, auth_client, seed_user):
         """A late-December period in the current year uses compact format."""
         with app.app_context():
-            today = date.today()
+            today = display_today()
             dec18 = date(today.year, 12, 18)
             start = today - timedelta(days=14)
             days_to_dec18 = (dec18 - start).days
@@ -354,7 +364,7 @@ class TestPeriodHeaderDateFormat:
 
             # Current-year start date -- no year suffix.
             expected = dec_period.start_date.strftime("%-m/%-d")
-            assert expected in html
+            assert self._headings(html)[0] == expected
 
             # The next period (if it exists and starts next year) shows year.
             next_periods = [
@@ -363,7 +373,7 @@ class TestPeriodHeaderDateFormat:
             ]
             if next_periods and next_periods[0].start_date.year > today.year:
                 full = next_periods[0].start_date.strftime("%-m/%-d/%y")
-                assert full in html
+                assert self._headings(html)[1] == full
 
 
 class TestTooltipContent:

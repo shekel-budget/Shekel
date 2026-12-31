@@ -8,6 +8,10 @@ gates/docs assumptions, and a cascade-order audit.
 Line numbers cited below are snapshots of the 1,889-line file and WILL drift; re-verify against
 current code before acting (CLAUDE.md rule 2).
 
+The survey below names classes as they were then. `.period-btn-group` and its rules are gone since
+2026-12-31 (step#7761): the head of the grid page is `grid/_head.html`, drawn by `.grid-head__*`
+and, on a phone, `.grid-act`, both in `grid.css`.
+
 Status: SPLIT IMPLEMENTED 2026-06-11 (same day). Developer decisions: Scope B (multiple palettes) is
 the chosen theme-selector direction, with Steel Ink the app default and the only palette until more
 are built -- hence the per-palette token file `theme-steel-ink.css`; the selector UI/persistence

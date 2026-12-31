@@ -10,6 +10,7 @@ from app.models.ref import TransactionType
 
 from tests._test_helpers import current_pay_period, freeze_today, one_off_row_of
 from tests.test_routes._grid_rows import row_figures
+from tests.test_routes.test_grid._helpers import _CHECKING_AT_THE_HEAD
 
 
 class TestGridView:
@@ -22,7 +23,7 @@ class TestGridView:
             response = auth_client.get("/grid")
             assert response.status_code == 200
             # Check for key grid elements.
-            assert b"Checking Balance" in response.data
+            assert b"your bank should show" in response.data
             assert b"Projected End Balance" in response.data
 
     def test_grid_shows_no_periods_page(self, app, auth_client):
@@ -31,14 +32,16 @@ class TestGridView:
             response = auth_client.get("/grid")
             assert response.status_code == 200
             assert b"No Pay Periods" in response.data
+            # No table, so nothing for the list of commands to list.
+            assert b"cmdk-open-btn" not in response.data
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_grid_shows_dynamic_account_name(self, app, auth_client):
-        """GET / shows the resolved account name in the header."""
+        """GET / names the resolved account with the figure at the head."""
         with app.app_context():
             response = auth_client.get("/grid")
             assert response.status_code == 200
-            assert b"Checking Balance" in response.data
+            assert _CHECKING_AT_THE_HEAD in response.get_data(as_text=True)
 
     @pytest.mark.usefixtures("seed_periods")
     def test_grid_period_controls(self, app, auth_client, monkeypatch):
@@ -169,23 +172,6 @@ class TestGridRowScoping:
             resp = auth_client.get("/grid?show_all=1")
             assert resp.status_code == 200
             assert b"FAR_REVEALED_BY_SHOW_ALL" in resp.data
-
-    @pytest.mark.usefixtures("seed_periods_today")
-    def test_compact_toggle_button_defaults_to_show_all_link(self, app, auth_client):
-        """The toggle button in compact view must link to show_all=1."""
-        with app.app_context():
-            resp = auth_client.get("/grid")
-            assert resp.status_code == 200
-            assert b"show_all=1" in resp.data
-            assert b"All Rows" in resp.data
-
-    @pytest.mark.usefixtures("seed_periods_today")
-    def test_show_all_toggle_button_links_back_to_compact(self, app, auth_client):
-        """When show_all is active, the button must link back without it."""
-        with app.app_context():
-            resp = auth_client.get("/grid?show_all=1")
-            assert resp.status_code == 200
-            assert b"Compact" in resp.data
 
     def test_scoping_does_not_change_visible_subtotals(
         self, app, auth_client, seed_user, seed_periods_today,

@@ -213,7 +213,7 @@ class TestTrueUp:
         **One rule, no per-surface exception list** (plan step X-f1e3): an
         out-of-band caption update goes to the caption nothing else refreshes.
 
-        The grid's ``#anchor-as-of`` sits at page level in ``grid/grid.html``,
+        The grid's ``#anchor-as-of`` sits at page level in ``grid/_head.html``,
         so nothing on that page redraws it and the snippet is the only way it
         can move.  Every other opener re-fetches its own region on the
         ``balanceChanged`` this response fires:

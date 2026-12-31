@@ -106,6 +106,12 @@
    shows its plan. #}
 {% set recorded = part.settled %}
 {% set display_amount = recorded if recorded is not none else est_display %}
+{#- The two as the cell draws them, in whole dollars.  The plan is struck out beside what was
+    paid only where a reader sees two figures, and never at `$0`, which says nothing was planned
+    (ruling#7757): $5.20 paid on a plan of $5.00 is "$5", once.  The label and the title keep
+    both to the cent. -#}
+{% set planned_words = money(est_display, cents=false) %}
+{% set shown_words = money(display_amount, cents=false) %}
 {#- A card's payoff row with nothing to pay draws no figure (task#3698), nor
     does a tax return's that comes to nothing or is not worked out (step#7648):
     `grid_view_service.draws_blank`, asked by the mobile card and the Plan row
@@ -214,12 +220,11 @@
       <span class="font-mono{% if over_budget and not on_fill %} text-danger fw-semibold{% endif %}">
         {{ money(es.total, cents=false) }} / {{ money(es.budget, cents=false) }}
       </span>
-    {# Show crossed-out estimate + actual when they differ #}
-    {% elif recorded is not none and recorded != est_display %}
+    {% elif planned_words not in (shown_words, money(0, cents=false)) %}
       <span class="text-decoration-line-through small text-muted-shekel">
-        {{ money(est_display, cents=false) }}
+        {{ planned_words }}
       </span>
-      <span class="fw-semibold font-mono">{{ money(recorded, cents=false) }}</span>
+      <span class="fw-semibold font-mono">{{ shown_words }}</span>
     {% elif blank %}
       {# **A card's payoff row with nothing to pay, or a tax return's at nothing,
          draws no figure and keeps the space of one** (task#3698).  Its `$0` is drawn
@@ -228,7 +233,7 @@
          shift its column, while its ``aria-label`` and ``title`` above still
          say ``$0.00 -- Projected``.  The transfer arrow and the due caption
          go with the figure; the hover still draws the chip and its tick. #}
-      <span class="font-mono invisible" aria-hidden="true">{{ money(est_display, cents=false) }}</span>
+      <span class="font-mono invisible" aria-hidden="true">{{ shown_words }}</span>
     {% else %}
       {# **A ZERO renders, and until plan step ``bank_import:X-gb`` it did
          not** -- finding **N-344**'s second limb, for every zero but the
@@ -243,12 +248,12 @@
          reader could find the row and a mouse could not.
 
          An EMPTY cell is a different partial (``_transaction_empty_cell.html``,
-         which draws a clickable em-dash), so nothing here is competing with it
+         which is blank), so nothing here is competing with it
          for the "there is nothing in this cell" reading, and the mobile card
          has always printed ``money(display_amount)`` unconditionally -- so
          this is the desktop cell agreeing with its own mobile twin rather than
          a new decision about zeros. #}
-      <span class="font-mono">{{ money(est_display, cents=false) }}</span>
+      <span class="font-mono">{{ shown_words }}</span>
     {% endif %}
 
     {# Status badge: what is DRAWN, so a row on the card shows CC. #}

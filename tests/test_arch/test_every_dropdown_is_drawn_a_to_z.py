@@ -60,7 +60,7 @@ UNSORTED = {
     ("analytics/_income_statement.html", "y in available_years"): _BY_DATE,
     ("analytics/_taxes.html", "y in available_years"): _BY_DATE,
     ("debt_strategy/dashboard.html", "i in range(debt_accounts|length)"): _BY_NUMBER,
-    ("grid/_mobile_this_period.html", "p in all_periods"): _BY_DATE,
+    ("grid/_mobile_this_period.html", "p in paychecks"): _BY_DATE,
     ("grid/grid.html", "p in all_periods"): _BY_DATE,
     ("item_window/_macros.html", "period in periods"): _BY_DATE,
     ("settings/_pay_periods_manage.html", "row in pp_periods"): _BY_DATE,

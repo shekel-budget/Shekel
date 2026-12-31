@@ -13,7 +13,7 @@ from decimal import Decimal
 from app.models.account import Account
 from app.services.account_projection import pays_a_card
 from app.services.cash_ledger import is_card_payment_definition
-from app.services.obligations_aggregator import RecurringTemplate
+from app.services.definition_price import RecurringTemplate, TodaysPrice
 from app.services.recurrence import RecurrenceDescription
 
 
@@ -70,15 +70,16 @@ class RecurringRow:
         next_date: The engine-assigned due date of the next occurrence on
             or after ``as_of``, or ``None`` when the definition has no
             future recurring occurrence (no rule, or expired).  For a card's
-            worked-out payment, the day of the payment *amount* is, ``None``
-            with no payment to come (:func:`_next_date`, task#3894).
+            worked-out payment or a tax return's item, the day of the one
+            *price* is, ``None`` with none to come (:func:`_next_date`,
+            task#3894).
         share_pct: This row's monthly equivalent as a percentage (0-100) of
             its section's committed monthly total, for the share bar; ``None``
             when the row does not contribute (non-recurring, or
             ``pays_a_card``) or the section total is zero.
-        amount: What one occurrence commits on the read pass's day, for the
+        price: What one occurrence commits on the read pass's day, for the
             Amount column and its sort key
-            (:func:`~app.services.obligations_aggregator.todays_price`,
+            (:func:`~app.services.definition_price.todays_price`,
             ruling#2693): a salary profile's definition shows TODAY's priced
             paycheck -- before the first saved payday, that first paycheck
             (**R-SAL79**) -- a loan payment amount rule 4's figure, its
@@ -86,7 +87,7 @@ class RecurringRow:
             series as of the day (rulings **R-SAL71** and **R-SAL73**), so a
             scheduled rise shows once it takes effect.
         between: The two accounts a transfer moves money between on the read pass's day,
-            source first, as *amount* is that day's price (step#5218); ``None`` for every
+            source first, as *price* is that day's price (step#5218); ``None`` for every
             other row.
     """
 
@@ -95,8 +96,13 @@ class RecurringRow:
     recurrence: RecurrenceDescription | None
     next_date: date | None
     share_pct: Decimal | None
-    amount: Decimal
+    price: TodaysPrice
     between: tuple[Account, Account] | None
+
+    @property
+    def amount(self) -> Decimal:
+        """The Amount column's figure (:attr:`price`)."""
+        return self.price.amount
 
     @property
     def pays_a_card(self) -> bool:
@@ -141,9 +147,9 @@ class ArchivedRow:
             action links.
         recurrence: How it repeats, or ``None`` for a non-repeating
             definition.
-        amount: What one occurrence would commit on the read pass's day, by
+        price: What one occurrence would commit on the read pass's day, by
             the rule that prices its rows
-            (:func:`~app.services.obligations_aggregator.todays_price`,
+            (:func:`~app.services.definition_price.todays_price`,
             ruling#2693) -- the same figure the active list's Amount
             column shows, so a definition reads one price on either side of
             an archive.  The drawer read the stored ``default_amount`` until
@@ -152,7 +158,12 @@ class ArchivedRow:
 
     template: RecurringTemplate
     recurrence: RecurrenceDescription | None
-    amount: Decimal
+    price: TodaysPrice
+
+    @property
+    def amount(self) -> Decimal:
+        """The Amount column's figure (:attr:`price`)."""
+        return self.price.amount
 
     @property
     def goes_with_its_card(self) -> bool:

@@ -50,9 +50,10 @@ _MIGRATION = load_migration_module(
     "e4a91c6d7f38_money_that_moved_is_events_sides_and_shares.py",
 )
 
-#: The revisions since that changed these tables (step#6239), oldest first.  The way down to this
-#: one takes them first, newest first, and the way up takes them last.
+#: The revisions since that changed these tables (step#6239) or point at one (step#7648), oldest
+#: first.  The way down to this one takes them first, newest first, and the way up takes them last.
 _LATER = tuple(load_migration_module(name) for name in (
+    "a3f6c8e1d527_the_estimate_is_kept_beside_a_tax_payment.py",
     "dc7a2556c5de_a_share_says_whether_it_was_bought.py",
     "e1098f65e4e1_a_paid_plan_holds_a_payment.py",
 ))

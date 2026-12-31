@@ -24,6 +24,7 @@ from app.services.cash_ledger import (
 )
 from app.services.cash_ledger import transfer_amount_rule
 from app.services.row_valuation import settled_contribution
+from app.services.unpaid_item import ItemDays
 from tests._card_payments import worked_out_payment
 from tests._card_terms import a_visa
 from tests._test_helpers import add_txn, priced_alone
@@ -53,8 +54,7 @@ def _row_of(xfer) -> DefinitionRow:
     """
     return DefinitionRow(
         template=xfer.template,
-        priced_on=xfer.due_date,
-        due_date=xfer.due_date,
+        days=ItemDays(xfer.occurs_on, xfer.due_date, xfer.due_date),
         to_account_id=xfer.to_account_id,
         series_number=xfer.series_number,
         is_income=False,

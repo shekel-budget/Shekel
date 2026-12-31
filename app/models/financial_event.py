@@ -514,6 +514,12 @@ class EventShare(db.Model):
         "Transaction", back_populates="shares", foreign_keys=[transaction_id],
         primaryjoin="EventShare.transaction_id == Transaction.id",
     )
+    # What a tax return was estimated to come to, on the payment that recorded it, and on no
+    # other.  Its own table, since nothing worked out is kept here.
+    tax_return_estimate = db.relationship(
+        "TaxReturnEstimate", back_populates="share", uselist=False,
+        cascade="all, delete-orphan", passive_deletes=True,
+    )
 
     #: As :attr:`EventSide.READS_OFF_ITS_LINE`.
     READS_OFF_ITS_LINE = ("_EventShare__line_amount",)

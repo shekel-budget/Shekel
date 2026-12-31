@@ -27,7 +27,7 @@
    is a Transaction row or, since plan step balance:X-bi-6-1 (ruling
    R-BAL87), a TransferLeg -- one side of a transfer read off its parent
    rather than a shadow row.  A PRICE is the item's: `budgets`,
-   `credit_opens_popover` and `payment_notes` are keyed by `cell_key(item)`
+   `credit_opens_popover` and `figure_notes` are keyed by `cell_key(item)`
    -- a row's `id`, a leg's `(transfer id, account id)`.  What is DRAWN is
    the part's: `entry_sums` and `entry_lists` are keyed by `part.key`, and
    what its money did is `part.settled`.  Every DOM id is spelled by
@@ -69,8 +69,9 @@
      item's status is DRAWN as -- Credit for a row put on the card, which is
      stored Paid (task#3054) -- so the mobile card's and the Plan row's
      badges and labels say what the desktop cell says; and `draws_blank`
-     (`grid_view_service`), whether a card's payoff row has nothing to pay
-     and so draws no figure (task#3698), which the three ask alike.
+     (`grid_view_service`), whether a card's payoff row has nothing to pay, or a
+     tax return's row nothing to count, and so draws no figure (task#3698,
+     step#7648), which the three ask alike.
 #}
 
 {% macro mstart(periods, idx) -%}
@@ -146,25 +147,27 @@
 {%- if value > 0 %}+{% endif %}{{ money(value, cents=cents) }}
 {%- endmacro %}
 
-{% macro payment_note_icon(note) -%}
-{#- A note's icon: interest's percent sign (ruling#6786), or the piggy bank of the
-    Cash back card. -#}
-bi-{{ 'percent' if note.raises else 'piggy-bank' }}
+{% macro figure_note_icon(note) -%}
+{#- A note's icon: on a card's payment, interest's percent sign (ruling#6786) or the
+    piggy bank of the Cash back card; on a tax return's row, a question mark, since its
+    year is not worked out yet. -#}
+bi-{{ 'question-circle' if note.raises is not defined else ('percent' if note.raises else 'piggy-bank') }}
 {%- endmacro %}
 
-{% macro payment_markers(notes) -%}
+{% macro figure_markers(notes) -%}
 {#- The markers on a card payment that asks for more because the card charged
     interest (ruling#6717, ruling#6786, task#6726), or for less because it redeems
-    cash back by itself (ruling#5805, task#5809): a small icon for each, whose tip
-    says by how much and why.  Drawn on the desktop cell, beside its opener rather
+    cash back by itself (ruling#5805, task#5809), and on a refund or a tax bill whose
+    year is not worked out yet (step#7648): a small icon for each, whose tip
+    says why.  Drawn on the desktop cell, beside its opener rather
     than inside it, so a tap shows the tip and opens no edit card, and on the
     phone's Plan row; the phone card says the sentences in the part a tap opens.
 
-    `notes` is the payment's from `card_payment_notes.payment_notes_by_key`, none
+    `notes` is the item's from `figure_notes.figure_notes_by_key`, none
     drawing nothing.  Bootstrap's tooltip on its default hover and focus, and
     focusable, so a pointer, a keyboard and a tap all reach it. -#}
 {%- for note in notes -%}
-<span class="ms-1 small text-accent" role="img" tabindex="0" aria-label="{{ note.sentence }}" data-bs-toggle="tooltip" data-bs-title="{{ note.sentence }}"><i class="bi {{ payment_note_icon(note) }}" aria-hidden="true"></i></span>
+<span class="ms-1 small text-accent" role="img" tabindex="0" aria-label="{{ note.sentence }}" data-bs-toggle="tooltip" data-bs-title="{{ note.sentence }}"><i class="bi {{ figure_note_icon(note) }}" aria-hidden="true"></i></span>
 {%- endfor -%}
 {%- endmacro %}
 
@@ -179,7 +182,7 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
 data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
 {%- endmacro %}
 
-{% macro render_row_cells(rk, periods, matched_by_row_period, entry_sums, budgets, credit_opens_popover, payment_notes, bill_marks, txn_type_id, account, today, current_period_id=none, band=none) -%}
+{% macro render_row_cells(rk, periods, matched_by_row_period, entry_sums, budgets, credit_opens_popover, figure_notes, bill_marks, txn_type_id, account, today, current_period_id=none, band=none) -%}
 {#- Desktop grid row.  Emits one <tr> containing the sticky row
     label (<th scope="row">) followed by one <td class="text-end
     cell"> per visible period.  Group-header rows are emitted by
@@ -200,10 +203,11 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
     `transaction_service.credit_opens_the_popover_by_key`, which the cell
     partial INDEXES for what the C key and the palette's Credit do.
 
-    `payment_notes` is a third, threaded the same way (task#5809):
-    `{cell_key(item): its notes}`, why a card payment asks for more or less,
-    from `card_payment_notes.payment_notes_by_key`, which the cell partial
-    and the two phone renderers below INDEX for a transfer's side.
+    `figure_notes` is a third, threaded the same way (task#5809):
+    `{cell_key(item): its notes}`, what a cell says of its figure (why a card
+    payment asks for more or less, or that a tax return is not worked out yet),
+    from `figure_notes.figure_notes_by_key`, which the cell partial
+    and the two phone renderers below INDEX.
 
     `bill_marks` is a fourth, threaded the same way (step#7066):
     `{part.key: its mark}` for each bill its owner pays by hand, from
@@ -267,7 +271,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
 </tr>
 {%- endmacro %}
 
-{% macro render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, payment_notes, bill_marks, can_edit=True, id_prefix='', entry_lists=none, today=none, reopen_refusals=none) -%}
+{% macro render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, figure_notes, bill_marks, can_edit=True, id_prefix='', entry_lists=none, today=none, reopen_refusals=none) -%}
 {#- Mobile grid cards for one (rk, period) cell.
 
     Looks up the matched parts for the cell and emits one card
@@ -292,7 +296,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
 -#}
 {% set matched = matched_by_row_period.get((rk.category_id, rk.template_id, rk.txn_name, period.period_id), []) %}
 {% for part in matched %}
-{{ render_one_card(rk, part, part.paycheck.period_id, entry_sums, budgets, payment_notes, bill_marks, can_edit, id_prefix, entry_lists, today, reopen_refusals=reopen_refusals) }}
+{{ render_one_card(rk, part, part.paycheck.period_id, entry_sums, budgets, figure_notes, bill_marks, can_edit, id_prefix, entry_lists, today, reopen_refusals=reopen_refusals) }}
 {% endfor %}
 {%- endmacro %}
 
@@ -384,7 +388,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
 {%- if mark.day is not none %}, due {{ mark.day.strftime('%-m/%-d') }}{% endif %}{% endif -%}
 {%- endmacro %}
 
-{% macro card_heading(rk, part, entry_sums, budgets, payment_notes, bill_marks, id_prefix='', oob=False, is_open=False, can_edit=True) -%}
+{% macro card_heading(rk, part, entry_sums, budgets, figure_notes, bill_marks, id_prefix='', oob=False, is_open=False, can_edit=True) -%}
 {#- The line of a phone's card that shows before it is opened: its name, its
     marks and its figure.
 
@@ -428,16 +432,16 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
      (plan step X-au-c3). #}
   {% set recorded = part.settled %}
   {% set display_amount = recorded if recorded is not none else est_display %}
-  {#- A card's payoff row with nothing to pay draws no figure
-      (task#3698, `draws_blank`, as the desktop cell asks); the card's
+  {#- A payoff row with nothing to pay, or a tax return's at nothing, draws no
+      figure (task#3698, `draws_blank`, as the desktop cell asks); the card's
       `aria-label` still says it. -#}
   {% set blank = draws_blank(txn, display_amount) %}
   {#- A cancelled item's card says the grey word where its figure was, as its
       desktop cell does (ruling#6683), and opens onto Open Full alone, or onto
       nothing on the companion's page, which offers no Open Full. -#}
   {% set cancelled = txn.status_id == STATUS_CANCELLED %}
-  {#- Why a card payment asks what it does (`payment_markers`), or nothing. -#}
-  {% set notes = payment_notes[key] if is_leg and not cancelled else () %}
+  {#- What it says of its figure (`figure_markers`), or nothing. -#}
+  {% set notes = figure_notes[key] if not cancelled else () %}
   {% set es = entry_sums.get(part.key) if entry_sums is defined else none %}
   {#- The money set aside for one-time expenses, in the words of its own
       (`set_aside_words`).  A companion's open one says what is left as each of
@@ -479,7 +483,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
         <i class="bi bi-arrow-left-right text-muted ms-1 small"></i>
       {% endif %}
       {% for note in notes %}
-        <i class="bi {{ payment_note_icon(note) }} text-accent ms-1 small" aria-hidden="true"></i>
+        <i class="bi {{ figure_note_icon(note) }} text-accent ms-1 small" aria-hidden="true"></i>
       {% endfor %}
       {% if mark and bill_words(mark) %}<span class="bill-words d-block small">{{ bill_words(mark) }}</span>{% endif %}
     </span>
@@ -511,9 +515,9 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
   </li>
 {%- endmacro %}
 
-{% macro card_detail(part, entry_sums, payment_notes, id_prefix='', oob=False, can_edit=True) -%}
-{#- What an opened card says first: why a card's payment asks what it does,
-    and how much of an envelope is spent, or of an unpaid bill is paid.
+{% macro card_detail(part, entry_sums, figure_notes, id_prefix='', oob=False, can_edit=True) -%}
+{#- What an opened card says first: what there is to say of its figure, and how
+    much of an envelope is spent, or of an unpaid bill is paid.
 
     Drawn with its wrapper even when it holds nothing, so the phone's read
     after a change (`_phone_figures.html`, step#4866) finds the place of a
@@ -528,8 +532,8 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
 -#}
   {% set txn = part.item %}
   {% set key = cell_key(txn) %}
-  {#- Why a card payment asks what it does (`payment_markers`), or nothing. -#}
-  {% set notes = payment_notes[key] if txn is transfer_leg and txn.status_id != STATUS_CANCELLED else () %}
+  {#- What it says of its figure (`figure_markers`), or nothing. -#}
+  {% set notes = figure_notes[key] if txn.status_id != STATUS_CANCELLED else () %}
   {% set es = entry_sums.get(part.key) if entry_sums is defined else none %}
   {% set show_progress = es is not none and es.is_used and txn.status_id == STATUS_PROJECTED
      and not opens_its_popup(txn, can_edit) %}
@@ -537,7 +541,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
     {% set over_budget = es.over_budget %}
   {% endif %}
   <div id="{{ card_dom_id(txn, id_prefix or "") | replace("card-", "card-detail-", 1) }}"{% if oob %} hx-swap-oob="true"{% endif %}>
-    {#- What each icon on the card says (`payment_markers`). -#}
+    {#- What each icon on the card says (`figure_markers`). -#}
     {% for note in notes %}
       <p class="px-3 pt-2 mb-2 small text-muted">{{ note.sentence }}</p>
     {% endfor %}
@@ -584,7 +588,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
   </div>
 {%- endmacro %}
 
-{% macro render_one_card(rk, part, shown_in, entry_sums, budgets, payment_notes, bill_marks, can_edit=True, id_prefix='', entry_lists=none, today=none, error=none, reopen_refusals=none, is_open=False) -%}
+{% macro render_one_card(rk, part, shown_in, entry_sums, budgets, figure_notes, bill_marks, can_edit=True, id_prefix='', entry_lists=none, today=none, error=none, reopen_refusals=none, is_open=False) -%}
 {#- Render exactly one mobile transaction card: `part`, what one item has in
     one paycheck.
 
@@ -717,7 +721,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
     {% if error %}
     {{ refusal_banner(error) }}
     {% endif %}
-    {{ card_heading(rk, part, entry_sums, budgets, payment_notes, bill_marks, id_prefix, is_open=is_open, can_edit=can_edit) }}
+    {{ card_heading(rk, part, entry_sums, budgets, figure_notes, bill_marks, id_prefix, is_open=is_open, can_edit=can_edit) }}
     {# Unified expansion -- one Bootstrap collapse holding every
        detail block (progress detail, envelope entries list, action
        button row).  Before this commit the progress and entries
@@ -740,10 +744,10 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
     {#- The money set aside for one-time expenses opens its popup, where they are
         listed, and has no panel of its own.  What a change draws again finds its
         place all the same. -#}
-    {{ card_detail(part, entry_sums, payment_notes, id_prefix, can_edit=can_edit) }}
+    {{ card_detail(part, entry_sums, figure_notes, id_prefix, can_edit=can_edit) }}
     {% else %}
     <div class="collapse mobile-card-expansion{% if is_open %} show{% endif %}" id="{{ _aid }}">
-      {{ card_detail(part, entry_sums, payment_notes, id_prefix, can_edit=can_edit) }}
+      {{ card_detail(part, entry_sums, figure_notes, id_prefix, can_edit=can_edit) }}
       {# Inline entries list for envelope-template transactions.  Owner
          and companion both render this once the macro is the unified
          producer (mobile-first v3 plan Commit 13).  Server-side render
@@ -792,7 +796,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
   </div>
 {%- endmacro %}
 
-{% macro render_row_static(rk, period, matched_by_row_period, entry_sums, budgets, payment_notes, bill_marks) -%}
+{% macro render_row_static(rk, period, matched_by_row_period, entry_sums, budgets, figure_notes, bill_marks) -%}
 {#- Mobile Plan tab static row.  Emits zero or more non-interactive
     `<li class="list-group-item">` rows, one per matched part
     for the given (rk, period) cell.  Used exclusively by the read-
@@ -854,8 +858,8 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
      (plan step X-au-c3). #}
   {% set recorded = part.settled %}
   {% set display_amount = recorded if recorded is not none else est_display %}
-  {#- A card's payoff row with nothing to pay draws no figure
-      (task#3698, `draws_blank`), which a screen reader still reads, since
+  {#- A payoff row with nothing to pay, or a tax return's at nothing, draws no
+      figure (task#3698, `draws_blank`), which a screen reader still reads, since
       this row has no label of its own. -#}
   {% set blank = draws_blank(txn, display_amount) %}
   {#- The money set aside for one-time expenses says what is left of it here too: one
@@ -879,8 +883,8 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
       {% endif %}
       {% if is_leg %}
         <i class="bi bi-arrow-left-right text-muted ms-1 small"></i>
-        {{ payment_markers(payment_notes[key]) }}
       {% endif %}
+      {{ figure_markers(figure_notes[key]) }}
       {% if mark and bill_words(mark) %}<span class="bill-words d-block small">{{ bill_words(mark) }}</span>{% endif %}
     </span>
     {% if line %}

@@ -18,6 +18,7 @@ from uuid import UUID
 from app.enums import SettledDayBasisEnum
 from app.extensions import db
 from app.models.financial_event import EventShare, EventSide, FinancialEvent
+from app.models.tax_return_estimate import TaxReturnEstimate
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.cash_ledger import reject_movement_before_books_open
@@ -68,6 +69,8 @@ class NewEvent:
             the day a transfer was paid, which places a side nobody gave a day.  ``None``
             for a bill's payment, known by its bank day alone.
         form_key: The add form's key, which a second press of it repeats.
+        refund_estimated: What the tax return it settles was estimated to come to, below zero
+            where tax was owed.  ``None`` for all other money, and where nobody could say.
     """
 
     amount: Decimal
@@ -76,6 +79,7 @@ class NewEvent:
     name: str | None = None
     own_day: date | None = None
     form_key: UUID | None = None
+    refund_estimated: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -141,6 +145,9 @@ def record(
             owner_id=plan.user_id, amount=said.amount, is_purchase=said.is_purchase,
         )],
     )
+    if said.refund_estimated is not None:
+        (share,) = event.shares
+        share.tax_return_estimate = TaxReturnEstimate(refund=said.refund_estimated)
     for row, side in zip(event.sides, sides, strict=True):
         day = side.bank_day
         if day is not None and day.basis is SettledDayBasisEnum.OBSERVED:

@@ -1,7 +1,7 @@
 """a share says whether it was bought, and is not a payment
 
 Revision ID: dc7a2556c5de
-Revises: c7d41f0a9b36
+Revises: a3f6c8e1d527
 Create Date: 2026-12-30
 
 step#6239, task#7734, by its first Decision::
@@ -35,10 +35,10 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "dc7a2556c5de"
-# ``dev``'s newest when this was written, 2026-12-30 (one head).  Another lane landing a
+# ``dev``'s newest when this was last pointed, 2026-12-31 (one head).  Another lane landing a
 # revision first makes two heads, which git merges cleanly and ``flask db upgrade`` refuses:
 # re-point this at the measured head as the last edit before the pull request.
-down_revision = "c7d41f0a9b36"
+down_revision = "a3f6c8e1d527"
 branch_labels = None
 depends_on = None
 

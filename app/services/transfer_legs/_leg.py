@@ -151,7 +151,7 @@ class TransferLeg:  # pylint: disable=too-many-public-methods
         """The leg's identity on a grid: ``(transfer id, account id)``.
 
         The key every price map the grid publishes (``budgets``,
-        ``payment_notes``) holds a leg under, beside
+        ``figure_notes``) holds a leg under, beside
         the plain rows' own ``id`` -- a tuple cannot collide with an ``int``,
         so one map serves both shapes.  Ruling **R-BAL87**.
         """
@@ -411,7 +411,7 @@ def cell_key(item: PlanItem) -> int | tuple[int, int]:
     ``X-bi-6-1``, ruling **R-BAL87**): a plan row is keyed by its ``id`` and
     a transfer leg by :attr:`TransferLeg.cell_key`, the ``(transfer id,
     account id)`` pair.  An ``int`` and a tuple cannot collide, so a page's
-    ``budgets`` and ``payment_notes`` maps, the
+    ``budgets`` and ``figure_notes`` maps, the
     dashboard's ``contributions`` and the calendar's hold both shapes in one
     dict and every reader subscripts them with the same expression -- the
     Jinja global of the same name (``app.jinja_filters``) is this function.

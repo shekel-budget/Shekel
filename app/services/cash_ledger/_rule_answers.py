@@ -130,7 +130,7 @@ def _own_answer(txn, _basis: AmountBasis) -> Decimal:
 
 
 def _definition_answer(record, basis: AmountBasis) -> Decimal:
-    """Rules 3 and 4: a saved row is worth what its definition says such a row costs.
+    """Rules 3, 4 and 6: a saved row is worth what its definition says such a row costs.
 
     Gathered from the row and priced by the table an occurrence with no row is priced by
     (:func:`._definition_cash._definition_cash`), so no figure moves when a row is saved.
@@ -262,11 +262,12 @@ _RULE_ANSWERS = {
     AmountRule.OWN: _own_answer,
     AmountRule.SALARY: _paycheck_answer,
     AmountRule.TEMPLATE: _definition_answer,
+    AmountRule.TAX_RETURN: _definition_answer,
 }
 
-# The same table for the OTHER row table, and the two are what make the five
+# The same table for the OTHER row table, and the two are what make the six
 # rules total across both.  A transfer takes rule 1, 3, 4 or the card's; a
-# transaction takes rule 1, 2 or 3, rule 4 having stopped being a shadow rule at
+# transaction takes rule 1, 2, 3 or the tax return's, rule 4 having stopped being a shadow rule at
 # plan step X-au-f-2 (ruling **R-BAL10**).
 # ``tests/test_services/test_amount_source/test_which_rule_prices_a_row.py``
 # grades the UNION of the two against the enum -- so a rule with an answer in

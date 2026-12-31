@@ -56,6 +56,7 @@ from app.services import (
     definition_edit,
     leftover_setting_service,
     recurrence_engine,
+    tax_return_items,
     template_amount_service,
     unplanned_expense,
 )
@@ -200,7 +201,10 @@ def _write_the_fields(
     # balance:X-bi-7b (``definition_edit.apply_fields`` carries the rationale).
     definition_edit.apply_fields(template, data)
     # Asked of the item as the whole save leaves it, its schedule written before this.
-    cannot_be = unplanned_expense.refusal_of(template)
+    cannot_be = (
+        unplanned_expense.refusal_of(template)
+        or tax_return_items.refusal_of(template, pass_ctx)
+    )
     return takes_effect if cannot_be is None else _refused(template_id, cannot_be)
 
 
@@ -322,8 +326,8 @@ def save_the_edit(
     # (F-24).  The helper dispatches the existing-rule (mutate in place) vs
     # no-existing-rule (build + link) branches; no recurrence key is left in
     # ``data`` for the field-update loop below to see.
-    # A salary profile's definition states no price and its form shows no
-    # Amount box (ruling#2694), so a typed amount is refused FIRST,
+    # A salary profile's definition, and a tax return's, states no price and its form
+    # shows no Amount box (ruling#2694), so a typed amount is refused FIRST,
     # before the recurrence step below writes the rule.
     redirect_response = refuse_a_typed_worked_out_amount(
         template, data,

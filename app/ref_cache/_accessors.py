@@ -42,6 +42,7 @@ from app.enums import (
     RoleEnum,
     StatementSourceEnum,
     StatusEnum,
+    TaxReturnKindEnum,
     TxnTypeEnum,
     WithholdingKindEnum,
 )
@@ -773,3 +774,41 @@ def one_time_answer_member(answer_id: int | None) -> OneTimeAnswerEnum | None:
     """
     require_init()
     return cache().enum_members[OneTimeAnswerEnum].get(answer_id)
+
+
+def tax_return_kind_id(member: TaxReturnKindEnum) -> int:
+    """Return the integer primary key for a TaxReturnKindEnum member.
+
+    Which tax return an item of the plan is the refund of, or the tax owed on
+    (step#7648), stamped on ``budget.transaction_templates.tax_return_kind_id``.
+
+    Args:
+        member: A ``TaxReturnKindEnum`` member.
+
+    Returns:
+        The ``ref.tax_return_kinds.id`` value.
+
+    Raises:
+        RuntimeError: If the cache has not been initialized.
+        KeyError: If *member* is not a valid TaxReturnKindEnum member.
+    """
+    require_init()
+    return cache().enum_ids[TaxReturnKindEnum][member]
+
+
+def tax_return_kind_member(kind_id: int) -> TaxReturnKindEnum:
+    """Return the TaxReturnKindEnum member an item's stored id names.
+
+    Args:
+        kind_id: A stored ``tax_return_kind_id``, never ``None``: an item of no
+            tax return is asked nothing here.
+
+    Returns:
+        The member.
+
+    Raises:
+        RuntimeError: If the cache has not been initialized.
+        KeyError: No row carries that id, which the foreign key refuses to store.
+    """
+    require_init()
+    return cache().enum_members[TaxReturnKindEnum][kind_id]

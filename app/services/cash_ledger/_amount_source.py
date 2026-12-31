@@ -39,9 +39,9 @@ because the W9909 completeness fence is keyed on the package and prefix-matched,
 so a sibling module is scoped the day it is written -- where a new top-level
 module would escape it, which is finding N-28's shape.
 
-**The five rules, and the DECLARATION that picks between them.**  They are NOT a
+**The six rules, and the DECLARATION that picks between them.**  They are NOT a
 partition over a row's links -- ruling R-FI refuted that discriminator by
-tracing -- because three of them are SUBSETS of another:
+tracing -- because four of them are SUBSETS of another:
 
   1. **OWN** -- the row states its own figure, and SAYS SO by carrying
      ``amount_source_id IS NULL``.  A transfer with no definition, and a row a
@@ -68,6 +68,10 @@ tracing -- because three of them are SUBSETS of another:
      floor zero.  A SUBSET of rule 3: its definition is a transfer template.  The
      answer is a fold's, so the read pass injects it
      (:attr:`AmountBasis.card_payments`).
+  6. **TAX_RETURN** -- a year's refund, or the tax owed, priced by the Taxes
+     tab's own figure for the year before the row's date (step#7648;
+     :attr:`AmountBasis.tax_years`).  A SUBSET of rule 3: its definition is an
+     ordinary transaction template that names the return.
 
 An earlier rule, **TRANSFER**, numbered 5 until the card's rule took the
 number, priced a transfer's two shadow rows by their parent (a row
@@ -82,8 +86,8 @@ step X-au-f-2 when this module passed ``max-module-lines``).  That leaf holds
 the :class:`AmountRule` enum, both classifiers and their refinement tables; this
 one holds what each rule ANSWERS.  The seam is *ownership is DECLARED and the
 refinement is READ* -- plan step X-au-c2's design, finding **N-262** -- and the
-argument for it is written once, there.  **FIVE RULES, TWO ROW TABLES, and
-neither table takes all five**: a TRANSACTION takes rules 1, 2 and 3
+argument for it is written once, there.  **SIX RULES, TWO ROW TABLES, and
+neither table takes all six**: a TRANSACTION takes rules 1, 2, 3 and 6
 (:func:`_own_transaction_amount`), a TRANSFER takes rules 1, 3, 4 and 5
 (:func:`_resolve_transfer_amount`).  Each has its own total dispatch below, and
 the suite grades their UNION against the enum.

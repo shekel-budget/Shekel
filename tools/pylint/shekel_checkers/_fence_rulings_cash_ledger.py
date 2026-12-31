@@ -173,6 +173,14 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # ruled here until that step made it ``definition_cash_by_row``.
     "is_paycheck_definition",
     "definition_rule",
+    # Whether a tax return's row is worth nothing because its year came to nothing, or
+    # because the year cannot be worked out (step#7648), so a screen can say which.  A bool
+    # about one row, no figure.
+    "is_worked_out",
+    # What the Taxes tab says one row's return comes to, for the row's payment to keep
+    # (step#7648).  ``TaxYears``' own figure for one tax year, a non-producer on
+    # ``stated_prices``' ground: nothing folded, dated, summed or anchored, and no balance.
+    "tax_refund_estimated",
     # Rule 3's series arm as a SET door, for a reader pricing DEFINITIONS on
     # a day rather than rows (plan step X-bp, ruling#2693: the Recurring
     # and savings pages price a definition as of the read pass's day; a set

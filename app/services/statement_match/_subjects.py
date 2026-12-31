@@ -20,14 +20,13 @@ from __future__ import annotations
 
 import enum
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from app.enums import SettledDayBasisEnum
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
-    from datetime import date
-
     from app.services.pay_calendar import DerivedPeriod
     from app.utils.kinds_of_day import MovedOn
 
@@ -242,6 +241,12 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
             :attr:`expected_on` and :attr:`expected_through` are DERIVED from
             these two rather than stored beside them, so the span the matcher
             bounds by and the placement the pane prints are one fact.
+        open_year: The calendar year any day of which this money may move on,
+            for a plan that settles a TAX RETURN: the year after the tax year
+            (step#7648).  ``None`` for every other row, whose paycheck is the
+            whole of what it says.  A refund planned for March 15 comes when
+            the return has been filed and accepted, in February or in June, so
+            its paycheck says when it is expected and not when it may come.
         version_id: WHICH REVISION of the row this is, which rises on every
             save of anything the page shows of it.  A PURCHASE's is its own
             (:attr:`app.services.money_moved.Share.version`) and a plan's is the
@@ -279,6 +284,7 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
     budgeted_on: "str | None" = None
     period: "DerivedPeriod | None" = None
     purchased_on: "date | None" = None
+    open_year: "int | None" = None
 
     @property
     def is_settled(self) -> bool:
@@ -492,7 +498,10 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
           whole of what it asserts.  A SETTLEMENT is its ROW's period on the
           same argument (plan step ``credit_card:CC-5-4a-1``): a payment's
           budget clock is the bill's paycheck, and the day it carries is the
-          row's settle day mirrored, a point exactly when the row's was.
+          row's settle day mirrored, a point exactly when the row's was;
+        * a TRANSACTION that settles a tax return is the whole year it is filed
+          in (:attr:`open_year`), and on to the end of its paycheck where it was
+          carried forward past that year.
 
         **The bound this produces is CADENCE-RELATIVE, and saying so is part
         of stating it.**  The owner's cadence (a ``budget.pay_eras`` row's
@@ -609,6 +618,11 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
             return (taken, taken)
         if first is None:
             return None
+        if self.open_year is not None:
+            return (
+                date(self.open_year, 1, 1),
+                max(self.expected_through, date(self.open_year, 12, 31)),
+            )
         return (first, self.expected_through)
 
     @property

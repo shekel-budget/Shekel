@@ -43,6 +43,7 @@ from app.services.money_moved import (
     payments_of,
     shares_of,
 )
+from app.services.template_amount_service import is_tax_return_template
 from app.services.transfer_legs import PlanItem, TransferLeg
 
 from ._leg_valuation import leg_candidate, repriced_leg
@@ -91,6 +92,11 @@ def transaction_candidate(
         category_id=txn.category_id,
         is_envelope=txn.tracks_purchases,
         period=period,
+        # Its date names the year it is filed in, wherever the row has been
+        # carried since.
+        open_year=(
+            txn.occurs_on.year if is_tax_return_template(txn.template) else None
+        ),
         # WHICH REVISION the screen is about to show (plan step
         # ``bank_import:X-f6d-3``, finding **N-336**): the offer set and the
         # accept door both build a candidate here, so the state a review is

@@ -20,7 +20,7 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.services.tax_config_service import TaxLawBasis
-from app.services.tax_report_service import compute_tax_report
+from tests._tax_reports import report_on
 from tests._test_helpers import counting_calls, make_full_year_periods, make_tax_profile
 
 
@@ -50,7 +50,7 @@ class TestThePrimarysLawIsResolvedOnce:
         db.session.commit()
 
         with counting_calls(_SLICE, _RESOLVE) as counts:
-            report = compute_tax_report(seed_user["user"].id, 2026, date(2026, 3, 1))
+            report = report_on(seed_user["user"].id, 2026, date(2026, 3, 1))
 
         assert report.liability.basis == TaxLawBasis(2026, 2026, 2026, 2026)
         assert report.withholding.total.wages == Decimal("130000.00")  # 26 x 5,000.00

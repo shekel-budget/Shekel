@@ -623,19 +623,23 @@ class TestMobileCardActionBar:
                 "{% from 'grid/_grid_row_macros.html'"
                 " import render_row_card %}"
                 "{{ render_row_card(rk, period, matched, {}, budgets,"
-                " {}, {}, can_edit, prefix) }}",
+                " notes, {}, can_edit, prefix) }}",
             )
+            notes = {txn.id: ()}
             with app.test_request_context("/"):
                 no_prefix = tmpl.render(
                     rk=rk, period=period, matched=matched, budgets=budgets,
+                    notes=notes,
                     can_edit=True, prefix="",
                 )
                 tp_prefix = tmpl.render(
                     rk=rk, period=period, matched=matched, budgets=budgets,
+                    notes=notes,
                     can_edit=True, prefix="tp",
                 )
                 plan_prefix = tmpl.render(
                     rk=rk, period=period, matched=matched, budgets=budgets,
+                    notes=notes,
                     can_edit=True, prefix="plan",
                 )
 

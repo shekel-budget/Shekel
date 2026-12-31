@@ -29,7 +29,7 @@ which table answered.
   :func:`spent_on` how much, :func:`spent_from` how much of it left the accounts asked
   about, :func:`purchases_of`, :func:`payments_of`, :func:`payments_of_each` and
   :func:`payment_of` which events, :func:`recorded_for` and :func:`recorded_for_each`
-  both kinds,
+  both kinds, :func:`refund_estimated` what a tax return was expected to come to (step#7648),
   :func:`holds_money` the plans that hold any, :func:`may_count_in` those that could hold
   money counted in a paycheck, and :func:`recorded_load` the one option that loads them
   (step#6232).
@@ -79,6 +79,7 @@ from ._plan import (
     recorded_for,
     recorded_for_each,
     recorded_load,
+    refund_estimated,
     spent_from,
     spent_on,
 )
@@ -145,6 +146,7 @@ __all__ = [
     "recorded_for_each",
     "recorded_load",
     "recorded_on",
+    "refund_estimated",
     "rows_moving_money_on",
     "share_of",
     "share_owned_by",

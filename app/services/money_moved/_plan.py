@@ -263,6 +263,25 @@ def payment_of(leg: TransferLeg) -> Share | None:
     return payments[0] if payments else None
 
 
+def refund_estimated(plan: Transaction) -> Decimal | None:
+    """Return what *plan*'s tax return was estimated to come to when its money was recorded.
+
+    One paid in parts kept one with each, and answers the first recorded.
+
+    Args:
+        plan: A plan row.
+
+    Returns:
+        The estimate, below zero where tax was owed
+        (:class:`~app.models.tax_return_estimate.TaxReturnEstimate`); ``None`` where none was
+        kept: the year was not worked out that day, or *plan* is no tax return's.
+    """
+    for share in plan.shares:
+        if share.tax_return_estimate is not None:
+            return share.tax_return_estimate.refund
+    return None
+
+
 def payments_of(plan: PlanItem) -> list[Share]:
     """Return the payments recorded for *plan*: :func:`payments_of_each` of one.
 

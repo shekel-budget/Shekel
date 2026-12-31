@@ -30,13 +30,14 @@ from app.services.ledger_lines import (
     loan_key,
     transit_key,
 )
-from tests._events import bought, event_of, events_of, payment_of
+from tests._events import bought, event_of, events_of, paid_in_part, payment_of
 from tests._test_helpers import (
     an_entered_day,
     create_account_of_type,
     create_settled_transfer,
     generate_row_of,
     insert_origination_rate,
+    leftover_answer_for,
     make_expense_template,
     make_its_typed_balance_set_it,
 )
@@ -447,15 +448,14 @@ class TestRefundsCardsAndOverPostedEnvelopes:
             ]
             assert len(events_of(envelope)) == 1
 
-    def test_a_purchase_beside_a_stated_close_books_each_movement_at_its_own_figure(
+    def test_a_payment_and_a_purchase_of_one_envelope_each_book_their_own_figure(
         self, app, seed_user, seed_periods,
     ):
         """N-318's own state: -163.95 and -367.62, never +203.67.
 
-        A $163.95 Groceries envelope closed with nothing spent settles at its
-        stated figure, so its close is ONE covering movement of $163.95.  A
-        $367.62 purchase is then added beside it, posted today, which the
-        purchase door refused until a Decision on step#6239.  Through
+        A $163.95 bill is paid whole before it is finished, then made an
+        envelope: that payment stays when a $367.62 purchase, posted today, is
+        added and the envelope is closed (step#6239).  Through
         ``X-bi-3e`` a settled row's own leg netted
         its posted purchases against its recorded figure and negated the
         result, ``-(163.95 - 367.62) = +203.67`` on Checking: an expense row
@@ -467,10 +467,15 @@ class TestRefundsCardsAndOverPostedEnvelopes:
         with app.app_context():
             checking = seed_user["account"]
             envelope = _envelope(seed_user, seed_periods[0], "163.95")
+            envelope.template.leftover_answer_id = leftover_answer_for(is_envelope=False)
+            db.session.flush()
+            paid_in_part(envelope, Decimal("163.95"), on=_TODAY)
+            envelope.template.leftover_answer_id = leftover_answer_for(is_envelope=True)
+            db.session.flush()
+            bought(envelope, Decimal("367.62"), _TODAY, bank_day=_TODAY)
             transaction_service.settle_transaction(envelope)
             db.session.flush()
             assert payment_of(envelope).amount == Decimal("163.95")
-            bought(envelope, Decimal("367.62"), _TODAY, bank_day=_TODAY)
 
             groceries = category_key(
                 seed_user["categories"]["Groceries"].id,

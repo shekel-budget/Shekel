@@ -101,22 +101,25 @@ class TestTheActualBoxExistsOnlyWhereTheSettleHonoursIt:
                 "got the box deleted the first time"
             )
 
-    def test_the_box_holds_the_payment_where_a_purchase_stands_beside_it(
+    def test_the_box_holds_the_payment_where_the_bill_holds_a_purchase_too(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """$100.00 paid, then $20.00 bought: $120.00 was spent, and the box says $100.00.
+        """$20.00 bought of $120.00, then $100.00 paid: the box says $100.00, not $120.00.
 
         The figure in the box is the one it corrects.  Prefilled with $120.00, a save that
         touched nothing would have raised the payment to $120.00 and the cost to $140.00
-        (step#6239).
+        (step#6239).  No page makes such a bill: it is staged as an envelope made a bill past
+        the doors.
         """
         with app.app_context():
             txn = create_envelope_txn(
                 seed_user, db.session, seed_periods_today[3],
-                "Kayla's Spending Money", Decimal("100.00"),
+                "Kayla's Spending Money", Decimal("120.00"),
             )
-            paid(txn)
             bought(txn, Decimal("20.00"), display_today())
+            txn.template.leftover_answer_id = leftover_answer_for(is_envelope=False)
+            db.session.commit()
+            paid(txn)
             db.session.commit()
             assert settled_figure(txn) == Decimal("120.00")
 

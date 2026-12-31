@@ -88,8 +88,7 @@ class RowPayment:
 
     Attributes:
         amount: What it was.  The payment's own figure and never the row's
-            total: a bill paid in part and made an envelope since can hold
-            purchases as well, and those stay.
+            total: a bill can hold purchases as well, and those stay.
         moved_on: The day the money moved.
         account_name: The account or card it moved through.
     """

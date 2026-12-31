@@ -24,6 +24,7 @@ from tests._events import bought, paid, paid_in_part, transferred
 from tests._plans import a_plan, day_of, savings_of
 from tests._test_helpers import (
     create_transfer,
+    leftover_answer_for,
     load_migration_module,
     run_migration_callable,
 )
@@ -54,7 +55,6 @@ SELECT data_type, is_nullable, column_default FROM information_schema.columns
 class _Books(NamedTuple):
     """The plans a case changes, a day the bank took money, and each record's side by its name."""
 
-    gifts: Transaction
     rent: Transaction
     phone: Transaction
     day_3: date
@@ -91,7 +91,7 @@ def _the_records(seed_user):
     transferred(sent, on=day_3)
     db.session.commit()
     return _Books(
-        gifts, rent, phone, day_3, {name: one.ref for name, one in records.items()} | {
+        rent, phone, day_3, {name: one.ref for name, one in records.items()} | {
             "a transfer": sent.event.sides[0].id,
         },
     )
@@ -183,11 +183,14 @@ class TestWhatIsRefused:
         self._is_refused(_down, books.phone, 2)
 
     def test_down_with_a_payment_beside_purchases(self, books):
-        """$10.00 bought in Gifts, which was closed at $80.00."""
-        bought(books.gifts, Decimal("10.00"), books.day_3)
+        """$20.00 of the Phone's $60.00, then the bill made an envelope and $10.00 bought in it."""
+        paid_in_part(books.phone, Decimal("20.00"), on=books.day_3)
+        books.phone.template.leftover_answer_id = leftover_answer_for(is_envelope=True)
+        db.session.commit()
+        bought(books.phone, Decimal("10.00"), books.day_3)
         db.session.commit()
 
-        self._is_refused(_down, books.gifts, 2)
+        self._is_refused(_down, books.phone, 2)
 
     def test_up_with_a_bill_paid_twice(self, books):
         """No act of the older code records it, and nothing says which of the two paid the bill."""

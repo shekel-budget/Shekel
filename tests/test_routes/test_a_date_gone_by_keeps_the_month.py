@@ -64,6 +64,7 @@ _FEB_3 = date(2026, 2, 3)
 _FEB_6 = date(2026, 2, 6)
 _FEB_10 = date(2026, 2, 10)
 _FEB_16 = date(2026, 2, 16)
+_FEB_17 = date(2026, 2, 17)
 _FEB_20 = date(2026, 2, 20)
 _FEB_21 = date(2026, 2, 21)
 _FEB_25 = date(2026, 2, 25)
@@ -247,19 +248,19 @@ class TestNoBillIsAdded:
         # Jan 5 and Feb 5 are in the books; Feb 10, after they opened, was planned.
         ((date(2026, 2, 8), _JAN_5), _FEB_10),
         # Due the very day they opened, today: the 28th would be planned in February.
-        ((_FEB_16, _FEB_16), date(2026, 1, 28)),
+        ((_FEB_17, _FEB_17), date(2026, 1, 28)),
     ])
     def test_a_month_the_books_held(self, auth_client, seed_user, kind, books, typed):
-        """$100.00 a month from an account whose *books* hold the first ones, on Feb 16.
+        """$100.00 a month from an account whose *books* hold the first ones, on Feb 17.
 
         *books* is the day they opened and the first day it was due.
         """
         bill = _paid_from_books_opened_on(seed_user, kind, *books)
-        with signed_in_on(auth_client, _FEB_16):
-            assert _to_pay(bill, _FEB_16)[0][0].month == 3
+        with signed_in_on(auth_client, _FEB_17):
+            assert _to_pay(bill, _FEB_17)[0][0].month == 3
 
             assert _typed(
-                auth_client, bill, _FEB_16, starts_on=typed.isoformat(),
+                auth_client, bill, _FEB_17, starts_on=typed.isoformat(),
             ) == _each(_on(typed.day, 3, 4, 5, 6, 7), _HUNDRED)
 
     def test_a_month_whose_paycheck_ended_with_nothing_planned(

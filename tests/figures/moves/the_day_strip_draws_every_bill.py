@@ -23,38 +23,13 @@ from itertools import chain
 from zoneinfo import ZoneInfo
 
 from tests.figures.names import BETWEEN
+from tests.figures.strip import bills_of_the_strip
 
 _CARDS = """
 SELECT a.id, a.name FROM budget.accounts a
 JOIN ref.account_types t ON t.id = a.account_type_id
 JOIN budget.accounts checking ON checking.user_id = a.user_id AND checking.id = %(checking)s
 WHERE t.has_revolving_credit AND a.is_active ORDER BY a.sort_order, a.id
-"""
-#: Each unpaid bill of the paycheck *today* is in, with the day it is due: a row of checking's or
-#: of a card's, and a transfer out of checking.  One nobody dated is due on its payday, or the day
-#: it came onto its card where that is later; a one-off transfer with no day is due on none.
-_BILLS = """
-WITH paycheck AS (
-    SELECT p.id, p.start_date FROM budget.pay_periods p
-    JOIN budget.accounts checking ON checking.user_id = p.user_id AND checking.id = %(checking)s
-    WHERE p.start_date <= %(today)s ORDER BY p.start_date DESC LIMIT 1
-)
-SELECT 'row-' || t.id, t.name, coalesce(t.due_date, greatest(p.start_date, t.on_card_from))
-FROM budget.transactions t
-JOIN paycheck p ON p.id = t.pay_period_id
-JOIN ref.transaction_types k ON k.id = t.transaction_type_id
-JOIN ref.statuses s ON s.id = t.status_id
-WHERE NOT t.is_deleted AND k.name = 'Expense' AND s.name = 'Projected'
-    AND t.account_id = ANY(%(accounts)s)
-UNION ALL
-SELECT 'transfer-' || x.id || '-on-' || x.from_account_id, 'Transfer to ' || a.name,
-    coalesce(x.due_date, CASE WHEN x.transfer_template_id IS NOT NULL
-                              THEN greatest(p.start_date, x.on_card_from) END)
-FROM budget.transfers x
-JOIN paycheck p ON p.id = x.pay_period_id
-JOIN budget.accounts a ON a.id = x.to_account_id
-JOIN ref.statuses s ON s.id = x.status_id
-WHERE NOT x.is_deleted AND s.name = 'Projected' AND x.from_account_id = %(checking)s
 """
 #: The day the app calls today is the one its owner is in.
 _OWNERS_CLOCK = ZoneInfo("America/New_York")
@@ -73,7 +48,7 @@ def expected(figures, records):
     [checking] = {figures[f"{report}account_id"] for report in reports}
     cards = records.execute(_CARDS, {"checking": checking}).fetchall()
     named = "; ".join(called for _, called in cards) or "none"
-    days = _bills_by_day(figures, records, int(checking), [card for card, _ in cards])
+    days = _bills_by_day(figures, records, int(checking))
     return {
         **figures,
         **{f"{report}beside_names": "none" for report in reports},
@@ -82,16 +57,14 @@ def expected(figures, records):
     }
 
 
-def _bills_by_day(figures, records, checking, cards):
+def _bills_by_day(figures, records, checking):
     """Return each day's unpaid bills in the strip's order, a bill as the amounts it says."""
     days = defaultdict(list)
-    for plan, called, due in records.execute(_BILLS, {
-        "checking": checking, "accounts": [checking, *cards],
-        "today": datetime.now(_OWNERS_CLOCK).date(),
-    }):
+    today = datetime.now(_OWNERS_CLOCK).date()
+    for plan, called, due in bills_of_the_strip(records, checking, today):
         planned, spent = (figures.get(f"plan/{plan}/{of}") for of in ("budgeted", "spent"))
         # A plan of another scenario has no figure, and one with nothing to pay is not drawn.
-        if due is None or planned is None or (spent is None and not Decimal(planned)):
+        if planned is None or (spent is None and not Decimal(planned)):
             continue
         days[due].append((called, [amount for amount in (spent, planned) if amount is not None]))
     return [

@@ -22,14 +22,15 @@ day of the range is a key, in order, with the right value on it.
 Scenario (``seed_periods``: biweekly from 2026-01-02, anchor = period 0 at
 $1000.00):
 
-* Period 6 (2026-03-27..04-09): Rent -500 due 04-05, Salary +2000 due 04-09.
+* Period 6 (2026-03-27..04-09): Rent -500 due 04-05, a Sunday, so it leaves on Monday,
+  04-06; Salary +2000 due 04-09.
   Net +1500 -> end 2500.
 * Period 7 (2026-04-10..04-23): Car -800 due 04-20, Salary +2000 due 04-23.
   Net +1200 -> end 3700.
 * Period 8 (2026-04-24..05-07): Groceries -300 due 04-24 (only 04-24..04-30
   fall in April).
 
-Hand-computed April running balance: 04-01 seed 1000; 04-05 500; 04-09 2500;
+Hand-computed April running balance: 04-01 seed 1000; 04-06 500; 04-09 2500;
 04-15 2500; 04-20 1700; 04-23 3700; 04-24 3400; 04-30 3400.
 
 **The window is APRIL, forward of the suite's frozen today (2026-03-20), and
@@ -116,8 +117,8 @@ class TestDailySeriesRunningBalance:
         # Nothing lands before the first April flow, so the line opens at the
         # $1000 anchor carried forward from the January assertion.
         assert series[date(2026, 4, 1)] == Decimal("1000.00")
-        assert series[date(2026, 4, 4)] == Decimal("1000.00")  # before Rent
-        assert series[date(2026, 4, 5)] == Decimal("500.00")   # Rent -500
+        assert series[date(2026, 4, 5)] == Decimal("1000.00")  # Rent is due, a Sunday
+        assert series[date(2026, 4, 6)] == Decimal("500.00")   # Rent -500, on Monday
         assert series[date(2026, 4, 8)] == Decimal("500.00")   # before Salary
         assert series[date(2026, 4, 9)] == Decimal("2500.00")  # Salary +2000
         assert series[date(2026, 4, 9)] == Decimal("2500.00")  # period 6 end
@@ -153,9 +154,9 @@ class TestDailySeriesRunningBalance:
         with app.app_context():
             _seed_april(seed_user, seed_periods)
             series = _april_series(seed_user)
-        # Rent day: -500 step.
+        # The Monday after Rent's Sunday: -500 step.
         assert (
-            series[date(2026, 4, 5)] - series[date(2026, 4, 4)]
+            series[date(2026, 4, 6)] - series[date(2026, 4, 5)]
             == Decimal("-500.00")
         )
         # Salary day: +2000 step.

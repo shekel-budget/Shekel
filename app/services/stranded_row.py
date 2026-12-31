@@ -60,7 +60,7 @@ class StrandedRow:
         compared: The day the books are compared with, for the placement
             the walk gives the row
             (:meth:`~app.services.recurrence.ResolvedRecurrence.books_day`),
-            and whether it is the row's paycheck's last day or its due day.
+            and whether it is the row's paycheck's last day or the day its money moves.
         is_hidden: Whether the row is hidden by its definition's archive --
             one its unarchive would bring back (ruling **R-PC93**) -- which
             the owner cannot see, let alone mark paid, until they unarchive.

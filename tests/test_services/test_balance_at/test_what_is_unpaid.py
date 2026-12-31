@@ -132,7 +132,10 @@ class TestWhatAnItemSays:
     def test_one_a_card_dated_later_is_due_then_and_priced_on_its_own_day(
         self, seed_user, seed_periods,
     ):
-        """A card's bill of 01-30 that came onto it on 02-05 is due 02-05, at 01-30's price."""
+        """A card's bill of 01-30 that came onto it on 02-05 is due 02-05, at 01-30's price.
+
+        Its money moves the day it is due too: a card counts it from then (step#1253).
+        """
         bill = generate_row_of(
             make_expense_template(db.session, seed_user, account=add_card(seed_user)),
             seed_periods[2],
@@ -141,7 +144,9 @@ class TestWhatAnItemSays:
 
         (item,) = unpaid(_pass(seed_user)).items
 
-        assert item.days == (_PAYDAYS[2], date(2026, 2, 5), _PAYDAYS[2])
+        assert item.days == (
+            _PAYDAYS[2], date(2026, 2, 5), _PAYDAYS[2], date(2026, 2, 5),
+        )
 
     def test_one_moved_to_another_account_and_paycheck_is_still_that_one(
         self, seed_user, seed_periods,
@@ -417,7 +422,7 @@ class TestTheRowsAgreeWithTheSchedules:
         ),
         (
             lambda row, _periods, _savings: setattr(row, "stated_due_date", date(2026, 2, 3)),
-            ["due_date", "priced_on"],
+            ["due_date", "priced_on", "money_day"],
         ),
         (lambda row, _periods, _savings: state_own_amount(row, Decimal("900.00")), ["price"]),
         (lambda row, _periods, _savings: setattr(row, "name", "Old name"), ["name"]),
@@ -427,7 +432,8 @@ class TestTheRowsAgreeWithTheSchedules:
     def test_each_way_they_part_is_named(self, seed_user, seed_periods, change, fields):
         """One row of twenty is changed past every door: the comparison names that and no more.
 
-        A day given to a row is the day its price is read on too, so it parts on both.
+        A day given to a row is the day its price is read on and its money moves too
+        (step#1253), so it parts on all three.
         """
         rows, savings = self._planned(seed_user, seed_periods)
         change(rows[2], seed_periods, savings)

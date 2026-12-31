@@ -30,6 +30,7 @@ from tests._test_helpers import (
     loan_params_for,
     LoanSpec,
 )
+from tests._recurring_items import monthly_transfer
 
 from ._helpers import (
     _behind_by_unplanned_installments,
@@ -595,6 +596,83 @@ class TestBandChartLongestBaseline:
         assert overlay_zero < plan_zero
         assert set(overlay[overlay_zero:]) == {0.0}
         assert overlay[-1] == 0.0
+
+
+@pytest.mark.usefixtures("seed_periods")
+class TestAMonthDueOnADayTheBankIsClosed:
+    """Each month ahead is drawn with its own payment taken, whichever way a closed bank sends it.
+
+    $1,000.00 from Jan 2, 2026 with no interest, over ten months: $100.00 due the 1st of each
+    from February to November.  Feb 1, Mar 1 and Nov 1 are Sundays and Aug 1 is a Saturday, so
+    each of those is taken the Friday before or the Monday after (step#1253).
+    """
+
+    @staticmethod
+    def _loan(seed_user, before):
+        """The loan, and the transfer that pays it going *before* or not."""
+        loan = create_loan_account(seed_user, db.session, LoanSpec(
+            name="Van Loan", principal=Decimal("1000.00"), rate=Decimal("0"), term=10,
+            origination_date=date(2026, 1, 2), payment_day=1,
+        ))
+        payment = monthly_transfer(seed_user, loan, date(2026, 2, 1), price="100.00")
+        payment.business_day_before = before
+        db.session.commit()
+        return loan
+
+    @pytest.mark.parametrize("before", [True, False])
+    def test_each_month_ahead_falls_by_one_payment(
+        self, app, seed_user, monkeypatch, before,
+    ):
+        """Read on Jan 5: $900.00 in February, $100.00 less each month, and $0.00 in November.
+
+        Read on the due days themselves, a payment taken on Monday left February at $1,000.00
+        and November, the last, at $100.00.
+        """
+        freeze_today(monkeypatch, date(2026, 1, 5))
+        with app.app_context():
+            loan = self._loan(seed_user, before)
+            balance_ctx, _history, _contract, dates = _band_inputs(seed_user, loan)
+            band = build_band_chart(loan, balance_ctx, dates)
+        assert (band["labels"][0], band["labels"][-1]) == ("Feb 2026", "Nov 2026")
+        assert band["balance"] == [
+            900.0, 800.0, 700.0, 600.0, 500.0, 400.0, 300.0, 200.0, 100.0, 0.0,
+        ]
+        assert band["current_index"] == 0
+
+    @pytest.mark.parametrize("before", [True, False])
+    def test_paying_more_is_drawn_on_the_same_days(self, app, seed_user, monkeypatch, before):
+        """$50.00 more a month: $850.00 in February, $150.00 less each month, $0.00 from August."""
+        freeze_today(monkeypatch, date(2026, 1, 5))
+        with app.app_context():
+            loan = self._loan(seed_user, before)
+            balance_ctx, _history, _contract, dates = _band_inputs(seed_user, loan)
+            overlay = accelerated_overlay(loan, balance_ctx, dates, Decimal("50.00"))
+        assert overlay == [850.0, 700.0, 550.0, 400.0, 250.0, 100.0, 0.0, 0.0, 0.0, 0.0]
+
+    def test_a_month_behind_is_what_was_owed_that_day(
+        self, app, seed_user, seed_periods, monkeypatch,
+    ):
+        """February's payment, due Sunday, Feb 1, was made on Monday: Feb 1 still owed $1,000.00.
+
+        A month behind is the ledger's balance on the due day (ruling R-R110).  So March, whose
+        own payment is not made, shows $900.00, and April is two payments on: $700.00.
+        """
+        freeze_today(monkeypatch, date(2026, 3, 1))
+        with app.app_context():
+            loan = create_loan_account(seed_user, db.session, LoanSpec(
+                name="Van Loan", principal=Decimal("1000.00"), rate=Decimal("0"), term=10,
+                origination_date=date(2026, 1, 2), payment_day=1,
+            ))
+            create_settled_transfer(
+                seed_user, seed_user["account"], loan, seed_periods[2],
+                settled_on=date(2026, 2, 2), due_date=date(2026, 2, 1),
+            )
+            db.session.commit()
+            balance_ctx, _history, _contract, dates = _band_inputs(seed_user, loan)
+            band = build_band_chart(loan, balance_ctx, dates)
+        assert band["labels"][:3] == ["Feb 2026", "Mar 2026", "Apr 2026"]
+        assert band["balance"][:3] == [1000.0, 900.0, 700.0]
+        assert band["current_index"] == 2
 
 
 # ── Multi-Scenario Visualization Tests (Commit 5.5-1) ──────────────

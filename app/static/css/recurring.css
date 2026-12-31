@@ -258,7 +258,7 @@
 }
 
 .coming-dates--plain .coming-dates__row {
-  grid-template-columns: 8.5rem 1fr;
+  grid-template-columns: 8.5rem auto 1fr;
 }
 
 .coming-dates__now,
@@ -326,8 +326,26 @@
   color: var(--shekel-text-secondary);
 }
 
+/* The day its money moves where its bank is closed the day it is due (ruling#7744): beside
+   that day, or under it where the day it is due now takes the room. */
+.coming-dates__moves {
+  grid-row: 2;
+  grid-column: 4 / -1;
+  white-space: nowrap;
+  color: var(--shekel-accent);
+}
+
+.coming-dates--plain .coming-dates__moves {
+  grid-row: 1;
+  grid-column: 2;
+}
+
 .coming-dates__paycheck {
   justify-self: end;
+}
+
+.coming-dates--plain .coming-dates__paycheck {
+  grid-column: 3;
 }
 
 /* The months deleted from it, below them (ruling#7230): the day, what it comes back at (under the
@@ -384,8 +402,17 @@
     justify-self: start;
   }
 
+  .coming-dates__moves {
+    grid-column: 2 / -1;
+  }
+
   .coming-dates--plain .coming-dates__row {
     grid-template-columns: 1fr;
+  }
+
+  .coming-dates--plain .coming-dates__moves {
+    grid-row: 2;
+    grid-column: 1 / -1;
   }
 
   .coming-dates--plain .coming-dates__paycheck {

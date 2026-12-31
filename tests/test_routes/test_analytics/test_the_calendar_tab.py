@@ -379,7 +379,10 @@ class TestCalendarInlineTotals:
             assert "calendar-day-expense" in html
 
     def test_calendar_day_detail_template(self, app, auth_client, seed_user, seed_periods):
-        """Day with entries has a template element containing the transaction name."""
+        """Day with entries has a template element containing the transaction name.
+
+        Due Saturday, Jan 10, it comes out on Monday the 12th (ruling#7744).
+        """
         with app.app_context():
             one_off_row_of(
                 seed_periods[0],
@@ -399,7 +402,8 @@ class TestCalendarInlineTotals:
             )
             html = resp.data.decode()
             assert resp.status_code == 200
-            assert 'data-detail-day="10"' in html
+            assert 'data-detail-day="12"' in html
+            assert 'data-detail-day="10"' not in html
             assert "Electric Bill Detail" in html
 
     def test_calendar_no_popover_attributes(self, app, auth_client, seed_user, seed_periods):

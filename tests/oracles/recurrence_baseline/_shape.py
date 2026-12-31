@@ -70,8 +70,8 @@ def build_shape_rule(
 ) -> RecurrenceRule:
     """Return a real, unsaved rule for *shape*.
 
-    Requires an app context: ``unit_id``, ``placement_id`` and ``shift_id``
-    resolve through ``ref_cache``, the same lookup production uses, so a
+    Requires an app context: ``unit_id`` and ``placement_id`` resolve
+    through ``ref_cache``, the same lookup production uses, so a
     shape can never name a cadence axis the database does not carry.  It
     said ``pattern_id`` until plan step R9, four steps after the column it
     named was dropped.

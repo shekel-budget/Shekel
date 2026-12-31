@@ -91,6 +91,10 @@ class TemplateCreateSchema(
     # "I pay this myself" (step#7066): a box left unticked posts nothing, which is no.
     paid_by_hand = fields.Boolean(load_default=False)
 
+    # Whether a bank closed on its due day takes it the business day before (step#1253); left
+    # out, it goes the business day after, where every item starts (ruling#7743).
+    business_day_before = fields.Boolean(load_default=False)
+
     # The recurrence controls this form submits are on
     # :class:`~app.schemas.validation._recurrence.RecurrenceFormFieldsMixin`,
     # every one of them shared with the transfer form since plan step
@@ -184,6 +188,9 @@ class TemplateUpdateSchema(NextDueFieldsMixin, TemplateCreateSchema):
     category_id = RowId()
     transaction_type_id = RowId()
     account_id = RowId()
+    # Left out where the form does not ask, for an envelope or anything on a card, so the
+    # stored answer stays for the day it is asked again.
+    business_day_before = fields.Boolean()
 
     # The date this amount takes effect: STORED as a version of the
     # template's amount (plan step X-au-a) and, in the same value, the

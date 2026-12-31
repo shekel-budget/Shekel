@@ -22,7 +22,6 @@ from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
-from app.services.cash_ledger import books_start
 from app.services.recurrence import (
     EMPTY,
     INDEFINITE,
@@ -655,43 +654,32 @@ class TestTheDoorWalksTheDefinitionOnce:
     def test_two_definitions_with_different_stops_walk_twice(self, app, seed_user, monkeypatch):
         """The composed CLOSING is part of the key, so a loan's stop misses.
 
-        A transfer into a savings account and the loan's own payment share a
-        cadence family but not a closing -- the loan's carries the derived
-        payoff -- so they are two values and two walks.  The control that
-        says the key is the COMPOSED value and not the spec alone.
-
-        The loan originates on the day Goal's books start, so the two books
-        floors agree and the closing is the one thing telling them apart: a
-        loan payment's floor is the loan's origination (ruling#3954,
-        task#4087), where it was the loan's opening record, which the
-        fixtures date the same day as Goal's.
+        The payments on two loans of one day, repaid over 24 months and over 12, share a cadence,
+        the day their books start and the day their loan began.  Only the derived payoff parts
+        them, so they are two values and two walks.  The control that says the key is the
+        COMPOSED value and not the spec alone.
         """
         with app.app_context():
-            savings = create_account_of_type(
-                seed_user, db.session, "Savings", name="Goal",
-            )
-            loan = _loan(
-                seed_user, db.session,
-                origination_date=books_start(savings.id).opened_on,
-            )
-            payment = make_loan_payment_template(
-                db.session, seed_user, loan, cadence=EVERY_PERIOD,
-            )
-            sweep = make_transfer_template(db.session, seed_user, savings)
+            payments = [
+                make_loan_payment_template(
+                    db.session, seed_user, _loan(seed_user, db.session, name=name, term=term),
+                    cadence=EVERY_PERIOD,
+                )
+                for name, term in (("Two-year loan", 24), ("One-year loan", 12))
+            ]
             db.session.commit()
             ctx = _ctx(seed_user)
-            paying = resolved_definition(payment, ctx)
-            sweeping = resolved_definition(sweep, ctx)
-            assert paying.closing.derived is not None, (
-                "precondition: the loan payment carries a derived stop"
+            longer, shorter = (resolved_definition(one, ctx) for one in payments)
+            assert longer.closing.derived != shorter.closing.derived, (
+                "precondition: each payment carries its own loan's stop"
             )
-            assert replace(paying, closing=sweeping.closing) == sweeping, (
+            assert replace(longer, closing=shorter.closing) == shorter, (
                 "precondition: the two differ in their closing and nothing else"
             )
             calls = self._counting_walk(monkeypatch)
 
-            read_definition(payment, ctx)
-            read_definition(sweep, ctx)
+            for one in payments:
+                read_definition(one, ctx)
 
             assert len(calls) == 2
 

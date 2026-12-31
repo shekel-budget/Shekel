@@ -58,11 +58,11 @@ names nowhere, left behind by a rule edit -- measured, a start moved later
 while archived, the books restated onto the second old row's day, and the
 unarchive restoring both old rows inside the opening, ``-$20.00`` counted a
 second time.  No regeneration re-dates either, so the stored day IS the day:
-the one picker (:func:`~app.utils.books_boundary.row_books_day`: the due
-day, or the paycheck's last day for an envelope) gives the day
+the one picker (:func:`~app.utils.books_boundary.row_books_day`: the day its
+money moves, or the paycheck's last day for an envelope) gives the day
 :func:`~app.utils.books_boundary.books_hold` compares.  **R-PC99** (the
 round-6 review's H1) fixed WHICH books: the ones of the account the row
-sits on (:func:`~app.services.balance_at.row_books_opened_on`), which the
+sits on (:func:`~app.services.balance_at.row_books_floor`), which the
 balance counts it in, never its definition's.  A definition's account move
 leaves the rows of paychecks that had already ended on the account it left;
 measured, that account restated past two such rows committed with the
@@ -91,6 +91,7 @@ Services-boundary discipline (``CLAUDE.md`` Architecture): ORM reads in, SQL
 criteria and a sentence out; no Flask symbol, no write, and today is handed in.
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import date
 from typing import NamedTuple
@@ -107,16 +108,18 @@ from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import (
     BalanceContext,
     definition_books,
-    row_books_opened_on,
+    row_books_floor,
 )
 from app.services.cash_ledger import books_start
 from app.services.definition_accounts import accounts_of, accounts_on, keeps_its_accounts
 from app.services.pay_calendar import FiledRow, PayCalendar
 from app.services.recurrence import ResolvedRecurrence, occurrence_walk
 from app.services.recurring_definition import resolved_rule_of
+from app.services.saved_money_day import money_day_of, money_day_once_written
 from app.services.time_archived import TimeArchived
 from app.utils.balance_predicates import is_projected_clause
-from app.utils.books_boundary import BooksDay, books_hold, row_books_day
+from app.utils.books_boundary import BooksDay, HeldByBooks, row_books_day
+from app.utils.dates import DAYS_PER_WEEK
 from app.utils.leftover import EnvelopePaychecks
 
 
@@ -282,10 +285,10 @@ def dropped_by_the_books(
         calendar: The owner's pay calendar.
 
     Returns:
-        ``{occurrence: DroppedByBooks}``, compared on
-        :meth:`~app.services.recurrence.ResolvedRecurrence.books_day` for its
-        placement (the due day for a bill, ruling **R-PC86**; the paycheck's
-        last day for an envelope, ruling **R-PC89**).
+        ``{occurrence: DroppedByBooks}``, each what
+        :meth:`~app.services.recurrence.ResolvedRecurrence.held_by_the_books` says of
+        its placement (the day its money moves for a bill, ruling **R-PC86**; the
+        paycheck's last day for an envelope, ruling **R-PC89**).
 
     Raises:
         RecurrenceGenerationError: See
@@ -296,8 +299,7 @@ def dropped_by_the_books(
     accounts = accounts_of(definition)
     return {
         placement.occurrence: DroppedByBooks(
-            compared=resolved.books_day(placement),
-            opened_on=resolved.books_floor(placement),
+            *resolved.held_by_the_books(placement),
             accounts=accounts.on(resolved.day_off_a_card(placement)).ids,
         )
         for placement in occurrence_walk(resolved, calendar).below_the_books
@@ -312,11 +314,13 @@ def own_books_day(
     Rulings **R-PC96**, **R-PC98** and **R-PC99**: a row is judged where it
     SITS on its STORED day -- no regeneration re-dates a row no walk names,
     and the balance counts every row on its own day -- and the one picker
-    (:func:`~app.utils.books_boundary.row_books_day`) chooses between its
-    due day and its paycheck's last day (an envelope, ruling **R-PC89**).
-    A row the save being graded REWRITES is judged on the due day and in the
-    paycheck the rewrite gives it: a change of the schedule's dates moves a row
-    to its place's new date and the paycheck holding it (step#5216).
+    (:func:`~app.utils.books_boundary.row_books_day`) chooses between the day
+    its money moves (:func:`~app.services.saved_money_day.money_day_of`) and its
+    paycheck's last day (an envelope, ruling **R-PC89**).
+    A row the save being graded REWRITES is judged on the due day, the accounts
+    and in the paycheck the rewrite gives it: a change of the schedule's dates
+    moves a row to its place's new date and the paycheck holding it (step#5216).
+    Which way a closed bank sends it is its definition's, the edit applied.
 
     Args:
         row: The :class:`~app.models.transaction.Transaction` or
@@ -329,34 +333,25 @@ def own_books_day(
     Returns:
         The :class:`~app.utils.books_boundary.BooksDay`.
     """
-    placed = row if rewrite is None else rewrite
+    if rewrite is None:
+        placed, moves_on = row, money_day_of(row)
+    else:
+        placed, moves_on = rewrite, money_day_once_written(
+            row, rewrite.due_date, accounts_on(rewrite).ids,
+        )
     period = calendar.require_period(
         replace(FiledRow.for_row(row), period_id=placed.pay_period_id),
     )
     return row_books_day(
-        placed.due_date, period.end_date,
+        placed.due_date, moves_on, period.end_date,
         is_envelope=envelopes.on(period.start_date),
     )
-
-
-class OwnDayHeld(NamedTuple):
-    """A row whose own day the books of the account it sits on hold (ruling R-PC99).
-
-    Attributes:
-        compared: Its own compared day (:func:`own_books_day`).
-        opened_on: The opening of the books holding it: the latest among the
-            accounts it sits on
-            (:func:`~app.services.balance_at.row_books_opened_on`).
-    """
-
-    compared: BooksDay
-    opened_on: date
 
 
 def own_day_held(
     row, calendar: PayCalendar, memo: dict, *, envelopes: EnvelopePaychecks,
     rewrite=None,
-) -> OwnDayHeld | None:
+) -> HeldByBooks | None:
     """Return *row*'s own day when the books of the account it sits on hold it.
 
     **Ruling R-PC99's one predicate** (developer 2026-09-23, the C18-a
@@ -382,8 +377,8 @@ def own_day_held(
         row: The :class:`~app.models.transaction.Transaction` or
             :class:`~app.models.transfer.Transfer`.
         calendar: The owner's pay calendar.
-        memo: The ``account_id -> opened_on`` memo
-            :func:`~app.services.balance_at.row_books_opened_on` reads
+        memo: The ``account_id -> BooksFloor`` memo
+            :func:`~app.services.balance_at.row_books_floor` reads
             through; a restatement's holds the candidate day for the account
             it restates.
         envelopes: In which paychecks the row's definition's rows are envelopes,
@@ -395,16 +390,13 @@ def own_day_held(
             ``None`` for a row the save leaves as stored.
 
     Returns:
-        The :class:`OwnDayHeld`, or ``None`` when no account it sits on has
+        What :meth:`~app.utils.books_boundary.BooksFloor.holding` says of the day
+        :func:`own_books_day` gives it, or ``None`` when no account it sits on has
         an opening or the books open before its day.
     """
-    opened_on = row_books_opened_on(row if rewrite is None else rewrite, memo)
-    if opened_on is None:
-        return None
-    compared = own_books_day(row, calendar, envelopes=envelopes, rewrite=rewrite)
-    if books_hold(opened_on, compared.day):
-        return None
-    return OwnDayHeld(compared=compared, opened_on=opened_on)
+    return row_books_floor(row if rewrite is None else rewrite, memo).holding(
+        own_books_day(row, calendar, envelopes=envelopes, rewrite=rewrite),
+    )
 
 
 def rows_held_where_they_sit(
@@ -427,7 +419,7 @@ def rows_held_where_they_sit(
         definition: The transaction or transfer template.
         criteria: Which of its rows to ask, for ``query.filter(*criteria)``.
         calendar: The owner's pay calendar.
-        memo: The ``account_id -> opened_on`` memo :func:`own_day_held`
+        memo: The ``account_id -> BooksFloor`` memo :func:`own_day_held`
             reads through; a restatement's holds its candidate day.
         rewrites: At an edit door, ``{row id: the fields the save's own
             regeneration writes onto it}``
@@ -436,7 +428,7 @@ def rows_held_where_they_sit(
             elsewhere, where nothing rewrites a row.
 
     Returns:
-        ``{row id: (its OwnDayHeld, the row)}``.
+        ``{row id: (what holds it, the row)}``.
     """
     rewrites = {} if rewrites is None else rewrites
     _table_order, model, _template_fk = rows_of(definition)
@@ -458,12 +450,13 @@ def rows_held_where_they_sit(
 def _could_be_held(model, user_id: int, memo: dict):
     """Return a SQL criterion no row :func:`own_day_held` holds can fail.
 
-    A row's own day is its due day or its paycheck's LAST day, which falls on
-    or after the paycheck's start; and no books a row of the owner's can sit
-    on start after the latest day any of the owner's accounts' books start
-    and any day *memo* holds (a restatement's candidate).  So a row due after
-    that day in a paycheck starting after it is never held -- a bound the
-    query filters by, never a books floor.  **It reads the STORED columns, so
+    A row's own day is the day its money moves or its paycheck's LAST day, which
+    falls on or after the paycheck's start; and no books a row of the owner's can
+    sit on start after the latest day any of the owner's accounts' books start
+    and any day *memo* holds (a restatement's candidate).  **Money moves less than
+    a week before the day it is due**, since no bank is closed for a week.  So a
+    row due a week after that day in a paycheck starting after it is never held --
+    a bound the query filters by, never a books floor.  **It reads the STORED columns, so
     it speaks for no row an edit's regeneration rewrites**: a row left over from
     an ended paycheck is kept on a day its walk may not name
     (**ruling#4960**), and its stored date can fall after books that hold its new
@@ -497,10 +490,12 @@ def _could_be_held(model, user_id: int, memo: dict):
         .where(Account.user_id == user_id)
         .scalar_subquery()
     )
-    days = [day for day in memo.values() if day is not None]
+    days = [
+        floor.opened_on for floor in memo.values() if floor.opened_on is not None
+    ]
     bound = func.greatest(latest, max(days)) if days else latest
     return or_(
-        model.due_date <= bound,
+        model.due_date <= bound + DAYS_PER_WEEK,
         model.pay_period_id.in_(
             select(PayPeriod.id).where(
                 PayPeriod.user_id == user_id, PayPeriod.start_date <= bound,
@@ -654,7 +649,8 @@ def stays_deleted_notice(scope: UnarchiveScope) -> str | None:
 
     Ruling **R-PC95**'s words: ``1 item due 2026-03-01 stays deleted: it
     falls inside Checking's books, which open 2026-03-08.``  An envelope's row
-    is named by its paycheck's last day, the day its books compare.  A row
+    is named by its paycheck's last day, the day its books compare, and one a closed
+    bank moves by both its days (:meth:`~app.utils.books_boundary.BooksDay.where`).  A row
     held on its own day takes that day and the books of the account it sits
     on (rulings **R-PC96** and **R-PC99**); a row only its WALK drops takes
     its occurrence's compared day and says its schedule no longer produces
@@ -682,47 +678,45 @@ def stays_deleted_notice(scope: UnarchiveScope) -> str | None:
             dropped = scope.inside_the_books[row.occurs_on]
             compared = dropped.compared
             key = (False, dropped.accounts, dropped.opened_on)
-        groups.setdefault((*key, compared.ends_a_paycheck), []).append(
-            compared.day,
-        )
+        groups.setdefault((*key, compared.ends_a_paycheck), []).append(compared)
     if not groups:
         return None
     return " ".join(
         _stays_deleted_sentence(
-            sorted(days), sits_inside, books_named(accounts, opened_on),
-            opened_on, ends_a_paycheck=ends_a_paycheck,
+            compared, sits_inside, books_named(accounts, opened_on), opened_on,
         )
-        for (sits_inside, accounts, opened_on, ends_a_paycheck), days in sorted(
-            groups.items(), key=lambda group: min(group[1]),
+        for (sits_inside, accounts, opened_on, _ends), compared in sorted(
+            groups.items(), key=lambda group: min(one.day for one in group[1]),
         )
     )
 
 
 def _stays_deleted_sentence(
-    days: list, sits_inside: bool, books: str, opened_on: date,
-    *, ends_a_paycheck: bool,
+    compared: list[BooksDay], sits_inside: bool, books: str, opened_on: date,
 ) -> str:
     """Return one sentence of :func:`stays_deleted_notice`, over one books.
 
     Args:
-        days: The compared days of the rows it names, ascending.
+        compared: The compared days of the rows it names, every one a paycheck's last
+            day or none of them.
         sits_inside: Whether they sit inside *books* (held on their own day)
             rather than only answering occurrences their walk drops.
         books: The accounts, in the possessive (:func:`books_named`).
         opened_on: Those books' opening day.
-        ends_a_paycheck: Whether the days are paychecks' last days.
 
     Returns:
         The sentence.
     """
-    first, last = days[0].isoformat(), days[-1].isoformat()
-    span = first if first == last else f"{first} to {last}"
-    one = len(days) == 1
-    if ends_a_paycheck:
+    span = _from_first_to_last(day.named for day in compared)
+    one = len(compared) == 1
+    if compared[0].ends_a_paycheck:
         where = f"in the paycheck{'' if one else 's'} ending {span}"
-    else:
+    elif all(day.due_on is None for day in compared):
         where = f"due {span}"
-    count = "1 item" if one else f"{len(days)} items"
+    else:
+        moves = _from_first_to_last(day.day for day in compared)
+        where = f"due {span} ({'its' if one else 'their'} money moves {moves})"
+    count = "1 item" if one else f"{len(compared)} items"
     stays = "stays" if one else "stay"
     if sits_inside:
         falls = "it falls" if one else "they fall"
@@ -737,6 +731,13 @@ def _stays_deleted_sentence(
         f"{count} {where} {stays} deleted: {produces}, since {books} books "
         f"open {opened_on.isoformat()}."
     )
+
+
+def _from_first_to_last(days: Iterable[date]) -> str:
+    """Return *days* in a sentence: ``2026-01-18``, or ``2026-01-18 to 2026-03-18``."""
+    ordered = sorted(days)
+    first, last = ordered[0].isoformat(), ordered[-1].isoformat()
+    return first if first == last else f"{first} to {last}"
 
 
 def books_named(accounts: tuple[int, ...], books_opened_on: date) -> str:
@@ -786,7 +787,6 @@ def _opened_on(account_id: int) -> date | None:
 
 __all__ = [
     "DroppedByBooks",
-    "OwnDayHeld",
     "UnarchiveScope",
     "books_named",
     "dropped_by_the_books",

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_form_macros.html" import form_card, paid_by_hand_tick %}
 {% from "_amount_macros.html" import amount_field, amount_history with context %}
-{% from "_recurrence_fields.html" import recurrence_cadence_controls, recurrence_end_bound, recurrence_preview, recurrence_starts_on, start_period_field with context %}
+{% from "_recurrence_fields.html" import closed_day_choice, recurrence_cadence_controls, recurrence_end_bound, recurrence_preview, recurrence_starts_on, start_period_field with context %}
 {% from "_recurrence_macros.html" import recurrence_cell %}
 {% from "_nav_macros.html" import back_link %}
 {% from "transfers/_goal_box_macros.html" import goal_boxes_on_the_form %}
@@ -84,7 +84,9 @@
                data-has-a-payment: this destination is a card with a payment of
                its own (task#4046), so recurrence_form.js shows the
                extra-payment sentence below while it is chosen; the route's set
-               (card_payoff.card_ids_with_a_payment). #}
+               (card_payoff.card_ids_with_a_payment).
+               data-is-a-card: this destination is a card, its terms set or not, so
+               closed_day_choice.js does not ask what a closed bank does. #}
             {% if form_accounts.opens_to is none %}
             <option value="" selected>Choose an account</option>
             {% endif %}
@@ -92,6 +94,7 @@
             <option value="{{ acct.id }}"
               {{ 'data-has-due-dates' if acct.id in due_date_cards else '' }}
               {{ 'data-has-a-payment' if acct.id in card_ids_with_a_payment else '' }}
+              {{ 'data-is-a-card' if acct.id in form_accounts.card_ids else '' }}
               {{ 'selected' if form_accounts.opens_to == acct.id else '' }}>
               {{ acct.name }} ({{ acct.account_type.name if acct.account_type else '' }}){% if not acct.is_active %} (archived){% endif %}
             </option>
@@ -234,6 +237,7 @@
                                    recurrence.starts_on_min,
                                    recurrence.starts_on_max,
                                    swappable=true) }}
+          {{ closed_day_choice(template) }}
           {{ recurrence_end_bound(recurrence.picker, recurrence.selected_end,
                                   swappable=true) }}
           {{ recurrence_preview(url_for('templates.preview_recurrence'),
@@ -272,5 +276,6 @@
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/recurrence_dates.js') }}"></script>
+<script src="{{ url_for('static', filename='js/closed_day_choice.js') }}"></script>
 <script src="{{ url_for('static', filename='js/recurrence_form.js') }}"></script>
 {% endblock scripts %}

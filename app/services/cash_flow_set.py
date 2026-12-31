@@ -732,6 +732,7 @@ class PlanScope:
 def load_plan_items(
     scope: PlanScope,
     row_loads: tuple[LoaderOption, ...],
+    transfer_loads: tuple[LoaderOption, ...] = (),
 ) -> list[PlanItem]:
     """Load the plan items *scope* selects: bill rows, then transfer sides.
 
@@ -750,10 +751,12 @@ def load_plan_items(
     (task#4569, ruling#4121 and ruling#4123).  What pricing reads is
     the amount model's to load: each of its set doors re-selects what the
     parents it is handed miss, so a load a screen applied for pricing's
-    sake would be a second home of the door's.  Off a TRANSFER every screen reads the
-    same: its endpoints, status and category, which are ``lazy="joined"`` on the model,
+    sake would be a second home of the door's.  Off a TRANSFER every screen reads
+    its endpoints, status and category, which are ``lazy="joined"`` on the model,
     and what moved for it once it is paid, which only the saved half can hold
-    (:func:`~app.services.money_moved.recorded_load`).
+    (:func:`~app.services.money_moved.recorded_load`).  A screen that reads a paid one's
+    definition too, and loads it nowhere else, says so in *transfer_loads*: the Spending
+    report asks each the day its money moves (:mod:`app.services.saved_money_day`).
 
     **The list is in one order, a function of the data**: rows by id, then
     the sides in transfer id then side order -- exactly
@@ -772,6 +775,8 @@ def load_plan_items(
         scope: The screen's :class:`PlanScope`.
         row_loads: The loader options for what the screen's readers read off
             a ROW (each screen keeps its own).
+        transfer_loads: Those for what they read off a paid TRANSFER beyond what every
+            screen does.
 
     Returns:
         The rows, then the sides: one list of
@@ -791,7 +796,8 @@ def load_plan_items(
     sides = set_transfer_legs(scope.cash_flow, _by_id(
         _unpaid_in(scope, Transfer, ()),
         _saved_in(
-            scope, Transfer, (recorded_load(Transfer),), on_the_set=touched, drawn=touched,
+            scope, Transfer, (recorded_load(Transfer), *transfer_loads),
+            on_the_set=touched, drawn=touched,
         ),
     ))
     if scope.expenses_only:

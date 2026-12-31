@@ -20,14 +20,13 @@ from app.models.transaction import Transaction
 from app.services.template_amount_service import open_next_series
 from tests._test_helpers import (
     bare_expense_template,
-    load_migration_module,
+    give_the_rules_their_sets_again,
     make_cadence_rule,
     populate_in_a_fresh_pass,
-    run_migration_callable,
+    put_the_terms_back_on_the_rule,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
 
-_MIGRATION = load_migration_module("b3e7d14a9c52_a_schedules_earlier_terms_are_kept.py")
 _JAN_25, _MAR_10, _JUN_12 = date(2026, 1, 25), date(2026, 3, 10), date(2026, 6, 12)
 
 
@@ -68,12 +67,12 @@ def _holding(rule_id, *places):
 
 def _down():
     """Step this test's database down to the columns."""
-    run_migration_callable(_MIGRATION.downgrade, db.session)
+    put_the_terms_back_on_the_rule(db.session)
 
 
 def _up():
     """Step it up again."""
-    run_migration_callable(_MIGRATION.upgrade, db.session)
+    give_the_rules_their_sets_again(db.session)
 
 
 def _sets(rule_id):
@@ -125,7 +124,7 @@ def test_the_round_trip(seed_user, rule_id):
     db.session.commit()
     everything = text(
         "SELECT rule_id, from_place, series_number, interval_n, unit_id, "
-        "unit_has_day_of_month, max_per_month, placement_id, shift_id, starts_on, "
+        "unit_has_day_of_month, max_per_month, placement_id, starts_on, "
         "nominal_day, weekday_reading FROM budget.recurrence_stretches ORDER BY 1, 2"
     )
     shapes = _shape("recurrence_rules"), _shape("recurrence_stretches")
@@ -266,8 +265,8 @@ def test_down_says_where_the_repeat_began(rule_id):
     """
     db.session.execute(text(
         "INSERT INTO budget.recurrence_stretches (rule_id, from_place, series_number, "
-        "unit_id, unit_has_day_of_month, placement_id, shift_id, starts_on) "
-        "SELECT s.rule_id, stated.place, 2, :week, false, s.placement_id, s.shift_id, "
+        "unit_id, unit_has_day_of_month, placement_id, starts_on) "
+        "SELECT s.rule_id, stated.place, 2, :week, false, s.placement_id, "
         "stated.day FROM budget.recurrence_stretches s, "
         "(VALUES (4, DATE '2026-04-03'), (6, DATE '2026-04-18')) stated(place, day) "
         "WHERE s.rule_id = :rule"

@@ -236,6 +236,7 @@ from ._amount_rule import (
 from ._definition_cash import (
     DefinitionDay,
     DefinitionRow,
+    PricingDays,
     definition_cash_by_row,
     is_worked_out,
     stated_prices,
@@ -315,6 +316,7 @@ __all__ = [
     "AmountRule",
     "DefinitionDay",
     "DefinitionRow",
+    "PricingDays",
     "AnchorPoint",
     "BooksStart",
     "BooksStartKind",

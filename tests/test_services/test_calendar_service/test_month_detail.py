@@ -418,7 +418,10 @@ class TestCategoryInfo:
     """Tests for category info on DayEntry."""
 
     def test_category_info_on_day_entry(self, app, seed_user, seed_periods):
-        """DayEntry carries category group and item from the transaction."""
+        """DayEntry carries category group and item from the transaction.
+
+        It is due on Saturday, Jan 10, so it is on Monday's day, the 12th.
+        """
         with app.app_context():
             cat = seed_user["categories"]["Car Payment"]
             one_off_row_of(
@@ -440,7 +443,7 @@ class TestCategoryInfo:
                 month=1,
                 user_settings=None,
             )
-            entry = result.day_entries[10][0]
+            entry = result.day_entries[12][0]
             assert entry.category_group == "Auto"
             assert entry.category_item == "Car Payment"
 

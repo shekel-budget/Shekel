@@ -119,7 +119,6 @@ def _rule(seed_user, unit, **overrides):
         "placement_id": ref_cache.period_placement_id(
             PeriodPlacementEnum.CONTAINING_DATE,
         ),
-        "shift_id": ref_cache.business_day_shift_id(BusinessDayShiftEnum.NONE),
         "starts_on": date(2026, 1, 15),
     }
     columns.update(overrides)

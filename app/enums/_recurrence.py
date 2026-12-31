@@ -78,21 +78,18 @@ class PeriodPlacementEnum(enum.Enum):
 
 
 class BusinessDayShiftEnum(enum.Enum):
-    """Weekend/holiday adjustment for an occurrence date (redesign step R2).
+    """What an employer does with a payday on a day it does not pay on.
 
-    Seeded by step R2 with every rule set to ``none``; step R8 is the first
-    step that lets a user choose another value, so the column turns
-    behaviour ON rather than being added later.
+    A pay schedule's, one for each stretch of it
+    (``budget.pay_eras.shift_id``).
 
-        none  -- take the occurrence date as computed.
-        prior -- move a non-business-day occurrence BACKWARD to the previous
-                 business day (the usual choice for a bill: pay early rather
-                 than late).
-        next  -- move it FORWARD to the following business day.
+        none  -- pay on that day anyway.
+        prior -- pay the business day before.
+        next  -- pay the business day after.
 
-    The shift applies to the CASH date only.  A bill contractually due Aug 1
-    and paid on Friday July 30 because Aug 1 is a Sunday still satisfies the
-    Aug 1 installment, so the due-date side of a rule is never shifted.
+    **A bill's own question has two answers, not three**, and is not kept
+    here: its money cannot move on a day the bank is closed
+    (:func:`app.utils.business_days.bank_day`).
 
     Values match ``ref.business_day_shifts.name``; resolved via
     ``ref_cache.business_day_shift_id`` and compared by integer ID.

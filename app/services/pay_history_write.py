@@ -94,9 +94,7 @@ def set_history_opening(
     schedule.history_opens_on = history_opens_on
     db.session.flush()
     planned(user_id, PaydayMove(
-        before=before,
-        after=pay_calendar.calendar_for(user_id),
-        kept=frozenset(payday for _period_id, payday in before.paydays),
+        before=before, after=pay_calendar.calendar_for(user_id),
     )).restate_rules({payday: period_id for period_id, payday in before.paydays})
     return schedule
 

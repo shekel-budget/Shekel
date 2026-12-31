@@ -269,6 +269,7 @@ from ._read_passes import (
 )
 from ._calendar import (
     paycheck_holding,
+    paydays_changed,
     open_owner_calendar,
     record_paydays_across_a_hole,
     rebuild_calendar,

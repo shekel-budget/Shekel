@@ -155,7 +155,8 @@ def with_its_lines(
     if not surviving and not change.recording:
         return change
     # A payday not saved yet is a paycheck the bills can go to, so it answers with an id;
-    # below zero, no saved one can be mistaken for it.
+    # below zero, no saved one can be mistaken for it, nor for the one it replaces
+    # (``PaydayMove.kept``).
     recording = [(-n, payday) for n, payday in enumerate(change.recording, start=1)]
     eras = () if facts is None else facts.eras
 
@@ -179,7 +180,6 @@ def with_its_lines(
         PaydayMove(
             before=before,
             after=_calendar([*surviving, *recording], change.eras_after(eras)),
-            kept=frozenset(payday for _period_id, payday in surviving),
         ),
         rebuilt=change.retiring if keeps_bills else (),
     ))

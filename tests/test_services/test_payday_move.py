@@ -18,7 +18,7 @@ import pytest
 from app.enums import BusinessDayShiftEnum
 from app.services.pay_calendar import PayCalendar
 from app.services.pay_rhythm import Era, FixedDays, Rhythm
-from app.services.payday_move import PaydayMove
+from tests._test_helpers import paydays_changed
 
 _NONE = BusinessDayShiftEnum.NONE
 _PRIOR = BusinessDayShiftEnum.PRIOR
@@ -59,7 +59,7 @@ _EVERY_TWO_WEEKS = _calendar((*_THROUGH_JUN_5, _JUN_19, _JUL_3), (_JAN_2, 14, _N
 
 def _rebuilt(*paydays, days=14, shift=_NONE, before=_EVERY_TWO_WEEKS):
     """The change that keeps every payday through Jun 5 and records *paydays* after it."""
-    return PaydayMove(
+    return paydays_changed(
         before=before,
         after=_calendar(
             (*_THROUGH_JUN_5, *paydays),
@@ -88,7 +88,7 @@ class TestADayThatIsAPayday:
     def test_paid_the_business_day_before_a_holiday(self, day, now):
         """The card's own rebuild: from Jan 30, on the same Fridays but the two holidays."""
         kept = _THROUGH_JUN_5[:2]
-        moved = PaydayMove(
+        moved = paydays_changed(
             before=_EVERY_TWO_WEEKS,
             after=_calendar(
                 (*_THROUGH_JUN_5, _JUN_18, _JUL_2),
@@ -124,7 +124,7 @@ class TestADayThatIsNoPayday:
         longer = _calendar(
             (*recorded, date(2026, 8, 7)), (_JAN_2, 14, _NONE), (_JUN_26, 21, _NONE),
         )
-        added = PaydayMove(before=wrong.after, after=longer, kept=frozenset(recorded))
+        added = paydays_changed(before=wrong.after, after=longer, kept=frozenset(recorded))
         righted = _rebuilt(_JUN_19, _JUL_3, before=longer)
 
         day = _JUN_19
@@ -141,7 +141,7 @@ class TestADayNoPaycheckIsKnownFor:
 
         The first one known was Jun 19's, so read by it, Jun 5 would become Jun 19.
         """
-        moved = PaydayMove(
+        moved = paydays_changed(
             before=_calendar((_JUN_19, _JUL_3), (_JUN_19, 14, _NONE)),
             after=_calendar((_JUN_5, _JUN_19, _JUL_3), (_JUN_5, 14, _NONE)),
             kept=frozenset((_JUN_19, _JUL_3)),
@@ -150,7 +150,7 @@ class TestADayNoPaycheckIsKnownFor:
 
     def test_with_no_schedule_to_read(self):
         """A reset of one the application cannot derive."""
-        moved = PaydayMove(
+        moved = paydays_changed(
             before=None, after=_calendar((_JUN_22, _JUL_6), (_JUN_22, 14, _NONE)),
             kept=frozenset(),
         )

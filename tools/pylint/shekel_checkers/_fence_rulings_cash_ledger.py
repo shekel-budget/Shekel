@@ -182,6 +182,10 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # ruled here until that step made it ``definition_cash_by_row``.
     "is_paycheck_definition",
     "definition_rule",
+    # Whether a tax return's row is worth nothing because its year came to nothing, or
+    # because the year cannot be worked out (step#7648), so a screen can say which.  A bool
+    # about one row, no figure.
+    "is_worked_out",
     # Rule 3's series arm as a SET door, for a reader pricing DEFINITIONS on
     # a day rather than rows (plan step X-bp, ruling#2693: the Recurring
     # and savings pages price a definition as of the read pass's day; a set

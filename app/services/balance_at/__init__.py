@@ -270,7 +270,9 @@ placed and dated, for the loan and the cash tier alike), which imports no
 sibling, and ``_cash_estimate -> _owner_definitions -> _definition_walk``, the
 owner's recurring definitions loaded and walked once per read pass (card
 step#4524), and ``_unpaid -> {_owner_definitions, _definition_walk}``, what is
-still unpaid, loaded once per read pass (step#5219) -- a DAG with ``_fold`` at
+still unpaid, loaded once per read pass (step#5219), and ``_tax_return_items ->
+{_cash_estimate, _owner_definitions, _unpaid}``, the next refund of a tax
+return's item (step#7648), which nothing in the seam imports -- a DAG with ``_fold`` at
 the producer floor, so no module imports a sibling that imports it back.
 ``_cash_plan``, ``_cash_estimate``,
 ``_card_payment``, ``_card_payment_rule``, ``_card_estimate``, ``_plan`` and
@@ -462,6 +464,7 @@ from ._positions import (
     positions_period_map,
 )
 from ._records import RecordsBalance, records_balance_at
+from ._tax_return_items import NextOnTaxReturn, next_on_tax_return
 from ._unexplained import UnexplainedDrop, unexplained_drop
 from ._unpaid import Unpaid, unpaid
 from ._schedule_rows import (
@@ -618,6 +621,7 @@ __all__ = [
     "loan_principal_paid_in_year",
     "movements_on_top",
     "next_card_payment",
+    "next_on_tax_return",
     "own_day_on_a_card",
     "payments_lowered_on",
     "payments_raised_on",

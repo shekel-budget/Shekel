@@ -177,7 +177,7 @@ class TransactionTemplate(ArchivedOnMixin, OptimisticLockMixin, db.Model):
     # WHICH TAX RETURN THIS ITEM'S MONEY COMES FROM (:class:`~app.enums.TaxReturnKindEnum`;
     # step#7648): income is each year's refund and an expense the tax owed, of the year before
     # the one it falls in.  Such an item states no amount: the Taxes tab's figure for that year
-    # prices each of its rows (``cash_ledger._tax_return``).  NULL on every other item.  Said
+    # prices each of its rows (``AmountRule.TAX_RETURN``).  NULL on every other item.  Said
     # when the item is made and never changed: archiving the item ends it.
     tax_return_kind_id = db.Column(
         db.Integer,

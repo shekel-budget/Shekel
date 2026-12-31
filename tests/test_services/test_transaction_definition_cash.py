@@ -39,6 +39,7 @@ from app.services.cash_ledger import (
     definition_cash_by_row,
 )
 from app.services.recurrence import price_series_at
+from app.services.unpaid_item import ItemDays
 from tests._salary_profiles import job_paying, one_time_raise, paycheck_of
 from tests._test_helpers import (
     NO_TAX_LAW,
@@ -74,7 +75,7 @@ def _priced_projected_occurrences(template):
         )[0]
     }
     prices = definition_cash_by_row(rows, ctx.amounts)
-    return [(row.due_date, prices[row]) for row in rows]
+    return [(row.days.due_date, prices[row]) for row in rows]
 
 
 def _estimate_and_row(template, saved_period):
@@ -91,8 +92,7 @@ def _estimate_and_row(template, saved_period):
     ctx = BalanceContext.build(template.user_id, _AS_OF)
     occurrence = DefinitionRow(
         template=template,
-        priced_on=row.due_date,
-        due_date=row.due_date,
+        days=ItemDays(row.occurs_on, row.due_date, row.due_date),
         to_account_id=None,
         series_number=price_series_at(template.recurrence_rule, row.place_in_line),
         is_income=template.is_income,

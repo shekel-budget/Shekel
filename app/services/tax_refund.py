@@ -22,14 +22,21 @@ ruling): their wages, pre-tax deductions and withholding are summed, and the
 filing status, dependents and W-4 Step 4(a) are the PRIMARY profile's, the
 first by ``(sort_order, name)``.
 
+**One read pass works each year out once** (:class:`TaxYears`, held by its
+:class:`~app.services.cash_ledger.AmountBasis`), and the tab and the plan's
+rows ask that one value, so no two of them can show different amounts for a
+year.
+
 No Flask import, and no tax arithmetic of its own past the subtraction.
 """
 
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from functools import cached_property
 from typing import TYPE_CHECKING
 
+from app.enums import TaxReturnKindEnum
 from app.services.projection_inputs import load_active_salary_profiles
 from app.services.tax_liability_service import (
     AnnualLiability,
@@ -168,6 +175,13 @@ class RefundEstimate:
     state_refund: Decimal
     total_refund: Decimal
 
+    def of_return(self, kind: TaxReturnKindEnum) -> Decimal:
+        """Return what *kind*'s return alone comes to, below zero where tax is owed."""
+        return {
+            TaxReturnKindEnum.FEDERAL: self.federal_refund,
+            TaxReturnKindEnum.STATE: self.state_refund,
+        }[kind]
+
 
 @dataclass(frozen=True)
 class EstimatedTaxYear:
@@ -191,8 +205,81 @@ class EstimatedTaxYear:
     refund: RefundEstimate
 
 
-def estimate_tax_year(
-    paychecks: "PaycheckPricing", scenario_id: int, year: int,
+def tax_year_settled_on(day: date) -> int:
+    """Return the tax year whose return money dated *day* settles: the year before it.
+
+    A year's return is filed, and its refund paid or its tax owed, in the next calendar year.
+    So the date alone says the year, and nothing stores it.
+
+    Args:
+        day: The date an item's repeat names the refund by, or the tax owed: never the day it
+            was moved to by hand, which may fall in another year.
+    """
+    return day.year - 1
+
+
+class TaxYears:
+    """One filer's tax years as one read pass sees them, each worked out once (step#7648).
+
+    A page can ask for ten years of refunds, and each year adds up every paycheck in it.  Nothing
+    is read until the first year is asked for, so a pass that prices no refund pays nothing.
+    """
+
+    def __init__(self, paychecks: "PaycheckPricing", scenario_id: int) -> None:
+        """Hold what the years are worked out from.
+
+        Args:
+            paychecks: The read pass's paycheck pricer, or a pass-less producer's
+                (:func:`~app.services.income_service.derived_paycheck_pricing`).
+                Its owner is the filer, and its calendar says which paychecks a
+                year holds.
+            scenario_id: The scenario whose active salary profiles are the filer's
+                jobs.
+        """
+        self._paychecks = paychecks
+        self._scenario_id = scenario_id
+        self._worked_out: "dict[int, EstimatedTaxYear | UncoveredTaxYear | None]" = {}
+
+    @cached_property
+    def _jobs(self) -> "list[SalaryProfile]":
+        """The filer's active salary profiles, the primary first."""
+        return load_active_salary_profiles(self._paychecks.user_id, self._scenario_id)
+
+    def of(self, year: int) -> EstimatedTaxYear | UncoveredTaxYear | None:
+        """Return tax year *year* worked out, or what keeps it from being.
+
+        Args:
+            year: The tax year.
+
+        Returns:
+            The :class:`EstimatedTaxYear`; an
+            :class:`~app.services.uncovered_tax_year.UncoveredTaxYear` when a
+            paycheck of the year is missing, a year wholly before the records
+            included; or ``None`` when the filer has no active salary profile.
+        """
+        if year not in self._worked_out:
+            self._worked_out[year] = _estimate_tax_year(self._paychecks, self._jobs, year)
+        return self._worked_out[year]
+
+    def refund_of(self, kind: TaxReturnKindEnum, year: int) -> Decimal | None:
+        """Return what *kind*'s return for *year* comes to.
+
+        Args:
+            kind: The tax return.
+            year: The tax year.
+
+        Returns:
+            The refund, below zero where tax is owed; ``None`` where the year
+            cannot be worked out, which is not a year that comes to nothing.
+        """
+        worked_out = self.of(year)
+        if not isinstance(worked_out, EstimatedTaxYear):
+            return None
+        return worked_out.refund.of_return(kind)
+
+
+def _estimate_tax_year(
+    paychecks: "PaycheckPricing", profiles: "list[SalaryProfile]", year: int,
 ) -> EstimatedTaxYear | UncoveredTaxYear | None:
     """Work out *year*'s withholding, tax and refund for the filer *paychecks* prices.
 
@@ -202,21 +289,13 @@ def estimate_tax_year(
     which says what is missing and holds no liability or refund.
 
     Args:
-        paychecks: The read pass's paycheck pricer, or a pass-less producer's
-            (:func:`~app.services.income_service.derived_paycheck_pricing`).
-            Its owner is the filer, and its calendar says which paychecks the
-            year holds.
-        scenario_id: The scenario whose active salary profiles are the filer's
-            jobs.
+        paychecks: See :class:`TaxYears`.
+        profiles: The filer's active salary profiles, the primary first.
         year: The tax year.
 
     Returns:
-        The :class:`EstimatedTaxYear`; an
-        :class:`~app.services.uncovered_tax_year.UncoveredTaxYear` when a
-        paycheck of the year is missing, a year wholly before the records
-        included; or ``None`` when the filer has no active salary profile.
+        See :meth:`TaxYears.of`.
     """
-    profiles = load_active_salary_profiles(paychecks.user_id, scenario_id)
     if not profiles:
         return None
     job_years = [

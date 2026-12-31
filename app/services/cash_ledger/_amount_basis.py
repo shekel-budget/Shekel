@@ -35,6 +35,7 @@ from app.services import income_service, salary_row_pricing
 from app.services.income_service import PaycheckPricing
 from app.services.loan_ledger import LoanCalendars
 from app.services.salary_row_pricing import SalaryPricing
+from app.services.tax_refund import TaxYears
 from app.services.tried_purchase import TriedPurchase
 
 from ._set_aside import TakenOut
@@ -45,7 +46,7 @@ class AmountBasis:
     """One read pass's live DERIVATIONS, pinned to an owner and a scenario.
 
     Built by :func:`amount_basis` and consumed by
-    :func:`_resolve_transaction_amount`.  The two derivations stay APART rather
+    :func:`_resolve_transaction_amount`.  The derivations stay APART rather
     than merged, and that is the whole reason this type exists: a merged map
     makes "which rule applies" a question about map membership, which is the
     link-derived discriminator ruling R-FI refuted, and it hides which producer
@@ -86,9 +87,10 @@ class AmountBasis:
     state the model cannot reach is a fence, and this arc's business is making
     fences structurally unnecessary rather than adding them.
 
-    Every derivation is LAZY, so a pass that prices no paycheck, no loan payment
-    and no money set aside issues no query -- the "fast no-op when there are no candidates"
-    property the row-set producers had, kept rather than traded for the sharing.
+    Every derivation is LAZY, so a pass that prices no paycheck, no loan payment,
+    no tax refund and no money set aside issues no query -- the "fast no-op when
+    there are no candidates" property the row-set producers had, kept rather than
+    traded for the sharing.
 
     Attributes:
         user_id: The owner these derivations are pinned to -- read off the
@@ -109,6 +111,10 @@ class AmountBasis:
             read-time repair that needed the question asked scenario-wide; the
             amount model reads the refinement off the parent transfer it was
             handed, per row.
+        tax_years: The owner's tax years, each worked out at most once
+            (:class:`~app.services.tax_refund.TaxYears`, step#7648), over the
+            pass's own pricer.  A refund's row, or that of the tax owed, is
+            priced from it, and the Taxes tab shows it.
         card_payments: What a card's worked-out payment is priced at, given its
             transfer, or ``None`` for a basis held by no read pass.  **Injected
             because the answer is a balance's** (plan step
@@ -126,6 +132,7 @@ class AmountBasis:
     scenario_id: int
     salary: "SalaryPricing" = field(compare=False, repr=False)
     loans: LoanCalendars = field(compare=False, repr=False)
+    tax_years: TaxYears = field(compare=False, repr=False)
     card_payments: Callable[[object], Decimal] | None = field(
         default=None, compare=False, repr=False,
     )
@@ -143,7 +150,7 @@ def amount_basis(
 ) -> AmountBasis:
     """Return the read pass's :class:`AmountBasis` over its pricer and scenario.
 
-    Resolves NOTHING -- both derivations behind it are lazy -- so building one
+    Resolves NOTHING -- every derivation behind it is lazy -- so building one
     is free and a caller may build it before it knows whether any row will need
     it.  What it costs to ask is paid once per pass however many row sets ask,
     which is the point of plan step X-au-c2b's restructure.
@@ -209,7 +216,8 @@ def amount_basis(
         paychecks: The read pass's
             :class:`~app.services.income_service.PaycheckPricing`.  Its owner
             scopes the salary derivation's profile lookup, and its calendar
-            and memo are what a salary row's paycheck is read from.
+            and memo are what a salary row's paycheck is read from, and a tax
+            year's.
         scenario_id: The scenario the amounts resolve under.
         loan_calendars: The read pass's
             :class:`~app.services.loan_ledger.LoanCalendars` -- the memo its
@@ -227,6 +235,7 @@ def amount_basis(
         scenario_id=scenario_id,
         salary=salary_row_pricing.salary_pricing(scenario_id, paychecks),
         loans=loan_calendars,
+        tax_years=TaxYears(paychecks, scenario_id),
         card_payments=card_payments,
         set_aside=TakenOut(tried=tried),
     )

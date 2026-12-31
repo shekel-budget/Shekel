@@ -91,7 +91,8 @@ class TestTheDispatchIsTotal:
 
         A TRANSACTION cannot take rule 4 (its parent transfer answers it) and a
         TRANSFER cannot take rule 2 (a salary profile names a transaction
-        template).  A fifth rule, a shadow's *= my parent*, was the
+        template), nor the tax return's (step#7648: the refund is an income row
+        and what is owed an expense row).  Another rule, a shadow's *= my parent*, was the
         transaction table's alone until plan step balance:X-bi-6-5 deleted it
         (ruling#1850 trimmed it from this set).
         """
@@ -99,6 +100,7 @@ class TestTheDispatchIsTotal:
             AmountRule.OWN,
             AmountRule.SALARY,
             AmountRule.TEMPLATE,
+            AmountRule.TAX_RETURN,
         }
         assert set(_TRANSFER_RULE_ANSWERS) == {
             AmountRule.OWN,
@@ -108,7 +110,7 @@ class TestTheDispatchIsTotal:
         }
 
     def test_every_declarable_relation_has_a_rule(self):
-        """Every relation a row may DECLARE refines into one of the four rules.
+        """Every relation a row may DECLARE refines into a rule.
 
         The second half of the same totality claim, and the one plan step
         X-au-c2 added: :func:`amount_rule` now branches on
@@ -134,8 +136,8 @@ class TestTheDispatchIsTotal:
         assert set(_TRANSFER_RELATION_RULES) == {AmountSourceEnum.TEMPLATE}
         assert set(AmountSourceEnum) - set(_TRANSFER_RELATION_RULES) == set()
 
-    def test_each_pricer_of_a_transfer_definition_answers_the_rules_it_can_take(self):
-        """The estimate's pricer and the Recurring page's answer the same three rules of it.
+    def test_each_pricer_of_a_definition_answers_every_rule_it_can_take(self):
+        """The estimate's pricer and the Recurring page's answer the same rules of it.
 
         ruling#4548: one reading says which rule prices a transfer
         definition (:func:`transfer_definition_rule`), and each pricer of a
@@ -149,16 +151,23 @@ class TestTheDispatchIsTotal:
         taught the card's rule to the row and the Recurring page but not the
         estimate.
 
-        **The estimate's pricer takes rule 2 as well** (step#5219, a Decision on it):
-        it prices a bill, a paycheck and a transfer through one table, and a
-        paycheck was priced by a second one until then.
+        **Each takes a transaction definition's two rules as well.**  The
+        estimate's has priced a bill, a paycheck and a transfer through one
+        table since step#5219 (a Decision on it), and a tax return's item takes
+        a rule of its own at both (step#7648, its Decision that the plan and the
+        Taxes tab read a refund from one place), so the page's pricer now asks
+        which rule of every definition, not of a transfer's alone.
         """
-        definition_rules = {
+        transfer_rules = {
             AmountRule.TEMPLATE, AmountRule.LOAN_PAYMENT, AmountRule.CARD_PAYMENT,
         }
-        assert set(_DEFINITION_RULE_ANSWERS) == definition_rules | {AmountRule.SALARY}
+        definition_rules = transfer_rules | {
+            AmountRule.SALARY, AmountRule.TAX_RETURN,
+        }
+        assert set(_DEFINITION_RULE_ANSWERS) == definition_rules
         assert set(_TODAYS_PRICE_BY_RULE) == definition_rules
-        assert set(_TRANSFER_RULE_ANSWERS) - definition_rules == {AmountRule.OWN}
+        assert definition_rules == set(AmountRule) - {AmountRule.OWN}
+        assert set(_TRANSFER_RULE_ANSWERS) - transfer_rules == {AmountRule.OWN}
 
 
 class TestOneReadingOfATransferDefinition:

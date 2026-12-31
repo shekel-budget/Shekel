@@ -8,7 +8,7 @@ that module past ``max-module-lines``.  The cut is by tier and it is the seam
 the sibling's docstring already draws: *ownership is DECLARED and the
 refinement is READ, and the split between the two is the design*.  Nothing here
 resolves a figure, reads a price series or touches a live producer; it answers
-which of the five rules owns a row's amount and nothing else.
+which of the six rules owns a row's amount and nothing else.
 
 **The alternative was shaving prose, and this project has already ruled against
 it**: *"three lines of headroom is not a design, and the structural answer is a
@@ -16,9 +16,9 @@ package with one private leaf per verb"* (``transaction_service`` package
 docstring), restated by :mod:`._amount_basis` when the same ceiling forced the
 same choice at plan step X-au-j.
 
-**TWO ROW TABLES, two classifiers, and neither takes all five rules.**
+**TWO ROW TABLES, two classifiers, and neither takes all six rules.**
 :func:`amount_rule` classifies a ``budget.transactions`` row and can answer
-rules 1, 2 and 3; :func:`transfer_amount_rule` classifies a
+rules 1, 2, 3 and the tax return's; :func:`transfer_amount_rule` classifies a
 ``budget.transfers`` row and can answer rules 1, 3, 4 and the card's.  Rule 2
 needs a salary profile, which names a TRANSACTION template, and rule 4 belongs
 to the TRANSFER classifier since ruling **R-BAL10** (it was a shadow rule until
@@ -52,6 +52,7 @@ from enum import Enum
 
 from app import ref_cache
 from app.enums import AmountSourceEnum
+from app.models.transfer_template import TransferTemplate
 from app.services import amount_ownership, template_amount_service
 
 
@@ -60,14 +61,14 @@ class AmountRule(Enum):
 
     The dispatch key.  An explicit enum rather than a pair of link tests, because
     the rules are not a partition over the links -- see :mod:`._amount_source`'s
-    docstring for the subset relations (rules 2 and 4 and the card's are each a
-    subset of rule 3) that make the refinement order load-bearing; they stayed
+    docstring for the subset relations (rules 2 and 4, the card's and the tax
+    return's are each a subset of rule 3) that make the refinement order load-bearing; they stayed
     there when this module was split from it.
 
     **It is NOT what the ``amount_source_id`` column stores, and a first draft of
     this docstring said it was.**  That column names the RELATION that prices a
     row -- its definition (:class:`app.enums.AmountSourceEnum`) -- and the
-    refinement between SALARY
+    refinement between TAX_RETURN, SALARY
     and TEMPLATE for a transaction, or between LOAN_PAYMENT and TEMPLATE for a
     transfer, is a property of the DEFINITION rather than of the row, resolved
     live here.  Storing the rule
@@ -91,6 +92,7 @@ class AmountRule(Enum):
     TEMPLATE = "template"
     LOAN_PAYMENT = "loan_payment"
     CARD_PAYMENT = "card_payment"
+    TAX_RETURN = "tax_return"
 
 
 def amount_rule(txn) -> AmountRule:
@@ -102,9 +104,9 @@ def amount_rule(txn) -> AmountRule:
     ownership CHECK is written over, which the amount model's price-input
     check asks too: ``_input_graph._names_its_pricing_relation``); a
     row that carries one names the RELATION that prices it, and the refinement
-    inside a definition -- SALARY or TEMPLATE -- is read live off the
-    definition itself.  The refinement order is the rule: SALARY is tested
-    before TEMPLATE because a salary profile names an ordinary transaction
+    inside a definition -- TAX_RETURN, SALARY or TEMPLATE -- is read live off
+    the definition itself.  The refinement order is the rule: the first two are
+    tested before TEMPLATE because each names an ordinary transaction
     template, and testing them the other way round would place every paycheck
     as a template row.  A loan payment's rule 4 is the TRANSFER classifier's
     since ruling **R-BAL10** (:func:`transfer_amount_rule`).
@@ -184,12 +186,12 @@ def _declared_relation(source_id: int) -> AmountSourceEnum:
 
 
 def _rule_within_definition(txn) -> AmountRule:
-    """Refine the TEMPLATE relation into rule 2 or rule 3.
+    """Refine the TEMPLATE relation into the tax return's rule, rule 2 or rule 3.
 
-    A definition prices its rows either through a salary profile that names it
-    or through its own effective-dated series, and which of the two is a fact
-    about the DEFINITION read at this moment -- archiving the profile is what
-    moves a template from the first to the second.
+    A definition prices its rows through the tax return it names, through a
+    salary profile that names it or through its own effective-dated series, and
+    which of them is a fact about the DEFINITION read at this moment --
+    archiving the profile is what moves a template from the second to the third.
 
     ``template is None`` beside a declared relation is TEMPLATE, and that answer
     REFUSES one tier down (:func:`_stated_amount`).  The guard is an ORM
@@ -207,31 +209,37 @@ def _rule_within_definition(txn) -> AmountRule:
         txn: A row declaring :attr:`~app.enums.AmountSourceEnum.TEMPLATE`.
 
     Returns:
-        :attr:`AmountRule.SALARY` or :attr:`AmountRule.TEMPLATE`.
+        :attr:`AmountRule.TAX_RETURN`, :attr:`AmountRule.SALARY` or
+        :attr:`AmountRule.TEMPLATE`.
     """
     return definition_rule(txn.template, None)
 
 
 def definition_rule(template, to_account_id: int | None) -> AmountRule:
-    """Return which of rules 2, 3, 4 and the card's prices a row of *template*, saved or not.
+    """Return which rule prices a row of *template*, saved or not.
 
-    The two readings of a definition put together: a bill's or an income's is rule 2 where a
-    profile drives it (:func:`is_paycheck_definition`) and rule 3 where none does, and a
-    transfer's is :func:`transfer_definition_rule`'s.  Both row classifiers refine by it and
+    The readings of a definition put together: a bill's or an income's is the tax return's
+    where it names one (``template_amount_service.is_tax_return_template``, a column of its
+    own, so it is asked first), rule 2 where a profile drives it
+    (:func:`is_paycheck_definition`) and rule 3 where neither does, and a transfer's is
+    :func:`transfer_definition_rule`'s.  Both row classifiers refine by it and
     ``definition_cash_by_row`` dispatches on it, so a row is priced by the same rule before it
-    is saved and after.
+    is saved and after.  The Recurring page's figure for one of an item today dispatches on it
+    too (``definition_price.todays_price``).
 
     Args:
-        template: The definition; ``None`` for a row whose definition was deleted in this
-            session, which rule 3 refuses.
-        to_account_id: The account the row pays into; ``None`` for a bill or income, which
-            pays into none.
+        template: The definition, whose kind says which of the two it is; ``None`` for a row
+            whose definition was deleted in this session, which rule 3 refuses.
+        to_account_id: The account a transfer's row pays into; ``None`` for a bill or income,
+            which pays into none.
 
     Returns:
         Any :class:`AmountRule` but :attr:`AmountRule.OWN`, a figure no definition has.
     """
-    if to_account_id is not None:
+    if isinstance(template, TransferTemplate):
         return transfer_definition_rule(template, to_account_id)
+    if template_amount_service.is_tax_return_template(template):
+        return AmountRule.TAX_RETURN
     return (
         AmountRule.SALARY if is_paycheck_definition(template) else AmountRule.TEMPLATE
     )
@@ -371,12 +379,13 @@ def transfer_amount_rule(xfer) -> AmountRule:
     the refinement WITHIN a declared relation is read live off the definition
     (:func:`_rule_within_transfer_definition`).
 
-    **Four of the five rules can apply here and one cannot.**  A transfer
+    **Four of the six rules can apply here and two cannot.**  A transfer
     takes rule 1 (its own figure), rule 3 (its definition's dated series),
     rule 4 (a loan payment's cash, since plan step X-au-f-2 -- ruling
     **R-BAL10**) or the card's (a card's worked-out payment, since plan step
     ``credit_card:CC-6``).  It cannot take rule 2, which prices a paycheck and
-    needs a salary profile naming a TRANSACTION template.  The other table's
+    needs a salary profile naming a TRANSACTION template, nor the tax return's,
+    which a transaction template alone can name.  The other table's
     classifier takes neither rule 4 nor the card's.
 
     Args:
@@ -495,8 +504,8 @@ _RELATION_RULES = {
 # WHICH RULE a declared relation refines into for a TRANSFER.  It holds the one
 # member the transaction table holds, refined the transfer's way: a transfer's
 # definition is a card's worked-out payment, a loan payment or prices from its
-# series (:func:`transfer_definition_rule`), where a transaction's is a
-# paycheck or prices from its series.  It held one member
+# series (:func:`transfer_definition_rule`), where a transaction's is a tax
+# return's, a paycheck or prices from its series.  It held one member
 # where the transaction table held two until plan step ``balance:X-bi-6-5``
 # deleted ``PARENT_TRANSFER``, which no transfer could declare, and the
 # refusal that named it.  A member added to

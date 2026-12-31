@@ -128,7 +128,7 @@ out, and adds nothing to the Transfers subtotal or the band
 to the card is left out the same way, which is the ruling's stated cost.  A
 payment the card works out is the exception to the monthly figure: it has
 none, because no one figure of it repeats, and its Amount and Next date are its
-next payment's (task#3700 and task#3894, ``obligations_aggregator``).
+next payment's (task#3700 and task#3894, ``definition_price``).
 
 **Each entry prices its definitions as ONE set** (task#4236,
 ruling#4162): :func:`build_view` hands every section's definitions to
@@ -153,9 +153,13 @@ from app.models.account import Account
 from app.models.recurrence_rule import RecurrenceRule
 from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import BalanceContext
-from app.services.cash_ledger import is_card_payment_definition
 from app.services.definition_accounts import accounts_of
-from app.services.definition_price import RecurringTemplate, TodaysPrice, todays_price
+from app.services.definition_price import (
+    RecurringTemplate,
+    TodaysPrice,
+    is_its_next_rows,
+    todays_price,
+)
 from app.services.job_pay import years_pay
 from app.services.obligations_aggregator import monthly_or_none, template_rule
 from app.services.own_day_bills import (
@@ -323,24 +327,25 @@ def _next_scheduled(
 
 
 def _next_date(item: "_PreparedRow", as_of: date) -> date | None:
-    """The row's Next column, from the same answer as its Amount for a card's payment.
+    """The row's Next column, from the same answer as its Amount where that is its next row's.
 
     A card's worked-out payment shows its next payment's day
     (:attr:`~app.services.definition_price.TodaysPrice.next_row_on`), the
     one answer its Amount comes from, so a cancelled, paid or moved row cannot
     leave the Next date on its own day beside the figure of the row after (
     task#3894: Jan 16's row cancelled read Next Jan 16 beside Jan 30's
-    $800.00).  Every other definition's figure is a price as of the day, and its
-    Next date is its next bill's (:func:`next_placement`).
+    $800.00).  A tax return's item shows its next refund's, for the same reason
+    (step#7648).  Every other definition's figure is a price as of the day, and
+    its Next date is its next bill's (:func:`next_placement`).
 
     Args:
         item: The prepared row.
         as_of: The read pass's day.
 
     Returns:
-        The day, or ``None`` with no next occurrence or no payment to come.
+        The day, or ``None`` with no next occurrence or none to come.
     """
-    if is_card_payment_definition(item.template):
+    if is_its_next_rows(item.template):
         return item.price.next_row_on
     if item.reading is None:
         return None
@@ -623,7 +628,7 @@ def _build_section(
                 None if goes_into_a_card(item.between) else item.monthly_full,
                 section_total_full,
             ),
-            amount=item.price.amount,
+            price=item.price,
             between=item.between,
         )
         for item in prepared
@@ -810,6 +815,6 @@ def build_archived_rows(
         rows.append(ArchivedRow(
             template=template,
             recurrence=described(rule, resolved_definition(template, ctx)),
-            amount=prices[template].amount,
+            price=prices[template],
         ))
     return tuple(rows)

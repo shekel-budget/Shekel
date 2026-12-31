@@ -76,7 +76,6 @@ from app.services.tax_refund import (
     EstimatedTaxYear,
     RefundEstimate,
     WithholdingSummary,
-    estimate_tax_year,
 )
 from app.services.tax_withholding_service import WithholdingComponents, year_paydays
 from app.services.uncovered_tax_year import UncoveredTaxYear
@@ -318,8 +317,9 @@ def compute_tax_report(
     holds no liability, refund or W-2.
 
     Has the year worked out in the baseline scenario
-    (:func:`~app.services.tax_refund.estimate_tax_year`) and builds the chips,
-    W-2 preview, and Schedule A surfaces around it.
+    (:class:`~app.services.tax_refund.TaxYears`, the pass's own, which prices
+    the plan's refunds too) and builds the chips, W-2 preview, and Schedule A
+    surfaces around it.
 
     Args:
         user_id: The owning user (scopes every query below).
@@ -339,12 +339,10 @@ def compute_tax_report(
     # all and re-derive its own ``date.today()``, silently discarding the one
     # this producer was handed (the New-Year UTC/display seam).
     balance_ctx = BalanceContext.build(user_id, as_of=today)
-    # ``scenario_id`` RAISES for a user with no baseline (plan step X-v2,
-    # ruling R-BX) and one application-level handler answers that state, so
-    # the ``None`` passed on below means exactly one thing.
-    estimate = estimate_tax_year(
-        balance_ctx.paychecks(), balance_ctx.scenario_id, year,
-    )
+    # ``amounts`` RAISES for a user with no baseline (plan step X-v2, ruling
+    # R-BX) and one application-level handler answers that state, so the
+    # ``None`` passed on below means exactly one thing.
+    estimate = balance_ctx.amounts().tax_years.of(year)
     if not isinstance(estimate, EstimatedTaxYear):
         return estimate
 

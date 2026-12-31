@@ -25,18 +25,24 @@ from typing import TYPE_CHECKING, Iterable, Union
 
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
-from app.services.balance_at import BalanceContext, next_card_payment
+from app.services.balance_at import (
+    BalanceContext,
+    next_card_payment,
+    next_on_tax_return,
+)
 from app.services.cash_ledger import (
     AmountRule,
     DefinitionDay,
     DefinitionRow,
     definition_cash_by_row,
+    definition_rule,
+    is_card_payment_definition,
     load_definition_inputs,
     stated_prices,
-    transfer_definition_rule,
 )
 from app.services.definition_accounts import accounts_of
 from app.services.job_pay import job_today
+from app.services.template_amount_service import is_tax_return_template
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from app.services.paycheck_calculator import PaycheckBreakdown
@@ -47,8 +53,9 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
 # hint names them for IDE / pylint consumption.
 RecurringTemplate = Union[TransactionTemplate, TransferTemplate]
 
-# What a card's worked-out payment asks with none to come: an archived one.
-_NO_PAYMENT = Decimal("0.00")
+# What a card's worked-out payment, or a tax return's item, comes to with none
+# to come: an archived one.
+_NONE_TO_COME = Decimal("0.00")
 
 
 @dataclass(frozen=True)
@@ -69,18 +76,32 @@ class TodaysPrice:
         next_row_on: For a card's worked-out payment, the day of the payment
             *amount* is (:func:`~app.services.balance_at.next_card_payment`),
             which the Recurring page's Next column shows so the two name one
-            payment (task#3894); ``None`` when it has none to come, and
+            payment (task#3894), and for a tax return's item the day of the
+            refund it is; ``None`` when it has none to come, and
             for every other definition, whose figure is a price as of the day
-            and whose Next date is its repeat's.
+            and whose Next date is its repeat's (:func:`is_its_next_rows`).
+        is_worked_out: ``False`` where *amount* is the ``$0.00`` of a tax year
+            that cannot be worked out (step#7648), so the page says so.
     """
 
     amount: Decimal
     next_row_on: date | None = None
+    is_worked_out: bool = True
 
     @property
     def commits_nothing(self) -> bool:
         """Filter step 3: a zero price contributes nothing to a monthly total."""
         return self.amount == 0
+
+
+def is_its_next_rows(template: RecurringTemplate) -> bool:
+    """Return whether *template*'s figure is its next row's, so the two are shown with one day.
+
+    ``True`` for a card's worked-out payment and a tax return's item, whose rows are each a
+    figure of their own (:attr:`TodaysPrice.next_row_on`).  Every other definition's is a price
+    as of the day, and the day of its next row is its repeat's to say.
+    """
+    return is_card_payment_definition(template) or is_tax_return_template(template)
 
 
 def todays_price(
@@ -122,14 +143,16 @@ def todays_price(
       from each due date until the next close.  It is a figure and never a
       monthly one
       (:func:`~app.services.obligations_aggregator.monthly_or_none`);
+    * a tax return's item: its next refund, or tax owed, still to come, and its
+      day, because each year's is a different figure
+      (:func:`~app.services.balance_at.next_on_tax_return`, step#7648);
     * any other definition: rule 3, its price series as of the day.
 
-    **Which of the last three prices a definition is the one reading** the
+    **Which of the last four prices a definition is the one reading** the
     row's classifier and the estimate's pricer ask too
-    (:func:`~app.services.cash_ledger.transfer_definition_rule`,
+    (:func:`~app.services.cash_ledger.definition_rule`,
     ruling#4548), dispatched through :data:`_TODAYS_PRICE_BY_RULE`, so the
-    figure here and the definition's rows cannot be priced by two rules.  A
-    transaction template carries neither settings row and reads rule 3: the
+    figure here and the definition's rows cannot be priced by two rules.  The
     paycheck is asked first.
 
     **Not the newest stated price**, which is what the stored
@@ -154,7 +177,7 @@ def todays_price(
     *templates* came in: the pricer of each definition in turn, then each
     rule's arm for every definition left that it prices, in
     :data:`_TODAYS_PRICE_BY_RULE`'s order (the card's payments, the loan
-    payments, then rule 3's door).
+    payments, the tax returns' items, then rule 3's door).
 
     Args:
         templates: The definitions, of either kind and in any mix, each an ORM
@@ -175,8 +198,9 @@ def todays_price(
             refused.  There is no stored copy to fall back to, and no reader
             ever should have.
         BaselineMissingError: A loan payment priced for an owner with no
-            baseline scenario (ruling **R-R30**), or a card's worked-out payment,
-            which needs one for the reason a loan payment does; every other
+            baseline scenario (ruling **R-R30**), or a card's worked-out payment
+            or a tax return's item,
+            which need one for the reason a loan payment does; every other
             definition is priced without one.
         UnsupportedStateError: A salary profile in a state the tax law does
             not list, from the pricer (plan step salary:X-at-3).
@@ -197,20 +221,20 @@ def todays_price(
 def _definition_prices(
     templates: list[RecurringTemplate], ctx: BalanceContext,
 ) -> dict[RecurringTemplate, TodaysPrice]:
-    """The card's rule, rule 4 or rule 3 on the pass's day, for the definitions no paycheck prices.
+    """Each rule's figure on the pass's day, for the definitions no paycheck prices.
 
     Each definition is sorted by the one reading of which rule prices it
-    (:func:`~app.services.cash_ledger.transfer_definition_rule`,
+    (:func:`~app.services.cash_ledger.definition_rule`,
     ruling#4548), and each rule's arm (:data:`_TODAYS_PRICE_BY_RULE`) prices
     every definition that rule takes at once.  The reading asks a transfer
-    definition's two settings rows, so the transfer definitions' pricing
+    definition's two settings rows and a transaction definition's salary
+    profiles, so the definitions' pricing
     inputs are loaded for the whole set first
     (:func:`~app.services.cash_ledger.load_definition_inputs`, one batched
     statement per input, the load the doors below would make), and neither
-    the reading nor a door finds anything missing.  A transaction definition
-    carries no settings row, so it reads rule 3 without a statement.
+    the reading nor a door finds anything missing.
 
-    Only the loan and card arms ask the pass's amount basis: building one
+    Only the loan, card and tax return arms ask the pass's amount basis: building one
     refuses an owner with no baseline scenario, and ruling **R-R30** allows
     the refusal only for a definition whose rule needs it.  Rule 3 needs no
     basis (:func:`~app.services.cash_ledger.stated_prices`), so every other
@@ -236,15 +260,12 @@ def _definition_prices(
         AmountUnresolvable: See :func:`todays_price`.
         BaselineMissingError: See :func:`todays_price`.
     """
-    load_definition_inputs(
-        template for template in templates
-        if isinstance(template, TransferTemplate)
-    )
+    load_definition_inputs(templates)
     by_rule: dict[AmountRule, list[RecurringTemplate]] = {
         rule: [] for rule in _TODAYS_PRICE_BY_RULE
     }
     for template in templates:
-        by_rule[transfer_definition_rule(
+        by_rule[definition_rule(
             template, accounts_of(template).on(ctx.as_of).to_account_id,
         )].append(template)
     prices: dict[RecurringTemplate, TodaysPrice] = {}
@@ -283,11 +304,34 @@ def _card_payments_today(
     for template in templates:
         payment = next_card_payment(template, ctx)
         prices[template] = (
-            TodaysPrice(amount=_NO_PAYMENT)
+            TodaysPrice(amount=_NONE_TO_COME)
             if payment is None else
             TodaysPrice(amount=payment.amount, next_row_on=payment.dated_on)
         )
     return prices
+
+
+def _tax_returns_today(
+    templates: list[RecurringTemplate], ctx: BalanceContext,
+) -> dict[RecurringTemplate, TodaysPrice]:
+    """The tax return's rule: each item's next refund, or tax owed, still to come (step#7648).
+
+    Args:
+        templates: Tax returns' items.
+        ctx: The read pass.
+
+    Returns:
+        ``{template: TodaysPrice}``: each next one's figure and day
+        (:func:`~app.services.balance_at.next_on_tax_return`), or ``$0.00`` and no day.
+    """
+    to_come = {template: next_on_tax_return(template, ctx) for template in templates}
+    return {
+        template: (
+            TodaysPrice(amount=_NONE_TO_COME) if one is None
+            else TodaysPrice(one.amount, one.dated_on, one.is_worked_out)
+        )
+        for template, one in to_come.items()
+    }
 
 
 def _loan_payments_today(
@@ -299,8 +343,8 @@ def _loan_payments_today(
     the occurrence dated on the pass's day (``todays_price``'s docstring says
     why that date).  It reads the loan through the pass's amount basis, and
     building that refuses an owner with no baseline scenario, as ruling
-    **R-R30** has every producer that needs one refuse.  This arm and the
-    card's are the only ones that need the scenario.
+    **R-R30** has every producer that needs one refuse.  This arm, the
+    card's and the tax return's are the only ones that need the scenario.
 
     Args:
         templates: Loan-payment definitions.
@@ -362,18 +406,21 @@ def _price_subject(template: RecurringTemplate, ctx: BalanceContext) -> str:
     )
 
 
-# ``todays_price``'s dispatch: one arm per rule a transfer DEFINITION can take,
+# ``todays_price``'s dispatch: one arm per rule a DEFINITION can take,
 # keyed by the one reading's answer
-# (:func:`~app.services.cash_ledger.transfer_definition_rule`,
+# (:func:`~app.services.cash_ledger.definition_rule`,
 # ruling#4548), as ``cash_ledger.definition_cash_by_row`` dispatches on it.  A
 # mapping so a rule added without an arm here raises at the lookup rather than
 # taking rule 3's.  Each arm prices every definition its rule takes at once,
-# in this order (:func:`_definition_prices`).
+# in this order (:func:`_definition_prices`).  A salary definition no paycheck
+# prices today goes to rule 3's arm, which refuses it: it states no price.
 # ``tests/test_services/test_amount_source/test_which_rule_prices_a_row.py``
-# grades the key set against the rules a transfer definition can take.
+# grades the key set against the rules a definition can take.
 _TODAYS_PRICE_BY_RULE = {
     AmountRule.CARD_PAYMENT: _card_payments_today,
     AmountRule.LOAN_PAYMENT: _loan_payments_today,
+    AmountRule.TAX_RETURN: _tax_returns_today,
+    AmountRule.SALARY: _stated_today,
     AmountRule.TEMPLATE: _stated_today,
 }
 
@@ -406,4 +453,4 @@ def _todays_paycheck(
     return salary.paycheck_on(template.id, today)
 
 
-__all__ = ["RecurringTemplate", "TodaysPrice", "todays_price"]
+__all__ = ["RecurringTemplate", "TodaysPrice", "is_its_next_rows", "todays_price"]

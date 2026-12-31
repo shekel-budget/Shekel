@@ -486,3 +486,71 @@ parts, no longer says that 90.00 was owed.
 **Why B is not all A's.** One word, `way`, is written on four tables so that keys can compare them.
 It cannot disagree with itself (section 11), but whoever writes a row must state it, and whoever
 reads the tables has to learn why. A store trip that also puts cash into savings takes two events.
+
+## 13. What reads and writes a plan today
+
+Counted at `ef3cee20b`, whose code in `app/` is `dev`'s of 2026-12-30. Names are resolved through
+each module's own imports, so a word in a comment is not counted. The scripts are kept with this
+card's working files, outside git (`census.py`, `census_attrs.py`).
+
+| Place | Count | A, today | One plan table (B, C, D, H, I) | E, a table per kind beside it |
+|---|---|---|---|---|
+| Modules of `app/` naming a plan or item table, of 982 | 231 | stay | every one is edited once, to the one name | every one is edited |
+| ... naming only bills' tables, only transfers', both | 79, 76, 76 | stay | the last 76 lose one of two arms | most keep both arms |
+| Places that make a plan row or an item | 15 | stay | 15, all of one table | 15, of two tables each |
+| Columns of the four tables read in a query | 361 | stay | re-pointed; the account becomes an end | re-pointed; an account needs a join |
+| Queries on the four tables | 90 | stay | a pair becomes one | a pair becomes one, with a join |
+| Tests of which kind a thing is | 125 | stay | a question of table goes; a real one becomes a question of `way` | stay |
+| Calls that turn a transfer into a plan-shaped thing, or back | 143 in 72 modules | stay | go | go for the shared facts, stay for accounts |
+| Reads and writes of a plan's columns through a typed name | 945 and 54 | stay | re-named where the account is read | re-named |
+| Lines of page templates that ask whether a thing is a transfer | 21 | stay | a real question becomes one of `way` | stay |
+| Scripts that name a plan table | 5 | stay | re-pointed | re-pointed |
+| Test files that name one, of 1,835 | 745 | stay | most through the shared builders | the same |
+
+The reads and writes through a typed name are a lower bound: only a parameter whose type says it is
+a plan, or a name made from one, was followed.
+
+**Some of the 125 tests ask a real question**, and one table does not remove it: a payment to a card
+is not spending (`spending_analysis.py`), a loan's payment has a payoff, only an envelope takes
+purchases. Each becomes a question about the plan's ends, or about the account at one. The others
+ask only which table to look in, which service to call or which word to print
+(`cash_ledger/_rule_answers.py`, `definition_accounts.py`, `line_start.py`), and have nothing left
+to ask.
+
+**What is written twice today**, each its own twin's double: two row services (`transfer_service`,
+9,777 lines, and `transaction_service`, 3,163), two generators (`recurrence_engine`, 2,787, and
+`transfer_recurrence.py`, 855), two route packages for rows (4,652 and 4,705), two tables of ended
+accounts, and three tables that hold a key to each kind of item and leave one empty (schedules,
+prices, deleted months). 982 lines (`transfer_legs`) exist to make a transfer answer what a bill
+answers. These sizes are what is there, not what would go: a loan's and a card's payment keep their
+own rules.
+
+## 14. The open steps on the same ground
+
+What each option does to each. "One table" is any of B, C, D, H and I.
+
+| Step | Under A or E | Under one table |
+|---|---|---|
+| step#1186, a typed identity so bill 5 is never transfer 5 | still needed | **nothing left to build**: one table has one 5 |
+| step#1187, step#1188 and step#1189, every transfer has a definition | still needed | built once, as the plan's key to its item, for both kinds. What is left is the ad-hoc door's deletion and the test builders |
+| step#4559, nothing may name an archived account | two sets of doors and two rules | one rule on two ends |
+| step#5903, no plain bill on a loan account | a trigger over bills, their items, accounts and account types | still a state to refuse: a plan with one end on a loan and the other outside. One rule on one table's ends |
+| step#5968, a one-time item goes with its last line | a trigger and its twin | one trigger |
+| step#5220, every page action names an occurrence with no row | 20 routes, 13 and 7 | one address for all. Built after, it is written once |
+| step#5221, unpaid months are no longer saved | two changeovers | one |
+| step#1172, the stored due date goes | on two tables | on one |
+| step#6239, a bill takes several payments | no change: it is being built now | its rule for what remains becomes every plan's |
+| step#7733, a transfer takes several payments | still needed | **much of it is step#6239's rule, already there**. The key that allows one goes with the event's transfer. What is left is the loan's and card's own part |
+| step#6240, one set of acts, and one deposit is one event | no change | no change, and it reaches transfers too |
+| step#6376, every expense is an envelope | no change | the rule holds for every plan. Which settings an income or a transfer offers is still that step's |
+| step#6237's followers step#6238 and step#6241, the bank's day and the day it happened | no change | no change: they are about a side and an event |
+| step#6537, a payment counts in the paycheck it was made in | two columns on a share, and a transfer's worked out from its event | the same two columns, one path |
+| step#7088, one store trip over several envelopes | no change | no change: the shares are there |
+| step#7089, money moves between envelopes | no change under A, B, C, E, H and I | the same. Under F it is what F is made of |
+| step#6532, a name is used once | one index for each kind | one index |
+| step#6534, step#6538 and step#6539, money and unpaid items move on by themselves | written for each kind | written once |
+| step#6728, no transfer out of a card or loan | each door | one rule on the from end |
+| step#4554, what a definition owns has one reading | two kinds of settings | one |
+| step#2236, a merchant rule names its definition by key | no change | no change; the key is to the one item table |
+| step#2280, a paycheck's name is stored once | no change | no change |
+| step#2254, an account's kind is one value | no change | no change, and the plan's ends can ask it |

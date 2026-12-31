@@ -20,8 +20,9 @@ decide it again.
 * :func:`forget_unread`: what was said of balances its account no longer reads;
 * :class:`HandEdit`: a person's save changed what a match made, which is then theirs.
 
-:func:`which_payment` is no act: it is the sentence a refused day ends on, which
-``transfer_service`` refuses a worked-out day with too.
+Two are no act.  :func:`which_payment` is the sentence a refused day ends on, which
+``transfer_service`` refuses a worked-out day with too; :func:`match_that_made` is the
+match whose undo would still take a thing away.
 
 **A record a bank line is matched to is not changed in what the line says of it, moved or
 removed**: each act that would refuses, in one place (:mod:`._matched`), until
@@ -44,7 +45,7 @@ from ._account import move_account
 from ._balance_link import forget_unread, in_balance, not_in_balance
 from ._bank_day import owner_denies, state_bank_day
 from ._bank_line import Joined, Made, attach, release
-from ._by_hand import HandEdit
+from ._by_hand import HandEdit, match_that_made
 from ._event import NewEvent, NewSide, edit, record
 from ._records import which_payment
 from ._removal import remove
@@ -59,6 +60,7 @@ __all__ = [
     "edit",
     "forget_unread",
     "in_balance",
+    "match_that_made",
     "move_account",
     "not_in_balance",
     "owner_denies",

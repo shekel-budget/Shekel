@@ -35,11 +35,11 @@ from app.services import (
     transfer_legs,
     transfer_service,
 )
+from app.services.item_receipt import ItemBefore, receipt_of
 from app.services.money_writer import HandEdit
 from app.services.one_time_transfer import remove_one_time_transfer
 from app.exceptions import NotFoundError, ValidationError as ShekelValidationError
 from app.utils.auth_helpers import require_owner
-from app.utils.balance_predicates import is_identity_move
 from app.utils.db_errors import is_unique_violation
 from app.utils.error_fragments import (
     INVALID_REFERENCE_MSG,
@@ -89,6 +89,10 @@ logger = logging.getLogger(__name__)
 # ``migrations/versions/<C-22 revision>.py``; renaming the index
 # requires a coordinated edit across all three sites.
 _TRANSFER_ADHOC_UNIQUE_INDEX = "uq_transfers_adhoc_dedupe"
+
+#: What a save changes of a transfer that another cell of the grid shows too, or shows it in
+#: another place.
+_REDRAWS_ANOTHER_CELL = frozenset({"status_id", "pay_period_id", "category_id"})
 
 
 @transfers_bp.route("/transfers/instance/<int:xfer_id>", methods=["PATCH"])
@@ -186,11 +190,8 @@ def update_transfer(xfer_id):
     period_changed = (
         "pay_period_id" in data and data["pay_period_id"] != xfer.pay_period_id
     )
-    # Read here for the same reason: the write lands it on the transfer.
-    re_filed = (
-        "category_id" in data and data["category_id"] != xfer.category_id
-    )
-    status_before = xfer.status_id
+    # Read here for the same reason: the write lands on the transfer.
+    before = ItemBefore.read(xfer)
     # The transfer's SHAPE, read here before anything is graded so the
     # definition's lazy load happens with nothing staged; the flip below reads
     # this local, and the gates re-read the accessors off the loaded row.
@@ -242,6 +243,7 @@ def update_transfer(xfer_id):
     # :mod:`app.routes._authored_figure` for why the payload carries it and why
     # a figure with no companion is refused.
     amount_authored = figure_was_authored(data, "amount")
+    typed = data.get("amount") if amount_authored else None
     # Another amount typed, or Paid, asks whether the card's typed balance already
     # includes the payment (ruling#5127, ruling#6698): this says the page could
     # answer, and did not.
@@ -310,19 +312,21 @@ def update_transfer(xfer_id):
     # transfer to another grid row (``grid_view_service.RowKey``) and files
     # every other transfer of a one-time item with it, and a status change, so
     # the other side's cell is redrawn (step#5160: Save with Status set to Paid
-    # left it saying Projected).  The status is compared with what the save left: a
+    # left it saying Projected).  Each is compared with what the save left: a
     # Yes marks the payment Paid whichever button it goes with (ruling#6698), and an
     # undo posts no status.  Any other edit only needs balances recomputed
     # (gridRefresh reloads the page via app.js).  Both cell paths carry the
     # same trigger here -- it is the edit, not the cell kind, that decides
     # between a refresh and a balance recompute.
     trigger = (
-        "gridRefresh"
-        if period_changed or re_filed or not is_identity_move(xfer, status_before)
+        "gridRefresh" if before.changed_in(xfer) & _REDRAWS_ANOTHER_CELL
         else "balanceChanged"
     )
     return _render_post_mutation_cell(
-        xfer, leg_trigger=trigger, cell_trigger=trigger,
+        xfer, receipt_of(
+            xfer, before, typed=typed, moves_to=data.get("pay_period_id"),
+        ),
+        leg_trigger=trigger, cell_trigger=trigger,
     )
 
 
@@ -502,6 +506,7 @@ def mark_done(xfer_id):
     xfer = _get_owned_transfer(xfer_id)
     if xfer is None:
         return "Not found", 404
+    before = ItemBefore.read(xfer)
 
     try:
         # **The named VERB, not a kwargs bag** (plan step X-f2-c3): this door
@@ -554,7 +559,8 @@ def mark_done(xfer_id):
     # balanceChanged (matches the transaction route pattern for status
     # changes).
     return _render_post_mutation_cell(
-        xfer, leg_trigger="gridRefresh", cell_trigger="balanceChanged",
+        xfer, receipt_of(xfer, before),
+        leg_trigger="gridRefresh", cell_trigger="balanceChanged",
     )
 
 
@@ -568,6 +574,7 @@ def cancel_transfer(xfer_id):
     xfer = _get_owned_transfer(xfer_id)
     if xfer is None:
         return not_found(TRANSFER_NO_LONGER_EXISTS_MSG)
+    before = ItemBefore.read(xfer)
 
     cancelled_id = ref_cache.status_id(StatusEnum.CANCELLED)
     try:
@@ -599,7 +606,8 @@ def cancel_transfer(xfer_id):
     # balanceChanged (matches the transaction route pattern for status
     # changes).
     return _render_post_mutation_cell(
-        xfer, leg_trigger="gridRefresh", cell_trigger="balanceChanged",
+        xfer, receipt_of(xfer, before),
+        leg_trigger="gridRefresh", cell_trigger="balanceChanged",
     )
 
 

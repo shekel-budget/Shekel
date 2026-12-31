@@ -407,14 +407,17 @@ document.addEventListener('htmx:configRequest', function(e) {
     }
 });
 
-// A press waits until its request ends.  The REQUEST is asked: htmx tells the button,
-// which another press's answer may have redrawn away.  "readystatechange" comes before
-// htmx handles the answer, "loadend" after.
+// A press waits until its request ends, one in the window and the Undo of the short message
+// a press leaves behind (_act_said.html).  The REQUEST is asked: htmx tells the button,
+// which another press's answer may have redrawn away, or the message's six seconds.
+// "readystatechange" comes before htmx handles the answer, "loadend" after.
 document.addEventListener('htmx:beforeRequest', function(e) {
-    if (!activePopover?.contains(e.target) || e.detail.requestConfig.verb === 'get') return;
+    const inWindow = Boolean(activePopover?.contains(e.target));
+    if (!inWindow && !e.target.closest('#act-said')) return;
+    if (e.detail.requestConfig.verb === 'get') return;
     const press = e.detail.xhr;
     const button = e.target;
-    const overCard = popupOverCard;
+    const overCard = inWindow && popupOverCard;
     let holder = null;
     waitingPresses.add(press);
     press.addEventListener('readystatechange', function() {
@@ -485,10 +488,12 @@ function readThePageIfOwed() {
  *
  * Not at one in the app's question window (_confirm_modal.html), which stands outside this
  * one: shutting it there would take away the very button the answer is for, or the purchase
- * list an answered delete lands in (plan step bank_import:X-gb).
+ * list an answered delete lands in (plan step bank_import:X-gb).  Nor at the short message
+ * of the press before (_act_said.html): its Undo is about another item, and what is typed
+ * here stays.
  */
 function handleClickOutside(event) {
-    if (event.target.closest('.modal, .modal-backdrop')) return;
+    if (event.target.closest('.modal, .modal-backdrop, #act-said')) return;
     if (activePopover && !activePopover.contains(event.target)) closeFullEdit();
 }
 

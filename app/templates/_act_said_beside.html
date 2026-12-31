@@ -1,0 +1,4 @@
+{# The message of a press whose page stays, beside what the answer draws: it takes the place of
+   the one before it. #}
+{% from "_act_said.html" import act_said %}
+<div hx-swap-oob="innerHTML:#act-said">{{ act_said(said) }}</div>

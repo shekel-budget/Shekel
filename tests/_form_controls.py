@@ -474,6 +474,17 @@ class _PopupControls(EnabledFormControls):
         return controls
 
 
+def presses_of(html):
+    """Every button of a popup that sends its form, in page order (:class:`_Presses`).
+
+    Args:
+        html: The rendered popup.
+    """
+    buttons = _Presses()
+    buttons.feed(html)
+    return buttons.found
+
+
 def press(html, says, **typed):
     """What pressing a popup's button sends, with *typed* typed over what it drew.
 
@@ -497,14 +508,13 @@ def press(html, says, **typed):
         AssertionError: No one button says *says*, or the popup does not offer
             what was typed.
     """
-    buttons = _Presses()
-    buttons.feed(html)
-    named = [button for button in buttons.found if button["says"] == (says or "Save")]
+    drawn = presses_of(html)
+    named = [button for button in drawn if button["says"] == (says or "Save")]
     assert len(named) == 1, (
-        f"{len(named)} buttons say {says or 'Save'!r}; the page's: {buttons.found}"
+        f"{len(named)} buttons say {says or 'Save'!r}; the page's: {drawn}"
     )
     button = named[0] if says else next(
-        found for found in buttons.found
+        found for found in drawn
         if found["submits"] and found["form"] == named[0]["form"]
     )
     reader = _PopupControls(button["form"], typed)

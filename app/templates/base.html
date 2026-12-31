@@ -1,3 +1,4 @@
+{% from "_act_said.html" import act_said %}
 {% from "_flash_toasts.html" import flash_toasts %}
 {# Nav link macro (polyglot audit TPLA/TPL-08): renders one offcanvas nav
    item and evaluates its active predicate ONCE -- the hand-written items
@@ -256,6 +257,10 @@
     </div>
   </nav>
   {% endif %}
+
+  {# What the last press on a grid item did, and its Undo: one message, at the foot. #}
+  <div id="act-said" class="toast-container position-fixed bottom-0 start-50 translate-middle-x p-3"
+       aria-live="polite">{{ act_said(said_before_this_page()) }}</div>
 
   {# --- Toast Notifications --- #}
   {# The toast container IS the anchor-acknowledgement mount (plan step

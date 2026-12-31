@@ -22,12 +22,13 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.category import Category
 from app.models.ref import Status
+from app.routes._act_said import say_what_was_done
 from app.routes._mobile_card import RenderTarget, render_mobile_card
 from app.routes._refused_press import (
-    CHANGED_ELSEWHERE_MSG,
     answer_a_vanished_row,
     not_found,
-    said_in_the_popup,
+    said_it_changed_elsewhere,
+    said_where_it_was_pressed,
 )
 from app.routes._render_helpers import render_transaction_cell
 from app.routes.transactions._bp import transactions_bp
@@ -120,7 +121,7 @@ _delete_dialog_schema = TransactionDeleteSchema()
 
 
 
-def _mark_done_success_response(txn, target):
+def _mark_done_success_response(txn, target, receipt):
     """Build the success response tuple for a mark_done request.
 
     Forks on the rendering surface the request came from:
@@ -152,6 +153,8 @@ def _mark_done_success_response(txn, target):
             surface.  ``render_mode`` selects the mobile-card vs desktop
             path; ``card_prefix`` is forwarded to the
             card render and is only meaningful on the mobile_card path.
+        receipt: What the press did (``item_receipt.receipt_of``), said to the
+            owner alone: a companion's page stays as it was (step#7758).
 
     Returns:
         A Flask ``(html, status, headers)`` response tuple.
@@ -162,9 +165,11 @@ def _mark_done_success_response(txn, target):
         # (``entries._entry_mutation_response``): a companion's page has nothing
         # that draws figures again.
         if txn.user_id == current_user.id:
-            return card, 200, {"HX-Trigger": "balanceChanged"}
+            return say_what_was_done(card, "balanceChanged", receipt, txn)
         return card, 200, {}
-    return render_transaction_cell(txn), 200, {"HX-Trigger": "balanceChanged"}
+    return say_what_was_done(
+        render_transaction_cell(txn), "balanceChanged", receipt, txn,
+    )
 
 
 def _stale_transaction_response(txn_id, target=None):
@@ -201,9 +206,9 @@ def _stale_transaction_response(txn_id, target=None):
             card, and ``card_prefix`` drives its wrapper id.
 
     Returns:
-        Flask response tuple ``(html, 409)``; for a press in a popup a phone's card
-        opened, the reason said in it (:func:`~app.routes._refused_press.
-        said_in_the_popup`), as each refusal here is.
+        Flask response tuple ``(html, 409)``; for a press in no cell, the reason said
+        where it was pressed (:func:`~app.routes._refused_press
+        .said_where_it_was_pressed`), as each refusal here is.
 
     Raises:
         _RowGone: When the re-fetch finds no row this surface may draw.
@@ -218,9 +223,9 @@ def _stale_transaction_response(txn_id, target=None):
     txn = _get_owned_transaction(txn_id)
     if txn is None:
         raise _RowGone()
-    in_popup = said_in_the_popup(CHANGED_ELSEWHERE_MSG, 409)
-    if in_popup is not None:
-        return in_popup
+    said = said_it_changed_elsewhere()
+    if said is not None:
+        return said
     return render_transaction_cell(txn, conflict=True), 409
 
 
@@ -274,9 +279,9 @@ def _error_transaction_response(txn_id, message, target=None, status=400):
     txn = _get_owned_transaction(txn_id)
     if txn is None:
         raise _RowGone()
-    in_popup = said_in_the_popup(message, status)
-    if in_popup is not None:
-        return in_popup
+    said = said_where_it_was_pressed(message, status)
+    if said is not None:
+        return said
     return designed_error(render_transaction_cell(txn, error=message), status)
 
 
@@ -378,9 +383,9 @@ def _gone_transaction_response(gone, refusal, txn_id, target=None):
         A designed-fragment Flask response tuple at 404.
     """
     message = refusal_for_a_gone_row(gone, refusal)
-    in_popup = said_in_the_popup(message, 404)
-    if in_popup is not None:
-        return in_popup
+    said = said_where_it_was_pressed(message, 404)
+    if said is not None:
+        return said
     if target is not None and target.render_mode == "mobile_card":
         body = render_template(
             "grid/_mobile_card_error.html",

@@ -36,6 +36,7 @@ from app.services import (
     status_seam,
     transaction_service,
 )
+from app.services.item_receipt import ItemBefore, receipt_of, receipt_of_a_delete
 from app.services.money_writer import HandEdit
 from app.exceptions import NotFoundError, ValidationError
 from app.utils.auth_helpers import require_owner
@@ -60,9 +61,10 @@ from app.routes.transactions._press import (
     _refused_delete,
     read_asked,
 )
+from app.routes._act_said import say_what_was_done
 from app.routes._authored_figure import figure_was_authored
 from app.routes._popup_act import take_act
-from app.routes._refused_press import PICK_NO_LONGER_EXISTS_MSG, said_in_the_popup
+from app.routes._refused_press import PICK_NO_LONGER_EXISTS_MSG, said_where_it_was_pressed
 from app.utils.rendered_figure import as_rendered_field
 from app.routes._render_helpers import (
     fragment_pass,
@@ -304,6 +306,9 @@ def _apply_regular_update(txn, data, *, target_period, asked: Asked):
         or starts_or_stops_a_cancel(txn, new_status_id)
     )
 
+    # For the message that says what the press did (step#7758): asked before any write too.
+    before = ItemBefore.read(txn)
+
     # **The three excepts cover the WHOLE tail, commit included, and they were
     # split by the order the phases were written in rather than by a
     # decision** -- the same unification :func:`mark_done_regular` records.
@@ -381,12 +386,14 @@ def _apply_regular_update(txn, data, *, target_period, asked: Asked):
     # A corrected amount restates what a carried envelope cost, and a save that
     # sets it back undoes its carry, so the rows its budget had rolled into are
     # redrawn with it (plan step balance:X-ax).
-    return (
+    return say_what_was_done(
         render_changed_cells(txn, carried_into, fragment_pass(txn)),
-        200,
-        {
-            "HX-Trigger": "gridRefresh" if reloads else refresh_after(txn),
-        },
+        "gridRefresh" if reloads else refresh_after(txn),
+        receipt_of(
+            txn, before,
+            typed=data["estimated_amount"] if amount_authored else None,
+        ),
+        txn,
     )
 
 
@@ -550,7 +557,7 @@ def update_transaction(txn, _target):
     # the field write, which re-places a moved one-off on its start.
     target_period, fk_error = _verify_owned_fks_in_update(data)
     if fk_error is not None:
-        return said_in_the_popup(PICK_NO_LONGER_EXISTS_MSG, 404) or fk_error
+        return said_where_it_was_pressed(PICK_NO_LONGER_EXISTS_MSG, 404) or fk_error
 
     # Stale-form check.  Performed before any mutation so audit-log
     # triggers record only successful edits.  Conditional on the
@@ -614,6 +621,7 @@ def delete_transaction(txn_id):
             txn_id, flatten_schema_errors(errors), status=422,
         )
     dialog = _delete_dialog_schema.load(request.values)
+    receipt = receipt_of_a_delete(txn)
 
     try:
         outcome = transaction_service.delete_transaction(
@@ -634,7 +642,7 @@ def delete_transaction(txn_id):
         "user_id=%d deleted transaction %d (month_remembered=%s)",
         current_user.id, txn_id, outcome.is_remembered,
     )
-    return "", 200, {"HX-Trigger": "gridRefresh"}
+    return say_what_was_done("", "gridRefresh", receipt)
 
 
 def mark_done_regular(txn, submitted, target):
@@ -683,6 +691,7 @@ def mark_done_regular(txn, submitted, target):
     """
     # Read before the settle: a refusal's rollback expires the row.
     txn_id = txn.id
+    before = ItemBefore.read(txn)
     try:
         # NO account is named, so the verb's seam books on its default, the
         # row's own (``status_seam.tender_account_id_of``).  Naming another is
@@ -714,7 +723,7 @@ def mark_done_regular(txn, submitted, target):
         current_user.id, txn_id, txn.status_id,
     )
 
-    return _mark_done_success_response(txn, target)
+    return _mark_done_success_response(txn, target, receipt_of(txn, before))
 
 
 @transactions_bp.route("/transactions/<int:txn_id>/mark-done", methods=["POST"])
@@ -808,6 +817,7 @@ def cancel_transaction(txn_id):
     # StaleDataError net, so a concurrent commit surfaces here as a 409, not a
     # 500.  The verb's ledger reconcile flushed first until task#3097
     # deleted it.
+    before = ItemBefore.read(txn)
     try:
         transaction_service.apply_requested_status(txn, cancelled_id)
         db.session.commit()
@@ -820,5 +830,6 @@ def cancel_transaction(txn_id):
         return _stale_transaction_response(txn_id)
     logger.info("user_id=%d cancelled transaction %d", current_user.id, txn_id)
 
-    response = render_transaction_cell(txn)
-    return response, 200, {"HX-Trigger": "gridRefresh"}
+    return say_what_was_done(
+        render_transaction_cell(txn), "gridRefresh", receipt_of(txn, before), txn,
+    )

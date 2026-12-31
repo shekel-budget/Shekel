@@ -174,8 +174,10 @@ class TestTheDoorIsOnTheGrid:
             response = auth_client.get("/grid")
 
             assert response.status_code == 200
-            assert _DOOR.search(response.data) is not None
-            assert b"Import statements" in response.data
+            door = _DOOR.search(response.data)
+            assert door is not None
+            # On a phone its word is hidden, so this is its name there.
+            assert b'aria-label="Bank"' in door.group(0)
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_it_renders_with_nothing_recorded(self, app, auth_client):
@@ -228,10 +230,12 @@ class TestTheBadgeCountsWhatIsWaiting:
         with app.app_context():
             _a_recorded_line(seed_user, display_today())
 
-            badge = _BADGE.search(auth_client.get("/grid").data)
+            grid = auth_client.get("/grid").data
+            badge = _BADGE.search(grid)
 
             assert badge is not None
             assert badge.group(1) == b"1"
+            assert b'aria-label="Bank: 1 bank line to review"' in _DOOR.search(grid).group(0)
 
     def test_a_line_before_the_calendar_opens_does_not_count(
         self, app, auth_client, seed_user, seed_periods_today,

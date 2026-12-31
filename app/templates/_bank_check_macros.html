@@ -5,12 +5,15 @@
    ``check`` is a ``services.bank_check.BankCheck``.  Which of the four things is said is
    its own answer, never a sign or a day compared here:
 
-     your bank had $216.46 less on Dec 25    the last balance typed differs
+     your bank had $25.00 less on Dec 25     the last balance typed differs
      matched your bank on Dec 25             it matches
      last checked Dec 5                      it matched, and is older than the owner's setting
      last checked Dec 22, by your bank file  a file imported since covers the day typed for
-#}
-{% macro check_words(check) -%}
+
+   ``beside_the_bank`` is for the budget grid, where a check with nothing to look at follows
+   the words "your bank should show" on their line, and so does not name the bank a second
+   time: "matched Dec 25" (ruling#7757). #}
+{% macro check_words(check, beside_the_bank=false) -%}
   {%- if check.read_through is not none -%}
     last checked {{ check.read_through.strftime('%b %-d') }}, by your bank file
   {%- elif check.apart -%}
@@ -18,16 +21,17 @@
   {%- elif check.is_old -%}
     last checked {{ check.last.day.strftime('%b %-d') }}
   {%- else -%}
-    matched your bank on {{ check.last.day.strftime('%b %-d') }}
+    matched {{ '' if beside_the_bank else 'your bank on ' }}{{ check.last.day.strftime('%b %-d') }}
   {%- endif -%}
 {%- endmacro %}
 
 {# The line under a balance: the words, an icon so colour is never the only signal, and
-   what the figure above leaves out because the bank has not posted it. #}
-{% macro check_line(check) -%}
+   what the figure above leaves out because the bank has not posted it.  Beside
+   other words the icon is what parts it from them, so a bank file's has one there too. #}
+{% macro check_line(check, beside_the_bank=false) -%}
 <span class="check-line{% if check.warns %} check-line--off{% endif %}">
-  {%- if check.warns %}<i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i> {% elif check.read_through is none %}<i class="bi bi-check-circle" aria-hidden="true"></i> {% endif -%}
-  {{ check_words(check) }}
+  {%- if check.warns %}<i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i> {% elif check.read_through is none %}<i class="bi bi-check-circle" aria-hidden="true"></i> {% elif beside_the_bank %}<i class="bi bi-file-earmark-text" aria-hidden="true"></i> {% endif -%}
+  {{ check_words(check, beside_the_bank) }}
   {%- if check.not_posted != 0 %} &middot; <span class="font-mono">{{ money(check.not_posted) }}</span> not posted yet{% endif -%}
 </span>
 {%- endmacro %}

@@ -99,7 +99,7 @@ def get_full_edit(txn_id):
 
 # ---- the empty-cell family ------------------------------------------
 #
-# The three fragments a cell with no transaction in it can show -- the dash,
+# The three fragments a cell with no transaction in it can show -- the blank,
 # the quick-create input, the full-create popover -- are all addressed by the
 # same coordinate, so they resolve it through one function.
 
@@ -242,7 +242,7 @@ def get_quick_create():
         return err
 
     # Look up the baseline scenario for hidden fields.  Not part of the cell
-    # coordinate: :func:`get_empty_cell` renders a dash for an owner who has
+    # coordinate: :func:`get_empty_cell` renders the cell for an owner who has
     # none, and answering it 400 would be a new refusal rather than a shared
     # one.
     scenario = get_baseline_scenario(current_user.id)
@@ -344,9 +344,9 @@ def get_full_create():
 @transactions_bp.route("/transactions/empty-cell", methods=["GET"])
 @require_owner
 def get_empty_cell():
-    """HTMX partial: return the empty cell placeholder.
+    """HTMX partial: return the empty cell.
 
-    Used by Escape key to revert a quick-create form back to the dash.
+    Used by Escape key to revert a quick-create form back to a blank cell.
     Query params: category_id, period_id, account_id, transaction_type_id.
     """
     cell, err = _resolve_grid_cell()

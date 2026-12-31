@@ -11,10 +11,9 @@ worked out each time and stored nowhere, since it follows from three facts that 
 themselves: the due day, which way the item goes, and which days banks close
 (:func:`~app.utils.business_days.bank_day`).
 
-**Two askers, one for each thing an item is made from.**  A saved row is asked by
-:func:`app.services.saved_money_day.money_day_of`, and an occurrence nothing has saved by
-:meth:`~app.services.recurrence.ResolvedRecurrence.money_day`, from the :class:`ClosedDays` its
-definition says.  A reader takes the answer off the item
+**An item is made from a saved row or from an occurrence nothing has saved.**  The first is asked
+in :mod:`app.services.saved_money_day`, and the second in :mod:`app.services.recurrence`, from the
+:class:`ClosedDays` its definition says.  An unpaid item holds the answer
 (:attr:`~app.services.unpaid_item.ItemDays.money_day`).
 
 A leaf: no Flask, no ORM, no clock.

@@ -168,8 +168,9 @@ class TransactionTemplate(ArchivedOnMixin, OptimisticLockMixin, db.Model):
     )
     # WHETHER THE BANK TAKES IT THE BUSINESS DAY BEFORE where its due day is one the bank is
     # closed (step#1253, ruling#7743); no says the business day after, which is where every
-    # item starts.  A fact about who takes the money, so it is not dated: it is read for every
-    # row still unpaid, and one answer that was wrong is put right for all of them at once.
+    # item starts.  A fact about who takes the money, so it is not dated: one answer is read for
+    # every row, and one that was wrong is put right for all of them at once.  A paid row's
+    # too, which says the day the calendar draws it on and whether it was paid on time.
     # :mod:`app.utils.money_day` says which items it is asked of, and gives the day.
     business_day_before = db.Column(
         db.Boolean, nullable=False, default=False, server_default="false",

@@ -1,7 +1,7 @@
 """a schedule's terms hold no shift
 
 Revision ID: 4a9e6c1d7b35
-Revises: a3f6c8e1d527
+Revises: e1098f65e4e1
 Create Date: 2026-12-30
 
 step#1253, task#7750 (ruling#7746)::
@@ -10,8 +10,8 @@ step#1253, task#7750 (ruling#7746)::
 
 **Why.**  The column was made to say what a bill does when its day is one the bank is closed on,
 and no door ever wrote anything but ``none`` in it: the resolver answered ``none`` for every rule
-and the walk refused the rest.  Which way a bill goes is a fact about the bill, for every month it
-has not paid, and not about one dated set of its schedule's terms, so it is kept on the bill
+and the walk refused the rest.  Which way a bill goes is a fact about the bill, for every month,
+and not about one dated set of its schedule's terms, so it is kept on the bill
 (step#1253's Decision) and this column has nothing to say.
 
 ``ref.business_day_shifts`` stays: a pay schedule's stretch reads it

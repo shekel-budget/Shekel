@@ -6,10 +6,10 @@ an occurrence is asked that by its definition alone, whether or not a row is sav
 paycheck it is in is its schedule's to say.  :func:`definition_closed_days` is the two facts the
 definition gives.
 
-**Two askers**: the one composition of a repeat with what its definition decides
-(:func:`~app.services.balance_at.resolved_with_books`), for its walk; and
-:func:`app.services.saved_money_day.scheduled_paycheck_of`, for one saved row.  It stands below
-both, since the second is read by modules the balance package stands on.
+Asked wherever a repeat is composed with what its definition decides
+(:func:`~app.services.balance_at.resolved_with_books`), for its walk, and of one saved row by
+:func:`app.services.saved_money_day.scheduled_day_of`.  It stands below the balance package, since
+modules that package stands on read the second.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in, plain values out; no
 Flask symbol, no writes, no clock, and no query of its own.

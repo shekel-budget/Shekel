@@ -4,6 +4,7 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.services.pay_calendar import FiledRow, calendar_for
 from app.services.row_valuation import settled_contribution
+from app.services.saved_money_day import money_day_of
 from app.services.transfer_legs import parent_of
 from tests._events import Plan, event_of
 from tests._test_helpers import rendered_transfer_amount
@@ -217,11 +218,12 @@ class TestEveryDoorReachesTheSameFigure:
             # The day the panel measures the offer against is the row's own
             # LANDING day, not its period's start: a loan payment carries a
             # due date, so the two differ and a statement asserted before the
-            # landing day would (correctly) offer nothing.
+            # landing day would (correctly) offer nothing.  Due on a day its bank
+            # is closed, it lands on the day the money moves (step#1253).
             period = calendar_for(seed_user["user"].id).require_period(
                 FiledRow.for_row(xfer),
             )
-            observed = period.attribution_day(xfer.due_date)
+            observed = period.attribution_day(money_day_of(xfer))
 
         response = auth_client.patch(
             f"/accounts/{account_id}/true-up",

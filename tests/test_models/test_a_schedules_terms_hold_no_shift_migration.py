@@ -54,7 +54,7 @@ def _shifts():
     """The three shifts, ``{name: id}``."""
     return dict(db.session.execute(text(
         "SELECT name, id FROM ref.business_day_shifts"
-    )).tuples().all())
+    )).all())
 
 
 def test_down_and_up_again(seed_user, seed_periods):

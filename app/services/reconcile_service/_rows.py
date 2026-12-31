@@ -77,6 +77,7 @@ from app.services.pay_calendar import FiledRow, PayCalendar
 from app.services.reconcile_service._zero_payment import (
     refuse_a_zero_payment,
 )
+from app.services.saved_money_day import money_day_of
 from app.services.settle_day import SettleDay
 from app.services.transfer_legs import TransferLeg, parent_of
 from app.services.unpaid_item import UnpaidSide
@@ -538,7 +539,7 @@ def attributed_on(statement: Statement, txn: Transaction | TransferLeg) -> date:
     Args:
         statement: The statement being reconciled, carrying the owner's
             calendar.
-        txn: A plan row, or a leg on this account, whose ``due_date`` it lands
+        txn: A plan row, or a leg on this account, whose money's day it lands
             on and whose period (a leg's is its transfer's) names its span.
 
     Returns:
@@ -554,7 +555,7 @@ def attributed_on(statement: Statement, txn: Transaction | TransferLeg) -> date:
     if own is not None:
         return own
     planned_for = statement.calendar.require_period(FiledRow.for_row(parent_of(txn)))
-    return planned_for.attribution_day(txn.due_date)
+    return planned_for.attribution_day(money_day_of(parent_of(txn)))
 
 
 def lands_on_or_before(statement: Statement, txn: Transaction | TransferLeg) -> bool:

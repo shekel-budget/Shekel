@@ -11,8 +11,8 @@ the window rules it shares with the Income Statement
   is not, is said there.
 * :func:`counted_for` and :func:`accounts_counted` -- how much of an item is spending, and
   the accounts that part left.
-* :func:`payment_timeliness_from_txns` -- how many of a window's bills were paid by their
-  due date, and how early or late on average.
+* :func:`payment_timeliness_from_txns` -- how many of a window's bills were paid on time,
+  and how early or late on average.
 * :func:`category_names` -- an item's group and category, or "Uncategorized".
 * :func:`signed_pct` -- a signed figure as a percent of a base, or none where the base has
   no percent that means anything.
@@ -31,9 +31,10 @@ import calendar as cal_mod
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import joinedload, selectinload
 
 from app.models.transaction import Transaction
+from app.models.transfer import Transfer
 from app.services.account_projection import pays_a_card
 from app.services.balance_at import BalanceContext
 from app.services.cash_flow_set import (
@@ -52,6 +53,7 @@ from app.services.money_moved import (
     spent_on,
 )
 from app.services.pay_calendar import DerivedPeriod
+from app.services.saved_money_day import money_day_of
 from app.services.transfer_legs import PlanItem, TransferLeg, parent_of
 from app.utils.dates import pay_period_range_label
 from app.utils.money import CENTS, HUNDRED, ZERO
@@ -156,7 +158,8 @@ def query_expenses(
     same legs and a payment due to the card IS a bill there; and here rather than in the
     reductions below it, because every figure the report states reads this one list.
 
-    **What it pre-loads is what the report reads of a row**: its category and what was
+    **What it pre-loads is what the report reads of a row**: its category, its definition,
+    which says which way a closed bank sends its money, and what was
     recorded for it (:func:`~app.services.money_moved.recorded_load`).  A row's
     ``pay_period`` is not loaded: the report asks no item which paycheck it is in, and what
     pricing reads the amount model's door loads (ruling#4121).
@@ -181,7 +184,11 @@ def query_expenses(
             expenses_only=True,
             money_on=cash_flow.member_ids if band is PlanBand.HOLDS_MONEY else (),
         ),
-        (joinedload(Transaction.category), recorded_load()),
+        (
+            joinedload(Transaction.category), selectinload(Transaction.template),
+            recorded_load(),
+        ),
+        (selectinload(Transfer.template),),
     )
     return [item for item in items if not _pays_a_card(item)]
 
@@ -392,7 +399,7 @@ def signed_pct(numerator: Decimal, base: Decimal) -> Decimal | None:
 
 
 def payment_timeliness_from_txns(txns: list[PlanItem]) -> dict | None:
-    """Return how many of the items holding a payment were paid by their due date.
+    """Return how many of the items holding a payment were paid on time.
 
     A bill's payment or a transfer's, and an envelope's only where it was closed on one
     (**ruling#6877**): an envelope closed from its purchases was paid on no one day, and the
@@ -402,7 +409,10 @@ def payment_timeliness_from_txns(txns: list[PlanItem]) -> dict | None:
 
     An item was paid on the day its payment happened, so the days early are
     ``due date - that day``: three for a bill due on the 15th and paid on the 12th, minus two
-    for one paid on the 17th.  Zero or more is on time.
+    for one paid on the 17th.  Zero or more is on time.  **One the bank could not take on its
+    due date is on time through the day it could** (:mod:`app.utils.money_day`; decided on
+    step#1253), and is neither early nor late for the wait: due on Saturday, Aug 22 and taken
+    on Monday the 24th is zero, and taken on the 25th is minus three.
 
     Args:
         txns: The window's expense items that hold money, what was recorded for each loaded
@@ -414,7 +424,7 @@ def payment_timeliness_from_txns(txns: list[PlanItem]) -> dict | None:
         ``None`` when no item holds a payment and a due date.
     """
     days_early = [
-        (item.due_date - payment.happened.day).days
+        _days_early(item, payment.happened.day)
         for item, payment in zip(txns, payments_of(txns), strict=True)
         if item.due_date is not None and payment is not None
     ]
@@ -430,3 +440,19 @@ def payment_timeliness_from_txns(txns: list[PlanItem]) -> dict | None:
             Decimal(sum(days_early)) / Decimal(len(days_early))
         ).quantize(CENTS, rounding=ROUND_HALF_UP),
     }
+
+
+def _days_early(item: PlanItem, paid_on: date) -> int:
+    """Return how many days before it was due *item* was paid, below zero where it was late.
+
+    Args:
+        item: A row or a transfer leg with a due date.
+        paid_on: The day its payment happened.
+
+    Returns:
+        The days, and zero where it was paid after its due date but no later than the day the
+        bank could take it.
+    """
+    if item.due_date < paid_on <= money_day_of(parent_of(item)):
+        return 0
+    return (item.due_date - paid_on).days

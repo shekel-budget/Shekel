@@ -837,10 +837,12 @@ def _street(
     width of what they said, so labels printed over one another (finding#5447); in a box
     the layout keeps them apart and nothing measures them.
 
-    **A bill is in the box of the day it is budgeted to**
-    (:meth:`~app.services.pay_calendar.DerivedPeriod.attribution_day`): its due date, or
-    the period's first or last day when that date is outside the period, as a late bill
-    carried into it is.  (The calendar draws a card's bill dated outside its period on
+    **A bill is in the box of the day its money moves** (:mod:`app.utils.money_day`,
+    ruling#7744), as it is on the calendar: one due on Saturday comes out on Monday, and is in
+    Monday's box with its due date under it.  Where that day is outside the period, as a late
+    bill carried into it is, it is in the period's first or last box
+    (:meth:`~app.services.pay_calendar.DerivedPeriod.attribution_day`).
+    (The calendar draws a card's bill dated outside its period on
     its due date itself, a day the street has no box for.)  Bills in one box can then
     have different due dates, so they are grouped by theirs, and the page says a date that is
     not the box's own.  Of those due one day, the ones their owner pays by hand stand apart
@@ -864,7 +866,7 @@ def _street(
     boxes: dict[date, list[dict]] = defaultdict(list)
     for bill in due_soon:
         if bill["due_date"] is not None:
-            boxes[current_period.attribution_day(bill["due_date"])].append(bill)
+            boxes[current_period.attribution_day(bill["money_day"])].append(bill)
     length = (current_period.end_date - current_period.start_date).days + 1
     days = [current_period.start_date + timedelta(days=n) for n in range(length)]
     return [

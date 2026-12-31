@@ -132,6 +132,30 @@ class TestNothingOfferedIsUnauthorable:
                 assert option.wire.has_day_of_month_coordinate is False
                 assert option.wire.takes_a_monthly_limit is False
 
+    def test_the_wire_says_which_repeats_a_payday_dates(self, app):
+        """The form asks about a closed bank only where an item has a due day of its own.
+
+        One repeating by paycheck has none, and neither has one paid from the first paycheck
+        after its date: each is due the day a paycheck comes (step#1253).
+        """
+        with app.app_context():
+            by_paycheck = ref_cache.recurrence_unit_id(RecurrenceUnitEnum.PERIOD)
+            its_own = ref_cache.period_placement_id(PeriodPlacementEnum.CONTAINING_DATE)
+            offered = cadence_options(authorable_cadences())
+
+            has_a_day_of_its_own = {
+                (option.unit_id, option.placement_id) for option in offered
+                if not option.wire.dated_by_a_payday
+            }
+
+            assert has_a_day_of_its_own == {
+                (option.unit_id, option.placement_id) for option in offered
+                if option.unit_id != by_paycheck and option.placement_id == its_own
+            }
+            assert ref_cache.recurrence_unit_id(RecurrenceUnitEnum.MONTH) in {
+                unit_id for unit_id, _placement in has_a_day_of_its_own
+            }
+
 
 # ── The rendered controls ────────────────────────────────────────────
 
@@ -180,10 +204,13 @@ class TestTheScriptCanReadWhatTheServerSerialized:
     #: credit_card:CC-6: a repeat on each statement's due date is offered only
     #: beside a card's option and holds the interval box at 1, and neither is
     #: the script's to work out.
+    #:
+    #: ``dated_by_a_payday`` JOINED at step#1253: a cadence dated by its paychecks is
+    #: moved by no closed bank, so the form does not ask which way one would.
     _READ_BY_THE_SCRIPT = frozenset({
         "unit_id", "placement_id",
         "has_day_of_month_coordinate", "takes_a_monthly_limit",
-        "needs_a_card", "fixed_interval",
+        "needs_a_card", "fixed_interval", "dated_by_a_payday",
     })
 
     @staticmethod

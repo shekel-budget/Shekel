@@ -157,8 +157,9 @@
         {% elif mark %}
         <span class="visually-hidden">to pay</span>
         {% endif %}
-        {# A bill dated outside this period, as a late one carried into it is, stands in
-           the first or the last box, so it says the date that is not the box's. #}
+        {# A bill stands in the box of the day it comes out (ruling#7744), which is not the
+           day it is due where the bank is closed then, and one dated outside this period
+           stands in the first or the last box: each says the date that is not the box's. #}
         {% if bills[0].due_date != box.day %}
         <span class="street__own-date">due {{ bills[0].due_date.strftime('%b %-d') }}</span>
         {% endif %}

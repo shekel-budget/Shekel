@@ -31,7 +31,7 @@ from tests._test_helpers import create_account_via_service, create_transfer
 from tests._typed_balances import true_up_card
 from tests.test_routes.test_cc5_4a5c_reconcile_panel import _panel, _post
 
-_JAN_16, _JAN_19 = date(2026, 1, 16), date(2026, 1, 19)
+_JAN_15, _JAN_16, _JAN_19 = date(2026, 1, 15), date(2026, 1, 16), date(2026, 1, 19)
 
 _ASKS = "Is this transfer already in the $1,000.00 you opened Savings with on Jan 16?"
 
@@ -46,17 +46,17 @@ def _on_jan_19():
 class _List:
     """Checking's list, with $200.00 to savings on it."""
 
-    def __init__(self, client, seed_user, paychecks, planned=_JAN_16):
-        """Savings is opened with $1,000.00 on Jan 16, and checking's balance typed Jan 19."""
+    def __init__(self, client, seed_user, paychecks, opened=_JAN_16):
+        """Savings is opened with $1,000.00 on *opened*, and checking's balance typed Jan 19."""
         self.client, self.checking = client, seed_user["account"]
         self.shows = self.checking
         self.savings = create_account_via_service(
-            seed_user, db.session, "Savings", "Savings", Decimal("1000.00"), _JAN_16,
+            seed_user, db.session, "Savings", "Savings", Decimal("1000.00"), opened,
         )
         db.session.commit()
         self.transfer = create_transfer(
             seed_user, self.checking, self.savings, paychecks[1],
-            amount=Decimal("200.00"), due_date=planned,
+            amount=Decimal("200.00"), due_date=_JAN_16,
         )
         db.session.commit()
         true_up_card(self.checking, "-500.00", _JAN_19)
@@ -166,8 +166,12 @@ def test_an_answer_that_says_neither_is_none(ticks):
 
 
 def test_one_planned_after_it_opened_is_asked_nothing(auth_client, seed_user, seed_periods):
-    """Planned for Jan 19, it counts on top of the $1,000.00 (ruling#7410)."""
-    ticks = _List(auth_client, seed_user, seed_periods, planned=_JAN_19)
+    """Planned for Jan 16 and opened Jan 15, it counts on top of the $1,000.00 (ruling#7410).
+
+    It was planned for Jan 19 and opened on the 16th: that Monday is a bank holiday, so its
+    money moves on the 20th, and a balance typed on the 19th cannot hold it (step#1253).
+    """
+    ticks = _List(auth_client, seed_user, seed_periods, opened=_JAN_15)
 
     response = ticks.tick()
 

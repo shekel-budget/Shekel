@@ -7,7 +7,7 @@ neither, until plan step ``balance:X-bi-6-4d-2`` deleted drift A's four cases (r
 **R-BAL313**); :class:`TestATransferClosedAtZeroIsCountedByNeitherHalf` says what is left.
 """
 
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
@@ -174,14 +174,16 @@ class TestTheCashFoldReadsTheParent:
                 == _AMOUNT
             )
 
-    def test_a_leg_lands_on_its_transfers_due_date(self, app, seed_user, seed_periods):
-        """The landing day is the TRANSFER's due date, on both sides.
+    def test_a_leg_lands_on_the_day_its_transfers_money_moves(
+        self, app, seed_user, seed_periods,
+    ):
+        """The landing day is the TRANSFER's, on both sides.
 
         The $250.00 checking -> savings transfer is created due on the 3rd
-        day of its period, and each of its legs lands there: on each account
-        the day before reads the pre-transfer balance and the 3rd reads the
-        transfer (checking $250.00 lower, savings $250.00 higher).  The
-        savings side's two reads joined at plan step
+        day of its period, Sunday, Feb 1, and each of its legs lands on Monday
+        the 2nd: on each account Sunday reads the pre-transfer balance and
+        Monday reads the transfer (checking $250.00 lower, savings $250.00
+        higher).  The savings side's two reads joined at plan step
         ``balance:X-bi-6-4d-2``: until then the case read checking alone, so
         a fold that landed only the to-side's leg on its period's day instead
         of its due date failed none of the tests that passed at that step
@@ -200,6 +202,7 @@ class TestTheCashFoldReadsTheParent:
             scenario = seed_user["scenario"]
             period = seed_periods[2]
             parents_day = period.start_date + timedelta(days=2)
+            assert parents_day == date(2026, 2, 1)
             opening = _balance_on(checking, scenario, parents_day)
             savings_opening = _balance_on(savings, scenario, parents_day)
             transfer = create_transfer(
@@ -210,13 +213,13 @@ class TestTheCashFoldReadsTheParent:
             db.session.expire_all()
             assert db.session.get(Transfer, transfer.id).due_date == parents_day
 
-            day_before = parents_day - timedelta(days=1)
-            assert _balance_on(checking, scenario, day_before) == opening
-            assert _balance_on(checking, scenario, parents_day) == (
+            moved_on = date(2026, 2, 2)
+            assert _balance_on(checking, scenario, parents_day) == opening
+            assert _balance_on(checking, scenario, moved_on) == (
                 opening - _AMOUNT
             )
-            assert _balance_on(savings, scenario, day_before) == savings_opening
-            assert _balance_on(savings, scenario, parents_day) == (
+            assert _balance_on(savings, scenario, parents_day) == savings_opening
+            assert _balance_on(savings, scenario, moved_on) == (
                 savings_opening + _AMOUNT
             )
 

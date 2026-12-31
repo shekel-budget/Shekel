@@ -35,7 +35,7 @@ pricing them reads is loaded before, once a pass for every definition the
 owner has (:mod:`._owner_definitions`, ruling#4826), so the door finds nothing
 to load.  WHEN it lands: the day its row would land, the paycheck's
 :meth:`~app.services.pay_calendar.DerivedPeriod.attribution_day`
-of its due date clamped up to ``as_of + 1`` (ruling R-G), by the one
+of its money's day clamped up to ``as_of + 1`` (ruling R-G), by the one
 function :func:`~._cash_fold._cash_plan` lands the row by
 (:func:`app.utils.plan_landing.landing_day`).
 
@@ -177,7 +177,7 @@ class EstimatedFlow(NamedTuple):
 
     @property
     def attributed_on(self) -> date:
-        """The day its row would be attributed to: its due date clamped into its paycheck.
+        """The day its row would be attributed to: its money's day clamped into its paycheck.
 
         The rule a written row's day is placed by
         (:meth:`~app.services.pay_calendar.DerivedPeriod.attribution_day`).
@@ -187,7 +187,7 @@ class EstimatedFlow(NamedTuple):
         payday.
         """
         unwritten = self.priced.unwritten
-        return unwritten.paychecks.planned_for.attribution_day(unwritten.days.due_date)
+        return unwritten.paychecks.planned_for.attribution_day(unwritten.days.money_day)
 
     def lands_on(self, as_of: date) -> date:
         """Return the day its cash lands on a pass held at *as_of*.

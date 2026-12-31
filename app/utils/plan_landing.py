@@ -67,8 +67,8 @@ def landing_day(day: date, as_of: date) -> date:
 
     Args:
         day: The item's own day: a planned row's or an estimate's
-            attribution day, a loan payment's or a contract installment's due
-            date, or the day a movement in flight happened.
+            attribution day, the day a loan payment's money moves, a contract
+            installment's due date, or the day a movement in flight happened.
         as_of: The read pass's as-of, the reader's now.
 
     Returns:

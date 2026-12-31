@@ -42,11 +42,29 @@ def money_day_of(row: Transaction | Transfer) -> date | None:
     """
     if row.due_date is None:
         return None
-    is_transfer = isinstance(row, Transfer)
     definition = row.template
+    return money_day_going(
+        row, before=definition is not None and definition.business_day_before,
+    )
+
+
+def money_day_going(row: Transaction | Transfer, *, before: bool) -> date:
+    """Return the day *row*'s money moves once its definition says it goes *before* or not.
+
+    :func:`money_day_of` with the one fact an edit not saved yet can change about a row it
+    writes nothing to, for the edit page's list (:mod:`app.services._edit_once_saved`).
+
+    Args:
+        row: A row with a due day.
+        before: Whether it goes the business day before.
+
+    Raises:
+        app.services.recurrence.RecurrenceResolutionError: See :func:`money_day_of`.
+    """
+    is_transfer = isinstance(row, Transfer)
     return money_day(
         row.due_date,
-        before=definition is not None and definition.business_day_before,
+        before=before,
         # A card is refused as a transfer's source, so only the end it reaches can be one.
         on_a_card=is_revolving(row.to_account if is_transfer else row.account),
         is_envelope=not is_transfer and row.tracks_purchases,
@@ -69,4 +87,4 @@ def _dated_by_a_payday(row: Transaction | Transfer) -> bool:
     return rule is not None and dated_by_a_payday(rule, row.place_in_line)
 
 
-__all__ = ["money_day_of"]
+__all__ = ["money_day_going", "money_day_of"]

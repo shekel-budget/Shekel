@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from app.models.account import Account
 from app.models.transfer_template import TransferTemplate
 from app.models.user import User
+from app.services.account_projection import revolving_ids
 from app.services.account_service import list_active_accounts, with_its_own
 from app.services.transfer_service import accounts_a_transfer_may_leave
 from app.services.transfer_sources import sources_among
@@ -49,6 +50,8 @@ class FormAccounts:
         opens_to: The id To opens on, or ``None`` for the same line.
         needs_another_account: Whether the boxes hold no pair that could be
             saved, which a new form says in a sentence.
+        card_ids: Those of *destinations* that are cards, whose lines are marked
+            (:func:`~app.services.account_projection.revolving_ids`).
     """
 
     sources: tuple[Account, ...]
@@ -56,6 +59,7 @@ class FormAccounts:
     opens_from: int | None
     opens_to: int | None
     needs_another_account: bool
+    card_ids: frozenset[int]
 
 
 def accounts_for_a_new_transfer(
@@ -100,6 +104,7 @@ def accounts_for_a_new_transfer(
         opens_from=opens_from,
         opens_to=opens_to,
         needs_another_account=not sources.accounts or len(accounts) == 1,
+        card_ids=revolving_ids(accounts),
     )
 
 
@@ -120,12 +125,14 @@ def accounts_for_an_edit(template: TransferTemplate) -> FormAccounts:
         The :class:`FormAccounts`.
     """
     accounts = list_active_accounts(template.user_id)
+    destinations = tuple(with_its_own(accounts, template.newest_to_account))
     return FormAccounts(
         sources=tuple(with_its_own(
             accounts_a_transfer_may_leave(accounts), template.newest_from_account,
         )),
-        destinations=tuple(with_its_own(accounts, template.newest_to_account)),
+        destinations=destinations,
         opens_from=template.newest_from_account_id,
         opens_to=template.newest_to_account_id,
         needs_another_account=False,
+        card_ids=revolving_ids(destinations),
     )

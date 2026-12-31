@@ -41,7 +41,10 @@
    drawn open where a change is already set for a later paycheck, since picking
    that paycheck with today's answer takes the change back.  Closed, the script
    turns its select off and it posts nothing, which starts the answer with this
-   paycheck; as drawn it posts this paycheck, which says the same. #}
+   paycheck; as drawn it posts this paycheck, which says the same.
+
+   `data-is-an-envelope` marks an answer whose money is spent across its paycheck, so no
+   bank takes it on one day and closed_day_choice.js does not ask what a closed one does. #}
 {% macro leftover_choices(state, off=false, set_aside=false) %}
 {% call _setting(off, 'form-section') %}
   <h6 class="form-section__title" id="leftover-title">Money left over</h6>
@@ -50,6 +53,7 @@
     <label class="leftover-choice" for="leftover-{{ choice.id }}">
       <input type="radio" class="form-check-input" id="leftover-{{ choice.id }}"
              name="leftover_answer_id" value="{{ choice.id }}"
+             {{- '' if choice.normally is none else ' data-is-an-envelope' }}
              {{- '' if off else ' required' }}
              {{- ' checked' if choice.id == state.in_force else '' }}>
       <span>

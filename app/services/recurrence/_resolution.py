@@ -406,13 +406,34 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
         Returns:
             The day.
         """
-        due = self.day_off_a_card(placement)
+        return self.money_day_of_one_due(
+            self.day_off_a_card(placement), self.terms_at(placement.place_in_line),
+            payday=placement.period.start_date,
+        )
+
+    def money_day_of_one_due(
+        self, due: date, terms: ResolvedStretch, *, payday: date,
+    ) -> date:
+        """Return the day the money of one due on *due* moves.
+
+        :meth:`money_day`, for a reader that holds the day already: an edit page's list,
+        of a row that keeps its day (:mod:`app.services._edit_once_saved`).
+
+        Args:
+            due: The day its terms give it, before any card dates it later.
+            terms: The ones it was planned under.
+            payday: The first day of the paycheck it is in, which says whether it is an
+                envelope there.
+
+        Returns:
+            :func:`~app.utils.money_day.money_day`'s answer.
+        """
         return money_day(
             due,
             before=self.closed_days.before,
             on_a_card=self.closed_days.on_a_card.on(due),
-            is_envelope=self.envelopes.on(placement.period.start_date),
-            dated_by_a_payday=self.terms_at(placement.place_in_line).dated_by_a_payday,
+            is_envelope=self.envelopes.on(payday),
+            dated_by_a_payday=terms.dated_by_a_payday,
         )
 
     def row_date(self, placement: OccurrencePlacement) -> date:

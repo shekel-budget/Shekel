@@ -62,27 +62,42 @@ def test_a_new_bill_goes_the_way_its_form_says(auth_client, seed_user):
     } == {"Mortgage": True, "Phone": False, "Water": False}
 
 
-@pytest.mark.parametrize("repeats", [True, False])
-def test_a_new_transfer_goes_the_way_its_form_says(
-    auth_client, seed_user, seed_periods_today, savings, repeats,
-):
-    """One that repeats and one that does not, whose form this is too."""
-    how_often = cadence_payload() if repeats else {
-        "recurrence_unit": "", "start_period_id": seed_periods_today[5].id,
-    }
+def _new_transfers(client, seed_user, savings, **how_often):
+    """Make three on the Transfers form, one for each thing it can say, and return them by name."""
     for name, says in (
         ("Loan", {_FIELD: "true"}), ("Rent share", {_FIELD: "false"}), ("Saving", {}),
     ):
         _sent(
-            auth_client, "/transfers/new", "/transfers",
+            client, "/transfers/new", "/transfers",
             name=name, amount="50.00", to_account_id=savings.id,
             category_id=seed_user["categories"]["Rent"].id, **how_often, **says,
         )
-    made = {item.name: item for item in db.session.query(TransferTemplate)}
+    return {item.name: item for item in db.session.query(TransferTemplate)}
+
+
+def test_a_new_transfer_goes_the_way_its_form_says(auth_client, seed_user, savings):
+    """The day before where it says so, and after where it says after or says nothing."""
+    made = _new_transfers(auth_client, seed_user, savings, **cadence_payload())
     assert {name: item.business_day_before for name, item in made.items()} == {
         "Loan": True, "Rent share": False, "Saving": False,
     }
-    assert {item.recurs for item in made.values()} == {repeats}
+
+
+def test_a_transfer_that_does_not_repeat_keeps_no_answer(
+    auth_client, seed_user, seed_periods_today, savings,
+):
+    """It has no day of its own, so no closed bank moves it and its form never asks.
+
+    An answer sent all the same is not stored: made to repeat later, it starts at "after", as
+    a new one does (ruling#7743).
+    """
+    made = _new_transfers(
+        auth_client, seed_user, savings,
+        recurrence_unit="", start_period_id=seed_periods_today[5].id,
+    )
+    assert {name: (item.recurs, item.business_day_before) for name, item in made.items()} == {
+        "Loan": (False, False), "Rent share": (False, False), "Saving": (False, False),
+    }
 
 
 @pytest.mark.parametrize("kind", ["templates", "transfers"])

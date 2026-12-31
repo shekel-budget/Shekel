@@ -35,6 +35,7 @@ from app.services import (
     template_amount_service,
     unplanned_expense,
 )
+from app.services.account_projection import revolving_ids
 from app.services.account_resolver import resolve_grid_account
 from app.services.balance_at import BalanceContext
 from app.services.one_time_average import one_time_average
@@ -118,6 +119,8 @@ def new_template():
         template=None,
         categories=categories,
         accounts=accounts,
+        # Marked, since a closed bank moves nothing on a card (step#1253).
+        card_ids=revolving_ids(accounts),
         default_account_id=primary.id if primary is not None else None,
         # Every recurrence control's starting state as ONE value, so this
         # form and the transfer form cannot come to disagree about what the
@@ -235,6 +238,7 @@ def edit_template(template_id):
         template=template,
         categories=categories,
         accounts=accounts,
+        card_ids=revolving_ids(accounts),
         # The options never vary; what an EDIT form adds is where the
         # controls START.  A rule whose stored pattern the application no
         # longer models resolves to ``None`` -- the controls render UNSET and

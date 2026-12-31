@@ -212,6 +212,9 @@ function initRecurrenceForm() {
   // (recurrence_dates.js).
   var dates = preview && recurrenceDates(preview);
 
+  // Whether the form asks what a closed bank does (closed_day_choice.js).
+  var askOfAClosedBank = preview && closedDayChoice();
+
   function unitId() {
     return unitSelect.value;
   }
@@ -738,6 +741,9 @@ function initRecurrenceForm() {
   function fetchPreview() {
     if (!preview) return;
     dates.stop();
+    // Here, where every choice that decides it ends, and before the form is read.
+    var chosen = currentOption(unitId(), placementSelect.value);
+    askOfAClosedBank(chosen !== null && !chosen.dated_by_a_payday);
 
     // A cadence is a unit AND a count, so a missing either is the same state
     // and gets the same sentence.  The copy matches the pre-script render in
@@ -904,7 +910,7 @@ function initRecurrenceForm() {
   // does the Type, which turns the answer off for income, and the paycheck a
   // changed answer starts with ("leftover-start", on the edit form alone, as is the day
   // the accounts change).
-  ['repeats_on', 'max_per_month', 'end_date', 'max_occurrences',
+  ['repeats_on', 'max_per_month', 'end_date', 'max_occurrences', 'business_day_before',
    'transaction_type_id', 'leftover-start', 'effective_from'].concat(SOURCE_ACCOUNT_FIELDS).forEach(function(id) {
     var el = document.getElementById(id);
     if (el) el.addEventListener('change', fetchPreview);

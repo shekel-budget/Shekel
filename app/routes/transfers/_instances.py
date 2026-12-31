@@ -214,7 +214,6 @@ def create_one_time_transfer(data, amount, start_period):
                 category_id=data["category_id"],
                 said=one_time_transfer.SaidOnItsForm(
                     paid_by_hand=data["paid_by_hand"],
-                    business_day_before=data["business_day_before"],
                     goals=SideGoals(**{
                         side: data[side] for side in SideGoals._fields if side in data
                     }),

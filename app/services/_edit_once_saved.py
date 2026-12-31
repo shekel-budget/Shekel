@@ -15,6 +15,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
+from typing import NamedTuple
 
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
@@ -42,7 +43,26 @@ from app.services.recurring_definition import (
     resolved_submission,
     rows_an_edit_adds,
 )
+from app.services.saved_money_day import money_day_going
 from app.utils.by_day import ByDay
+
+
+class DayLeft(NamedTuple):
+    """The day a save leaves one occurrence due.
+
+    Attributes:
+        due: The day, as the item's edit page names it.
+        moves_on: The day its money moves, where its bank is closed the day it is due
+            (:mod:`app.utils.money_day`); ``None`` where it moves on the day it is due.
+    """
+
+    due: date
+    moves_on: date | None
+
+
+def _where_it_moves(due: date, money_day: date) -> date | None:
+    """Return *money_day* where it is another than *due*: :attr:`DayLeft.moves_on`."""
+    return None if money_day == due else money_day
 
 
 @dataclass(frozen=True)
@@ -82,7 +102,7 @@ class EditOnceSaved:
 
     def day_of(
         self, row_id: int, paycheck: DerivedPeriod | None, place_in_line: int | None,
-    ) -> date:
+    ) -> DayLeft:
         """Return the day an unpaid row that answers the date it does now is due.
 
         Args:
@@ -101,8 +121,39 @@ class EditOnceSaved:
             paycheck = None
         dates = self.dating.of_a_kept_row(row, paycheck, place_in_line)
         if not self._is_written(row, dates):
-            return day_due(row)
-        return dates.day_named(row.occurs_on, is_held=False)
+            return self.day_left_alone(row_id)
+        payday = row.payday if paycheck is None else paycheck.start_date
+        return DayLeft(
+            dates.day_named(row.occurs_on, is_held=False),
+            self._moves_on(dates.off_a_card, place_in_line, payday),
+        )
+
+    def day_left_alone(self, row_id: int) -> DayLeft:
+        """Return the day an unpaid row the save writes nothing to is due.
+
+        **Its money moves by what the row is now**, its account among it, and by the way the
+        save says a closed bank sends it, which no row stores.
+
+        Args:
+            row_id: The row's id.
+        """
+        row = self.rows[row_id]
+        return DayLeft(day_due(row), _where_it_moves(
+            row.due_date, money_day_going(row, before=self.repeat.closed_days.before),
+        ))
+
+    def _moves_on(self, due: date, place_in_line: int | None, payday: date) -> date | None:
+        """Return :attr:`DayLeft.moves_on` for one the save plans, or writes a row for.
+
+        Args:
+            due: The day its terms give it, before any card dates it later.
+            place_in_line: Its place, or ``None`` for a row with none, which the newest terms
+                date.
+            payday: The first day of the paycheck it is in, or *due* past the saved ones.
+        """
+        repeat = self.repeat
+        terms = repeat.newest if place_in_line is None else repeat.terms_at(place_in_line)
+        return _where_it_moves(due, repeat.money_day_of_one_due(due, terms, payday=payday))
 
     def _is_written(self, row: Transaction | Transfer, dates: RowDates) -> bool:
         """Whether the save's pass writes *dates* onto *row*.
@@ -126,7 +177,21 @@ class EditOnceSaved:
             return not keeps_its_accounts(row)
         return not self.schedule.is_before_the_edit(row)
 
-    def day_of_one_added(self, placement: OccurrencePlacement) -> date:
+    def day_of_one_moved(self, placement: OccurrencePlacement) -> DayLeft:
+        """Return the day a row the save, or a later pass, puts on *placement*'s date is due.
+
+        Args:
+            placement: See :meth:`day_of_one_added`.
+
+        Returns:
+            Its date, and where its money moves then.
+        """
+        day, paycheck = placement.occurrence, placement.period
+        return DayLeft(day, self._moves_on(
+            day, placement.place_in_line, day if paycheck is None else paycheck.start_date,
+        ))
+
+    def day_of_one_added(self, placement: OccurrencePlacement) -> DayLeft:
         """Return the day the row the save, or a later pass, writes for *placement* is due.
 
         Args:
@@ -136,10 +201,12 @@ class EditOnceSaved:
         Returns:
             The day.
         """
-        day = placement.occurrence
+        on_its_date = self.day_of_one_moved(placement)
         if placement.period is None:
-            return day
-        return self.dating.of_an_added_row(placement).day_named(day, is_held=False)
+            return on_its_date
+        return on_its_date._replace(due=self.dating.of_an_added_row(placement).day_named(
+            placement.occurrence, is_held=False,
+        ))
 
 
 def once_saved(
@@ -151,7 +218,8 @@ def once_saved(
     Args:
         line: The definition's line as it stands.
         submission: The settled submission.
-        left: The accounts and the answer for money left over the save leaves it with.
+        left: The accounts, the answer for money left over and the way a closed bank sends it
+            the save leaves it with.
         takes_effect_on: The first day whose paycheck's rows take the rest of what it says:
             the "Amount effective from" date, or today.
 
@@ -186,4 +254,4 @@ def once_saved(
     )
 
 
-__all__ = ["EditOnceSaved", "once_saved"]
+__all__ = ["DayLeft", "EditOnceSaved", "once_saved"]

@@ -328,9 +328,10 @@ class OutstandingTransaction:  # pylint: disable=too-many-instance-attributes
             trusting it, so publishing it grants nothing.
         attributed_on: The day the PROJECTION lands this row on -- on a card
             the row's or the payment's own date where it has one (task#2958,
-            ruling#3046; ``_rows.attributed_on``), else its
-            ``due_date``, falling back to its pay period's start and clamped
-            into that period
+            ruling#3046; ``_rows.attributed_on``), else the day its
+            money moves (:mod:`app.utils.money_day`: the bank takes a bill due on
+            Saturday on Monday, so Saturday's statement could not show it),
+            falling back to its pay period's start and clamped into that period
             (:meth:`~app.services.pay_calendar.DerivedPeriod.attribution_day`,
             over the span the owner's calendar DERIVES since pay-calendar plan
             step C4-a-2).  It is the day the panel captions the row with, and

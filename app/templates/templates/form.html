@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_form_macros.html" import form_card, paid_by_hand_tick %}
 {% from "_amount_macros.html" import amount_field, amount_history with context %}
-{% from "_recurrence_fields.html" import recurrence_cadence_controls, recurrence_end_bound, recurrence_preview, recurrence_starts_on with context %}
+{% from "_recurrence_fields.html" import closed_day_choice, recurrence_cadence_controls, recurrence_end_bound, recurrence_preview, recurrence_starts_on with context %}
 {% from "_leftover_macros.html" import leftover_choices, leftover_history with context %}
 {% from "_nav_macros.html" import back_link %}
 {% from "templates/_one_time_average_macros.html" import average_box with context %}
@@ -74,7 +74,7 @@
           <select id="account_id" name="account_id" class="form-select" required
                   {%- if template %} aria-describedby="account-help"{% endif %}>
             {% for acct in accounts|sort(attribute='name') %}
-            <option value="{{ acct.id }}" {{ 'selected' if (template and template.newest_account_id == acct.id) or (not template and acct.id == default_account_id) else '' }}>
+            <option value="{{ acct.id }}"{{ ' data-is-a-card' if acct.id in card_ids }} {{ 'selected' if (template and template.newest_account_id == acct.id) or (not template and acct.id == default_account_id) else '' }}>
               {{ acct.name }}{% if not acct.is_active %} (archived){% endif %}
             </option>
             {% endfor %}
@@ -164,6 +164,7 @@
                                    recurrence.selected_start,
                                    recurrence.starts_on_min,
                                    recurrence.starts_on_max) }}
+          {{ closed_day_choice(template, comes_in=pays_into) }}
           {{ recurrence_end_bound(recurrence.picker, recurrence.selected_end) }}
           {{ recurrence_preview(url_for('templates.preview_recurrence'),
                                 url_for('templates.coming_dates', template_id=template.id) if recurrence.lists_coming_dates else none) }}
@@ -188,6 +189,7 @@
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/recurrence_dates.js') }}"></script>
+<script src="{{ url_for('static', filename='js/closed_day_choice.js') }}"></script>
 <script src="{{ url_for('static', filename='js/recurrence_form.js') }}"></script>
 <script src="{{ url_for('static', filename='js/bill_account_label.js') }}"></script>
 {% endblock scripts %}

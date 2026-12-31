@@ -18,9 +18,9 @@ save would leave them, and offers the ones that could take the date typed in "Ne
   :func:`~app.services._line_dates.takes_its_new_day`, which the maintain pass asks of each
   row, and whether one that cannot move yet waits is
   :func:`~app.services.off_schedule.places_never_removed`'s;
-* which day each is due, one a card counts from the day it came onto it among them, and
-  which the save leaves on the account they are on, are
-  :class:`~app.services._edit_once_saved.EditOnceSaved`'s;
+* which day each is due, one a card counts from the day it came onto it among them, the
+  day its money moves where its bank is closed, and which the save leaves on the account
+  they are on, are :class:`~app.services._edit_once_saved.EditOnceSaved`'s;
 * which stay due on a day the schedule has none, which of them the save asks about, and which
   its end removes for good are :func:`~app.services.off_schedule.taken_off_schedule`'s.
 
@@ -36,7 +36,7 @@ from itertools import chain, takewhile
 from operator import attrgetter
 from typing import TypeVar
 
-from app.services._edit_once_saved import EditOnceSaved, once_saved
+from app.services._edit_once_saved import DayLeft, EditOnceSaved, once_saved
 from app.services._line_dates import LineDates, has_passed, takes_its_new_day
 from app.services.line_places import DefinitionLine, LinePlace
 from app.services.line_start import BeginningLine, once_it_begins
@@ -79,7 +79,8 @@ class ComingDate:
             ``None`` for one with no place there: a new repeat's own, and one that stays due
             though an earlier save took it off the schedule.
         due_now: The day it is due as things stand, or ``None`` where nothing is.
-        due_after: The day it is due once saved, or ``None`` where it is due no longer.
+        left: The day it is due once saved and the day its money moves then, or ``None`` where
+            it is due no longer.
         paycheck: The one it comes out of once saved, or ``None`` past the saved paychecks.
         takes_the_date: Whether it is the one due on the date typed.
         could_take_the_date: Whether the owner may have it be that one.
@@ -89,11 +90,24 @@ class ComingDate:
 
     place_in_line: int | None
     due_now: date | None
-    due_after: date | None
+    left: DayLeft | None
     paycheck: DerivedPeriod | None
     takes_the_date: bool = False
     could_take_the_date: bool = False
     waits_for: date | None = None
+
+    @property
+    def due_after(self) -> date | None:
+        """The day it is due once saved, or ``None`` where it is due no longer."""
+        return None if self.left is None else self.left.due
+
+    @property
+    def moves_on(self) -> date | None:
+        """The day its money moves once saved where its bank is closed on :attr:`due_after`.
+
+        ``None`` where it moves on that day (**ruling#7744**: the list says another alone).
+        """
+        return None if self.left is None else self.left.moves_on
 
     @property
     def is_changed(self) -> bool:
@@ -181,8 +195,8 @@ def coming_dates(
     Args:
         line: The definition's line as it stands, read before any write.
         submission: What the edit form states, a cadence among it.
-        definition: The accounts the form names, each owner-checked by the caller, and
-            the paychecks it is an envelope in once saved.
+        definition: The accounts the form names, each owner-checked by the caller, the
+            paychecks it is an envelope in once saved, and which way a closed bank sends it.
         dated_by_its_loan: Whether the loan it pays once saved sets its dates, so its form
             states none.
         takes_effect_on: The first day whose paycheck's bills take the save's name and
@@ -332,9 +346,9 @@ def _off_the_schedule(
     return [
         ComingDate(
             place_in_line=row.place_in_line, due_now=row.day,
-            due_after=(
+            left=(
                 saved.day_of(row.row_id, None, row.place_in_line)
-                if row.is_left_over else row.day
+                if row.is_left_over else saved.day_left_alone(row.row_id)
             ),
             paycheck=line.ctx.calendar().period_by_id(row.pay_period_id),
         )
@@ -385,7 +399,7 @@ def _with_nothing_due(
     """
     return ComingDate(
         place_in_line=None if one.number == marks else one.number,
-        due_now=one.due if line.is_due_now(one) else None, due_after=None, paycheck=None,
+        due_now=one.due if line.is_due_now(one) else None, left=None, paycheck=None,
     )
 
 
@@ -534,8 +548,25 @@ def _staying(
     """
     return ComingDate(
         place_in_line=place.number, due_now=place.due,
-        due_after=saved.day_of(place.row.row_id, paycheck, place.number),
+        left=saved.day_of(place.row.row_id, paycheck, place.number),
         paycheck=line.ctx.calendar().period_by_id(place.row.pay_period_id),
+    )
+
+
+def _on_a_new_date(
+    saved: EditOnceSaved, placement: OccurrencePlacement, due_now: date,
+) -> ComingDate:
+    """Return the line of a row the save, or a later pass, puts on *placement*'s date.
+
+    Args:
+        saved: What the save leaves.
+        placement: The date, the row's place and the paycheck that funds it, or none past the
+            saved ones.
+        due_now: The day it is due as things stand.
+    """
+    return ComingDate(
+        place_in_line=placement.place_in_line, due_now=due_now,
+        left=saved.day_of_one_moved(placement), paycheck=placement.period,
     )
 
 
@@ -560,18 +591,15 @@ def _on_its_date(
     calendar, repeat = line.ctx.calendar(), saved.repeat
     terms = repeat.terms_at(row.number)
     paycheck = paycheck_of(one.day, calendar, terms.placement)
+    placement = OccurrencePlacement(one.day, row.number, paycheck)
     is_its_date = row.day == one.day
     stays = row.is_by_hand or saved.keeps_its_cards_day(row.row.row_id, one)
     if takes_its_new_day(
-        OccurrencePlacement(one.day, row.number, paycheck),
-        is_past=has_passed(repeat, calendar, one, line.today),
+        placement, is_past=has_passed(repeat, calendar, one, line.today),
         is_there_now=is_its_date and not row.has_its_own_date,
         by_hand=stays, is_typed=is_typed,
     ):
-        return ComingDate(
-            place_in_line=row.number, due_now=row.due, due_after=one.day,
-            paycheck=paycheck,
-        )
+        return _on_a_new_date(saved, placement, row.due)
     if not stays and line.is_not_saved_yet(one.day, terms):
         return None
     return _staying(line, saved, row, paycheck if is_its_date else None)
@@ -626,8 +654,8 @@ def _on_its_dates(
         replace(
             _staying(line, saved, held[number]),
             waits_for=None if day == held[number].day else day,
-        ) if number in waiting else ComingDate(
-            place_in_line=number, due_now=held[number].due, due_after=day, paycheck=None,
+        ) if number in waiting else _on_a_new_date(
+            saved, OccurrencePlacement(day, number, None), held[number].due,
         )
         for number, day in past_the_saved.items()
     ]
@@ -715,7 +743,7 @@ def _still_to_be_planned(
         )
         yield ComingDate(
             place_in_line=one.place_in_line, due_now=now.day if is_due_now else None,
-            due_after=saved.day_of_one_added(
+            left=saved.day_of_one_added(
                 OccurrencePlacement(one.day, one.place_in_line, paycheck),
             ),
             paycheck=paycheck,

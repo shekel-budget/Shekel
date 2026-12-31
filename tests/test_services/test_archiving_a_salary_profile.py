@@ -41,7 +41,7 @@ from app.tax_law import LAW
 from app.models.salary_pay_entry import SalaryPayEntry
 from app.services import salary_profile_service, status_seam, template_amount_service
 from app.services.balance_at import BalanceContext
-from app.services.obligations_aggregator import todays_price
+from app.services.definition_price import todays_price
 from app.services.cash_ledger import (
     derived_amount_basis,
     amounts_by_key,
@@ -474,7 +474,7 @@ class TestTheArchiveOpensTheSeriesAtTodaysPaycheck:
     paycheck as of the last salary save, which a pay change dated since
     then is missing from.  It is today's paycheck, priced while the profile
     still prices it, the figure those pages already show for it
-    (``obligations_aggregator.todays_price``), so the archive moves no
+    (``definition_price.todays_price``), so the archive moves no
     figure there.
     """
 

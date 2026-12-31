@@ -64,9 +64,9 @@
                             the bar renders its heading with no fallback, so
                             a caller that supplies the flags without the label
                             ships a headless row.
-     payment_notes *     -- `{cell_key(item): its notes}`, why a card
-                            payment asks for more or less, from
-                            `card_payment_notes.payment_notes_by_key`.
+     figure_notes *      -- `{cell_key(item): its notes}`, what a card
+                            says of its figure, from
+                            `figure_notes.figure_notes_by_key`.
 #}
 {% from "grid/_grid_row_macros.html" import render_row_card, section_total %}
 {% set period = periods[0] %}
@@ -176,7 +176,7 @@
                 {% endif %}
               {% endif %}
             {% endif %}
-            {{ render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, payment_notes, bill_marks, true, 'tp') }}
+            {{ render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, figure_notes, bill_marks, true, 'tp') }}
           {% endif %}
         {% endfor %}
       </ul>
@@ -226,7 +226,7 @@
                 {% endif %}
               {% endif %}
             {% endif %}
-            {{ render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, payment_notes, bill_marks, true, 'tp') }}
+            {{ render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, figure_notes, bill_marks, true, 'tp') }}
           {% endif %}
         {% endfor %}
       </ul>

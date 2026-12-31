@@ -34,10 +34,10 @@ Architecture (per CLAUDE.md "Architecture" and
     ``RowKey`` shape; returns plain ``list[RowKey]`` and ``dict``.  One
     read of the session: :func:`drawn_status` takes a row's status by
     primary key, from the identity map once loaded (task#3054).
-    :func:`draws_blank` asks a transfer's definition for its card-payment
-    settings, which pricing the row has already loaded: ``GET /grid`` issued
-    60 statements with it and without it (measured 2026-11-13,
-    task#3698).
+    :func:`draws_blank` asks an item's definition what works its amount out,
+    which pricing the row has already loaded: ``GET /grid`` issued
+    156 statements with it and without it, four rows of tax returns
+    among what it was asked of (measured 2026-12-30, step#7648).
   * No monetary arithmetic.  Status / category / income-vs-expense
     filtering only; every displayed dollar amount still flows through
     ``balance_resolver`` per mobile-first v3 plan Section 1 rule 2.
@@ -59,7 +59,11 @@ from app.extensions import db
 from app.models.category import Category
 from app.models.ref import Status
 from app.models.transaction import Transaction
-from app.services.cash_ledger import is_card_payment_definition
+from app.services.cash_ledger import (
+    AmountRule,
+    amount_rule,
+    is_card_payment_definition,
+)
 from app.services.nothing_to_pay import has_nothing_to_pay
 from app.services.pay_calendar import DerivedPeriod
 from app.services.plan_parts import PlanPart
@@ -258,7 +262,8 @@ def drawn_status(item: GridItem) -> DrawnStatus | None:
 
 
 def draws_blank(item: GridItem, shown: Decimal) -> bool:
-    """Return whether *item*'s cell draws no figure: a card's payoff row with nothing to pay.
+    """Return whether *item*'s cell draws no figure: a payoff with nothing to pay, or a tax
+    return's row with nothing to count.
 
     Every card has one payment, a payoff row each payday made with the card,
     blank when nothing is owed (the card's amendment of 2026-11-05,
@@ -270,11 +275,18 @@ def draws_blank(item: GridItem, shown: Decimal) -> bool:
     cell, the mobile card and the Plan row ask it, each drawing the figure a
     screen reader still reads and the click the cell still takes.
 
-    **The card's payment alone, where a list of what is due leaves out every
+    **And a tax return's row that comes to nothing** (a Decision on
+    step#7648).  A return has two rows a year, the refund and the tax owed, and
+    one of them is always ``$0.00``; so are both where the year is not worked
+    out yet, which the cell says in a note
+    (:func:`~app.services.figure_notes.figure_notes_by_key`) and draws no figure
+    for, there being none.  One its owner typed ``$0.00`` on prints it.
+
+    **Those two alone, where a list of what is due leaves out every
     item with nothing to pay** (ruling#7018): the grid keeps each one's cell,
     and every other zero prints, a ``$0.00`` bill's (finding N-344) and an
-    empty envelope's.  A ``$0.00`` payoff marked Paid is a record of paying
-    nothing, and prints its zero too.
+    empty envelope's.  A ``$0.00`` one of either marked Paid is a record of
+    paying nothing, and prints its zero too.
 
     Args:
         item: A row or a leg.
@@ -283,11 +295,11 @@ def draws_blank(item: GridItem, shown: Decimal) -> bool:
     Returns:
         ``True`` when the cell draws no figure.
     """
-    return (
-        isinstance(item, TransferLeg)
-        and has_nothing_to_pay(item, shown)
-        and is_card_payment_definition(item.transfer.template)
-    )
+    if not has_nothing_to_pay(item, shown):
+        return False
+    if isinstance(item, TransferLeg):
+        return is_card_payment_definition(item.transfer.template)
+    return amount_rule(item) is AmountRule.TAX_RETURN
 
 
 def row_card_dom_id(row_id: int, prefix: str = "") -> str:

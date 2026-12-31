@@ -7,21 +7,17 @@
     door's to refuse (`_reject_a_typed_amount_of_nothing`). -#}
 {% from "_balance_question.html" import balance_question_fields, payer_beside_its_opening %}
 {% from "_opening_question.html" import opening_in_popup %}
-{% from "item_window/_macros.html" import field, fold, fold_button, moved_on_box %}
+{% from "item_window/_macros.html" import field, fold, fold_button, moved_on_box, why_that_amount %}
 {% set pay_id = card_id ~ '-pay' %}
 {% set amount_id = "transfer-amount-" ~ xfer.id %}
 <div class="item-window__amount">
   <label class="item-window__typed">
     <span aria-hidden="true">$</span>
     <input type="number" step="0.01" min="0" inputmode="decimal" name="amount" id="{{ amount_id }}"
-           value="{{ budgets[xfer.id] }}" aria-label="Amount" data-amount{% if payment_notes %} aria-describedby="why-{{ xfer.id }}"{% endif %}>
+           value="{{ budgets[xfer.id] }}" aria-label="Amount" data-amount{% if figure_notes %} aria-describedby="why-{{ xfer.id }}"{% endif %}>
   </label>
   <input type="hidden" name="amount_as_rendered" value="{{ budgets[xfer.id] }}">
-  {#- Why a card's payment asks more or less than it would (ruling#5805, ruling#6717): its
-      cell says it on hover, which a phone has not. -#}
-  {% if payment_notes %}
-  <small id="why-{{ xfer.id }}">{% for note in payment_notes %}<span class="d-block">{{ note.sentence }}</span>{% endfor %}</small>
-  {% endif %}
+  {{ why_that_amount(figure_notes, "why-" ~ xfer.id) }}
 </div>
 {% if balance_question %}
 {{ balance_question_fields(balance_question, "balance_answer", amount_id, paid_from=xfer.from_account.name, paid_waits=paid_waits, paying=paying_question, sent_field="balance_sent_amount", name=name, dated=dated) }}

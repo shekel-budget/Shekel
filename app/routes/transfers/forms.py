@@ -265,9 +265,8 @@ def _its_plan(xfer, ctx):
         ctx: The render's pass.
     """
     return {
-        # Why a card's worked-out payment asks more or less, under its amount: a phone's
-        # row has the icons alone.
-        "payment_notes": payment_notes(xfer, ctx),
+        # Why a card's worked-out payment asks more or less, under its amount.
+        "figure_notes": payment_notes(xfer, ctx),
         # Its own category too when that is archived: the browser posts "None" for a
         # category the list lacks, and every button of the window saves the list.
         "categories": category_service.list_categories_for_edit(

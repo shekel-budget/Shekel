@@ -36,7 +36,7 @@ the app must be told (ruling **R-FL**) rather than one it can compute.
 **The two AMOUNT rows are two questions, not one split in half** (plan
 step X-au-b, ruling **R-FI**).  :mod:`._amount_source` answers *where does this
 row's amount come from* -- the figure the amount COLUMN holds or would hold,
-by a total dispatch over the five rules a row's amount can follow (the
+by a total dispatch over the six rules a row's amount can follow (the
 members of :class:`._amount_rule.AmountRule`), and what is left of it once what
 was used is taken off, since an envelope's leftover is part of the next one's
 amount (:func:`money_by_key`), and which one-time expenses used it (:func:`taken_by`).
@@ -44,14 +44,14 @@ amount (:func:`money_by_key`), and which one-time expenses used it (:func:`taken
 that amount with an entered actual, an excluded status and an envelope's
 purchases.  The arrow runs one way: the second consumes the first.  The loan
 side has no analog for :mod:`._amount_source` because a loan payment's amount
-has exactly one source; a cash row's follows one of five rules, and four of
+has exactly one source; a cash row's follows one of six rules, and five of
 them are derived: only the first, the row's own figure, is stored.
 
 **The DEFINITION row answers for a row that does not exist yet** (plan step
-R16-b-2, ruling **R-R67**).  Rules 2, 3 and 4 are functions of the values a
-generated row carries -- its definition, the days it is due and priced on, its
+R16-b-2, ruling **R-R67**).  Rules 2, 3 and 4 and the tax return's are functions of
+the values a generated row carries -- its definition, its days, its
 paycheck, its destination and its price series -- and :mod:`._definition_cash` gathers
-those (:class:`DefinitionRow`) and states the three over them.  :mod:`._rule_answers`
+those (:class:`DefinitionRow`) and states the four over them.  :mod:`._rule_answers`
 hands a saved row to them, and the balance seam's ESTIMATED tiers an occurrence no row
 answers yet, so a row and its estimate cannot part (step#5219).  Which one
 prices a definition is the one reading the row's classifier asks too
@@ -227,6 +227,7 @@ from ._loan_pricing import derive_cash
 from ._amount_rule import (
     AmountRule,
     amount_rule,
+    definition_rule,
     is_card_payment_definition,
     is_loan_payment_definition,
     transfer_amount_rule,
@@ -236,7 +237,9 @@ from ._definition_cash import (
     DefinitionDay,
     DefinitionRow,
     definition_cash_by_row,
+    is_worked_out,
     stated_prices,
+    tax_refund_estimated,
 )
 # Pricing ONE row is private to the amount model (step#4093,
 # ruling#4123): a caller prices a set, one row being a set of one,
@@ -332,8 +335,11 @@ __all__ = [
     "books_starts",
     "amount_rule",
     "definition_cash_by_row",
+    "definition_rule",
     "is_card_payment_definition",
     "is_loan_payment_definition",
+    "is_worked_out",
+    "tax_refund_estimated",
     "transfer_amount_rule",
     "transfer_definition_rule",
     "amounts_by_key",

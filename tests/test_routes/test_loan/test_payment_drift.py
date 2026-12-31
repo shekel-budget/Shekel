@@ -15,7 +15,7 @@ from app.models.transfer_template import TransferTemplate
 from app.routes.loan.payment_transfer import ANOTHER_PAYMENT_TRACKS_THE_LOAN
 from app.services.balance_at import BalanceContext
 from app.services import balance_at, escrow_calculator, loan_loaders
-from app.services.obligations_aggregator import todays_price
+from app.services.definition_price import todays_price
 from tests._test_helpers import add_escrow_line, make_cadence_rule, state_template_price
 from tests.oracles.recurrence_baseline import MONTHLY
 from tests._definition_price import newest_price
@@ -28,7 +28,7 @@ def _todays_figure(template, seed_user):
 
     The figure Track's reset of the stored base existed to keep current, read
     from the producer those pages read since plan step X-bp
-    (``obligations_aggregator.todays_price``): amount rule 4, the standing
+    (``definition_price.todays_price``): amount rule 4, the standing
     extra included.
     """
     return todays_price(
@@ -278,7 +278,7 @@ class TestPaymentDrift:
         figure on the Recurring and savings pages is the contract.  The door
         reset the stored base to the contract until plan step X-bp; those pages
         price the payment by amount rule 4 now
-        (``obligations_aggregator.todays_price``), so the figure is read there.
+        (``definition_price.todays_price``), so the figure is read there.
         """
         acct = _create_mortgage(seed_user, db.session)
         checking = seed_user["account"]

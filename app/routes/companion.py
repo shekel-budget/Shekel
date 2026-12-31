@@ -50,6 +50,7 @@ from app.services.balance_at import BalanceContext
 from app.services.movement_account import owner_accounts
 from app.services.cash_ledger import money_by_key
 from app.services.entry_service import build_entry_lists_dict, build_entry_sums_dict
+from app.services.figure_notes import figure_notes_by_key
 from app.services.planned_and_spent import planned_amounts
 from app.utils.dates import display_today
 from app.exceptions import NotFoundError
@@ -142,9 +143,7 @@ def _build_partial_context(
         "expense_row_keys": expense_row_keys,
         "matched_by_row_period": matched_by_row_period,
         "budgets": planned_amounts(money),
-        # No marker to draw: only a transfer's side can carry one (a card's
-        # payment), and the companion is shown no transfer.
-        "payment_notes": {},
+        "figure_notes": figure_notes_by_key(transactions, ctx),
         # The bills the OWNER has to pay are the owner's to see to (step#7066).
         "bill_marks": {},
         "entry_sums": entry_sums,

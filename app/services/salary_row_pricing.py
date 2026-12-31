@@ -114,7 +114,7 @@ class SalaryPricing:
         salary:X-av-2, ruling **R-SAL71**): :meth:`net_on` reads a ROW's
         figure through it, and the Recurring surface's salary row reads
         TODAY's paycheck through it, for its Amount
-        (``obligations_aggregator.todays_price``).  Its monthly figure is
+        (``definition_price.todays_price``).  Its monthly figure is
         :meth:`level_on`'s since step#3129.
 
         Args:

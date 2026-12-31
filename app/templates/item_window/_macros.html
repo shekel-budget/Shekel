@@ -43,6 +43,17 @@
 {{ act.words }}{% if act.does %}<small>{{ act.does }}</small>{% endif %}
 {% endmacro %}
 
+{#- **Why Shekel worked an amount out as it did**, under the box that holds it: a card's
+    payment that asks more or less than it would (ruling#5805, ruling#6717), and a tax return
+    whose year is not worked out yet (step#7648).  The item's cell says it on hover, which a
+    phone has not, and its row on a phone has the icons alone.  `notes`: the item's own of
+    `figure_notes.figure_notes_by_key`; `said_id`: what the box is described by. -#}
+{% macro why_that_amount(notes, said_id) %}
+{% if notes %}
+<small id="{{ said_id }}">{% for note in notes %}<span class="d-block">{{ note.sentence }}</span>{% endfor %}</small>
+{% endif %}
+{% endmacro %}
+
 {#- A label over its box, two of them to a row where they are short. -#}
 {% macro field(box_id, says) %}
 <div class="item-window__field">

@@ -171,7 +171,7 @@ class TestTheRailSavesARaisesEndYear:
         The write is the row's ``terminal_year``.  The re-price is TODAY's
         paycheck as a fresh pass prices it after each Save, the figure the
         Recurring and savings pages show
-        (``obligations_aggregator.todays_price``): the grid derives each
+        (``definition_price.todays_price``): the grid derives each
         paycheck row from the same rows this door wrote, so the two cannot
         disagree.  Ending the raise a year earlier is the smaller figure
         (``$3,230.77`` against ``$3,392.31`` gross), which the second Save

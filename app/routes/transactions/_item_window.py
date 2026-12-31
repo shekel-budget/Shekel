@@ -53,9 +53,11 @@ from app.services.cash_ledger import (
     own_amounts_by_key,
 )
 from app.services.deleted_month_return import could_come_back
+from app.services.figure_notes import figure_notes_by_key
 from app.services.money_moved import matches_of, purchases_of
 from app.services.pay_calendar import FiledRow
 from app.services.paycheck_leftover_service import paycheck_answer
+from app.services.transfer_legs import cell_key
 from app.services.unplanned_answer import answer_on
 from app.services.unplanned_paycheck import unplanned_paycheck
 from app.utils.balance_predicates import is_cancelled
@@ -173,13 +175,15 @@ def render_window(
 
 
 def _edit_boxes(txn: Transaction, ctx: BalanceContext) -> dict[str, Any]:
-    """Return what the window's Edit offers of the item itself, not of its payment.
+    """Return what the window says and its Edit offers of the item, not of its payment.
 
     Args:
         txn: The row.
         ctx: The render's pass.
     """
     return {
+        # Why its amount is what it is, where Shekel worked it out and has a word to say.
+        "figure_notes": figure_notes_by_key([txn], ctx)[cell_key(txn)],
         # A placed row's item is edited here (ruling **R-BAL23**), so its categories are
         # the item's own form's: the owner's active ones, and the row's own when that is
         # archived, so an untouched save posts the category the row has.

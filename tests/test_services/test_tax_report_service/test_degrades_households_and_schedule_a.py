@@ -10,9 +10,9 @@ import pytest
 from app.enums import AcctTypeEnum
 from app.extensions import db
 from app.services import balance_at
-from app.services.tax_report_service import compute_tax_report
 from app.services.balance_at import BalanceContext
 from app.services.uncovered_tax_year import UncoveredJob, UncoveredTaxYear
+from tests._tax_reports import report_on
 from tests._test_helpers import (
     create_loan_with_trueup,
     create_settled_transfer,
@@ -36,7 +36,7 @@ class TestDegradeCases:
     def test_no_active_profile_returns_none(self, seed_user):
         """A user with a baseline scenario but no active profile -> None."""
         db.session.commit()
-        assert compute_tax_report(
+        assert report_on(
             seed_user["user"].id, 2026, date(2026, 3, 1),
         ) is None
 
@@ -52,7 +52,7 @@ class TestDegradeCases:
         profile = make_tax_profile(seed_user)
         db.session.commit()
 
-        report = compute_tax_report(
+        report = report_on(
             seed_user["user"].id, 2025, date(2026, 3, 1),
         )
 
@@ -112,7 +112,7 @@ class TestMultiProfileSum:
         make_full_year_periods(seed_user["user"])
         db.session.commit()
 
-        report = compute_tax_report(
+        report = report_on(
             seed_user["user"].id, 2026, date(2026, 3, 1),
         )
 
@@ -187,7 +187,7 @@ class TestScheduleAMortgageInterest:
         )
         db.session.commit()
 
-        report = compute_tax_report(
+        report = report_on(
             seed_user["user"].id, 2026, date(2026, 6, 1),
         )
 
@@ -281,7 +281,7 @@ class TestScheduleAMortgageInterest:
         ]
         assert not dated_2025
 
-        report = compute_tax_report(
+        report = report_on(
             seed_user["user"].id, 2025, date(2026, 6, 1),
         )
 
@@ -326,7 +326,7 @@ class TestScheduleAMortgageInterest:
         )
         db.session.commit()
 
-        report = compute_tax_report(
+        report = report_on(
             seed_user["user"].id, 2026, date(2026, 6, 1),
         )
 

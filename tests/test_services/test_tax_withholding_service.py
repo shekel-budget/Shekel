@@ -51,7 +51,7 @@ import pytest
 from app.enums import WithholdingKindEnum
 from app.extensions import db
 from app.services import paycheck_calculator
-from app.services.balance_at import BalanceContext
+from app.services.income_service import derived_paycheck_pricing
 from app.services.pay_calendar import calendar_for
 from app.services.pay_history_write import set_history_opening
 from app.services.payroll_basis import PayrollBasis
@@ -121,9 +121,9 @@ def _add_measured_stub(profile, payday, ytd, base_pay="4812.34", taxes=None):
 
 
 def _report(seed_user, profile, year=2026):
-    """The producer's answer for *profile* and *year*, on a fresh read pass."""
+    """The producer's answer for *profile* and *year*, on a fresh paycheck pricer."""
     return compute_withholding_to_date(
-        profile, year, BalanceContext.build(seed_user["user"].id),
+        profile, year, derived_paycheck_pricing(seed_user["user"].id),
     )
 
 

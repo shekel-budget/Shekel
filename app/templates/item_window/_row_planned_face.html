@@ -12,15 +12,17 @@
 {% set pay_id = card_id ~ '-pay' %}
 {% set carried = carried_in[txn.id] %}
 {% set on_card = acts.find('credit') %}
+{% set said_by = (["carried-in-" ~ txn.id] if carried else []) + (["why-" ~ txn.id] if figure_notes else []) %}
 <div class="item-window__amount">
   <label class="item-window__typed">
     <span aria-hidden="true">$</span>
     <input type="number" step="0.01" min="0" inputmode="decimal" name="estimated_amount"
            id="amount-{{ txn.id }}" value="{{ own_budgets[txn.id] }}" aria-label="Amount" data-amount
-           {%- if carried %} aria-describedby="carried-in-{{ txn.id }}"{% endif %}>
+           {%- if said_by %} aria-describedby="{{ said_by | join(' ') }}"{% endif %}>
   </label>
   <input type="hidden" name="estimated_amount_as_rendered" value="{{ own_budgets[txn.id] }}">
   {% if carried %}<small id="carried-in-{{ txn.id }}">{{ carried_in_lines(carried) }}</small>{% endif %}
+  {{ why_that_amount(figure_notes, "why-" ~ txn.id) }}
 </div>
 <div class="item-window__acts">
   <button type="submit" name="act" value="paid" class="item-window__act item-window__act--go">

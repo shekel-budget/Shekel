@@ -496,7 +496,7 @@ def _next_payments(readings, balance_ctx):
         balance_ctx.amounts,
     )
     return {
-        template: (row.due_date, cash[row])
+        template: (row.days.due_date, cash[row])
         for template, row in next_rows.items()
     }
 

@@ -103,6 +103,7 @@ from app.enums import (
     PeriodPlacementEnum,
     RecurrenceUnitEnum,
     StatementSourceEnum,
+    TaxReturnKindEnum,
     WithholdingKindEnum,
 )
 from app.ref_seeds import _REF_TABLE_SEEDS
@@ -131,6 +132,7 @@ _INLINE_SEEDED_REF_ENUMS: tuple[tuple[type[Enum], str], ...] = (
     (InterestAccrualConventionEnum, "ref.interest_accrual_conventions"),
     (LeftoverAnswerEnum, "ref.leftover_answers"),
     (OneTimeAnswerEnum, "ref.one_time_answers"),
+    (TaxReturnKindEnum, "ref.tax_return_kinds"),
 )
 
 
@@ -151,6 +153,7 @@ _SEED_LIST_REF_ENUMS: tuple[tuple[type[Enum], str], ...] = (
     (InterestAccrualConventionEnum, "InterestAccrualConvention"),
     (LeftoverAnswerEnum, "LeftoverAnswer"),
     (OneTimeAnswerEnum, "OneTimeAnswer"),
+    (TaxReturnKindEnum, "TaxReturnKind"),
 )
 
 

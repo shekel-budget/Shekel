@@ -19,7 +19,11 @@ day the paycheck is within as many days of.
 **One spelling, for two readers that ask at different moments** (step#5197).
 :func:`~._reads._held_rows` asks it of rows already priced, and
 :func:`~._other_accounts.rows_on_other_accounts` puts it in the query, so a
-plan outside it is never priced.
+plan outside it is never priced.  The first asks it of every paycheck a plan's
+days touch, which for a tax return's is each one of the year it is filed in
+(:attr:`~._subjects.CandidateRow.open_year`, step#7648).  The second asks it of
+the plan's own paycheck, a tax return's too: one planned on an account other
+than the one its money came to.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): one read, plain
 data out, no Flask import, no clock read.

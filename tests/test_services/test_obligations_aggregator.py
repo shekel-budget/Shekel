@@ -155,7 +155,7 @@ def _fake_template(
     rules read what is set here.
 
     A TRANSFER definition because the namespace priced as one: no salary
-    profile can name it (``obligations_aggregator._todays_paycheck`` answers
+    profile can name it (``definition_price._todays_paycheck`` answers
     ``None`` for every definition that is not a transaction one), and with no
     settings row it is no loan payment, so it is rule 3 -- the series as of
     the pass's day.  Its first price, which has no date, states *amount* on

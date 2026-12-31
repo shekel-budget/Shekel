@@ -3,7 +3,8 @@ Shekel Budget App -- Transaction Template Model (budget schema)
 
 A template defines a recurring income or expense (e.g. "Car Payment")
 along with its recurrence rule and its price: a dated series
-(``amount_versions``), or the paycheck a salary profile works out.  The
+(``amount_versions``), the paycheck a salary profile works out, or a tax
+year's refund.  The
 recurrence engine uses templates to auto-generate Transaction rows into
 future pay periods.
 """
@@ -93,6 +94,17 @@ class TransactionTemplate(ArchivedOnMixin, OptimisticLockMixin, db.Model):
                 "takes_one_time_expenses AND archived_on IS NULL"
             ),
         ),
+        # An owner has one refund from each tax return at a time, and one item for the tax
+        # owed on it (step#7648), an archived one not counted: a second would count the same
+        # year's money twice.  :mod:`app.services.tax_return_items` says so first.
+        db.Index(
+            "uq_transaction_templates_one_live_item_of_a_tax_return",
+            "user_id", "tax_return_kind_id", "transaction_type_id",
+            unique=True,
+            postgresql_where=db.text(
+                "tax_return_kind_id IS NOT NULL AND archived_on IS NULL"
+            ),
+        ),
         {"schema": "budget"},
     )
 
@@ -125,7 +137,7 @@ class TransactionTemplate(ArchivedOnMixin, OptimisticLockMixin, db.Model):
     name = db.Column(db.String(200), nullable=False)
     # No price column: a definition's price is its dated series
     # (``amount_versions``), or a computation for a salary profile's
-    # definition.  ``default_amount`` stored a copy of the newest version
+    # definition and a tax return's.  ``default_amount`` stored a copy of the newest version
     # until plan step X-bp dropped it (rulings R-IY, R-BAL16).
     # WHAT HAPPENS TO MONEY LEFT OVER when a paycheck ends
     # (:class:`~app.enums.LeftoverAnswerEnum`; step#6530,
@@ -161,6 +173,20 @@ class TransactionTemplate(ArchivedOnMixin, OptimisticLockMixin, db.Model):
     # expenses take from it is each one's own answer (``Transaction.one_time_answer_id``).
     takes_one_time_expenses = db.Column(
         db.Boolean, nullable=False, default=False, server_default="false",
+    )
+    # WHICH TAX RETURN THIS ITEM'S MONEY COMES FROM (:class:`~app.enums.TaxReturnKindEnum`;
+    # step#7648): income is each year's refund and an expense the tax owed, of the year before
+    # the one it falls in.  Such an item states no amount: the Taxes tab's figure for that year
+    # prices each of its rows (``AmountRule.TAX_RETURN``).  NULL on every other item.  Said
+    # when the item is made and never changed: archiving the item ends it.
+    tax_return_kind_id = db.Column(
+        db.Integer,
+        db.ForeignKey(
+            "ref.tax_return_kinds.id",
+            name="fk_transaction_templates_tax_return_kind",
+            ondelete="RESTRICT",
+        ),
+        nullable=True,
     )
     # archived_on: from ArchivedOnMixin.
     # version_id + its version_id_col mapper config: from OptimisticLockMixin.
@@ -213,8 +239,9 @@ class TransactionTemplate(ArchivedOnMixin, OptimisticLockMixin, db.Model):
     )
     # The effective-dated history of the definition's price (plan step
     # X-au-a), its only price since X-bp.  A
-    # salary-linked template has NONE and must not: the paycheck calculator
-    # prices its rows, so a version here would record a figure nobody stated.
+    # salary-linked template has NONE and must not, and nor must a tax
+    # return's: the paycheck calculator or the tax year prices its rows, so a
+    # version here would record a figure nobody stated.
     # :mod:`app.services.template_amount_service` owns both the predicate and
     # the write door; ``delete-orphan`` disposes the history with the template
     # (the DB FK is ON DELETE CASCADE too, for the hard-delete route's bulk

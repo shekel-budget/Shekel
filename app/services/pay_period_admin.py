@@ -2,7 +2,8 @@
 Shekel Budget App -- Pay Period Admin Service
 
 The structural / destructive pay-period operations -- extend / add-earlier /
-remove-earlier / truncate / regenerate / reset -- kept out of
+remove-earlier / truncate / regenerate / reset, and the correction of one payday's
+day -- kept out of
 the heavily imported read/generate ``pay_period_service`` so the destructive
 paths live in one isolated place.  Flask-isolated: takes and returns plain
 data, never imports ``request`` / ``session``; flushes / bulk-deletes,
@@ -85,6 +86,7 @@ render paths, and one clock and one map is the trade.
 """
 
 import logging
+from datetime import date
 
 from app.exceptions import (
     PayPeriodResetBlocked,
@@ -94,10 +96,17 @@ from app.services import (
     pay_period_gates,
     pay_period_write,
 )
+from app.services.leftover_setting_service import PaydaysMovedBy
 from app.services.pay_calendar import calendar_for
-from app.services.pay_period_change import PaydayBatch
+from app.services.pay_period_change import (
+    PaydayBatch,
+    PaydayChange,
+    one_payday_moved,
+    owner_period_ids,
+)
 from app.services.pay_period_lines import LinesPlan
 from app.services.pay_period_locks import classify_schedule_locks
+from app.services.payday_bounds import reject_day_out_of_reach
 from app.utils.dates import display_today
 
 logger = logging.getLogger(__name__)
@@ -555,7 +564,7 @@ def regenerate_pay_periods(
 
     def _approve(lines: LinesPlan) -> None:
         """Refuse *lines*, or raise to ask the owner."""
-        pay_period_gates.gate_envelopes_made_bills(lines)
+        pay_period_gates.gate_envelopes_made_bills(lines, PaydaysMovedBy.REBUILD)
         pay_period_gates.gate_lost_items(
             calendar, doomed, confirm_discard, lines.kept_ids,
         )
@@ -564,6 +573,67 @@ def regenerate_pay_periods(
         user_id, PaydayBatch(new_start_date, num_periods, rhythm),
         {period.period_id for period in doomed}, _approve,
     )
+
+
+def payday_put_on(user_id: int, period_id: int, day: date) -> PaydayChange:
+    """Return what putting the paycheck *period_id* names on *day* does, or refuse it.
+
+    Read-only: what the window lists before its owner presses Save, and what
+    :func:`put_payday_on` then stores, are one answer.
+
+    **A paycheck that has started, been received or is over can be corrected too** (a
+    Decision on step#7747): its owner learns the day when the money comes.  The locks the
+    doors above ask are for a delete, and this deletes nothing.
+
+    Args:
+        user_id: The owning user's id.
+        period_id: The ``budget.pay_periods.id`` of the paycheck.
+        day: The day it came, or is to come.
+
+    Returns:
+        The change (:func:`~app.services.pay_period_change.one_payday_moved`).
+
+    Raises:
+        PayPeriodUnresolved: The id names no pay period of *user_id*'s, as at truncate.
+        ValidationError: The day is another paycheck's
+            (:func:`~app.services.payday_bounds.reject_day_out_of_reach`); the schedule
+            cannot start on it (:func:`~app.services.pay_period_gates.gate_a_new_start`);
+            an item holding money carried into it would become a bill
+            (:func:`~app.services.pay_period_gates.gate_envelopes_made_bills`); or two pay
+            stubs, or two changes of pay, would be on one day.
+    """
+    calendar = calendar_for(user_id)
+    paycheck = calendar.period_by_id(period_id)
+    if paycheck is None:
+        pay_period_gates.log_unresolved_period(user_id, period_id)
+        raise PayPeriodUnresolved(period_id, "the paycheck to change the day of")
+    reject_day_out_of_reach(calendar, paycheck.start_date, day)
+    if paycheck.start_date == calendar.opening_bound():
+        pay_period_gates.gate_a_new_start(calendar, day, display_today())
+    change = one_payday_moved(user_id, period_id, day)
+    pay_period_gates.gate_envelopes_made_bills(change.lines, PaydaysMovedBy.CORRECTION)
+    return change
+
+
+def put_payday_on(user_id: int, period_id: int, day: date) -> None:
+    """Put the paycheck *period_id* names on *day*, the day its owner was paid (step#7747).
+
+    An employer pays one paycheck early for a holiday, and only that payday moves: no rhythm
+    changes, and every other stays where it is.  All that is filed in the paycheck stays in
+    it.  What its payday dates takes the new day with it, and a repeating bill whose own day
+    is in another paycheck now goes to that one
+    (:mod:`app.services.rows_on_a_payday`, :mod:`app.services.starts_on_new_paydays`).
+
+    Args:
+        user_id: The owning user's id.
+        period_id: The ``budget.pay_periods.id`` of the paycheck.
+        day: The day it came, or is to come.
+
+    Raises:
+        PayPeriodUnresolved: As at :func:`payday_put_on`.
+        ValidationError: As there.  Nothing is written.
+    """
+    pay_period_write.move_payday(payday_put_on(user_id, period_id, day))
 
 
 def reset_pay_periods(user_id, new_start_date, num_periods, rhythm):
@@ -749,7 +819,7 @@ def reset_pay_periods(user_id, new_start_date, num_periods, rhythm):
     # them.
     new_periods = pay_period_write.record_paydays(
         user_id, new_start_date, num_periods, rhythm,
-        retiring_ids=pay_period_write.owner_period_ids(user_id),
+        retiring_ids=owner_period_ids(user_id),
     )
     # The two re-syncs of the stored ledger (``_refile_ledger``, which "Remove
     # earlier paychecks" ran too) stood here until task#3076: the

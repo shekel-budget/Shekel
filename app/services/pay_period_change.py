@@ -2,18 +2,22 @@
 Shekel Budget App -- One change to an owner's payday set
 
 The value every door of :mod:`app.services.pay_period_write` composes and its
-``_apply`` carries out: what is retired, what is recorded, and the one era
-write that goes with them.  It is a module of its own because the writer passed
-1,000 lines (**task#3993**); it writes nothing, so ``pay_period_write`` is still the one
-module that constructs or deletes a pay period.  :func:`with_its_lines` adds what the
-change does to the owner's bills, worked out by :mod:`app.services.pay_period_lines`.
+``_apply`` carries out: what is retired, what is recorded, the one payday put on
+another day, and the one era write that goes with them.  It is a module of its own
+because the writer passed 1,000 lines (**task#3993**); it writes nothing, so
+``pay_period_write`` is still the one module that constructs, moves or deletes a pay
+period.  What a change is composed FROM is read here too (:func:`owner_paydays`).
+:func:`with_its_lines` adds what the change does to the owner's bills, worked out by
+:mod:`app.services.pay_period_lines`.
 """
 
 from dataclasses import dataclass, field, replace
 from datetime import date
 
+from app.extensions import db
+from app.models.pay_period import PayPeriod
 from app.services import pay_era_write, pay_rhythm
-from app.services.pay_calendar import PayCalendar, PayCalendarError
+from app.services.pay_calendar import PayCalendar, PayCalendarError, schedule_for
 from app.services.pay_period_lines import LinesPlan, planned
 from app.services.pay_schedule_service import ScheduleFacts
 from app.services.payday_move import PaydayMove
@@ -32,6 +36,21 @@ class PaydayBatch:
     first_payday: date
     num_periods: int
     rhythm: pay_rhythm.Rhythm
+
+
+@dataclass(frozen=True)
+class OnePayday:
+    """One saved payday put on another day (step#7747).
+
+    Attributes:
+        period_id: The ``budget.pay_periods.id`` of its paycheck.
+        was: The day it is saved on.
+        now: The day it came.
+    """
+
+    period_id: int
+    was: date
+    now: date
 
 
 @dataclass(frozen=True)
@@ -58,7 +77,7 @@ class PaydayChange:
         user_id: The owning user.
         retiring: The ``budget.pay_periods.id`` values to DELETE.  Already
             intersected with what the owner actually holds by the caller's
-            ``pay_period_write._owner_paydays`` read, so the OWNER scoping is
+            :func:`owner_paydays` read, so the OWNER scoping is
             structural rather than a property of the two callers.
         recording: The paydays to create, already filtered of any that exist.
         era: The batch's ONE era write, or ``None`` for none.  An
@@ -93,6 +112,8 @@ class PaydayChange:
             every era.  Read only when the change RECORDS: a removal retires no
             era, so :func:`~app.services.pay_period_write.retire_paydays`
             passes an empty tuple that nothing reads.
+        moving: The one saved payday put on another day, or ``None``.  A change that has
+            one records and retires nothing, and writes no era.
         lines: What the change does to the owner's recurring definitions, worked out
             from the paydays either side of it before anything is written.
     """
@@ -102,7 +123,23 @@ class PaydayChange:
     recording: list[date]
     era: pay_rhythm.Era | pay_era_write.EarliestRephase | None
     eras_standing: tuple[date, ...]
+    moving: OnePayday | None = None
     lines: LinesPlan = field(default_factory=LinesPlan)
+
+    def paydays_left(self, current: "list[tuple[int, date]]") -> "list[tuple[int, date]]":
+        """Return the owner's saved paydays that the change keeps, each on its day afterwards.
+
+        Args:
+            current: Their ``(id, payday)`` pairs as they stand.
+
+        Returns:
+            The pairs, without the retired and before any it records.
+        """
+        moved = {} if self.moving is None else {self.moving.period_id: self.moving.now}
+        return [
+            (period_id, moved.get(period_id, payday)) for period_id, payday in current
+            if period_id not in self.retiring
+        ]
 
     def eras_after(
         self, stored: "tuple[pay_rhythm.Era, ...]",
@@ -151,7 +188,7 @@ def with_its_lines(
         PayCalendarError: A change that keeps a paycheck or its bills, of a schedule the
             application cannot derive.
     """
-    surviving = [pair for pair in current if pair[0] not in change.retiring]
+    surviving = change.paydays_left(current)
     if not surviving and not change.recording:
         return change
     # A payday not saved yet is a paycheck the bills can go to, so it answers with an id;
@@ -173,7 +210,7 @@ def with_its_lines(
         if surviving or keeps_bills:
             raise
         # A reset repairs a schedule the app cannot derive
-        # (``pay_period_write.owner_period_ids``), and goes on without its old paydays.
+        # (:func:`owner_period_ids`), and goes on without its old paydays.
         before = None
     return replace(change, lines=planned(
         change.user_id,
@@ -183,3 +220,95 @@ def with_its_lines(
         ),
         rebuilt=change.retiring if keeps_bills else (),
     ))
+
+
+def one_payday_moved(user_id: int, period_id: int, now: date) -> PaydayChange:
+    """Return the change that puts the paycheck *period_id* names on *now*.
+
+    Read-only: the window that shows what would move asks this, and so does the act.
+
+    Args:
+        user_id: The owning user's id.
+        period_id: One of their pay periods' ids.
+        now: The day it came, one it can be put on
+            (:func:`~app.services.payday_bounds.reject_day_out_of_reach`).
+
+    Returns:
+        The change, with what it does to the owner's bills.
+
+    Raises:
+        ValidationError: Two of a job's pay stubs, or two of its changes of pay, would be on
+            one day (:func:`~app.services.starts_on_new_paydays.starts_moved`).
+    """
+    current = owner_paydays(user_id)
+    return with_its_lines(
+        PaydayChange(
+            user_id=user_id, retiring=[], recording=[], era=None, eras_standing=(),
+            moving=OnePayday(period_id, was=dict(current)[period_id], now=now),
+        ),
+        current, schedule_for(user_id),
+    )
+
+
+def owner_period_ids(user_id: int) -> "set[int]":
+    """Return every ``budget.pay_periods.id`` *user_id* holds.
+
+    **The door for a caller that means "the whole schedule"** -- today
+    ``pay_period_admin.reset_pay_periods``, which retires every period and
+    rebuilds from a corrected start.  It lives HERE, beside what a write is
+    composed from: a read whose only purpose is to name rows for a write
+    belongs with it.
+
+    **It is deliberately not a calendar read** (adversarial review of plan step
+    C2-f3b).  A first cut spelled this ``calendar_for(user_id).saved()``, which
+    made the door that REPAIRS a broken schedule depend on the schedule being
+    derivable: an owner with no ``budget.pay_schedule`` row whose last period
+    spans more than a year resolved a cadence outside 1..365, and
+    ``derive_periods`` refuses it -- so reset, which used to succeed there
+    (it retires everything and records a fresh batch), became an unhandled 500.
+    *That particular owner is unstorable since plan
+    step C4-b-2 (ledger rows **P8** / **P35**), so the example no longer
+    reproduces; the RULE it was an example of is what this door is built on and
+    is not weakened by losing it.*  The identity of a row is not a derived value
+    and must not be reached through one -- a repair door that asks the
+    derivation for the ids it is about to fix can only repair schedules that
+    were not broken.
+
+    Args:
+        user_id: The owning user's id.
+
+    Returns:
+        The ids, empty for an owner who has never generated a schedule.
+    """
+    return {period_id for period_id, _payday in owner_paydays(user_id)}
+
+
+def owner_paydays(user_id: int) -> "list[tuple[int, date]]":
+    """Return every one of *user_id*'s pay periods as ``(id, payday)``, ascending.
+
+    Two columns rather than the ORM row, because two columns are the whole of
+    what a write needs to know about what is already there: which rows a delete
+    set actually names, and which paydays a batch would duplicate.  Hydrating a
+    row to read an id and a date would put every other column of the table in
+    the session for no reader -- the shape ``pay_calendar._loader`` already
+    takes for the same reason.
+
+    Ordered by ``start_date``, and that is the normalization rather than a
+    preference: the payday is the fact, and until plan step C4-c the ordinal was
+    a stored column this module had to recompute, so reading in ordinal order
+    would have sorted by the answer.  There is no ordinal to sort by now.
+
+    Args:
+        user_id: The owning user's id.
+
+    Returns:
+        ``(budget.pay_periods.id, start_date)`` per period, payday ascending.
+        Empty for an owner who has never generated a schedule.
+    """
+    return [
+        (row.id, row.start_date)
+        for row in db.session.query(PayPeriod.id, PayPeriod.start_date)
+        .filter(PayPeriod.user_id == user_id)
+        .order_by(PayPeriod.start_date)
+        .all()
+    ]

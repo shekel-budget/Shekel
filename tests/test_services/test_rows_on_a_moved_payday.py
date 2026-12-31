@@ -26,6 +26,7 @@ from app.models.transfer import Transfer
 from app.services import recurrence_engine, transfer_recurrence
 from app.services.balance_at import BalanceContext, balance_at, cash_balance_at
 from app.services.pay_calendar import calendar_for
+from app.services.pay_period_admin import payday_put_on
 from app.services.paycheck_leftover_service import choose_for_the_paycheck
 from app.services.recurrence import reauthor_rule, recurrence_spec
 from app.services.spending_report_service import SpendingWindow, compute_spending_report
@@ -709,6 +710,9 @@ def test_nothing_is_planned_where_no_payday_moves(seed_user):
     monthly_bill(seed_user, seed_user["account"], _jan(29))
     _by_paycheck(seed_user, "transfer")
 
-    plan = _put(seed_user, _jan(30), _jan(30))
+    owner = seed_user["user"].id
+    paycheck = calendar_for(owner).span_containing(_jan(30)).period_id
+
+    plan = payday_put_on(owner, paycheck, _jan(30)).lines
 
     assert (plan.rows, plan.bills, plan.rules, plan.answers) == ((), (), (), ())

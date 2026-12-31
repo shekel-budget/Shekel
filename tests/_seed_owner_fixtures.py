@@ -11,6 +11,7 @@ setup has it, and signs in through the one shared sign-in,
 
 from datetime import date, timedelta
 from decimal import Decimal
+from functools import partial
 
 import pytest
 
@@ -26,6 +27,7 @@ from app.models.ref import AccountType
 from app.services import account_service, pay_period_write
 from app.services.auth_service import hash_password
 from app.utils.dates import display_today
+from tests._seeded_start_states import register_seeded_state
 from tests._test_helpers import (
     enable_mfa,
     mint_fixture_era,
@@ -33,6 +35,7 @@ from tests._test_helpers import (
     open_owner_calendar,
     rebuild_calendar,
     rhythm_of,
+    today_is,
 )
 from tests._two_factor_sign_in import (
     reset_two_factor_of,
@@ -219,14 +222,23 @@ def log_in_seed_user(client):
     )
 
 
+@today_is(SEED_USER_BOOTSTRAP_START)
 def build_seed_user():
     """Create and return a test user with settings, account, and scenario.
 
-    The ``seed_user`` fixture is a one-line call to this, and so is any seeded
-    start state that needs the same owner (plan step balance:X-be-2).  It is a
-    function rather than only a fixture so those two describe the SAME user
-    instead of two definitions that drift -- a world built from a copy of this
-    would be a second answer to "what does a seeded owner look like".
+    The ``seed_user`` fixture's rows are this function's, whether it ran once in
+    the database that is copied (:data:`SEEDED_OWNER`) or runs in the test's own,
+    and so are any seeded start state's that needs the same owner (plan step
+    balance:X-be-2).  It is a function rather than only a fixture so those
+    describe the SAME user instead of two definitions that drift -- a world built
+    from a copy of this would be a second answer to "what does a seeded owner look
+    like".
+
+    **It is always made on** :data:`SEED_USER_BOOTSTRAP_START`, the day the account
+    opens (step#7615), whatever day the test has stopped the clock at.  Its rows are
+    stamped with the day they were made, and the app takes the later of two rows by
+    that stamp, so an owner made on the real day would come after all that a test
+    writes on an earlier one.
 
     The owner has two-factor, as every account past setup does (task#3600);
     its secret is the row's (:func:`tests._two_factor_sign_in.two_factor_secret_of`).
@@ -376,16 +388,25 @@ def build_seed_user():
     }
 
 
+#: The seeded owner as every test that asks for it starts from it, made once a run.
+SEEDED_OWNER = register_seeded_state("seeded_owner", build_seed_user, fixture="seed_user")
+
+
 @pytest.fixture(name="seed_user")
-def _seed_user():
-    """Create and return a test user with settings, account, and scenario.
+def _seed_user(start_states):
+    """The seeded owner: a test user with settings, account, and scenario.
+
+    Its rows are in the database the test's own is a copy of, where nothing has connected to it
+    yet, and are written there now where something has
+    (:meth:`tests._own_database.OwnDatabase.start_from`).
 
     Returns:
         dict with keys: user, settings, account, scenario, categories.
     """
-    return build_seed_user()
+    return start_states.start_from(SEEDED_OWNER, build_seed_user)
 
 
+@today_is(SEED_USER_BOOTSTRAP_START)
 def _reset_seed_calendar(owner, first_payday, num_periods, cadence_days):
     """Rebuild *owner*'s WHOLE pay-period schedule through the production door.
 
@@ -452,8 +473,21 @@ def _reset_seed_calendar(owner, first_payday, num_periods, cadence_days):
     )
 
 
+def _build_periods_2026(seed_user):
+    """Rebuild *seed_user*'s schedule as ``seed_periods`` has it, payday ascending."""
+    return _reset_seed_calendar(
+        seed_user, date(2026, 1, 2), 10, SEED_USER_CADENCE_DAYS,
+    )
+
+
+#: The seeded owner on ``seed_periods``' calendar, made once a run.
+SEEDED_OWNER_2026 = register_seeded_state(
+    "seeded_owner_2026", _build_periods_2026, onto=SEEDED_OWNER, fixture="seed_periods",
+)
+
+
 @pytest.fixture()
-def seed_periods(seed_user):
+def seed_periods(start_states, seed_user):
     """Rebuild the seeded owner's schedule as 10 pay periods from 2026-01-02.
 
     The owner opens with one period at :data:`SEED_USER_BOOTSTRAP_START`, and
@@ -465,9 +499,7 @@ def seed_periods(seed_user):
     Returns:
         List of PayPeriod objects, payday ascending.
     """
-    return _reset_seed_calendar(
-        seed_user, date(2026, 1, 2), 10, SEED_USER_CADENCE_DAYS,
-    )
+    return start_states.start_from(SEEDED_OWNER_2026, partial(_build_periods_2026, seed_user))
 
 
 def _today_relative_start_date():
@@ -494,9 +526,10 @@ def build_periods_today(seed_user):
     balance:X-be-2), for the reason :func:`build_seed_user` is a function.
 
     **It reads ``display_today()``, so a caller that freezes it freezes this.**
-    A world built from this is therefore built once per SESSION and dropped at
-    its end -- see the block comment in ``tests/_seeded_start_states.py``; one
-    kept across midnight would place today in a period this no longer builds.
+    So the fixture's own calendar is no prepared state, though many tests ask for
+    it: a copy would be right on one day only, and most of them stop the clock on
+    another or reach the database first.  Measured 2026-12-30, one would save 0.9%
+    of the suite's processor time (step#7615).
 
     Args:
         seed_user: The owner dict :func:`build_seed_user` returned.

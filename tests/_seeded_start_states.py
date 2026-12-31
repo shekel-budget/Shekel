@@ -3,7 +3,7 @@
 A test's database is a copy: of the empty template, or of a PREPARED STATE, a database some
 builder filled before the first test ran.  Two things name one:
 
-- **A fixture.**  The seeded owner, and that owner on either of the two shared calendars
+- **A fixture.**  The seeded owner, and that owner on the calendar of ``seed_periods``
   (:mod:`tests._seed_owner_fixtures`), are what two thirds of the tests start from.  The
   fixture asks for its state as it runs, and gets it where nothing has reached the test's
   database yet (:meth:`tests._own_database.OwnDatabase.start_from`).

@@ -32,6 +32,7 @@ from operator import attrgetter, itemgetter
 from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
+from tests.figures.closed_days import is_closed
 from tests.figures.names import BETWEEN, figure_text
 from tests.figures.strip import bills_of_the_strip
 
@@ -145,7 +146,7 @@ class _Item(NamedTuple):
     @property
     def taken(self) -> date:
         """The first day from its due day the bank is open."""
-        return next(day for day in _days_from(self.due) if not _is_closed(day))
+        return next(day for day in _days_from(self.due) if not is_closed(day))
 
     @property
     def stood(self) -> date:
@@ -204,27 +205,6 @@ def _days_from(first: date) -> "Iterator[date]":
     while True:
         yield first
         first += _ONE_DAY
-
-
-def _is_closed(day: date) -> bool:
-    """Whether banks are closed on *day*: a weekend, or a Federal Reserve holiday.
-
-    A holiday on a Sunday is kept on the Monday; one on a Saturday closes no other day.
-    """
-    monday, thursday = calendar.MONDAY, calendar.THURSDAY
-    of_the_year = {(1, 1), (6, 19), (7, 4), (11, 11), (12, 25)}
-    nth_of_the_month = {
-        (1, monday, 3), (2, monday, 3), (9, monday, 1), (10, monday, 2), (11, thursday, 4),
-    }
-    yesterday = day - _ONE_DAY
-    return (
-        day.weekday() >= calendar.SATURDAY
-        or (day.month, day.day) in of_the_year
-        or (yesterday.weekday() == calendar.SUNDAY
-            and (yesterday.month, yesterday.day) in of_the_year)
-        or (day.month, day.weekday(), (day.day + 6) // 7) in nth_of_the_month
-        or (day.month == 5 and day.weekday() == monday and day.day > 24)
-    )
 
 
 def _years_on(day: date, years: int) -> date:
@@ -309,7 +289,7 @@ class _Book:
     def _before(name: str, due: date) -> str:
         """The name of the same loan's figure of the last open day before *due*."""
         day = due - _ONE_DAY
-        while _is_closed(day):
+        while is_closed(day):
             day -= _ONE_DAY
         parts = name.split("/")
         if parts[0] == "past":
@@ -343,7 +323,7 @@ class _Book:
                 if (on.month, on.day) == (item.due.month, item.due.day)
                 and item.months_apart and 12 % item.months_apart == 0
             ]
-            if not here or not _is_closed(on):
+            if not here or not is_closed(on):
                 continue
             waits = -sum(self.amount(item) for item in here)
             owed_at = start + bands * length + point

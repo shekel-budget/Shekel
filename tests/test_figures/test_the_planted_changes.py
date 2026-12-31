@@ -5,6 +5,7 @@ renumbered with it), and reads them again.  Two things are held: the second read
 module says, and what it says is what is worked by hand here.
 """
 
+import calendar
 import json
 import re
 from dataclasses import dataclass
@@ -14,7 +15,8 @@ from decimal import Decimal
 import psycopg
 import pytest
 
-from app.enums import WithholdingKindEnum
+from app import ref_cache
+from app.enums import TxnTypeEnum, WithholdingKindEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.financial_event import EventShare, EventSide, FinancialEvent
@@ -25,6 +27,7 @@ from app.models.transfer import Transfer
 from app.services import balance_at, transaction_service
 from app.services.card_terms import set_terms
 from app.services.statement_match import accept_match
+from app.utils.business_days import bank_day
 from app.utils.dates import CALENDAR_DATE_MAX, days_in_range, display_today
 from tests._card_terms import TERMS_FROM, card_terms
 from tests._events import bought, event_of, matched
@@ -41,6 +44,7 @@ from tests._test_helpers import (
     create_settled_transfer,
     generate_row_of,
     make_expense_template,
+    one_off_row_of,
     record_test_pay_stub_year_to_date,
 )
 from tests.figures import pages, past_days, plant, spending
@@ -333,6 +337,32 @@ def test_a_planned_bill_a_dollar_more(plant_and_read, world):
         **{f"paycheck/{checking}/{payday}/balance": ("610.00", "609.00")
            for payday in world.paydays[6:]},
     }
+    assert planted.after == planted.must
+
+
+def test_a_bill_due_on_a_day_its_bank_is_closed_is_passed_over(
+    plant_and_read, seed_user, periods,
+):
+    """One due on a Saturday leaves when the bank opens; the one due that day is a dollar more."""
+    saturday = next(
+        day for day in days_in_range(periods[6].start_date, periods[7].start_date)
+        if day.weekday() == calendar.SATURDAY
+    )
+    opens = bank_day(saturday, before=False)
+    _waits, leaves = [
+        one_off_row_of(
+            periods[6], name=name, amount=amount, due_date=due, user_id=seed_user["user"].id,
+            account_id=seed_user["account"].id, scenario_id=seed_user["scenario"].id,
+            transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+        ).id for name, amount, due in (("Water", "30.00", saturday), ("Phone", "50.00", opens))
+    ]
+    db.session.commit()
+
+    planted = plant_and_read("planned_bill", "balance", "paycheck", "cell", "plan", "sheet")
+
+    budgeted = {name: moved for name, moved in planted.moves.items() if name.endswith("/budgeted")}
+    assert budgeted == {f"plan/row-{leaves}/budgeted": ("50.00", "51.00")}
+    assert min(name for name in planted.moves if name.startswith("balance/")).endswith(str(opens))
     assert planted.after == planted.must
 
 

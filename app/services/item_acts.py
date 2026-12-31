@@ -1,11 +1,12 @@
 """
 Shekel Budget App -- What can be done with a grid item now: each act once, and why not
 
-A bill, an envelope, a deposit or a transfer is paid, moved, skipped or deleted from
-three places: the window the grid opens on a computer, the same window on a phone, and
-the companion's page.  Each spelled the acts for itself until step#7758, by conditions in
-five templates, so paying a bill had five names and a purchase on the card was "CC" in
-one place and "Credit card" in another.  This module is the one list they all draw.
+A bill, an envelope, a deposit or a transfer is paid, moved, skipped or deleted from its
+window, which the grid opens on a computer and on a phone.  Until step#7758 five templates
+spelled the acts for themselves, by conditions of their own, so paying a bill had five names
+and a purchase on the card was "CC" in one place and "Credit card" in another.  This module
+is the one list the window draws.  A companion's row unfolds in place, and what it offers is
+that page's own (``grid/_mobile_card_actions.html``): a companion pays, closes and reopens.
 
 **An act is its name, its place, what it does and why it cannot be used now**
 (:class:`ItemAct`).  One that cannot be used stands where it always does and says why

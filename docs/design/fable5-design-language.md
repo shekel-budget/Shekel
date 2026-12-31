@@ -5,7 +5,7 @@ and is checked against it afterward. The companion `shekel-design` skill
 (`.claude/skills/shekel-design/`) loads this document so the constraints reload in every design
 session and screen 1 stays coherent with screen 50.
 
-Last evaluated: 2026-06-12.
+Last evaluated: 2026-06-12. A section added since carries its own date.
 
 ## Purpose
 
@@ -46,6 +46,28 @@ about money beats decoration every time.
 7. **Consistent across screens.** A card, a progress bar, a money figure, an alert, and an empty
    state look and behave the same everywhere. The token layer and shared component patterns are how
    that consistency is enforced, not by convention alone.
+
+## What a screen shows first (added 2026-12-30, step#7665)
+
+Josh asked for every screen to show what matters first, with fewer words and nothing lost
+(ruling#7757). The rule holds for a page, a card and a window alike:
+
+1. **In this order: the figure he came for, what needs him, one main act.** Everything else is
+   behind a press, and nothing is taken away.
+2. **A label only where the figure would be misread without it.** `$120.00` under "Electric" needs
+   no "Estimated".
+3. **A fact a whole group shares is said once**, over the group and not on each line.
+4. **One press is one act.** A button is named for what it does ("Put on credit card"), never for
+   the state it sets, and no answer waits for a second button to save it.
+5. **A consequence is said where he confirms it, or in the message after**, not in a paragraph
+   before.
+6. **What was done is said in one short sentence**, with an Undo where one press takes it back
+   whole.
+7. **An explanation is behind one shared "?"**, never standing on the page. None is built yet: the
+   window below needed none, and the first screen that does builds it for the rest.
+
+The first screen built to it is the window a grid item opens (`grid_audit.md`, "The one small
+window").
 
 ## Hard constraints (non-negotiable)
 
@@ -244,8 +266,8 @@ tinted, accent-left-ruled emphasis box, for a form's centre of gravity such as a
 vocabulary in `components.css`. New forms adopt this rather than a bare `<h4>` + form, so the create
 / edit surfaces stay consistent (principle 7). Exceptions, by decision: pre-login auth pages keep
 their narrow logo-gate card; multi-part forms already built as stacked cards (e.g.
-`salary/form.html`) are left intact rather than rewritten; inline HTMX edit forms (grid cells, quick
-/ full edits) belong to their host surface and are not carded.
+`salary/form.html`) are left intact rather than rewritten; inline HTMX edit forms (an empty grid
+cell's, the window a grid item opens) belong to their host surface and are not carded.
 
 ## How a screen uses this document
 

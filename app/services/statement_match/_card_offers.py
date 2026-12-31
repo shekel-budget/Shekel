@@ -66,7 +66,8 @@ def transfer_waits(
         line: The bank line.
         proposal: The match a tier offers for this line, or ``None``.  Where
             there is one, MATCH is the answer and the door refuses TRANSFER
-            (:func:`~._adding.reject_suggested_line`).
+            until it is turned down (:func:`~._adding.reject_suggested_line`),
+            which this card has no control for.
 
     Returns:
         :data:`~._verbs.TRANSFER_SHUT_BY_A_PROPOSAL`,

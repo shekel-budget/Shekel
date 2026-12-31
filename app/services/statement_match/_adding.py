@@ -21,6 +21,14 @@ suggestions included, because a purchase logged at the bank's own amount becomes
 this line's suggestion and leaves the list of rows it could be: a check of the
 list alone would let that one through.
 
+**A line whose suggestion its owner turned down is recorded, once they have said
+so of it as it stands now** (step#7759, a recorded Decision).  Until then a
+suggested line was refused whatever they answered.  *Not that one* does not say
+*none of them*: with two $50.00 purchases written down and one $50.00 line, the
+second is asked about too, one suggested for another line included
+(:meth:`~._already_held.HeldRows.at_exactly`).  An import has nobody to say it, so
+it still records no line the app suggests a row for.
+
 **It runs once for a whole pass, after its matches have landed and before its
 first ADD** (:func:`~._batch.apply_reviewed`).  A row this press matched to
 another line can no longer be this one, and a row whose match was refused still
@@ -41,9 +49,11 @@ from typing import TYPE_CHECKING
 
 from app.exceptions import ValidationError
 
+from ._aiming import reject_two_of_one_name
 from ._offers import merchant_label
 from ._reads import ReviewSet, review_set
 from ._scope import ReviewScope
+from ._submission import as_reviewed
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from app.models.statement_import import BankStatementLine
@@ -98,6 +108,24 @@ class AddPass:
             filed_at_import=filed_at_import,
         )
 
+    def aimed(self, creation: "PurchaseCreation") -> "PurchaseCreation":
+        """Return a purchase's ADD naming where it goes now (:mod:`._aiming`).
+
+        Args:
+            creation: The ADD, as submitted.
+
+        Returns:
+            It, or the same with the envelope this paycheck now has for its destination.
+
+        Raises:
+            ValidationError: When it asks for a new envelope of a name this paycheck already
+                has two of.
+        """
+        item = self.review.creatable_line(creation.line_id)
+        if item is not None:
+            reject_two_of_one_name(creation, item, self.review.answers.accounts)
+        return self.review.aimed(creation)
+
     def reject_unreviewed(
         self,
         creation: "PurchaseCreation | IncomeCreation",
@@ -122,16 +150,16 @@ class AddPass:
 
         Raises:
             ValidationError: When the page's day is not the bank's day now, or
-                the page stated none; when the app now suggests a row for this
-                line; or when a row that could be it was not answered for, or
-                has changed since it was.
+                the page stated none; or when a row the app suggests for this
+                line, or another that could be it, was not answered for, or has
+                changed since it was.
             RuntimeError: When the review holds no card for a line its own door
                 let through.  There would be nothing to check it against, and a
                 check that finds nothing reads as a pass.
         """
         if not self.filed_at_import:
             _reject_another_day(creation, line)
-        reject_suggested_line(self.review, line, ADDING)
+        reject_suggested_line(self.review, line, creation.separate_from, ADDING)
         reject_unanswered_rows(
             self.review.held_if_added(creation, minted),
             creation.separate_from, line, ADDING,
@@ -165,24 +193,28 @@ ADDING = Act(
 
 
 def reject_suggested_line(
-    review: ReviewSet, line: "BankStatementLine", act: Act,
+    review: ReviewSet, line: "BankStatementLine",
+    separate_from: "frozenset[ReviewedRow]", act: Act,
 ) -> "CardSubject":
     """Refuse to record a line the app now suggests a row for, and return its card.
 
     A suggestion names rows the books already hold at the line's figure, so
     recording the line beside them counts the money twice: matching it is
-    the answer.
+    the answer, or saying it is not those.
 
     Args:
         review: The review as it stands once the pass's matches have landed.
         line: The line as it stands now, under the door's lock.
+        separate_from: The rows the owner said the line is not, each as the
+            page showed it.
         act: The act being refused.
 
     Returns:
         The line's :class:`~._reads.CardSubject`, for the act's own question.
 
     Raises:
-        ValidationError: When the app now suggests a row for this line.
+        ValidationError: When the app now suggests a row for this line that
+            was not turned down, or that has changed since it was.
         RuntimeError: When the review holds no card for a line the act's own
             door let through.  There would be nothing to check it against,
             and a check that finds nothing reads as a pass.
@@ -194,7 +226,9 @@ def reject_suggested_line(
             f"{act.name} door and the review of account {line.account_id} "
             f"holds no card for it."
         )
-    if subject.proposal is not None:
+    if subject.proposal is not None and not all(
+        as_reviewed(row) in separate_from for row in subject.proposal.rows
+    ):
         suggested = " and ".join(
             row.label_and_figure for row in subject.proposal.rows
         )
@@ -203,7 +237,8 @@ def reject_suggested_line(
             f"the app now suggests this line is {suggested}, which your "
             f"records already hold, so {act.doing} could count the same "
             f"money twice",
-            "Match it to that instead.",
+            f"Match it to that instead.  If it is not that, say No to it, "
+            f"then {act.again}.",
         ))
     return subject
 

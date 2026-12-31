@@ -33,6 +33,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 
+from ._aiming import aimed
 from ._claims import unexplained
 from ._destinations import current_destinations
 from ._offers import (
@@ -53,7 +54,7 @@ from ._container import MintedEnvelopes
 from ._creations import IncomeCreation, PurchaseCreation
 from ._gaps import ReviewBounds, search_gap
 from ._homes import EnvelopeHome, IncomeHome, RedemptionHome
-from ._leftovers import CreatableLine, RecordableInflow, leftovers
+from ._leftovers import CreatableLine, Leftovers, RecordableInflow, leftovers
 from ._scope import ReviewScope
 from ._section import MerchantSection
 from ._transfer_ends import TransferEnds
@@ -86,8 +87,8 @@ class CardSubject:
 class ReviewSet:  # pylint: disable=too-many-instance-attributes
     """Everything the review screen needs, in one value.
 
-    Pylint: too-many-instance-attributes (12/7) -- **twelve because the
-    screen renders twelve distinct things**, not because the value wants
+    Pylint: too-many-instance-attributes (13/7) -- **thirteen because the
+    screen renders thirteen distinct things**, not because the value wants
     splitting.  Nine are cards the owner reads and acts in;
     :attr:`declined_lines` annotates two of them; and
     :attr:`answers` is neither -- it is a pass-level fact about MERCHANTS,
@@ -95,7 +96,8 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
     cannot be answered from any of the lists (its own entry below argues the
     placement).  :attr:`transfer_ends` is the twelfth, a pass-level fact
     about the owner's ACCOUNTS asked of every card for the same reason
-    (task#5274 of step#5047).  *This said NINE over eight cards, and was already wrong by
+    (task#5274 of step#5047), and :attr:`if_turned_down` the thirteenth
+    (step#7759).  *This said NINE over eight cards, and was already wrong by
     one at plan step ``bank_import:X-gj-4c``, which added :attr:`add_shut`
     without re-counting; ``X-gj-4b`` added the eleventh.*  Re-counted off the
     field block rather than incremented, which is the discipline
@@ -308,6 +310,13 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             leaving this account or for a line's own day
             (:class:`~._transfer_ends.TransferEnds`): read once for every
             card's pane.
+        if_turned_down: What each line a proposal names could be recorded as
+            were that proposal turned down (:class:`~._leftovers.Leftovers`,
+            step#7759).  **Apart from the lists above, and that is what keeps
+            the import's filing off it**: a standing rule files what
+            :attr:`creatable` and :attr:`recordable_inflows` hold, and a
+            suggested line is its owner's to answer.  No rule is asked what it
+            comes to for one, so none here carries a verdict.
         declined_lines: WHAT THIS PASS CONSIDERED and would not conclude
             about, by line id, in the words of the tier that declined
             (:attr:`~._propose.ProposedMatches.declined_lines`).  It carried
@@ -338,6 +347,7 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
     bounds: ReviewBounds
     answers: MerchantAnswers
     transfer_ends: TransferEnds
+    if_turned_down: Leftovers
     declined_lines: "dict[int, str]" = field(default_factory=dict)
 
     def card_subject(self, line_id: int) -> "CardSubject | None":
@@ -388,13 +398,54 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
 
         Returns:
             Its :class:`~._leftovers.CreatableLine`, or ``None`` where this
-            pass has none for it: the line is a deposit, is barred, is already
-            answered, or has a suggestion of its own.
+            pass has none for it: the line is a deposit, is barred or is
+            already answered.  **One with a suggestion of its own is as it
+            would be were that turned down**; whether it was is the door's
+            question (:func:`~._adding.reject_suggested_line`).
         """
         return next(
-            (item for item in self.creatable if item.line.line_id == line_id),
+            (
+                item for item in (*self.creatable, *self.if_turned_down.creatable)
+                if item.line.line_id == line_id
+            ),
             None,
         )
+
+    def _inflow(self, line_id: int) -> "RecordableInflow | None":
+        """Return the line this pass would let ADD record as money in, if it is one.
+
+        Args:
+            line_id: The bank line a card is about.
+
+        Returns:
+            Its :class:`~._leftovers.RecordableInflow`, for a suggested line as
+            :meth:`creatable_line` says; ``None`` where it is no such line.
+        """
+        return next(
+            (
+                inflow for inflow in (
+                    *self.recordable_inflows,
+                    *self.if_turned_down.recordable_inflows,
+                )
+                if inflow.line.line_id == line_id
+            ),
+            None,
+        )
+
+    def aimed(self, creation: PurchaseCreation) -> PurchaseCreation:
+        """Return a purchase's ADD naming where it goes now (:func:`~._aiming.aimed`).
+
+        Args:
+            creation: The ADD, as submitted.
+
+        Returns:
+            The same, with what its destination has become for one; as
+            submitted where this pass lets ADD file no purchase for its line.
+        """
+        item = self.creatable_line(creation.line_id)
+        if item is None:
+            return creation
+        return aimed(creation, item, self.answers.accounts)
 
     def held_on_add(
         self, line_id: int, creation: "PurchaseCreation | None",
@@ -415,14 +466,8 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
         """
         if creation is not None:
             return self.held_if_added(creation)
-        return next(
-            (
-                item.already_held
-                for item in (*self.creatable, *self.recordable_inflows)
-                if item.line.line_id == line_id
-            ),
-            None,
-        )
+        item = self.creatable_line(line_id) or self._inflow(line_id)
+        return None if item is None else item.already_held
 
     def transfers_named_to(self, line: BankLine) -> "tuple[CandidateRow, ...]":
         """Return the transfers *line*'s own sentence says to match it to.
@@ -476,16 +521,12 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             line that way at all.
         """
         if isinstance(creation, IncomeCreation):
-            return next(
-                (
-                    inflow.already_held for inflow in self.recordable_inflows
-                    if inflow.line.line_id == creation.line_id
-                ),
-                None,
-            )
+            inflow = self._inflow(creation.line_id)
+            return None if inflow is None else inflow.already_held
         item = self.creatable_line(creation.line_id)
         if item is None:
             return None
+        creation = self.aimed(creation)
         return already_held(
             self.held_rows, item.line,
             EnvelopeHome(envelopes={
@@ -771,6 +812,30 @@ def _inflows_with_what_is_held(
     )
 
 
+def _with_what_is_held(parts: Leftovers, held_rows: HeldRows) -> Leftovers:
+    """Return the suggested lines' own leftovers, each carrying what is held for it.
+
+    Args:
+        parts: What each could be recorded as.
+        held_rows: The rows no accepted match claims.
+
+    Returns:
+        The same, with :attr:`~._leftovers.CreatableLine.already_held` and its
+        deposit twin set as an unmatched line's are.
+    """
+    held_by_line = _already_held_by_line(parts.creatable, held_rows)
+    return replace(
+        parts,
+        creatable=tuple(
+            replace(item, already_held=held_by_line.get(item.line.line_id))
+            for item in parts.creatable
+        ),
+        recordable_inflows=_inflows_with_what_is_held(
+            parts.recordable_inflows, held_rows,
+        ),
+    )
+
+
 def review_set(
     scope: ReviewScope, answers: "MerchantAnswers | None" = None,
 ) -> ReviewSet:
@@ -856,11 +921,8 @@ def review_set(
         + [as_bank_line(line) for line in lines.parked],
         key=lambda line: (line.posted_on, line.line_id),
     )
-    parts = leftovers(
-        scope, unmatched,
-        current_destinations(scope.destinations),
-        answers,
-    )
+    destinations = current_destinations(scope.destinations)
+    parts = leftovers(scope, unmatched, destinations, answers)
     bounds = ReviewBounds(
         calendar_opens=opens,
         before_calendar_count=len(lines.before_calendar),
@@ -911,6 +973,13 @@ def review_set(
             *unmatched,
             *(proposal.line for proposal in proposals),
         )),
+        if_turned_down=_with_what_is_held(
+            leftovers(
+                scope, [proposal.line for proposal in proposals],
+                destinations, answers,
+            ),
+            held_rows,
+        ),
         # **The near tier's own bound, published by the pass that applied it**,
         # for the reason the crowded days beside it are: a reader re-deriving
         # it would be scoring a different population.  It sits on the SET

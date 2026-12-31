@@ -362,7 +362,8 @@ class TestItIsAddsQuestion:
             "transfer: the app now suggests this line is Transfer to Everyday "
             "Card (transfer leg) ($500.00), which your records already hold, "
             "so making a transfer of it could count the same money twice.  "
-            "Nothing was changed.  Match it to that instead."
+            "Nothing was changed.  Match it to that instead.  If it is not "
+            "that, say No to it, then press Transfer again."
         )
         assert transfers_of(seed_user) == [transfer]
 

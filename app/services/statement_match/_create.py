@@ -224,10 +224,11 @@ def _load_line(
 def _observed(line: BankStatementLine) -> SettleDay:
     """Return *line*'s posting day as a day a bank statement SHOWED.
 
-    One statement of the basis this module writes, for the three places that
-    write it -- the purchase born from the line, and :func:`_close_day`'s two
-    arms -- because a second spelling of "what kind of day is a bank line's
-    posting day" is the shape finding **N-332** is about one tier down.
+    One statement of the basis this module writes, for the two places that
+    write it -- the purchase born from the line, and the envelope made for it
+    (:func:`~._container.close_container`) -- because a second spelling of
+    "what kind of day is a bank line's posting day" is the shape finding
+    **N-332** is about one tier down.
 
     Args:
         line: The bank line being recorded.
@@ -372,9 +373,11 @@ def create_purchase_from_line(
 ) -> CreatedPurchase:
     """Record one bank line as a purchase, and match the line to it.
 
-    The whole act, in the order its refusals have to happen: the line is
-    checked, the merchant is checked against ruling **R-GJ**'s bars, what the
-    owner was shown is checked against what the books hold now
+    The whole act, in the order its refusals have to happen: the destination
+    is what it has become since the page was drawn
+    (:meth:`~._adding.AddPass.aimed`), the line is checked, the merchant is
+    checked against ruling **R-GJ**'s bars, what the owner was shown is
+    checked against what the books hold now
     (:meth:`~._adding.AddPass.reject_unreviewed`), the destination is resolved
     against the set the screen may offer, and only then is anything staged.  The
     match itself goes through
@@ -430,6 +433,7 @@ def create_purchase_from_line(
     """
     reject_ambiguous_destination(creation)
     reject_incomplete_new_envelope(creation)
+    creation = adds.aimed(creation)
     # The destination refusal re-asks the row itself
     # (``_destinations.current_destinations``).
     scope, answers = adds.scope, adds.review.answers
@@ -507,7 +511,7 @@ def create_purchase_from_line(
     )
 
     entry = _born_purchase(line, envelope, made_on, observed, scope)
-    close_container(creation, observed, envelope, created)
+    close_container(creation, observed, envelope, created, entry)
 
     # **The act's own writes are FLUSHED before its creation records are
     # read** (plan step ``bank_import:X-f6f``).  A container this door creates

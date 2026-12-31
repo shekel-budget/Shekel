@@ -49,6 +49,7 @@ from tests._the_only import the_only
 from tests.test_services.test_statement_match._builders import (
     no_cash_back,
     nothing_said,
+    nothing_to_turn_down,
 )
 
 DAY = date(2026, 8, 17)
@@ -149,7 +150,7 @@ def _held(total):
         account_name="Checking",
         home=EnvelopeHome(envelopes={9: "Groceries"}),
         named_for_merchant=(row,), inside_destination=(),
-        suggested_elsewhere=(), on_other_accounts=(),
+        others_here=(), on_other_accounts=(),
     )
 
 
@@ -168,7 +169,7 @@ def _spending_held(*, named=(), inside=(), destination="Groceries"):
             envelopes={} if destination is None else {9: destination},
         ),
         named_for_merchant=tuple(named), inside_destination=tuple(inside),
-        suggested_elsewhere=(), on_other_accounts=(),
+        others_here=(), on_other_accounts=(),
     )
 
 
@@ -467,6 +468,8 @@ def _review(creatable):
         recordable_inflows=(),
         merchants=MerchantSection(merchants=(), templates=()),
         bounds=_bounds(),
+        # No proposal, so no line to turn one down for (step#7759).
+        if_turned_down=nothing_to_turn_down(),
         # No account a transfer may name (task#5274): this helper exercises
         # no TRANSFER, so a pass with no other account is honest.
         transfer_ends=TransferEnds(

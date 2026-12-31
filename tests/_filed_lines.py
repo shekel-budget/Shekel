@@ -63,6 +63,23 @@ def answered(scope, *adds):
     return tuple(sent(add) for add in adds)
 
 
+def turned_down(scope, add):
+    """Return *add* as its page sends it once its line's own suggestion is turned down too.
+
+    Args:
+        scope: The pass the page was drawn from.
+        add: The ADD, or a TRANSFER, naming a line the pass suggests a match for.
+
+    Returns:
+        *add*, answered for the rows of that suggestion as they stand now, beside the ones it
+        says already.
+    """
+    proposal = review_set(scope).card_subject(add.line_id).proposal
+    return replace(add, separate_from=add.separate_from | {
+        as_reviewed(row) for row in proposal.rows
+    })
+
+
 def add_purchase(seed_user, creation, *, account=None, minted=None, scope=None):
     """Run the purchase door on *creation*, answered for as its page would.
 

@@ -359,8 +359,10 @@ class TestPickingAnotherEnvelopeAsksAgain:
         self, auth_client, seed_user, seed_second_user, household,
     ):
         """Someone else's charge, asked about on the owner's own account and on
-        theirs; and one the app has since suggested a match for.  The same body
-        about the owner's own open charge is answered, so the door is there.
+        theirs.  The same body about the owner's own open charge is answered, so
+        the door is there, and about one the app has suggested a match for,
+        which is added once that is turned down (step#7759, a recorded
+        Decision).
         """
         statement = an_import(seed_user)
         line = _a_charge(seed_user, statement)
@@ -379,7 +381,7 @@ class TestPickingAnotherEnvelopeAsksAgain:
 
         mine = seed_user["account"].id
         assert status(mine, line) == 200
-        assert status(mine, suggested) == 404
+        assert status(mine, suggested) == 200
         assert status(mine, theirs) == 404
         assert status(seed_second_user["account"].id, theirs) == 404
 

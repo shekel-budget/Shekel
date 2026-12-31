@@ -23,7 +23,9 @@ from app.services.statement_match._already_held import (
 from tests._empty import EMPTY_LIST
 from tests._ledger_rows import a_purchase
 from tests._statement_rows import a_rule, an_import
-from tests.test_services.test_statement_match._builders import no_cash_back, nothing_said
+from tests.test_services.test_statement_match._builders import (
+    no_cash_back, nothing_said, nothing_to_turn_down,
+)
 
 from ._helpers import MERCHANT, _groceries, _swipe, _file, _purchases_in
 
@@ -179,6 +181,8 @@ class TestEveryBoundThePassPublishesWITHHOLDS:
                 ),
             ),
             declined_lines=bounds.get("declined", {}),
+            # No proposal, so no line to turn one down for (step#7759).
+            if_turned_down=nothing_to_turn_down(),
             # No account a transfer may name (task#5274): these cases
             # exercise no TRANSFER.
             transfer_ends=TransferEnds(

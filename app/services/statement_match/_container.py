@@ -47,6 +47,7 @@ from app.services import (
 )
 from app.services.card_item_row import item_row_for
 from app.services.definition_accounts import accounts_of
+from app.services.money_moved import Share
 from app.services.one_off import (
     OneOffToPlace,
     RowToPlace,
@@ -59,8 +60,8 @@ from app.services.one_time_answer import COMES_OUT
 from app.services.pay_calendar import DerivedPeriod
 from app.services.scenario_resolver import require_baseline_scenario
 from app.services.settle_day import SettleDay
-from app.services.status_seam import day_on_record
 
+from ._closing_day import close_on_the_latest_day, follows_its_purchases
 from ._creations import (
     CreatedPurchase,
     NewEnvelope,
@@ -599,10 +600,8 @@ def _minted_or_new(
     ``0.00`` before and after the second purchase, because each purchase
     carries its own posting day and is its own cash movement.
 
-    **It does NOT re-settle the envelope, and that matches the shipped path.**
-    Recording into an already-settled envelope leaves its close day alone
-    today, and doing otherwise here would give one arm of this door a re-dating
-    rule the other arm does not have.
+    **It does NOT re-settle the envelope**: what day it closes on once the
+    purchase is in it is :func:`close_container`'s, for every arm.
 
     Args:
         creation: What the owner submitted, for the envelope's name.
@@ -626,127 +625,57 @@ def _minted_or_new(
     return _create_envelope(creation, category, period, act), True
 
 
-def _close_day(
-    creation: PurchaseCreation,
-    observed: SettleDay,
-    envelope: Transaction,
-    created: bool,
-) -> "SettleDay | None":
-    """Return the day this envelope should CLOSE on, or ``None`` to leave it.
-
-    Four cases, and the second is the correction adversarial review found
-    2026-08-20.
-
-    * a container this act CREATED closes on the day the bank took the money it
-      holds;
-    * a container an EARLIER LINE OF THIS SAME PRESS created closes on the
-      LATEST of those days.  Measured before this arm existed: two lines in one
-      pay period submitted 01-05 then 01-09 left the envelope recording that it
-      closed on **2024-01-05 while holding `$45.00` the bank did not take until
-      01-09** -- and submitting them the other way round recorded 01-09, so the
-      close day was whichever line happened to be filed first.  No figure moved
-      (each purchase carries its own posting day, so the envelope's own cash leg
-      is `0.00` either way), but a row may not record closing before money it
-      holds.  **The LATEST is this arc's own rule for a group** -- a match's day
-      is ``max(posted_on)`` over its lines (``MatchDays.of``) -- applied to the
-      group a press files;
-    * a container that ALREADY EXISTED keeps its own close day.  That is the
-      shipped behaviour of the destination arm and it is deliberate: that row's
-      close is a record the OWNER made, and re-dating it would edit their
-      record rather than complete this press's own;
-    * **the row of one of the card's own items keeps its close day too, an
-      earlier line of this press having placed it or not** (step#1247), as the
-      row of its cash back does (:func:`~app.services.card_cash_back
-      .place_redemption`): every entry under it carries its own posting day,
-      and no day of the owner's is on it.
-
-    Args:
-        creation: What the owner submitted, which says which arm this is.
-        observed: The bank line's own posting day, as a day a statement SHOWED
-            (:func:`~._create._observed`).  **The DAY rather than the line, and
-            that is what the split at plan step ``bank_import:X-ge`` made
-            structural**: this decision needs one fact about the bank line and
-            nothing else, so taking the ORM row would be a container module
-            reaching into what a purchase is -- and it is what let the two
-            modules cut apart without an import cycle.  It is built once per
-            act by the door, which is also what stopped this function and the
-            purchase it sits beside constructing the same value twice.
-        envelope: The container the purchase goes in.
-        created: Whether THIS act created it.
-
-    Returns:
-        The day to close on and HOW that day is known
-        (:class:`app.services.settle_day.SettleDay`), or ``None`` when the close
-        is not this act's to write.  The basis is always ``observed`` (plan step
-        **X-az**): every day this function can return is a bank line's own
-        posting day, so a statement is what showed it.
-    """
-    if created:
-        return observed
-    if creation.transaction_id is not None or creation.card_item is not None:
-        return None
-    # A line joining the row an earlier line of this press minted or placed
-    # -- the new-envelope arm's, or the PLACE arm's, second line in one
-    # paycheck (leaf 7b-3 of balance:X-bi-7b).
-    closed = day_on_record(envelope)
-    if closed is not None and observed.day <= closed.day:
-        return None
-    return observed
-
-
 def close_container(
     creation: PurchaseCreation,
     observed: SettleDay,
     envelope: Transaction,
     created: bool,
+    purchase: Share,
 ) -> None:
     """Close the container on the day the bank took the money it now holds.
 
-    :func:`_close_day` decides WHETHER and WHICH day; this applies it, through
-    whichever verb the container's own state calls for.  Extracted from
-    :func:`create_purchase_from_line` at plan step ``bank_import:X-ga``, when
-    ruling **R-GJ**'s bar took that function past ``max-locals``: the two
-    honest answers to a design limit are to decompose or to disable, and this
-    block was already one coherent act with one subject -- everything a
-    container's CLOSE needs, and nothing the purchase needs.
+    Extracted from :func:`create_purchase_from_line` at plan step
+    ``bank_import:X-ga``: one coherent act with one subject -- everything a
+    container's CLOSE needs, and nothing the purchase needs.  Three cases:
+
+    * **one this act CREATED closes on the day the bank took the money it
+      holds.**  A row created to hold something that has already happened says
+      so: left Projected it would read on the grid as an unpaid item for money
+      already gone.  Carry-forward would settle it through this very verb, and
+      doing it here dates the close on the day the bank posted, where
+      carry-forward would date it whenever it next ran.  *A first version
+      justified this by calling a Projected ``$0.00`` row "carry-forward bait
+      that would roll a NEGATIVE leftover", which is measurably FALSE -- an
+      unspent budget is floored at zero by its one producer
+      (``planned_and_spent``)*;
+    * **one a bank line made before closes on the LATEST day of what it now
+      holds** (:mod:`._closing_day`), whether this press made it, an earlier
+      one did or another statement's.  Until step#7759 only this press's own
+      was followed: two lines answered one at a time, the bank's on 01-05 and
+      then 01-09, left the envelope recording that it closed on **01-05 while
+      holding `$45.00` the bank did not take until 01-09**.  An envelope the
+      owner made keeps the day they closed it on, which is their record;
+    * **the row of one of the card's own items keeps its close day too, an
+      earlier line having placed it or not** (step#1247), as the row of its
+      cash back does (:func:`~app.services.card_cash_back.place_redemption`):
+      every entry under it carries its own posting day, and no day of the
+      owner's is on it.
 
     Args:
         creation: What the owner submitted, which says which arm this is.
-        observed: The bank line's own posting day, as a day a statement SHOWED,
-            for the reason :func:`_close_day` states.
+        observed: The bank line's own posting day, as a day a statement SHOWED
+            (:func:`~._create._observed`).  **The DAY rather than the line**:
+            this decision needs one fact about the bank line and nothing else,
+            so taking the ORM row would be a container module reaching into
+            what a purchase is.
         envelope: The container the purchase went in.
         created: Whether THIS act created it.
+        purchase: The purchase, which the container holds already.
     """
-    close_on = _close_day(creation, observed, envelope, created)
-    if close_on is not None and not created:
-        # **A container an EARLIER LINE OF THIS PRESS made, closing again on a
-        # later day.**  ``settle_from_entries`` refuses an already-settled row
-        # by design -- "the seam owns the day, and a caller that genuinely
-        # means *this settled on a different day* corrects it on the row
-        # afterwards" (ruling **R-ED**) -- so the correction goes through the
-        # same identity transition ``_moving._apply_day`` uses for a settled
-        # row a match re-dates: the row's OWN status, a new day.  One verb for
-        # "a settled row's day moved", not a second one here.
-        transaction_service.apply_requested_status(
-            envelope, envelope.status_id, settle_day=close_on,
-        )
-    elif close_on is not None:
-        # **A row created to hold something that has already happened says
-        # so.**  A first version justified this by calling a Projected `$0.00`
-        # row "carry-forward bait that would roll a NEGATIVE leftover", which is
-        # measurably FALSE -- an unspent budget is floored at zero by its one
-        # producer (``planned_and_spent``).  Found by adversarial
-        # design review 2026-08-19.
-        #
-        # The real reason is narrower and holds: this row records money that has
-        # ALREADY left the account, and the app's vocabulary for that is the
-        # settled band -- left Projected it would read on the grid as an unpaid
-        # item for money already gone.  Carry-forward would settle it through
-        # this very verb anyway; doing it here dates the close on the day the
-        # bank posted, where carry-forward would date it whenever it next ran.
-        transaction_service.settle_from_entries(
-            envelope, settle_day=close_on,
-        )
+    if created:
+        transaction_service.settle_from_entries(envelope, settle_day=observed)
+    elif creation.card_item is None and follows_its_purchases(envelope, purchase):
+        close_on_the_latest_day(envelope)
 
 
 @dataclass(frozen=True)

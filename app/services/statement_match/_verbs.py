@@ -136,9 +136,10 @@ _WORDS: "dict[Verb, tuple[str, str]]" = {
 
 
 #: Why TRANSFER is shut for a line the app suggests a row for (item 4 of
-#: step#5047's card).  Its door refuses one in as many words
-#: (:func:`~._adding.reject_suggested_line`): the books hold the line at its own
-#: figure, and a transfer made beside that row counts the money twice.
+#: step#5047's card).  Its door refuses one until its owner says it is not that
+#: row (:func:`~._adding.reject_suggested_line`), which this card has no control
+#: for: the books hold the line at its own figure, and a transfer made beside
+#: that row counts the money twice.
 TRANSFER_SHUT_BY_A_PROPOSAL = (
     "The app found rows of yours that this line pairs with, so making a "
     "transfer of it could count the same money twice.  Match it to them "

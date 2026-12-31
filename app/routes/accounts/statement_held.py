@@ -54,9 +54,11 @@ def statement_reconcile_held(account_id, line_id):
     Returns:
         The list and its box, or nothing where no row could be this line, at
         200; or one refusal sentence at 400, marked as a designed fragment so
-        htmx swaps it.  A line this pass would not let ADD file as a purchase
-        is a 404: the pass is one owner's one account, so someone else's line
-        gets the same answer as one that has since been explained.
+        htmx swaps it.  A line the app suggests a match for is answered as it
+        would be added were that turned down.  One this pass would not let ADD
+        file as a purchase is a 404: the pass is one owner's one account, so
+        someone else's line gets the same answer as one that has since been
+        explained.
     """
     account = load_cash_account_or_404(account_id)
     # Only a route builds a read pass, and the scope takes it (task#2859): its

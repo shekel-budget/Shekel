@@ -21,11 +21,9 @@ ticks, what was said, and what is still asked (:mod:`._opened_panes`).
 **What was submitted can have become something else by the time it is drawn.**
 Two lines filed under one new envelope reach one envelope: the first makes it
 and the second joins it.  Where the first lands and the second is refused, the
-second still says *a new envelope*, and pressed again as it stands it would make
-another beside the one its press just made.  So a refused ADD is aimed again at
-what its destination is now (:func:`aimed_again`), once, and everything the card
-draws for it reads the answer: the option its control opens on and the rows its
-list searches.
+second still says *a new envelope*, so its card is drawn from what that is now
+(:meth:`~._reads.ReviewSet.aimed`, which the ADD door asks too): the option its
+control opens on and the rows its list searches.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in, plain
 data out, no Flask import, no query.
@@ -33,19 +31,17 @@ data out, no Flask import, no query.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypeVar
 
 from ._opened import MatchReach
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
-    from ._accounts import PassAccounts
     from ._batch import ReviewedBatch
     from ._creations import IncomeCreation, PurchaseCreation, TransferCreation
     from ._leftovers import CreatableLine, RecordableInflow
     from ._opened import OpenedAsk
     from ._outcome import BatchOutcome
-    from ._placement import Placement
     from ._submission import MatchSubmission
 
 #: One door's submitted act: each names the one bank line it is about.
@@ -173,75 +169,3 @@ def _refused_of(
         line_id for item in outcome.refused for line_id in item.line_ids
     }
     return tuple(act for act in acts if act.line_id in refused)
-
-
-def aimed_again(
-    refused: "PurchaseCreation", item: "CreatableLine",
-    accounts: "PassAccounts",
-) -> "PurchaseCreation":
-    """Return a refused ADD naming what its destination has since become.
-
-    Args:
-        refused: The ADD, as submitted.
-        item: The same line as this pass offers it, with the envelopes it could
-            go in and what the merchant's rule comes to for it.
-        accounts: The pass's accounts, for where a new envelope goes.
-
-    Returns:
-        The same ADD with one of these for a destination:
-
-        * the envelope of that name and category this paycheck now holds, on
-          the account a new one goes on, where a new one was asked for
-          (:meth:`~._creations.PurchaseDestination.is_the_envelope`, the test a
-          rule's own new envelope is put to);
-        * what the merchant's rule comes to now, where it names the definition
-          that was asked for, or, where the paycheck holds no row of it yet, the
-          definition a new envelope of that name and category has become there;
-        * otherwise what was submitted.  Where that is no longer on offer the
-          control has no such option and opens on none.
-    """
-    if refused.new_envelope is not None:
-        made = [
-            destination for destination in item.destinations
-            if destination.is_the_envelope(refused.new_envelope, accounts)
-        ]
-        if len(made) == 1:
-            return replace(
-                refused, new_envelope=None,
-                transaction_id=made[0].transaction_id,
-            )
-    placement = item.placement
-    if placement is None or not _is_what_was_asked_for(
-        refused, placement, accounts,
-    ):
-        return refused
-    now = placement.creation_for(refused.line_id)
-    return refused if now is None else replace(
-        now, reviewed_line=refused.reviewed_line,
-        separate_from=refused.separate_from,
-    )
-
-
-def _is_what_was_asked_for(
-    refused: "PurchaseCreation", placement: "Placement",
-    accounts: "PassAccounts",
-) -> bool:
-    """Return whether a rule now files where a refused ADD was aimed.
-
-    Args:
-        refused: The ADD, as submitted.
-        placement: What the merchant's rule comes to for its line.
-        accounts: The pass's accounts, for where a new envelope goes.
-
-    Returns:
-        Whether both name one definition, or the rule places the definition
-        that the ADD asked for as a new envelope, by its name, its category and
-        its account (:meth:`~._placement.NamedDefinition.is_the_envelope`).
-    """
-    if refused.template_id is not None:
-        return refused.template_id == placement.definition_id
-    return (
-        refused.new_envelope is not None
-        and placement.places
-        and placement.definition.is_the_envelope(refused.new_envelope, accounts)
-    )

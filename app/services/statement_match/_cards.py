@@ -45,7 +45,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from ._bars import CreationBar
-from ._came_back import aimed_again
 from ._panel import AddAct, AddTab, MatchTab, VerbPanel
 from ._rules import is_inflow
 from ._sentence import NAMED_ROW_LIMIT, Span, choose
@@ -607,7 +606,7 @@ def creatable_card(
         The :class:`LineCard`.
     """
     if refused is not None:
-        refused = aimed_again(refused, creatable, review.answers.accounts)
+        refused = review.aimed(refused)
     placement = creatable.placement
     names_a_home = placement is not None and placement.names_a_home
     withheld_by_rule = (

@@ -27,6 +27,7 @@ is made with it), one's terms on its account page, then this form.
 import time
 from urllib.parse import urlsplit
 
+from _recurrence_form_closed_day import _check_closed_day
 from _recurrence_form_kit import (
     CARD_PAYMENTS,
     NEWEST_TERMS,
@@ -205,6 +206,7 @@ def _drive_the_offer(page, ids: dict[str, str | None], units: dict[str, str]) ->
     _check("Starts on says what the date means for this unit",
            "next statement due date" in help_text, help_text)
     _check("no sentence beside a card", not _visible(page, "unit-needs-a-card"))
+    _check_closed_day(page, "into a card", False)
     preview = page.inner_text("#recurrence-preview")
     _check("the preview lists the paychecks covering the dates",
            "occurrences" in preview, preview)
@@ -225,6 +227,7 @@ def _drive_the_offer(page, ids: dict[str, str | None], units: dict[str, str]) ->
     _check("leaving the unit hands the box and its typed interval back",
            not _interval_read_only(page) and _posted_intervals(page) == ["3"],
            f"read-only={_interval_read_only(page)} posted={_posted_intervals(page)}")
+    _check_closed_day(page, "into a non-card", True)
 
 
 def _drive_the_edit_form(page, repeat_id: str, due_dates: str) -> None:

@@ -70,18 +70,18 @@ from app.services.pay_calendar import PayCalendar, PeriodWindow, calendar_for
 from app.services.recurrence import (
     AuthoredLine,
     BooksWalk,
-    CardDays,
     ResolvedRecurrence,
 )
 from app.services.scenario_resolver import get_baseline_scenario
 from app.services.tried_purchase import TriedPurchase
+from app.utils.books_boundary import BooksFloor
 
 from ._asset_contributions import ContributionInputs
 from ._asset_fold import ModelledFold
 from ._card_payment_doors import card_payment_price
 from ._cash_estimate import PricedWalk
 from ._cash_fold import AssembledCashFold
-from ._definition_books import DefinitionBooks
+from ._definition_books import DefinitionFacts
 from ._definition_card_days import CardRowMemo
 from ._loan_memos import LoanMemosMixin
 from ._memoize import require_scenario
@@ -423,11 +423,11 @@ class BalanceContext(RecurrenceMemosMixin, LoanMemosMixin):  # pylint: disable=t
             is; every stored value is a ``BooksWalk``, and empty halves are a
             legitimate answer (a definition its destination closed before it
             ever fires), so membership rather than truthiness is the test.
-        _books_opened_on: ``account_id -> the day its books start`` (plan
+        _books_floors: ``account_id -> where its books start`` (plan
             step ``pay_calendar:C18-a``): the books floor :meth:`resolved_for`
             attaches, read at most once per account per pass, for one
             definition as it is resolved or for many at once by
-            :meth:`read_books_of`; ``None`` is a memoized
+            :meth:`read_books_of`; one with no day is a memoized
             "they start nowhere".  Keyed by rows, so stale after a restatement
             inside the pass -- the convention :meth:`resolved_recurrence_of`
             states for its row-keyed siblings.
@@ -495,8 +495,7 @@ class BalanceContext(RecurrenceMemosMixin, LoanMemosMixin):  # pylint: disable=t
         default_factory=LoanCalendars, repr=False, compare=False,
     )
     _recurrences: (
-        "dict[tuple[AuthoredLine, DefinitionBooks, DueDateSchedule | None, "
-        "CardDays | None], ResolvedRecurrence | None]"
+        "dict[tuple[AuthoredLine, DefinitionFacts], ResolvedRecurrence | None]"
     ) = field(default_factory=dict, repr=False, compare=False)
     _placements: "dict[ResolvedRecurrence, BooksWalk]" = field(
         default_factory=dict, repr=False, compare=False,
@@ -504,7 +503,7 @@ class BalanceContext(RecurrenceMemosMixin, LoanMemosMixin):  # pylint: disable=t
     _paycheck_pricing: "dict[int, PaycheckPricing]" = field(
         default_factory=dict, repr=False, compare=False,
     )
-    _books_opened_on: "dict[int, date | None]" = field(
+    _books_floors: "dict[int, BooksFloor]" = field(
         default_factory=dict, repr=False, compare=False,
     )
     _card_due_dates: "dict[int, DueDateSchedule]" = field(

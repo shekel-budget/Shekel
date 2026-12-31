@@ -101,8 +101,9 @@ def merged_stream(
 
     The ONE composition of a loan's past and future, pure.  The plan's payments
     become :class:`~app.services.loan_ledger.LoanCashEvent` projections dated at
-    their installment and visible on their effective day (``max(due, as_of +
-    1d)``, ruling D1), in the forward fold's own ``(due_date, effective_date)``
+    their installment and visible on their effective day (the day the money moves, no
+    earlier than ``as_of + 1d``, ruling D1), in the forward fold's own
+    ``(due_date, effective_date)``
     order, which the replay's stable sort preserves.  The whole stream is then
     charged by the leaf's one composer from the contract terms the plan carries
     (:func:`~app.services.loan_ledger.with_contract_charges`, ruling
@@ -148,7 +149,7 @@ def projection_events(
 
     The one mapping from a plan's payment record to the replay's cash event:
     dated at its installment (``due_date``, contract time), visible on its
-    effective day (``max(due, as_of + 1d)``, ruling D1), the record itself
+    effective day (:attr:`~._plan_records.PlannedPayment.effective_date`), the record itself
     carried as the ``source``, ordered ``(due_date, effective_date)`` -- the
     order the replay's stable sort preserves within a date.  :func:`merged_stream`
     appends these to a loan's recorded facts; the hand-computed forward oracles

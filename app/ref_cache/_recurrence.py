@@ -124,10 +124,8 @@ def period_placement_id(member):
 def business_day_shift_id(member):
     """Return the integer primary key for a BusinessDayShiftEnum member.
 
-    Whether an occurrence landing on a non-business day moves backward,
-    forward, or stays put (redesign step R2 creates the vocabulary; step R8
-    is the first step a user can choose a value other than ``none``).
-    Compared by integer ID, never by the string ``name``.
+    Whether a payday landing on a non-business day moves backward, forward, or
+    stays put.  Compared by integer ID, never by the string ``name``.
 
     Args:
         member: A ``BusinessDayShiftEnum`` member
@@ -148,13 +146,8 @@ def business_day_shift_member(shift_id):
     """Return the BusinessDayShiftEnum member an id names, or ``None``.
 
     :func:`business_day_shift_id`'s INVERSE, and the only inverse this module
-    carries.  It is here rather than in a domain module because this
-    vocabulary is the one two arcs share (``pay_calendar:R-PC47``): the pay
-    schedule's payday convention and a recurrence rule's cash-date shift are
-    one question of one table, so a second implementation of "which member is
-    this id" would be the drift that ruling exists to prevent.  The recurrence
-    axes that are NOT shared keep their own lookups in
-    ``app.services.recurrence._vocabulary``.
+    carries: a pay schedule's stored and submitted ids are both read back
+    through it.
 
     A linear scan of three members rather than a stored inverse map, for
     ``modelled_unit``'s reason: the value is resolved when a schedule form is

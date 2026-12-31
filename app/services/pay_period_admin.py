@@ -621,8 +621,8 @@ def put_payday_on(user_id: int, period_id: int, day: date) -> None:
 
     An employer pays one paycheck early for a holiday, and only that payday moves: no rhythm
     changes, and every other stays where it is.  All that is filed in the paycheck stays in
-    it.  What its payday dates takes the new day with it, and a repeating bill whose own day
-    is in another paycheck now goes to that one
+    it.  What its payday dates takes the new day with it, and a repeating bill whose money
+    leaves from another paycheck now goes to that one
     (:mod:`app.services.rows_on_a_payday`, :mod:`app.services.starts_on_new_paydays`).
 
     Args:

@@ -395,6 +395,8 @@ class TestWhatTheListCounts:
         """The same three on checking: 250 + 100 = $350.00 out in 2 payments, $15.00 in.
 
         The transfer that pays the Visa is money out of checking, so it is a payment there too.
+        The deposit is due Saturday, Jan 17, and Monday is a bank holiday, so it comes in on
+        Tuesday the 20th (ruling#7743): the balance typed for that day may hold it.
         """
         checking = seed_user["account"]
         self._planned(seed_user, seed_periods[1], checking, "250.00")
@@ -407,7 +409,7 @@ class TestWhatTheListCounts:
             "Tick everything your statement shows: 2 payments that would book $350.00, "
             "1 deposit that would book $15.00."
         ) in words
-        assert "Deposits 01/17 Shoes returned" in words
+        assert "Deposits 01/20 Shoes returned" in words
 
 
 class TestARowCreditPutOnTheCard:

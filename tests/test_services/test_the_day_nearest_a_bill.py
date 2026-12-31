@@ -11,7 +11,7 @@ from datetime import date
 
 import pytest
 
-from app.enums import BusinessDayShiftEnum, PeriodPlacementEnum, RecurrenceUnitEnum
+from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
 from app.services.line_places import day_nearest
 from app.services.recurrence import (
     FIRST_PLACE_IN_LINE,
@@ -28,7 +28,7 @@ def _every(unit, typed, reading=None):
     """The repeat every 1 *unit* from the day *typed*, read by its weekday as *reading*."""
     return ResolvedStretch(
         unit=unit, interval_n=1, starts_on=typed, from_place=FIRST_PLACE_IN_LINE,
-        placement=PeriodPlacementEnum.CONTAINING_DATE, shift=BusinessDayShiftEnum.NONE,
+        placement=PeriodPlacementEnum.CONTAINING_DATE,
         nominal_day=None, max_per_month=None, weekday_reading=reading,
     )
 

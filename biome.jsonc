@@ -75,6 +75,7 @@
     "globals": [
       "ShekelChart",
       "recurrenceDates",
+      "closedDayChoice",
       "Chart",
       "htmx",
       "bootstrap",

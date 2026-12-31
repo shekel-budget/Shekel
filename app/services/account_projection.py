@@ -38,6 +38,7 @@ before D1b, and :func:`classify_account` takes a live
 ``shekel_checkers.balance_seam._KIND_CLASSIFIER_MODULES``.
 """
 
+from collections.abc import Iterable
 from enum import Enum
 
 from app.enums import AcctTypeEnum
@@ -188,6 +189,21 @@ def is_revolving_type(acct_type) -> bool:
     if acct_type is None:
         return False
     return acct_type.has_revolving_credit
+
+
+def revolving_ids(accounts: Iterable[Account]) -> frozenset[int]:
+    """Return the ids of those of *accounts* that are cards, their terms set or not.
+
+    What a form marks its account choices with: a closed bank moves nothing on a card, so
+    which way it would is not asked while one is chosen (step#1253, **ruling#7744**).
+
+    Args:
+        accounts: The accounts a form offers, each with its ``account_type`` loaded.
+
+    Returns:
+        The ids of those :func:`is_revolving` answers ``True`` for.
+    """
+    return frozenset(account.id for account in accounts if is_revolving(account))
 
 
 def typed_balance_sets_it(account) -> bool:

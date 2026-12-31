@@ -43,6 +43,7 @@ from app.services.cash_ledger import (
 from app.services.generation_schedule import GenerationSchedule
 from app.services.recurrence import RecurrenceResolutionError
 
+from tests._recurring_items import monthly_transfer
 from tests._test_helpers import (
     create_account_via_service,
     create_settled_transfer,
@@ -394,6 +395,49 @@ class TestALoansStartIsRefusedOverItsProjectedRows:
             opened_on=day_before, figure=Decimal("30000.00"),
             kind=BooksStartKind.LOAN_TERMS,
         )
+
+    @pytest.mark.usefixtures("seed_periods")
+    @pytest.mark.parametrize("before, starts, held", [
+        (True, date(2026, 1, 16), date(2026, 1, 16)),
+        (False, date(2026, 1, 19), date(2026, 1, 18)),
+        (False, date(2026, 1, 26), date(2026, 1, 18)),
+    ])
+    def test_a_payment_a_closed_bank_moves_is_asked_both_its_days(
+        self, auth_client, seed_user, before, starts, held,
+    ):
+        """Planned for Sunday, Jan 18: taken on Friday the 16th, or on Tuesday the 20th.
+
+        Taken before, a loan starting on the 16th began owing what was left after it.  Taken
+        after, one starting on the 19th has no installment due the 18th (step#1253's
+        Decision), and one starting on the 26th must come before the earlier of the two,
+        not only before the 20th.  *held* is the day the refusal names; the start it says to
+        enter is taken, and the payment stands.
+        """
+        account = _unconfigured_loan(seed_user, "Taken On Another Day")
+        paying = monthly_transfer(
+            seed_user, account, date(2026, 1, 18), before=before,
+        )
+        planned = _rows_into(account)
+        assert planned[0].due_date == date(2026, 1, 18)
+
+        def _set_up(on):
+            return auth_client.post(
+                f"/accounts/{account.id}/loan/setup",
+                data={**_setup_form(on, origination=on), "payment_day": "18"},
+            )
+
+        refused = _set_up(starts)
+        says = " (its money moves 2026-01-16)" if before else ""
+
+        assert escape(
+            f"This loan cannot start on {starts}: the recurring "
+            f'"{paying.name}" is still projected and due 2026-01-18{says}.  An '
+        ).encode() in refused.data
+        assert f"or enter an origination date before {held}.".encode() in refused.data
+        _assert_nothing_written(account)
+
+        assert _set_up(held - timedelta(days=1)).status_code == 302
+        assert _rows_into(account) == planned
 
     def test_a_schedule_no_walk_can_read_refuses_the_setup(
         self, auth_client, seed_user, seed_periods, monkeypatch, caplog,

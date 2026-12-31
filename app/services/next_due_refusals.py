@@ -34,6 +34,10 @@ _COUNTED_ALREADY = (
     "This can't be due {day}. That day is already counted in an opening balance: {books} "
     "books open {opened}. Choose a later date."
 )
+_ITS_MONEY_COUNTED = (
+    "This can't be due {day}. Its money moves {moves}, a day already counted in an opening "
+    "balance: {books} books open {opened}. Choose a later date."
+)
 _DUE_AFTER_THE_END = (
     "This stops repeating on {end}, before its next due date, {day}. "
     "Choose an earlier due date or a later end date."
@@ -50,7 +54,8 @@ def counted_already(
 ) -> str | None:
     """Return why nothing can be due *day*, one an opening balance counts, or ``None``.
 
-    Only on the day an account opens, since a date gone by is never the day a bill is due.
+    Only near the day an account opens, since a date gone by is never the day a bill is due:
+    on it, or in the days after it that a closed bank takes the money before (step#1253).
     The list and the save both read it here (a Decision on step#5216, task#6738): asked at
     the save alone, of the bills it would move, a change of how often it repeats passed it,
     and the bill the date was typed for was gone with no word.
@@ -68,11 +73,12 @@ def counted_already(
     if books_admit(repeat, calendar, due):
         return None
     placement = placed(repeat, calendar, due)
-    opened_on = repeat.books_floor(placement)
+    held = repeat.held_by_the_books(placement)
     accounts = accounts_of(definition).on(repeat.day_off_a_card(placement))
-    return _COUNTED_ALREADY.format(
-        day=worded(day), books=books_named(accounts.ids, opened_on),
-        opened=worded(opened_on),
+    sentence = _COUNTED_ALREADY if held.compared.due_on is None else _ITS_MONEY_COUNTED
+    return sentence.format(
+        day=worded(day), moves=worded(held.compared.day),
+        books=books_named(accounts.ids, held.opened_on), opened=worded(held.opened_on),
     )
 
 

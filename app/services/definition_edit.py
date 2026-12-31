@@ -75,6 +75,7 @@ from app.utils.balance_predicates import is_projected_clause
 # through ``definition_accounts.write_accounts``, its one writer.
 EDITABLE_FIELDS = frozenset({
     "name", "category_id", "transaction_type_id", "companion_visible", "paid_by_hand",
+    "business_day_before",
 })
 
 

@@ -761,7 +761,7 @@ def _first_on_another_day(
             place.number for place in line.places_through(line.today)
             if place.day <= line.today and place.number not in line.rows
             and place.number not in line.resolved.deleted and not line.is_not_saved_yet(
-                place.day, line.resolved.terms_at(place.number),
+                place.as_occurrence, line.resolved,
             )
         ),
         default=0,
@@ -852,7 +852,9 @@ def _re_dated(
         refusal = counted_already(line, new, first, definition) or why_refused(
             first, one, places, end,
         )
-        if refusal is None and one.is_by_hand and line.is_not_saved_yet(first, new.newest):
+        if refusal is None and one.is_by_hand and line.is_not_saved_yet(
+            Occurrence(new.newest.from_place, first), new,
+        ):
             return _MOVED_BY_HAND.format(due=worded(one.due), day=worded(first))
         return refusal
 

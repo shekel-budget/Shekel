@@ -99,17 +99,16 @@ class PeriodPlacement(db.Model):
 
 
 class BusinessDayShift(db.Model):
-    """Weekend/holiday occurrence-shift reference (redesign step R2).
+    """What a pay schedule does with a payday on a non-business day.
 
-    Whether an occurrence falling on a non-business day moves backward, moves
-    forward, or stays put.  Step R2 seeds the table and defaults every rule
-    to ``none``; step R8 is the first step that lets a user pick another
-    value, so that step turns behaviour on rather than adding a column.
+    It moves backward, moves forward, or stays put, one answer for each
+    stretch of the schedule (``budget.pay_eras.shift_id``).  A
+    repeating item's schedule named a row here too until step#1253, always
+    ``none``.
 
     Application code resolves these via ``ref_cache.business_day_shift_id``
     and compares against the integer ID -- never the string ``name``.  See
-    :class:`~app.enums.BusinessDayShiftEnum` for the per-value semantics and
-    for why the shift applies to the cash date only.
+    :class:`~app.enums.BusinessDayShiftEnum` for the per-value semantics.
     """
 
     __tablename__ = "business_day_shifts"

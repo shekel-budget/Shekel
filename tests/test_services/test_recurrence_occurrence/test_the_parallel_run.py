@@ -81,8 +81,8 @@ _LONG_CADENCE_DIVERGENCES: dict[
 #: snapshot records PERIODS, so an occurrence that places nowhere has no line
 #: in it and simply vanishes from an index-to-index diff -- a neutral review
 #: demonstrated a mutant that emits one unplaceable occurrence per rule and
-#: left every test in this package green.  All THREE entries are real and all
-#: three are ``PERIOD_STARTING_ON_OR_AFTER``: an occurrence dated after the last
+#: left every test in this package green.  Every entry is real, and THREE are
+#: ``PERIOD_STARTING_ON_OR_AFTER``: an occurrence dated after the last
 #: PAYDAY has no paycheck to defer onto, even when it is still inside the
 #: schedule's covered span.  The biweekly schedule's last payday is 2026-12-28
 #: against a horizon of 2027-01-10, so January 2027's occurrence is emitted and
@@ -95,6 +95,11 @@ _LONG_CADENCE_DIVERGENCES: dict[
 #: schedules were contiguous anyway; conflating the two is what made
 #: generation's first draft report a healthy schedule as corrupt.
 _EXPECTED_UNPLACED: dict[str, list[date]] = {
+    # The two CONTAINING_DATE entries, since step#1253: due Saturday, Jan 9 and
+    # Sunday, Jan 10, 2027, the schedule's last days, and taken by the bank on
+    # Monday, Jan 11, in the paycheck after them, which no row can sit in yet.
+    "monthly.dom09": [date(2027, 1, 9)],
+    "monthly.dom10": [date(2027, 1, 10)],
     "monthly_first": [date(2027, 1, 1)],
     "long_cadence.monthly_first": [
         date(2026, 10, 1), date(2026, 11, 1), date(2026, 12, 1),

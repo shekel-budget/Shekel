@@ -35,7 +35,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from app import ref_cache
-from app.enums import BusinessDayShiftEnum, PeriodPlacementEnum, RecurrenceUnitEnum
+from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
 from app.extensions import db
 from app.models.recurrence_rule import RecurrenceRule
 from app.models.transaction_template import TransactionTemplate
@@ -257,9 +257,6 @@ class TestTheOwningArcRefusesWhatItIsFor:
             ),
             placement_id=ref_cache.period_placement_id(
                 PeriodPlacementEnum.CONTAINING_DATE,
-            ),
-            shift_id=ref_cache.business_day_shift_id(
-                BusinessDayShiftEnum.NONE,
             ),
             starts_on=date(2026, 1, 15),
             **columns,

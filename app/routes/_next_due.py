@@ -71,6 +71,8 @@ def definition_left(
     return UnsavedDefinition.on(
         left_by(template, data),
         setting_left(template, data, ctx.calendar(), display_today()),
+        # Not asked for some, whose stored answer the save leaves (step#1253).
+        business_day_before=data.get("business_day_before", template.business_day_before),
     )
 
 

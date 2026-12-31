@@ -330,6 +330,39 @@
 </div>
 {% endmacro %}
 
+{# What it does when its bank is closed the day it is due (step#1253, ruling#7744): asked
+   between when it is due and when it ends.
+
+   Drawn hidden, and shown by closed_day_choice.js while a closed bank would move it: not on
+   a card, not for an envelope, not for one due on payday.  Hidden, the script turns it off,
+   so it posts nothing and a save keeps the stored answer.  It is never DRAWN off (step#4991:
+   the browser's Back puts nothing back into a control that is).
+
+   ``item`` is the definition, or none for a new one, which starts at "after"
+   (ruling#7743).  ``comes_in`` is income, whose money arrives; bill_account_label.js swaps
+   the words as the Type changes, from the two on the label. #}
+{% macro closed_day_choice(item, comes_in=false) %}
+{% set out_words = closed_day_question() %}
+{% set in_words = 'If the bank is closed that day, it comes in' %}
+<div class="mb-3 d-none" id="field-closed-day">
+  <label class="form-label" for="business_day_before"
+         data-from-label="{{ out_words }}" data-into-label="{{ in_words }}">
+    {{- in_words if comes_in else out_words -}}
+  </label>
+  {{ closed_day_list(item is not none and item.business_day_before) }}
+</div>
+{% endmacro %}
+
+{# The question and its list of two, for a form that asks it of money that always comes out of a
+   bank: the loan page's, which makes a loan's payment. #}
+{% macro closed_day_question() %}If the bank is closed that day, it comes out{% endmacro %}
+{% macro closed_day_list(before, small=false) %}
+  <select id="business_day_before" name="business_day_before" class="form-select{{ ' form-select-sm' if small }}">
+    <option value="false"{{ '' if before else ' selected' }}>The business day after</option>
+    <option value="true"{{ ' selected' if before else '' }}>The business day before</option>
+  </select>
+{% endmacro %}
+
 {# The live occurrence preview.  recurrence_form.js fetches ``preview_url``
    (the kind-agnostic templates.preview_recurrence endpoint, which reads the
    rule params, the transfer form's destination when it states one, and the

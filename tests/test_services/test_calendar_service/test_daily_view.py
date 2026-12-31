@@ -18,11 +18,11 @@ class TestCalendarDailyView:
     """The month's daily running-balance projection (DailyView).
 
     Uses the standard ``seed_periods`` scenario (biweekly from 2026-01-02,
-    anchor = period 0 at $1000).  April flows: Rent -500 due 04-05, Salary
-    +2000 due 04-09 (period 6); Car -800 due 04-20, Salary +2000 due 04-23
-    (period 7).  The hand-computed running balance is 04-05 500, 04-09 2500,
-    04-15 2500, 04-20 1700, 04-23 3700, 04-30 3700; the month trough is $500
-    on the 5th.
+    anchor = period 0 at $1000).  April flows: Rent -500 due 04-05, a Sunday, so
+    it leaves on Monday, 04-06, Salary +2000 due 04-09 (period 6); Car -800 due
+    04-20, Salary +2000 due 04-23 (period 7).  The hand-computed running balance
+    is 04-05 1000, 04-06 500, 04-09 2500, 04-15 2500, 04-20 1700, 04-23 3700,
+    04-30 3700; the month trough is $500 on the 6th.
 
     **April, not January, because a plan cannot have already happened**
     (ruling R-G, wired at plan step X-c2b2).  The suite freezes today to
@@ -35,7 +35,7 @@ class TestCalendarDailyView:
     """
 
     def _seed_april(self, seed_user, seed_periods):
-        """April: ``$500.00`` and ``$800.00`` out, on the 5th and 20th, ``$2,000.00`` in twice."""
+        """April: ``$500.00`` and ``$800.00`` due the 5th and 20th, ``$2,000.00`` in twice."""
         p6, p7 = seed_periods[6], seed_periods[7]
         add_txn(db.session, seed_user, p6, "Rent", "500.00", due_date=date(2026, 4, 5))
         add_txn(
@@ -70,11 +70,12 @@ class TestCalendarDailyView:
             )
         daily = result.daily
         assert isinstance(daily, DailyView)
-        assert daily.daily_balances[5] == Decimal("500.00")
+        assert daily.daily_balances[5] == Decimal("1000.00")
+        assert daily.daily_balances[6] == Decimal("500.00")
         assert daily.daily_balances[9] == Decimal("2500.00")
         assert daily.daily_balances[30] == Decimal("3700.00")
-        # Trough is the earliest day of the month minimum ($500 on the 5th).
-        assert daily.trough_day == 5
+        # Trough is the earliest day of the month minimum ($500 on the 6th).
+        assert daily.trough_day == 6
         assert daily.trough_balance == Decimal("500.00")
 
     def test_balance_today_and_elapsed_remaining_split(self, app, seed_user, seed_periods):

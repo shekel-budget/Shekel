@@ -435,7 +435,7 @@ def test_bills_on_time_counts_what_holds_a_payment(seed_user, seed_periods, plan
     item                               paid         days early
     =================================  ===========  ==========
     Rent, a bill                       January 7    3
-    Power, a bill                      January 12   -2
+    Power, a bill                      January 12   0
     Water, a bill                      January 10   0
     Haircut, an envelope paid at once  January 9    1
     a transfer to savings              January 6    4
@@ -445,8 +445,9 @@ def test_bills_on_time_counts_what_holds_a_payment(seed_user, seed_periods, plan
     a transfer with no due date        not timed
     =================================  ===========  ==========
 
-    Four of five on time, (3 - 2 + 0 + 1 + 4) / 5 = 1.20 days early.  Timed by the day it was
-    closed, Groceries made it 4 of 6 and (6 - 4) / 6 = 0.33.
+    January 10 is a Saturday, so Power, paid on Monday, was paid the day the bank could take it
+    (decided on step#1253).  Five of five on time, (3 + 0 + 0 + 1 + 4) / 5 = 1.60 days early.
+    Timed by the day it was closed, Groceries would make it 5 of 6 and (8 - 4) / 6 = 0.67.
     """
     period, due = seed_periods[0], date(2026, 1, 10)
     for name, day in (("Rent", 7), ("Power", 12), ("Water", 10)):
@@ -478,8 +479,8 @@ def test_bills_on_time_counts_what_holds_a_payment(seed_user, seed_periods, plan
     report = _report(seed_user, _pp_window(period))
 
     assert report.hero.payment_timing == {
-        "total_bills_paid": 5, "paid_on_time": 4, "paid_late": 1,
-        "avg_days_before_due": Decimal("1.20"),
+        "total_bills_paid": 5, "paid_on_time": 5, "paid_late": 0,
+        "avg_days_before_due": Decimal("1.60"),
     }
 
 

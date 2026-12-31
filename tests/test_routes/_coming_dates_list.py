@@ -7,7 +7,7 @@ grades the list its owner sees.
 """
 
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from html.parser import HTMLParser
 
 from tests._definition_edits import edit_door
@@ -31,12 +31,15 @@ class ListedDate:
             or "no change" of nothing.
         paycheck: The first day of the paycheck it names, or ``None`` for "no paycheck yet".
         dot: The place its dot posts, or ``None`` where it has none.
+        moves_on: The day it says the money "comes out" or "comes in", or ``None`` where it
+            says nothing of it.
     """
 
     due_now: date | None
     due_after: date | None
     paycheck: date | None
     dot: int | None = None
+    moves_on: date | None = None
 
 
 @dataclass
@@ -109,6 +112,16 @@ def _day(words: str) -> date:
     return datetime.strptime(words.strip(), "%b %d, %Y").date()
 
 
+def _day_near(words: str | None, due: date) -> date | None:
+    """Return the day *words* write with no year (``comes out Fri, Feb 27``), nearest *due*."""
+    if words is None:
+        return None
+    said = words.split(maxsplit=2)[2]
+    days = [due + timedelta(days=apart) for apart in range(-7, 8)]
+    (day,) = [day for day in days if f"{day:%a, %b %-d}" == said]
+    return day
+
+
 def listing_of(fragment: str) -> Listing:
     """Return what *fragment* says.
 
@@ -140,7 +153,7 @@ def listing_of(fragment: str) -> Listing:
             now, after,
             None if paycheck == "no paycheck yet"
             else _day(f"{paycheck.removesuffix(' paycheck')}, {after.year}"),
-            dot,
+            dot, _day_near(line.get("coming-dates__moves"), after),
         ))
     return listing
 

@@ -17,10 +17,26 @@ from datetime import date
 
 import pytest
 
-from tests._definition_edits import delete_by_its_popover, save_edit
+from app import ref_cache
+from app.enums import (
+    LeftoverAnswerEnum,
+    PeriodPlacementEnum,
+    RecurrenceUnitEnum,
+    TxnTypeEnum,
+)
+from app.extensions import db
+from app.services.saved_money_day import money_day_of
+from tests._cards import add_card
+from tests._definition_edits import delete_by_its_popover, edit_door, save_edit
 from tests._held_clock import held_at
-from tests._recurring_items import every_row_of, monthly_item, monthly_transfer, row_answering
-from tests.test_routes._coming_dates_list import listed_by
+from tests._recurring_items import (
+    every_row_of,
+    monthly_bill,
+    monthly_item,
+    monthly_transfer,
+    row_answering,
+)
+from tests.test_routes._coming_dates_list import asked_of, listed_by, listing_of
 from tests.test_routes.test_a_line_re_dated import _pay
 from tests.test_routes.test_a_loans_start_keeps_each_place import _loan
 from tests.test_routes.test_card_books_open_inside_a_paycheck import _card_opened
@@ -59,12 +75,18 @@ def _pairs(listed):
     return [(_short(one.due_now), _short(one.due_after)) for one in listed.dates]
 
 
+def _moves_on(row):
+    """The day *row*'s money moves where a closed bank moves it off its due day, or ``None``."""
+    return None if money_day_of(row) == row.due_date else money_day_of(row)
+
+
 def _holds(client, definition, expected, **typed):
     """Assert the list is *expected*, then that saving the same form leaves just those rows.
 
     The save posts the dot the list marks, as the page does, the app's own choice included.
     *expected* is ``(due now, due once saved)`` pairs.  A date past the saved paychecks has no
-    paycheck to sit in, so no row of its own yet: the list holds it and the save cannot.
+    paycheck to sit in, so no row of its own yet: the list holds it and the save cannot.  The
+    day the list says each one's money moves is held to the saved row's too (step#1253).
     """
     listed = listed_by(client, definition, **typed)
     assert listed.refusal is None
@@ -76,10 +98,13 @@ def _holds(client, definition, expected, **typed):
     save_edit(client, definition, **posted)
 
     assert sorted(
-        (row.occurs_on, row.pay_period.start_date) for row in every_row_of(definition).values()
-        if not row.is_deleted and not row.status.is_immutable
+        (
+            (row.occurs_on, row.pay_period.start_date, _moves_on(row))
+            for row in every_row_of(definition).values()
+            if not row.is_deleted and not row.status.is_immutable
+        ), key=lambda row: row[:2],
     ) == [
-        (one.due_after, one.paycheck) for one in listed.dates
+        (one.due_after, one.paycheck, one.moves_on) for one in listed.dates
         if one.paycheck is not None
     ]
     return listed
@@ -277,3 +302,127 @@ class TestASaveThatIsRefused:
             "This stops repeating on Apr 10, 2026, before its next due date, "
             "Apr 20, 2026. Choose an earlier due date or a later end date."
         ), [])
+
+
+#: Feb 28, Mar 28 and Jun 28, 2026 are a Saturday, a Saturday and a Sunday; Apr 28 and May 28
+#: are open days.  The day each one's money moves, by which way it goes.
+_FROM_FEB_28 = {
+    "false": [date(2026, 3, 2), date(2026, 3, 30), None, None, date(2026, 6, 29)],
+    "true": [date(2026, 2, 27), date(2026, 3, 27), None, None, date(2026, 6, 26)],
+}
+
+
+@pytest.mark.usefixtures("seed_periods")
+class TestWhenAClosedBankTakesIt:
+    """The day its money moves beside each due day its bank is closed (**ruling#7744**)."""
+
+    @pytest.mark.parametrize("before", ["true", "false"])
+    def test_the_way_the_form_says_before_it_is_saved(
+        self, auth_client, seed_user, kind, before,
+    ):
+        """Each closed day and no other, those past the saved paychecks too, then the save's."""
+        listed = _holds(
+            auth_client, monthly_item(seed_user, kind, date(2026, 2, 28)),
+            [(day, day) for day in ("Feb 28", "Mar 28", "Apr 28", "May 28", "Jun 28")],
+            business_day_before=before,
+        )
+
+        assert [one.moves_on for one in listed.dates] == _FROM_FEB_28[before]
+        first = _FROM_FEB_28[before][0]
+        assert f"Feb 28, 2026 comes out {first:%a, %b %-d} Feb 27 paycheck" in listed.text
+
+    def test_a_form_that_does_not_ask_leaves_the_stored_way(self, auth_client, seed_user, kind):
+        """The question turned off posts nothing, and the list reads the stored answer."""
+        item = monthly_item(seed_user, kind, date(2026, 2, 28))
+        item.business_day_before = True
+        db.session.commit()
+        asked = asked_of(auth_client, item)
+        del asked["business_day_before"]
+
+        page = auth_client.get(f"{edit_door(item)}/coming-dates", query_string=asked)
+
+        assert [
+            one.moves_on for one in listing_of(page.data.decode()).dates
+        ] == _FROM_FEB_28["true"]
+
+    @pytest.mark.parametrize("before", ["true", "false"])
+    def test_a_date_typed(self, auth_client, seed_user, kind, before):
+        """Mar 28 typed for the bill of Mar 25, a Wednesday: it and those after move to it."""
+        listed = _holds(auth_client, monthly_item(seed_user, kind, _FEB_25), [
+            ("Feb 25", "Feb 25"), ("Mar 25", "Mar 28"), ("Apr 25", "Apr 28"),
+            ("May 25", "May 28"), ("Jun 25", "Jun 28"),
+        ], starts_on="2026-03-28", business_day_before=before)
+
+        assert [one.moves_on for one in listed.dates] == [None, *_FROM_FEB_28[before][1:]]
+
+    def test_income_comes_in(self, auth_client, seed_user):
+        """Rent he is paid, due Saturday, Feb 28."""
+        income = monthly_item(seed_user, "bill", date(2026, 2, 28))
+        income.transaction_type_id = ref_cache.txn_type_id(TxnTypeEnum.INCOME)
+        db.session.commit()
+
+        listed = listed_by(auth_client, income)
+
+        assert "Feb 28, 2026 comes in Mon, Mar 2" in listed.text
+        assert "comes out" not in listed.text
+
+    def test_nothing_on_a_card_or_into_one(self, auth_client, seed_user):
+        """A card counts each from its own date."""
+        card = add_card(seed_user)
+        db.session.commit()
+        for make in (monthly_bill, monthly_transfer):
+            listed = listed_by(auth_client, make(seed_user, card, date(2026, 2, 28)))
+            assert [one.moves_on for one in listed.dates] == [None] * 5
+
+    def test_nothing_for_an_envelope(self, auth_client, seed_user):
+        """Made one on the form, before it is saved."""
+        bill = monthly_item(seed_user, "bill", date(2026, 2, 28))
+
+        listed = listed_by(auth_client, bill, leftover_answer_id=str(
+            ref_cache.leftover_answer_id(LeftoverAnswerEnum.CARRIES_OVER),
+        ))
+
+        assert [one.moves_on for one in listed.dates] == [None] * 5
+
+    def test_nothing_for_one_the_next_paycheck_pays(self, auth_client, seed_user, kind):
+        """Funded from the first paycheck on or after its date, it moves with that payday."""
+        listed = listed_by(
+            auth_client, monthly_item(seed_user, kind, date(2026, 2, 28)),
+            recurrence_placement=str(ref_cache.period_placement_id(
+                PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER,
+            )),
+        )
+
+        assert [one.moves_on for one in listed.dates] == [None] * 5
+
+    @pytest.mark.parametrize("before", ["true", "false"])
+    def test_one_left_under_an_older_repeat(self, auth_client, seed_user, kind, before):
+        """Every paycheck from Mar 27 instead: February's is still due on a day of its own.
+
+        Those of the new repeat are due when their paychecks begin, so no bank moves them.
+        """
+        listed = _holds(auth_client, monthly_item(seed_user, kind, date(2026, 2, 28)), [
+            ("Feb 28", "Feb 28"), ("Mar 28", "Mar 27"), (None, "Apr 10"),
+            (None, "Apr 24"), (None, "May 8"),
+        ], recurrence_unit=str(ref_cache.recurrence_unit_id(RecurrenceUnitEnum.PERIOD)),
+            starts_on="2026-03-27", next_due_taken_by="2", business_day_before=before)
+
+        assert [one.moves_on for one in listed.dates] == [_FROM_FEB_28[before][0], *[None] * 4]
+
+    @pytest.mark.parametrize("before", ["true", "false"])
+    def test_one_changed_by_hand_stays_on_its_account(self, auth_client, seed_user, before):
+        """The bill moved to a card, and February's, changed by hand, left on checking.
+
+        The save asks about February's, so it is taken from checking on the day the form
+        says, and the ones the save moves are the card's.
+        """
+        bill = monthly_item(seed_user, "bill", date(2026, 2, 28))
+        row_answering(bill, date(2026, 2, 28)).is_override = True
+        card = add_card(seed_user)
+        db.session.commit()
+
+        listed = listed_by(
+            auth_client, bill, account_id=str(card.id), business_day_before=before,
+        )
+
+        assert [one.moves_on for one in listed.dates] == [_FROM_FEB_28[before][0], *[None] * 4]

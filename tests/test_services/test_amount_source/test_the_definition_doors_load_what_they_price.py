@@ -28,6 +28,7 @@ from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import (
     DefinitionDay,
     DefinitionRow,
+    PricingDays,
     definition_cash_by_row,
     derive_cash,
     stated_prices,
@@ -35,7 +36,6 @@ from app.services.cash_ledger import (
 from app.services.cash_ledger._inputs import _load_inputs
 from app.services.pay_calendar import DerivedPeriod
 from app.services.cash_ledger._input_graph import DEFINITION, _load_options
-from app.services.unpaid_item import ItemDays
 from tests._empty import EMPTY_LIST
 from tests._salary_profiles import job_paying, paycheck_of
 from tests._test_helpers import (
@@ -118,7 +118,7 @@ def _cash_asks(templates, to_account_id):
 def _bill_on(template, day, period, *, is_income=False):
     """What prices *template*'s row, a bill or an income due on *day* in *period*."""
     return DefinitionRow(
-        template=template, days=ItemDays(day, day, day), to_account_id=None,
+        template=template, days=PricingDays(day, day, day), to_account_id=None,
         series_number=template_amount_service.FIRST_SERIES, is_income=is_income,
         period=period,
     )

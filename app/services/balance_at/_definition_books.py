@@ -7,8 +7,9 @@ account it moves money in -- the opening end's mirror of how its closing
 already composes the owner's end date with a loan's payoff.  The rule says
 when it fires; the ACCOUNT says where the app keeps books, and money on or
 before an account's opening day is already inside its opening equity (ruling
-**balance:R-HG**).  This module answers the account half:
-:func:`definition_books_opened_on`, read by
+**balance:R-HG**).  A loan's start bounds the day a payment is DUE as well
+(:class:`~app.utils.books_boundary.BooksFloor`).  This module answers the account half:
+:func:`books_floor_of`, read by
 :meth:`~app.services.balance_at.BalanceContext.resolved_for` and attached to
 the resolved value the recurrence walk then bounds by
 (``recurrence._placement._lands_inside_the_books``) -- beside the one fact
@@ -53,8 +54,11 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import date
 
+from app.extensions import db
+from app.models.account import Account
+from app.services.account_projection import AccountProjectionKind, classify_account
 from app.services.card_statement import DueDateSchedule
-from app.services.cash_ledger import books_starts
+from app.services.cash_ledger import BooksStartKind, books_starts
 from app.services.definition_accounts import accounts_of, accounts_on
 from app.services.pay_calendar import PayCalendar
 from app.services.recurrence import (
@@ -64,8 +68,10 @@ from app.services.recurrence import (
     resolved_line,
 )
 from app.services.deleted_occurrences import places_deleted
+from app.utils.books_boundary import BooksFloor
 from app.utils.by_day import ByDay
 from app.utils.leftover import EnvelopePaychecks, leftover_setting_of
+from app.utils.money_day import ClosedDays
 
 
 @dataclass(frozen=True)
@@ -79,8 +85,10 @@ class DefinitionBooks:
 
     Attributes:
         opened: The latest books start among the accounts the definition
-            moves money in (:func:`definition_books_opened_on`), or ``None``
+            moves money in (:func:`books_floor_of`), or ``None``
             for no floor, by the day a bill of it is due.
+        loans_began: The latest day a loan among them began, or ``None`` for no loan, by
+            the same day.
         envelopes: For each paycheck, whether the row there is an envelope, by
             what the definition says happens to money left over (step#6530): one
             is compared on its paycheck's LAST day (ruling **R-PC89**).  Never
@@ -94,13 +102,40 @@ class DefinitionBooks:
     """
 
     opened: ByDay[date | None]
+    loans_began: ByDay[date | None]
     envelopes: EnvelopePaychecks
     deleted: frozenset[int] = frozenset()
 
 
+@dataclass(frozen=True)
+class DefinitionFacts:
+    """Everything a definition itself decides about what its line's occurrences mean.
+
+    What :func:`resolved_with_books` lays on a resolved line, held as one hashable value
+    because the pass memoises by it, and with no default, so no caller can leave one out.
+
+    Attributes:
+        books: The definition's :class:`DefinitionBooks`.
+        due_dates: The due dates of the card it pays, by the day, for a repeat on each
+            statement's due date
+            (:func:`~._definition_due_dates.definition_due_dates`'s answer).
+        card_days: The days its rows came onto the card they are on, ``None``
+            for those off a card
+            (:func:`~._definition_card_days.definition_card_days`'s answer
+            over *books*).
+        closed_days: What it says of a due day its bank is closed
+            (:func:`~app.services.definition_closed_days.definition_closed_days`'s answer,
+            step#1253).
+    """
+
+    books: DefinitionBooks
+    due_dates: ByDay[DueDateSchedule | None]
+    card_days: ByDay[CardDays | None]
+    closed_days: ClosedDays
+
+
 def resolved_with_books(
-    line: AuthoredLine, calendar: PayCalendar, books: DefinitionBooks,
-    due_dates: ByDay[DueDateSchedule | None], card_days: ByDay[CardDays | None],
+    line: AuthoredLine, calendar: PayCalendar, facts: DefinitionFacts,
 ) -> ResolvedRecurrence | None:
     """Return what *line* MEANS on *calendar*, with what its definition decides attached.
 
@@ -112,7 +147,9 @@ def resolved_with_books(
     statement's due date
     walks (:func:`~._definition_due_dates.definition_due_dates`), and since
     its task#4849 the days its rows came onto their card, which the
-    books compare (:func:`~._definition_card_days.definition_card_days`).  Two
+    books compare (:func:`~._definition_card_days.definition_card_days`), and which way its
+    money goes when its bank is closed
+    (:func:`~app.services.definition_closed_days.definition_closed_days`).  Two
     callers, one body:
     :meth:`~app.services.balance_at.BalanceContext.resolved_for` memoises it
     for every reader of a definition's occurrences, keyed by exactly these
@@ -130,19 +167,12 @@ def resolved_with_books(
     Args:
         line: The authored line.
         calendar: The owner's pay calendar.
-        books: The definition's :class:`DefinitionBooks`.
-        due_dates: The due dates of the card it pays, by the day, for a repeat on each
-            statement's due date
-            (:func:`~._definition_due_dates.definition_due_dates`'s answer).
-        card_days: The days its rows came onto the card they are on, ``None``
-            for those off a card
-            (:func:`~._definition_card_days.definition_card_days`'s answer
-            over *books*).
+        facts: The definition's :class:`DefinitionFacts`.
 
     Returns:
-        The resolved value with ``books_opened``, ``envelopes``, ``deleted``,
-        ``due_dates`` and ``card_days`` set, or ``None`` when the owner has no
-        pay periods.
+        The resolved value with ``books_opened``, ``loans_began``, ``envelopes``,
+        ``deleted``, ``due_dates``, ``card_days`` and ``closed_days`` set, or ``None``
+        when the owner has no pay periods.
 
     Raises:
         RecurrenceResolutionError: See
@@ -152,14 +182,15 @@ def resolved_with_books(
     if resolved is None:
         return None
     return replace(
-        resolved.as_envelopes_in(books.envelopes, calendar),
-        books_opened=books.opened, deleted=books.deleted, due_dates=due_dates,
-        card_days=card_days,
+        resolved.as_envelopes_in(facts.books.envelopes, calendar),
+        books_opened=facts.books.opened, loans_began=facts.books.loans_began,
+        deleted=facts.books.deleted,
+        due_dates=facts.due_dates, card_days=facts.card_days, closed_days=facts.closed_days,
     )
 
 
 def definition_books(
-    definition: object | None, memo: "dict[int, date | None]",
+    definition: object | None, memo: dict[int, BooksFloor],
 ) -> DefinitionBooks:
     """Return *definition*'s :class:`DefinitionBooks`, reading each opening once.
 
@@ -169,24 +200,26 @@ def definition_books(
             transfer's money leaves one account and reaches the other, so BOTH
             books bound it.  ``None`` for a rule whose owner is a payroll LINE,
             which creates no row of its own.
-        memo: The pass's ``account_id -> opened_on`` memo.
+        memo: The pass's ``account_id -> BooksFloor`` memo.
 
     Returns:
         The floor, the envelope paychecks, whose setting is read by name as
         the accounts are
         (:func:`~app.utils.leftover.leftover_setting_of`), and what was deleted.
     """
+    accounts = accounts_of(definition)
     return DefinitionBooks(
-        opened=accounts_of(definition).map(
-            lambda accounts: definition_books_opened_on(accounts.ids, memo),
+        opened=accounts.map(lambda moved: books_floor_of(moved.ids, memo).opened_on),
+        loans_began=accounts.map(
+            lambda moved: books_floor_of(moved.ids, memo).loan_began,
         ),
         envelopes=leftover_setting_of(definition).envelope_paychecks(),
         deleted=places_deleted(definition),
     )
 
 
-def row_books_opened_on(row: object, memo: "dict[int, date | None]") -> date | None:
-    """Return the LATEST books start among the accounts *row* sits on.
+def row_books_floor(row: object, memo: dict[int, BooksFloor]) -> BooksFloor:
+    """Return where the books of the accounts *row* sits on start, the latest of them.
 
     Ruling **R-PC99** (developer 2026-09-23, the C18-a round-6 review's H1):
     a planned row is judged against the books of the account it SITS ON as
@@ -200,21 +233,21 @@ def row_books_opened_on(row: object, memo: "dict[int, date | None]") -> date | N
     Args:
         row: The :class:`~app.models.transaction.Transaction` or
             :class:`~app.models.transfer.Transfer`.
-        memo: An ``account_id -> opened_on`` memo, filled here.  A
+        memo: An ``account_id -> BooksFloor`` memo, filled here.  A
             restatement seeds it with the candidate day for the account it
-            restates, which then stands in for that account's own opening.
+            restates (:func:`books_floor_from`), which then stands in for that
+            account's own opening.
 
     Returns:
-        The latest books start, or ``None`` when the books of no account
-        the row sits on start anywhere.
+        :func:`books_floor_of` them.
     """
-    return definition_books_opened_on(accounts_on(row).ids, memo)
+    return books_floor_of(accounts_on(row).ids, memo)
 
 
-def definition_books_opened_on(
-    account_ids: tuple[int, ...], memo: "dict[int, date | None]",
-) -> date | None:
-    """Return the LATEST day the books start among *account_ids*.
+def books_floor_of(
+    account_ids: tuple[int, ...], memo: dict[int, BooksFloor],
+) -> BooksFloor:
+    """Return the LATEST day the books start among *account_ids*, and among its loans.
 
     The floor the occurrences a definition has on them start above: a transfer
     moves money in both of its accounts, so neither's books may be written below,
@@ -224,7 +257,7 @@ def definition_books_opened_on(
     governing opening record -- the day every movement into it is judged by,
     in Python and in the database alike.  It is read once per pass through
     *memo* -- the caller's -- so a render resolving many definitions over one
-    account pays one read (:func:`read_books_opened_on`).
+    account pays one read (:func:`read_books_floors`).
 
     **An account whose books start nowhere contributes no floor** -- one that
     is no configured loan and carries no opening record -- the disposition
@@ -240,35 +273,61 @@ def definition_books_opened_on(
             Assumed the pass owner's --
             a stored template's by its own ownership, an unsaved definition's
             by the route's ownership gate.
-        memo: The pass's ``account_id -> opened_on`` memo, filled here.
+        memo: The pass's ``account_id -> BooksFloor`` memo, filled here.
 
     Returns:
-        The latest books start, or ``None`` when no named account's books
-        start anywhere (or none is named).
+        The :class:`~app.utils.books_boundary.BooksFloor`, each day ``None`` when no
+        named account's books start anywhere (or none is named).
     """
-    read_books_opened_on(account_ids, memo)
-    return max(
-        (
-            memo[account_id] for account_id in account_ids
-            if memo[account_id] is not None
-        ),
-        default=None,
+    read_books_floors(account_ids, memo)
+    floors = [memo[account_id] for account_id in account_ids]
+    return BooksFloor(
+        opened_on=_latest(floor.opened_on for floor in floors),
+        loan_began=_latest(floor.loan_began for floor in floors),
     )
 
 
-def read_books_opened_on(
-    account_ids: Iterable[int], memo: "dict[int, date | None]",
+def _latest(days: Iterable[date | None]) -> date | None:
+    """Return the latest of *days*, the absent ones left out, or ``None`` for none."""
+    return max((day for day in days if day is not None), default=None)
+
+
+def books_floor_from(account_id: int, day: date) -> BooksFloor:
+    """Return where *account_id*'s books would start were a door to start them on *day*.
+
+    **On an account whose kind amortizes that is the day the loan began**: the one door
+    that starts a loan's books is its setup, and the restatement refuses every such account
+    (:class:`~app.services.cash_ledger.BooksStartKind`).  So the setup asks its payments
+    what the loan will ask of them once its terms are saved.
+
+    Args:
+        account_id: The account, assumed the owner's.
+        day: The candidate day.
+
+    Returns:
+        The one account's :class:`~app.utils.books_boundary.BooksFloor`.
+    """
+    is_a_loan = classify_account(
+        db.session.get(Account, account_id),
+    ) is AccountProjectionKind.AMORTIZING
+    return BooksFloor(opened_on=day, loan_began=day if is_a_loan else None)
+
+
+def read_books_floors(
+    account_ids: Iterable[int], memo: dict[int, BooksFloor],
 ) -> None:
     """Fill *memo* with the day each of *account_ids*' books start, in one batch.
 
     The one READ behind the memo, so one body states what a day read into it
     means: the day :func:`~app.services.cash_ledger.books_starts` answers, in
-    at most three statements however many accounts are unread, or
-    ``None`` for an account whose books start nowhere.  An account the memo
+    at most three statements however many accounts are unread, with whether a
+    loan began on it, or no day for an account whose books start nowhere.
+    **A loan whose terms were never entered has not begun**: its books start at an
+    opening record, as any account's do.  An account the memo
     already holds is not read again and keeps its day, which is how the
     candidate day a restatement seeds stands in for the account's own opening.
 
-    Asked for one definition's accounts (:func:`definition_books_opened_on`),
+    Asked for one definition's accounts (:func:`books_floor_of`),
     and for every account a batch of definitions moves money in before any of
     them is resolved
     (:meth:`~app.services.balance_at.BalanceContext.read_books_of`, card
@@ -277,8 +336,8 @@ def read_books_opened_on(
 
     Args:
         account_ids: The accounts, assumed the pass owner's as
-            :func:`definition_books_opened_on` assumes them.
-        memo: The ``account_id -> opened_on`` memo to fill.
+            :func:`books_floor_of` assumes them.
+        memo: The ``account_id -> BooksFloor`` memo to fill.
     """
     unread = tuple(dict.fromkeys(
         account_id for account_id in account_ids if account_id not in memo
@@ -288,4 +347,9 @@ def read_books_opened_on(
     starts = books_starts(unread)
     for account_id in unread:
         start = starts.get(account_id)
-        memo[account_id] = None if start is None else start.opened_on
+        memo[account_id] = BooksFloor(None) if start is None else BooksFloor(
+            opened_on=start.opened_on,
+            loan_began=(
+                start.opened_on if start.kind is BooksStartKind.LOAN_TERMS else None
+            ),
+        )

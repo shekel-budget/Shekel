@@ -97,6 +97,11 @@ class TransferTemplate(ArchivedOnMixin, OptimisticLockMixin, db.Model):
     paid_by_hand = db.Column(
         db.Boolean, nullable=False, default=False, server_default="false",
     )
+    # Whether its money moves the business day before a due day the bank is closed: see
+    # ``TransactionTemplate.business_day_before`` (step#1253).
+    business_day_before = db.Column(
+        db.Boolean, nullable=False, default=False, server_default="false",
+    )
     # The live-derive flag + the standing overpayment live in the 1:1
     # ``loan_payment_settings`` row (decision B), reached via ``settings`` below;
     # a template with no settings row is not a loan payment.  The old

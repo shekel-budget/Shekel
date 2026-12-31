@@ -255,7 +255,10 @@ def as_its_item(
             place=placement.place_in_line, record_id=None,
         ),
         definition=template,
-        days=ItemDays(placement.occurrence, due_date=due, priced_on=due),
+        days=ItemDays(
+            placement.occurrence, due_date=due, priced_on=due,
+            money_day=recurrence.money_day(placement),
+        ),
         paychecks=paychecks_planned_for(placement.period),
         accounts=accounts_of(template).on(due),
         series_number=price_series_at(template.recurrence_rule, placement.place_in_line),

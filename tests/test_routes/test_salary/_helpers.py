@@ -183,7 +183,6 @@ def _authored_columns(rule):
         "unit_id": terms.unit_id,
         "unit_has_day_of_month": terms.unit_has_day_of_month,
         "placement_id": terms.placement_id,
-        "shift_id": terms.shift_id,
         "interval_n": terms.interval_n,
         "starts_on": terms.starts_on,
         "nominal_day": terms.nominal_day,

@@ -23,6 +23,7 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes.
 from collections.abc import Iterable
 
 from app.services.definition_accounts import accounts_of
+from app.services.definition_closed_days import definition_closed_days
 from app.services.recurrence import (
     AuthoredLine,
     BooksWalk,
@@ -33,8 +34,9 @@ from app.services.recurrence import (
 )
 
 from ._definition_books import (
+    DefinitionFacts,
     definition_books,
-    read_books_opened_on,
+    read_books_floors,
     resolved_with_books,
 )
 from ._definition_card_days import definition_card_days
@@ -45,7 +47,7 @@ class RecurrenceMemosMixin:
     """A rule's resolution and a resolved recurrence's walk, memoized per pass.
 
     Methods only: the state they fill is the host dataclass's --
-    ``_recurrences``, ``_placements``, ``_books_opened_on``,
+    ``_recurrences``, ``_placements``, ``_books_floors``,
     ``_card_due_dates`` and ``_card_rows`` -- and they
     derive from its :meth:`~app.services.balance_at._context.BalanceContext
     .calendar`.  Each field's contract is in ``BalanceContext``'s Attributes.
@@ -162,12 +164,14 @@ class RecurrenceMemosMixin:
         its card's terms decide on this pass, each card's terms read once.
         **And with the days its rows came onto their card** (task#4849;
         the argument is :mod:`._definition_card_days`'), so every reader asks
-        the books about the day the card's row is due.
+        the books about the day the card's row is due.  **And with which way its money
+        goes when its bank is closed** (step#1253;
+        :mod:`~app.services.definition_closed_days`).
 
-        Memoised by ``(line, books, due_dates, card_days)``: two definitions
-        stating one line over accounts that open on one day, both envelopes or
-        neither, paying one card or none, share one value (so repeated reads
-        are the SAME object, which the walk memo keys by); over different
+        Memoised by the line and its :class:`~._definition_books.DefinitionFacts`: two
+        definitions stating one line over accounts that open on one day, both envelopes or
+        neither, paying one card or none, and going one way on a closed day, share one value
+        (so repeated reads are the SAME object, which the walk memo keys by); over different
         openings, an envelope beside a bill (ruling **R-PC89**), two cards
         whose terms differ, or rows that came onto the card on different days,
         they mean different occurrences and walk apart.
@@ -196,9 +200,9 @@ class RecurrenceMemosMixin:
                 occurrence by the day a row nobody wrote would have had.
 
         Returns:
-            The resolved value with ``books_opened``, ``envelopes``,
-            ``due_dates`` and ``card_days`` set, or ``None`` when the owner has
-            no pay periods.
+            The resolved value with ``books_opened``, ``loans_began``, ``envelopes``,
+            ``due_dates``, ``card_days`` and ``closed_days`` set, or ``None`` when the owner
+            has no pay periods.
 
         Raises:
             RecurrenceResolutionError: See
@@ -207,16 +211,18 @@ class RecurrenceMemosMixin:
                 configured card (:func:`~._definition_due_dates
                 .definition_due_dates`).
         """
-        books = definition_books(definition, self._books_opened_on)
-        due_dates = definition_due_dates(line, definition, self._card_due_dates)
-        card_days = definition_card_days(
-            definition, books.opened, self._card_rows, comes_on,
+        books = definition_books(definition, self._books_floors)
+        facts = DefinitionFacts(
+            books=books,
+            due_dates=definition_due_dates(line, definition, self._card_due_dates),
+            card_days=definition_card_days(
+                definition, books.opened, self._card_rows, comes_on,
+            ),
+            closed_days=definition_closed_days(definition, self._card_rows.account),
         )
-        key = (line, books, due_dates, card_days)
+        key = (line, facts)
         if key not in self._recurrences:
-            self._recurrences[key] = resolved_with_books(
-                line, self.calendar(), books, due_dates, card_days,
-            )
+            self._recurrences[key] = resolved_with_books(line, self.calendar(), facts)
         return self._recurrences[key]
 
     def read_books_of(self, definitions: Iterable[object]) -> None:
@@ -228,7 +234,7 @@ class RecurrenceMemosMixin:
         definitions one after another read their accounts one after another,
         and a page's cost grew with how many accounts the owner has.  The
         batch is read through the body that fills the memo for one
-        definition (:func:`~._definition_books.read_books_opened_on`), so it
+        definition (:func:`~._definition_books.read_books_floors`), so it
         changes when the days are read and never what they are; an account
         the pass already holds is not read again.
 
@@ -236,14 +242,14 @@ class RecurrenceMemosMixin:
             definitions: What moves the money, each as :meth:`resolved_for`
                 takes it.
         """
-        read_books_opened_on(
+        read_books_floors(
             (
                 account_id
                 for definition in definitions
                 for accounts in accounts_of(definition).answers
                 for account_id in accounts.ids
             ),
-            self._books_opened_on,
+            self._books_floors,
         )
 
     def placements_of(self, resolved: ResolvedRecurrence) -> BooksWalk:

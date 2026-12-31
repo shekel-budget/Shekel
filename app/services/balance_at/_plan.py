@@ -402,9 +402,12 @@ def _planned_from_items(
             side.item.paychecks.planned_for.start_date,
             fwd.calendar.payment_day,
         )
+        # A transfer nobody gave a day has none its money moves on either, and counts from
+        # its installment.
+        money_day = side.item.days.money_day
         planned.append(PlannedPayment(
             due_date=due,
-            effective_date=landing_day(due, fwd.as_of),
+            effective_date=landing_day(due if money_day is None else money_day, fwd.as_of),
             cash=cash,
             is_estimated=False,
         ))

@@ -100,8 +100,8 @@ class OwnerDefinitions:
             has, ascending by id.
         transfers: Every active recurring transfer template the owner has,
             ascending by id.
-        through: The last OCCURRENCE day :attr:`unwritten` covers, or ``None``
-            before anything is walked.
+        through: The last day :attr:`unwritten` covers
+            (:func:`~app.services.recurrence.is_reached`), or ``None`` before anything is walked.
         unwritten: Each definition's occurrences through :attr:`through` on
             projected paychecks that no row answers, ascending.  It holds an
             entry for every definition once :attr:`through` is set.
@@ -182,16 +182,17 @@ def owed_past_the_schedule(
     Read off the pass's one walk of EVERY definition the owner has
     (:func:`~._definition_walk.unwritten_occurrences_each`).  The first ask
     walks them all; an ask past the day walked so far walks them all again to
-    the new day, and any other reads the walk already held.  A walk is a
-    prefix of any longer one (an occurrence's placement, claim and due date do
-    not depend on how far the walk runs), so the occurrences through *through*
-    are the held walk's, cut at that day.
+    the new day, and any other reads the walk already held.  A longer walk
+    holds all of a shorter one (an occurrence's placement, claim and due date
+    do not depend on how far the walk runs), so the occurrences through
+    *through* are the held walk's, each asked whether that day reaches it
+    (:meth:`~app.services.unpaid_item.UnpaidItem.is_reached`).
 
     Args:
         template: One of :func:`owner_definitions`' definitions.
         ctx: The read pass: its calendar places the occurrences, its scenario
             scopes the rows that answer them.
-        through: The last occurrence day to cover.
+        through: The last day to cover.
 
     Returns:
         Its occurrences on projected paychecks that no row answers, ascending,
@@ -221,7 +222,7 @@ def owed_past_the_schedule(
         ctx.definitions[ctx.user_id] = held
     return [
         unwritten for unwritten in held.unwritten[definition_key(template)]
-        if unwritten.days.occurrence <= through
+        if unwritten.is_reached(through)
     ]
 
 

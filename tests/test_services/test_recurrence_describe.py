@@ -32,7 +32,6 @@ from datetime import date
 import pytest
 
 from app.enums import (
-    BusinessDayShiftEnum,
     PeriodPlacementEnum,
     RecurrenceUnitEnum,
 )
@@ -389,7 +388,6 @@ class TestItRefusesWhatItCannotWord:
             unit="every blue moon",
             starts_on=date(2026, 4, 22),
             placement=_CONTAIN,
-            shift=BusinessDayShiftEnum.NONE,
             nominal_day=None,
             max_per_month=None,
         )
@@ -418,7 +416,6 @@ class TestItRefusesWhatItCannotWord:
             unit="fortnight",
             starts_on=date(2026, 4, 22),
             placement=_CONTAIN,
-            shift=BusinessDayShiftEnum.NONE,
             nominal_day=None,
             max_per_month=None,
         )
@@ -444,7 +441,6 @@ class TestItRefusesWhatItCannotWord:
             unit=RecurrenceUnitEnum.MONTH,
             starts_on=date(2026, 4, 22),
             placement="the paycheck before",
-            shift=BusinessDayShiftEnum.NONE,
             nominal_day=None,
             max_per_month=None,
         )
@@ -667,7 +663,6 @@ class TestTheDeferredCollapseNamesItsPlacement:
             unit=RecurrenceUnitEnum.MONTH,
             starts_on=date(2026, 3, 1),
             placement=advance,
-            shift=BusinessDayShiftEnum.NONE,
             nominal_day=None,
             max_per_month=None,
         )

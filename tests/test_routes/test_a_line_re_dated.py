@@ -38,7 +38,7 @@ from app.services.use_the_template import PassAhead, handed_back_by_use
 from app.utils.books_boundary import BooksDay
 from app.utils.leftover import EnvelopePaychecks
 from tests._definition_edits import delete_by_its_popover, post_edit
-from tests._held_clock import held_at
+from tests._held_clock import held_at, signed_in_on
 from tests._recurring_items import (
     empty_savings,
     every_row_of,
@@ -58,6 +58,7 @@ _FEB_1 = date(2026, 2, 1)
 _FEB_10 = date(2026, 2, 10)
 _FEB_13 = date(2026, 2, 13)
 _FEB_16 = date(2026, 2, 16)
+_FEB_17 = date(2026, 2, 17)
 _FEB_18 = date(2026, 2, 18)
 _FEB_25 = date(2026, 2, 25)
 _MAR_1 = date(2026, 3, 1)
@@ -419,19 +420,19 @@ def test_a_new_day_the_books_hold_leaves_a_month_whose_new_day_has_passed(
 def test_a_new_day_of_today_on_books_opened_today_is_refused(
     auth_client, seed_user, seed_periods, kind,
 ):
-    """Books opened today, Feb 16, due the 18th, moved to the 16th: the save is refused.
+    """Books opened today, Feb 17, due the 18th, moved to the 17th: the save is refused.
 
     What the account held at the end of its opening day already has that day's payments in
     it, so February due today would count twice (ruling R-PC91).  Nothing is saved.  What it
     says is for a date nothing can be due on (a Decision on step#5216, task#6738); beside a
     change of how often, ``test_a_date_typed_on_the_opening_day``.
     """
-    definition = _paid_from_books_opened_on(seed_user, kind, _FEB_16, _FEB_18)
-    before = _line(definition, seed_periods)
+    with signed_in_on(auth_client, _FEB_17):
+        definition = _paid_from_books_opened_on(seed_user, kind, _FEB_17, _FEB_18)
+        before = _line(definition, seed_periods)
+        page = post_edit(auth_client, definition, starts_on="2026-02-17").data.decode()
 
-    page = post_edit(auth_client, definition, starts_on="2026-02-16").data.decode()
-
-    assert "be due Feb 16, 2026. That day is already counted in an opening balance" in page
+    assert "be due Feb 17, 2026. That day is already counted in an opening balance" in page
     db.session.expire_all()
     assert definition.recurrence_rule.newest.starts_on == _FEB_18
     assert _line(definition, seed_periods) == before
@@ -440,21 +441,22 @@ def test_a_new_day_of_today_on_books_opened_today_is_refused(
 def test_a_paycheck_added_moves_none_onto_a_day_the_books_hold(
     seed_user, seed_periods, kind,
 ):
-    """Due the 18th, its new date the 16th, the day the books open: filling Feb 13's leaves it.
+    """Due the 18th, its new date the 17th, the day the books open: filling Feb 13's leaves it.
 
     A row that waited for a paycheck moves when it is added (step#5216's task#6408).  Adding
     one asks its owner nothing and can refuse nothing, so February's keeps its day outside
     the opening balance, where moved there it would never leave the account.
     """
-    definition = _paid_from_books_opened_on(seed_user, kind, _FEB_16, _FEB_18)
-    before = _line(definition, seed_periods)
-    _re_date(definition, _FEB_16, 1)
+    with held_at(_FEB_17):
+        definition = _paid_from_books_opened_on(seed_user, kind, _FEB_17, _FEB_18)
+        before = _line(definition, seed_periods)
+        _re_date(definition, _FEB_17, 1)
 
-    populate_periods_from_active_templates(
-        BalanceContext.build(seed_user["user"].id),
-        [period.id for period in seed_periods if period.start_date == _FEB_13],
-    )
-    db.session.commit()
+        populate_periods_from_active_templates(
+            BalanceContext.build(seed_user["user"].id),
+            [period.id for period in seed_periods if period.start_date == _FEB_13],
+        )
+        db.session.commit()
 
     assert before[0] == (1, _FEB_18, _FEB_18, _FEB_13)
     assert _line(definition, seed_periods) == before

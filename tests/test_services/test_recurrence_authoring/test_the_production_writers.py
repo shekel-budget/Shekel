@@ -107,11 +107,12 @@ class TestLoanPaymentTransferWriter:
         D10's own shape: extending the schedule backwards moved it.  The
         loan's first installment is a fact about the loan.
 
-        **Generation is unchanged, and that was measured rather than assumed**:
-        the walk emits 35 occurrences from 2023-07-01, of which 4 place -- the
-        first at 2026-02-01, exactly as before.  The 31 that precede the
-        schedule place nowhere and are dropped, which is the same reason a
-        payment does not generate before its loan exists.
+        **That step left what generates as it was**: the walk emits 35
+        occurrences from 2023-07-01, and those that precede the schedule place
+        nowhere and are dropped, which is the same reason a payment does not
+        generate before its loan exists.  30 do and 5 place, the first due on
+        2026-01-01: New Year's Day, so the bank takes it on 2026-01-02, the
+        first payday (step#1253).  It was dropped too until then.
         """
         loan = create_loan_account(
             seed_user, db.session,
@@ -136,8 +137,7 @@ class TestLoanPaymentTransferWriter:
         resolved = resolved_for(rule)
         assert resolved.newest.starts_on == date(2023, 7, 1)
         assert resolved.newest.unit is RecurrenceUnitEnum.MONTH
-        # The first occurrence the SCHEDULE can host is still 2026-02-01, so
-        # what generates is unchanged; only where the fact is recorded moved.
+        # The first occurrence the SCHEDULE can host, whose money leaves on its first payday.
         placed = [
             placement
             for placement in occurrence_placements(
@@ -145,7 +145,10 @@ class TestLoanPaymentTransferWriter:
             )
             if placement.period is not None
         ]
-        assert placed[0].occurrence == date(2026, 2, 1)
+        assert [one.occurrence for one in placed] == [
+            date(2026, 1, 1), date(2026, 2, 1), date(2026, 3, 1), date(2026, 4, 1),
+            date(2026, 5, 1),
+        ]
 
     @pytest.mark.usefixtures("seed_periods")
     def test_a_payment_day_edit_moves_the_anchor_with_it(self, seed_user):

@@ -296,11 +296,12 @@ class TestNoPaymentGeneratesBeforeTheLoan:
             .all()
         )
         # One installment per month across the seeded window -- nothing clipped.
-        # Feb is the first: periods start 2026-01-02, so no seeded period
-        # contains the 2026-01-01 installment.  Nothing is clipped by the
-        # bound (2019-01-01) -- every installment the window can hold is here.
+        # January's is the first: due on New Year's Day, it is taken on
+        # 2026-01-02, the first seeded payday, and is that paycheck's
+        # (step#1253).  Nothing is clipped by the bound (2019-01-01) -- every
+        # installment the window can hold is here.
         assert [x.due_date for x in xfers] == [
-            date(2026, 2, 1), date(2026, 3, 1),
+            date(2026, 1, 1), date(2026, 2, 1), date(2026, 3, 1),
             date(2026, 4, 1), date(2026, 5, 1),
         ]
 

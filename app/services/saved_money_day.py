@@ -64,8 +64,10 @@ def money_day_of(row: Transaction | Transfer) -> date | None:
 def money_day_going(row: Transaction | Transfer, *, before: bool) -> date:
     """Return the day *row*'s money moves once its definition says it goes *before* or not.
 
-    :func:`money_day_of` with the one fact an edit not saved yet can change about a row it
-    writes nothing to, for the edit page's list (:mod:`app.services._edit_once_saved`).
+    :func:`money_day_of` with the way it goes said by the caller.  The edit page's list asks by
+    the answer not saved yet (:mod:`app.services._edit_once_saved`), and "Bills on time" for the
+    next day the bank opens, whichever way the item goes
+    (:mod:`app.services.spending_analysis`, ruling#7859).
 
     Args:
         row: A row with a due day.

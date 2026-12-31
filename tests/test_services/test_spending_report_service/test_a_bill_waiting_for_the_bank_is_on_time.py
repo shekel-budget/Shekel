@@ -1,8 +1,8 @@
-"""A bill the bank could not take on its due day is on time through the day it could (step#1253).
+"""A bill the bank could not take on its due day is on time through the next day it opens.
 
-"Bills on time", and the average beside it.  Due Saturday, Jan 10, 2026: the bank takes it on
-Monday the 12th where it goes the business day after, and on Friday the 9th where it goes
-before.
+"Bills on time", and the average beside it (ruling#7859).  Due Saturday, Jan 10, 2026, the bank
+opens next on Monday the 12th.  Whether the item goes the business day before or after is no part
+of it, so the count of a month already past stays as it is when that answer is changed.
 """
 
 from datetime import date
@@ -29,12 +29,10 @@ def _item(request, seed_user):
     return monthly_item(seed_user, request.param, _JAN_10)
 
 
-@pytest.mark.parametrize("before, paid_on, days_early", [
-    # The bank takes it on Monday the 12th.
-    (False, 9, "1.00"), (False, 10, "0.00"), (False, 11, "0.00"), (False, 12, "0.00"),
-    (False, 13, "-3.00"),
-    # It takes it on Friday the 9th, so nothing waits for Monday.
-    (True, 9, "1.00"), (True, 10, "0.00"), (True, 12, "-2.00"),
+@pytest.mark.parametrize("before", [False, True], ids=["goes after", "goes before"])
+@pytest.mark.parametrize("paid_on, days_early", [
+    # 10 - 9 = 1; the due day and the wait to Monday the 12th are 0; 10 - 13 = -3.
+    (9, "1.00"), (10, "0.00"), (11, "0.00"), (12, "0.00"), (13, "-3.00"),
 ])
 def test_the_wait_is_neither_early_nor_late(seed_periods, item, before, paid_on, days_early):
     """The days from the due day, but for a day of the wait, which is none: late below zero."""

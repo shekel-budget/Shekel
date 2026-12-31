@@ -53,7 +53,7 @@ from app.services.money_moved import (
     spent_on,
 )
 from app.services.pay_calendar import DerivedPeriod
-from app.services.saved_money_day import money_day_of
+from app.services.saved_money_day import money_day_going
 from app.services.transfer_legs import PlanItem, TransferLeg, parent_of
 from app.utils.balance_predicates import settled_status_ids
 from app.utils.dates import pay_period_range_label
@@ -160,8 +160,8 @@ def query_expenses(
     reductions below it, because every figure the report states reads this one list.
 
     **What it pre-loads is what the report reads of a row**: its category, its definition,
-    which says which way a closed bank sends its money, and what was
-    recorded for it (:func:`~app.services.money_moved.recorded_load`).  A row's
+    which says whether a payday dates it, and what was recorded for it
+    (:func:`~app.services.money_moved.recorded_load`).  A row's
     ``pay_period`` is not loaded: the report asks no item which paycheck it is in, and what
     pricing reads the amount model's door loads (ruling#4121).
 
@@ -415,9 +415,9 @@ def payment_timeliness_from_txns(txns: list[PlanItem]) -> dict | None:
     An item was paid on the day that payment happened, so the days early are
     ``due date - that day``: three for a bill due on the 15th and paid on the 12th, minus two
     for one paid on the 17th.  Zero or more is on time.  **One the bank could not take on its
-    due date is on time through the day it could** (:mod:`app.utils.money_day`; decided on
-    step#1253), and is neither early nor late for the wait: due on Saturday, Aug 22 and taken
-    on Monday the 24th is zero, and taken on the 25th is minus three.
+    due date is on time through the next day it opens** (**ruling#7859**), and is neither early
+    nor late for the wait: due on Saturday, Aug 22 and taken on Monday the 24th is zero, and
+    taken on the 25th is minus three.
 
     Args:
         txns: The window's expense items that hold money, what was recorded for each loaded
@@ -456,9 +456,11 @@ def _days_early(item: PlanItem, paid_on: date) -> int:
         paid_on: The day its last payment happened.
 
     Returns:
-        The days, and zero where it was paid after its due date but no later than the day the
-        bank could take it.
+        The days, and zero where it was paid after its due date but no later than the next day
+        the bank opens.  **Whichever way its definition sends it**: one that goes the business
+        day before and was taken after had the same wait, and changing that answer moves no
+        month already counted.
     """
-    if item.due_date < paid_on <= money_day_of(parent_of(item)):
+    if item.due_date < paid_on <= money_day_going(parent_of(item), before=False):
         return 0
     return (item.due_date - paid_on).days

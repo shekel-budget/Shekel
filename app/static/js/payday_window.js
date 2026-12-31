@@ -20,10 +20,13 @@
     if (opened) openedBy = opener;
   });
 
-  // Another day is not the one the list was drawn for, so Save waits for the new list
-  // (each answer sends the button again, pay_periods/_payday_moves.html).
+  // Another day is not the one the list was drawn for, so Save waits for the new list.  Each
+  // answer sends the button again (pay_periods/_payday_moves.html), so one still on its way
+  // for the day before this one is stopped: it would turn Save on under the wrong list.
   document.addEventListener('input', function(e) {
-    if (e.target.id === 'payday-day') document.getElementById('payday-save').disabled = true;
+    if (e.target.id !== 'payday-day') return;
+    document.getElementById('payday-save').disabled = true;
+    htmx.trigger(e.target, 'htmx:abort');
   });
 
   // Cancel, the cross and Escape put the keyboard back on what opened the window.  Asked

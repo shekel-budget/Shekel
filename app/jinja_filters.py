@@ -295,8 +295,8 @@ def register_template_filters(app: Flask) -> None:
     # What an item's status is drawn as (task#3054): Credit for a row
     # put on the card, which is stored Paid.
     app.add_template_global(drawn_status, "drawn_status")
-    # Whether a cell draws no figure (task#3698): a card's payoff
-    # row with nothing to pay.
+    # Whether a cell draws no figure (task#3698, step#7648): a card's payoff
+    # row with nothing to pay, or a tax return's with nothing to count.
     app.add_template_global(draws_blank, "draws_blank")
     # Whether a phone's card opens its popup at a tap (step#6129).
     app.add_template_global(opens_its_popup, "opens_its_popup")

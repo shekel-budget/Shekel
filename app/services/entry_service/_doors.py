@@ -30,6 +30,7 @@ from app.services.money_moved import (
 )
 from app.services.owned_transaction import load_owned_transaction
 from app.services.settle_day import settle_day_of
+from app.services.status_seam import give_way_to_purchases
 from app.services.entry_service._details import (
     EntryDetails,
     charged_on,
@@ -40,7 +41,6 @@ from app.services.entry_service._details import (
     tick_edit,
 )
 from app.services.entry_service._refusals import (
-    _reject_closed_purchases,
     _reject_future_posting_day,
     _reject_future_purchase_date,
     _reject_zero_amount,
@@ -124,6 +124,10 @@ def create_entry(
     capability, transfer guard, expense-only guard, and status guard
     before creating the entry.
 
+    **In an envelope closed at one amount it takes that amount's place**
+    (``status_seam.give_way_to_purchases``, ruling#7829): Gas closed at ``$80.00`` and given
+    ``$41.25`` at a pump cost ``$41.25``.
+
     Args:
         transaction_id: Parent transaction ID.
         user_id: The creating user's ID (owner or companion).
@@ -147,13 +151,12 @@ def create_entry(
             user; or ``details.account_id`` or the picked card names no
             account of the ROW's owner (:func:`~._details.purchase_account_id`).
         ValidationError: Transaction deleted, not entry-capable, is a
-            transfer, is income, or has a blocked status (Cancelled, the archive, or
-            a settled row whose figure is not its purchases -- see
-            :func:`~._refusals.closed_purchases_refusal`); the account is archived or a
+            transfer, is income, or is cancelled; the account is archived or a
             loan, the tick names no card or sits beside an account other than
             the row's (:func:`~._details.purchase_account_id`); or a purchase day in the
             future, a posting day in the future, or a posting day before the
             purchase day.
+        MatchedToABankLine: The envelope was closed at one amount a bank line is matched to.
     """
     owner_id = resolve_owner_id(user_id)
 
@@ -229,10 +232,6 @@ def create_entry(
     settle_day = charged_on(txn, details)
     posting_day = settle_day.day if settle_day is not None else None
 
-    # A settled row that records one fixed figure takes no purchase; a paid
-    # envelope whose purchases are its figure does (**ruling#4901**).
-    _reject_closed_purchases(txn)
-
     # WHICH ACCOUNT the money moved through, gated against the ROW's owner
     # (plan step ``credit_card:CC-5-2``; the CC tick's card since
     # task#2930; the rule and its refusals are :func:`~._details.purchase_account_id`'s).
@@ -259,6 +258,10 @@ def create_entry(
     _reject_future_posting_day(posting_day)
     _reject_settled_before_purchase(details.purchased_on, posting_day)
 
+    # **The first purchase of an envelope closed at one amount takes that amount's place**
+    # (ruling#7829), in the same save and after every refusal above, so a purchase that is
+    # refused leaves the amount as it was.
+    give_way_to_purchases(txn)
     recorded = money_writer.record(
         txn,
         # The account the money MOVED THROUGH: the caller's, gated above, else the
@@ -267,7 +270,7 @@ def create_entry(
         money_writer.NewEvent(
             details.figure,
             # The AUTHOR, a companion's own id when a companion records the purchase.
-            by_user_id=user_id, name=details.description,
+            by_user_id=user_id, is_purchase=True, name=details.description,
             own_day=details.purchased_on, form_key=form_key,
         ),
     )

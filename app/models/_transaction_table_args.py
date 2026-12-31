@@ -298,8 +298,8 @@ transaction_table_args = (
     # Not deferrable, so a save that settles a row writes its status first, and one that
     # reopens it clears both facts first (``status_seam.apply_status_change``).
     #
-    # The other half, that a settled row says when it was closed or holds a payment and never
-    # both, spans two tables: ``status_seam`` writes it and ``integrity_check`` DC-11 asks it.
+    # The other half, that a settled row says when it was closed or holds a payment, spans two
+    # tables, and is asked as a save ends (``app.event_infrastructure``, step#6239).
     db.ForeignKeyConstraint(
         ["status_id", "needs_settled"],
         ["ref.statuses.id", "ref.statuses.is_settled"],

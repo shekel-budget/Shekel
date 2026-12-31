@@ -48,8 +48,8 @@
 {% set entry_list_host = entry_list_host | default("") %}
 {% set accounts = purchase_list.accounts %}
 {% set tick_cards = purchase_list.tick_cards %}
-{% set owner_viewing = purchase_list.owner_viewing %}
-{% set card_item = purchase_list.card_item %}
+{% set owner_viewing = purchase_list.controls.owner_viewing %}
+{% set card_item = purchase_list.controls.card_item %}
 {#- A phone's card names its host and the popup does not: the card draws its own
     add form, above the purchases (ruling#7345). -#}
 {% set on_phone = entry_list_host != "" %}

@@ -13,13 +13,21 @@ from app.services import cash_ledger, money_moved, transaction_service
 from app.services.row_valuation import settled_figure
 from app.utils.dates import display_today
 from tests._empty import EMPTY_LIST
-from tests._events import event, events_of, paid, payment_of, planted, purchases_of
+from tests._events import event, events_of, paid, payment_of, purchases_of
 from tests._paid_on import paid_on
 from tests._test_helpers import (
     an_entered_day,
 )
 
 from ._helpers import _make_entry
+
+
+def _moved(account_id, scenario_id):
+    """What the bank has taken from the account in all, over its dated money."""
+    return sum(
+        (fact.amount for fact in money_moved.moved_on(account_id, scenario_id)),
+        Decimal("0.00"),
+    )
 
 
 class TestASettledRowMayStillGAINAPurchase:
@@ -39,20 +47,9 @@ class TestASettledRowMayStillGAINAPurchase:
         nothing (ruling **R-BAL80**), so nothing else moves.  Adding `$18.64`
         to one 2026-05-21 close shrank that day's anchor true-up by exactly
         `$18.64`;
-      * a ``derived`` or ``corrected`` settlement stores its figure, fixed
-        before the purchase existed, and its covering movement carries the
-        whole close.  The purchase's own movement would then be counted
-        BESIDE it -- a `$500.00` close with a `$600.00` purchase inserted
-        reads `-1,100.00` -- a double count of spending the close never held.
-        (Under the row-leg fold of the time the same insert read the money
-        back the other way: `-163.95` became **`+203.67`**, an expense row
-        publishing an inflow, while the true-up moved `$0.00` so the
-        spending was not recorded at all.)
-
-    :func:`~app.services.entry_service.closed_purchases_refusal` is the
-    only thing that makes the second state unrepresentable --
-    ``cash_ledger.movement_cash_leg`` states no precondition and cannot see
-    one.
+      * one closed holding no purchase records a payment, and the first purchase
+        added takes its place: a `$500.00` close with a `$600.00` purchase added
+        is `$600.00` spent.  It was refused until step#6239 (**ruling#7829**).
     """
 
     @staticmethod
@@ -159,36 +156,45 @@ class TestASettledRowMayStillGAINAPurchase:
             ] == dated_before + [(display_today(), Decimal("-30.00"))]
             assert cash_ledger.posted_purchase_sum(txn) == Decimal("30.00")
 
-    def test_a_stored_figure_close_refuses_a_new_purchase(
+    def test_a_close_at_one_amount_gives_way_to_a_new_purchase(
         self, app, seed_user, seed_entry_template,
     ):
-        """The arm that would fabricate an inflow, refused at the door.
+        """Closed at `$500.00`, then `$600.00` bought: `$600.00`, and it moves once.
 
-        The row closed with no purchases, so its settlement stores `$500.00`
-        and nothing can raise it.  Recording a `$600.00` purchase against it
-        would take `$600.00` out of a `$500.00` gross.
+        The purchase is dated the day the bank took it.  The account's money moved
+        ``-500.00`` for the row before and ``-600.00`` after.
         """
         with app.app_context():
             txn = db.session.get(
                 Transaction, seed_entry_template["transaction"].id,
             )
             self._close(txn)
-            assert payment_of(txn) is not None
+            account_id, scenario_id = txn.account_id, txn.scenario_id
+            assert paid_on(txn, account_id) == Decimal("-500.00")
+            before = _moved(account_id, scenario_id)
 
-            with pytest.raises(ValidationError, match="records a fixed figure"):
-                entry_service.create_entry(
-                    transaction_id=txn.id,
-                    user_id=seed_user["user"].id,
-                    details=entry_service.EntryDetails(
-                        figure=Decimal("600.00"),
-                        description="BJs",
-                        purchased_on=display_today(),
-                        settle_day=an_entered_day(display_today()),
-                    ),
-                )
+            entry_service.create_entry(
+                transaction_id=txn.id,
+                user_id=seed_user["user"].id,
+                details=entry_service.EntryDetails(
+                    figure=Decimal("600.00"),
+                    description="BJs",
+                    purchased_on=display_today(),
+                    settle_day=an_entered_day(display_today()),
+                ),
+            )
+            db.session.flush()
+            db.session.expire(txn)
 
-            # No purchase landed; the covering movement is not one (X-bi-3a).
-            assert not purchases_of(txn)
+            assert settled_figure(txn) == Decimal("600.00")
+            assert payment_of(txn) is None
+            assert [one.amount for one in purchases_of(txn)] == [Decimal("600.00")]
+            # 500.00 is given back and 600.00 goes
+            assert _moved(account_id, scenario_id) == before - Decimal("100.00")
+            assert sum(
+                (cash_ledger.movement_cash_leg(txn, share) for share in txn.shares),
+                Decimal("0.00"),
+            ) == Decimal("-600.00")
 
     def test_a_close_of_nothing_admits_a_new_purchase_and_then_records_it(
         self, app, seed_user, seed_entry_template,
@@ -199,10 +205,8 @@ class TestASettledRowMayStillGAINAPurchase:
         the covering movement, and ``ck_financial_event_shares_amount_real_nonzero``
         admits no movement of nothing -- so a row closed at a typed ``$0.00``
         is a close with no entries, the door ADMITS a later purchase, the row
-        then records exactly that purchase (``settled_figure``), the family
-        moves it once, and its removal is admitted by the same reading.  The
-        column read this replaced filed the row under "a fixed figure" and
-        refused both.
+        then records exactly that purchase (``settled_figure``) and the family
+        moves it once.
         """
         with app.app_context():
             txn = db.session.get(
@@ -217,10 +221,7 @@ class TestASettledRowMayStillGAINAPurchase:
             assert not events_of(txn)
             assert settled_figure(txn) == Decimal("0")
             account_id, scenario_id = txn.account_id, txn.scenario_id
-            facts_before = sum(
-                (fact.amount for fact in money_moved.moved_on(account_id, scenario_id)),
-                Decimal("0.00"),
-            )
+            facts_before = _moved(account_id, scenario_id)
 
             entry = entry_service.create_entry(
                 transaction_id=txn.id,
@@ -236,78 +237,7 @@ class TestASettledRowMayStillGAINAPurchase:
 
             assert [one.ref for one in purchases_of(txn)] == [entry.side.id]
             assert settled_figure(txn) == Decimal("12.00")
-            assert sum(
-                (fact.amount for fact in money_moved.moved_on(account_id, scenario_id)),
-                Decimal("0.00"),
-            ) == facts_before - Decimal("12.00")
-            assert entry_service.closed_purchases_refusal(txn) is None
-
-    def test_the_state_the_refusal_prevents_publishes_a_double_count(
-        self, app, seed_entry_template,
-    ):
-        """The guard's firing control, built the only way it can be reached.
-
-        ``movement_cash_leg`` is TOTAL in every other direction and states no
-        precondition here, so nothing but
-        :func:`~app.services.entry_service.closed_purchases_refusal`
-        keeps this unrepresentable.  A test that only asserted the refusal
-        would pass just as well if the underlying state were harmless -- so
-        this one builds it through the ORM, past every door, and measures what
-        the money rule then answers.
-
-        The family reads `-1,100.00` for a close that recorded `$500.00`: the
-        covering movement carries the whole close and the illegal purchase's
-        own movement is counted BESIDE it (ruling **R-BAL80**), `$600.00` of
-        spending the close never held.  Every reader of the family -- the fold
-        (``money_moved.moved_on``) and the worked-out ledger -- sees the double
-        count.  The reader of the row's own payment, which every screen of the row asks,
-        finds two and answers neither.
-
-        Through plan step ``balance:X-bi-4a``'s first cut the composition
-        under test was the row's OWN leg, which read the whole illegal
-        purchase back as an INFLOW (`0 - 600` beside the covering movement;
-        `-500 + 600 = +100` before X-bi-3a); that leg is deleted.
-        """
-        with app.app_context():
-            txn = db.session.get(
-                Transaction, seed_entry_template["transaction"].id,
-            )
-            self._close(txn)
-            account_id, scenario_id = txn.account_id, txn.scenario_id
-            # The covering movement carries the `$500.00`; the row is worth
-            # it (R-BAL81) and the family moves it.
-            assert paid_on(txn, txn.account_id) == Decimal("-500.00")
-            assert sum(
-                (cash_ledger.movement_cash_leg(txn, share) for share in txn.shares),
-                Decimal("0.00"),
-            ) == Decimal("-500.00")
-            facts_before = sum(
-                (fact.amount for fact in money_moved.moved_on(account_id, scenario_id)),
-                Decimal("0.00"),
-            )
-
-            # PAST the door on purpose -- see the docstring.
-            planted(
-                txn, Decimal("600.00"), display_today(), bank_day=display_today(),
-                description="BJs",
-                reason="the app adds no purchase to a bill paid at a fixed figure",
-            )
-            db.session.expire(txn)
-
-            # The family now moves `$1,100.00` for a `$500.00` close, and the
-            # fold reads the same: the illegal purchase's own fact beside the
-            # covering movement's.
-            assert sum(
-                (cash_ledger.movement_cash_leg(txn, share) for share in txn.shares),
-                Decimal("0.00"),
-            ) == Decimal("-1100.00")
-            assert sum(
-                (fact.amount for fact in money_moved.moved_on(account_id, scenario_id)),
-                Decimal("0.00"),
-            ) == facts_before - Decimal("600.00")
-            # ...while what the row was paid is no longer one payment.
-            with pytest.raises(ValueError, match="expected 1, got 2"):
-                money_moved.payment_of(txn)
+            assert _moved(account_id, scenario_id) == facts_before - Decimal("12.00")
 
     def test_an_undated_purchase_is_admitted_on_a_closed_row_and_is_in_flight(
         self, app, seed_user, seed_entry_template,

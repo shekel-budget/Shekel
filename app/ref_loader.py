@@ -45,6 +45,7 @@ from app.enums import (
     RoleEnum,
     StatementSourceEnum,
     StatusEnum,
+    TaxReturnKindEnum,
     TxnTypeEnum,
     WithholdingKindEnum,
 )
@@ -180,6 +181,7 @@ _SPECS = (
     _RefSpec(CardItemKindEnum, ref_models.CardItemKind),
     _RefSpec(LeftoverAnswerEnum, ref_models.LeftoverAnswer),
     _RefSpec(OneTimeAnswerEnum, ref_models.OneTimeAnswer),
+    _RefSpec(TaxReturnKindEnum, ref_models.TaxReturnKind),
 )
 
 

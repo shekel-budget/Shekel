@@ -135,10 +135,6 @@ def settle_day_on_a_card(txn: Transaction, tender: int | None) -> SettleDay | No
         The :class:`~app.services.settle_day.SettleDay` when the payment
         lands on a credit card and the row is not an envelope; ``None``
         otherwise, which leaves the seam's rule in force.
-
-    Raises:
-        ValueError: From ``status_seam.booked_tender_id``, on a row holding
-            two payments.
     """
     if txn.tracks_purchases:
         return None

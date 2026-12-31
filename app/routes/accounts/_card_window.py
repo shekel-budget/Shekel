@@ -178,7 +178,7 @@ def _window_context(typed: CardTyped, has_to_tell: CardHasToTell) -> dict:
         has_to_tell: What there is to tick and answer.
     """
     card, asked = typed.card, has_to_tell.asked
-    nothing_ticked = Ticked(Ticks(set(), set(), {}, set(), {}))
+    nothing_ticked = Ticked(Ticks(set(), set(), {}, set(), {}, {}))
     where = {"account_id": card.id, "revert": typed.revert_context}
     return {
         "account": card,

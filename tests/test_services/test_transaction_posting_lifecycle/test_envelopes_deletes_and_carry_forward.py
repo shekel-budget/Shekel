@@ -358,7 +358,10 @@ class TestDeleteReversesPostings:
             )
             assert _ledger_total(seed_user, groceries_ledger) == Decimal("50.00")
 
-            resp = auth_client.delete(f"/transactions/{txn_id}")
+            resp = auth_client.delete(
+                f"/transactions/{txn_id}",
+                query_string=dialog_delete_values(auth_client, txn_id),
+            )
             assert resp.status_code == 200
 
             # Row is gone with its movement.

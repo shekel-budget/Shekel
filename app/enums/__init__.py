@@ -57,6 +57,7 @@ from ._salary import (
     FilingStatusEnum,
     PaycheckLineKindEnum,
     RaiseTypeEnum,
+    TaxReturnKindEnum,
     TaxTypeEnum,
     WithholdingKindEnum,
 )
@@ -90,6 +91,7 @@ __all__ = [
     "StatementBalanceEvidenceEnum",
     "StatementSourceEnum",
     "StatusEnum",
+    "TaxReturnKindEnum",
     "TaxTypeEnum",
     "TxnTypeEnum",
     "WithholdingKindEnum",

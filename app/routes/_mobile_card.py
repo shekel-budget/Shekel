@@ -29,12 +29,13 @@ from app.routes._render_helpers import (
     what_is_drawn,
 )
 from app.services import grid_view_service, transaction_service
-from app.services.card_payment_notes import payment_notes_by_key
 from app.services.cash_ledger import money_by_key
 from app.services.entry_service import (
+    ListViewer,
     build_entry_lists_dict,
     build_entry_sums_dict,
 )
+from app.services.figure_notes import figure_notes_by_key
 from app.services.hand_paid_bills import marks_by_part
 from app.services.movement_account import owner_accounts
 from app.services.planned_and_spent import planned_amounts
@@ -214,6 +215,12 @@ def render_mobile_card(
     # because the purchase door admits the row's own account plus every account
     # of the owner's that holds cash whatever page the card is on (ruling#3227).
     accounts = owner_accounts(owner_id)
+    # **A companion's card alone** (step#7082, ruling#7345), and whose row it
+    # is decides, never ``can_edit``, which the browser posts back.
+    reopen_refusals = (
+        None if owns_it
+        else transaction_service.companion_reopen_refusals([item], money)
+    )
     entry_lists = {}
     if item.tracks_purchases:
         entry_lists = build_entry_lists_dict(
@@ -221,7 +228,7 @@ def render_mobile_card(
             # The SESSION's user decides whether the card's purchase list may
             # name the owner's bank lines, never ``can_edit`` below, which the
             # browser posts back (plan step ``credit_card:CC-5-4a-5``).
-            current_user.id,
+            ListViewer(current_user.id, reopen_refusals or {}),
         )
     return render_template(
         "grid/_mobile_card_single.html",
@@ -229,7 +236,7 @@ def render_mobile_card(
         part=part,
         shown_in=shown_in,
         budgets=planned_amounts(money),
-        payment_notes=payment_notes_by_key([item], read_pass),
+        figure_notes=figure_notes_by_key([item], read_pass),
         # The owner's own bills to pay (step#7066): a companion is shown none.
         bill_marks=(
             marks_by_part([part], money, read_pass, display_today()) if owns_it else {}
@@ -249,13 +256,8 @@ def render_mobile_card(
         # live; it is the same two-clock shape as finding N-133 / R2.
         today=display_today(),
         error=error,
-        # **A companion's card alone** (step#7082, ruling#7345), and whose row it
-        # is decides, never ``can_edit``, which the browser posts back.  Their
-        # card is answered OPEN: an envelope closed by mistake shows its Undo at
-        # once, and a reopened one its form.  The owner's folds as it did.
-        reopen_refusals=(
-            None if owns_it
-            else transaction_service.companion_reopen_refusals([item], money)
-        ),
+        reopen_refusals=reopen_refusals,
+        # A companion's card is answered OPEN: an envelope closed by mistake shows its
+        # Undo at once, and a reopened one its form.  The owner's folds as it did.
         is_open=not owns_it,
     )

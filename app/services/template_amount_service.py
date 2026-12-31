@@ -14,9 +14,10 @@ docstring holds the supersession argument and this one holds the rules.
 
 1. **Which definitions have a series** (:func:`owns_its_amount`).  A version
    records an amount somebody STATED.  A salary-linked transaction template, a
-   derive-mode loan-payment transfer template and a card's worked-out payment
-   all have an amount something else COMPUTES -- the paycheck calculator, P&I
-   plus escrow, the card's own balance -- so a series over any of them would
+   tax return's, a derive-mode loan-payment transfer template and a card's
+   worked-out payment all have an amount something else COMPUTES -- the paycheck
+   calculator, the tax year's refund, P&I plus escrow, the card's own balance --
+   so a series over any of them would
    manufacture a price history nobody ever set.  None gets one.
 
 2. **What a definition is worth on a date** (:func:`amount_as_of`).  The version
@@ -146,15 +147,31 @@ def is_salary_linked_template(template) -> bool:
     return any(profile.is_active for profile in template.salary_profiles)
 
 
+def is_tax_return_template(template) -> bool:
+    """Return whether *template*'s money is a tax return's: a year's refund, or the tax owed.
+
+    The one reading of ``budget.transaction_templates.tax_return_kind_id`` as a question
+    (step#7648): what prices its rows, whether it states a price, and what its form says all
+    ask it here.
+
+    Args:
+        template: A definition of either kind, or ``None`` for a row whose definition was
+            deleted in this session.  A transfer's names no tax return.
+    """
+    return getattr(template, "tax_return_kind_id", None) is not None
+
+
 def owns_its_amount(template) -> bool:
     """Return True iff *template*'s amount is STATED rather than derived.
 
     The single eligibility predicate for the price series, applied identically
-    by the write door, the backfill and every display.  Two kinds of recurring
-    definition are refused a series, and both for the same reason -- their
+    by the write door, the backfill and every display.  Four kinds of recurring
+    definition are refused a series, and all for the same reason -- their
     amount is a computation, so versioning it would record a history nobody
     stated:
 
+    * a **tax return's** transaction template, whose rows are each worth that
+      tax year's refund, or the tax owed (:func:`is_tax_return_template`);
     * a **salary-linked** transaction template, whose rows the paycheck
       calculator prices per period (:func:`is_salary_linked_template`);
     * a **derive-mode loan-payment** transfer template, whose projected cash
@@ -182,7 +199,9 @@ def owns_its_amount(template) -> bool:
         ``True`` when the template may carry amount versions.
     """
     if isinstance(template, TransactionTemplate):
-        return not is_salary_linked_template(template)
+        return not (
+            is_tax_return_template(template) or is_salary_linked_template(template)
+        )
     if template.card_payment_settings is not None:
         return False
     settings = template.settings
@@ -446,11 +465,12 @@ def _refuse_a_worked_out_amount(template, amount: Decimal) -> None:
 
     **REFUSED since plan step X-bp**: there is no price to state, because the
     definition's rows are priced by a computation -- the paycheck engine, the
-    loan's contract or the card's balance -- and the Recurring and savings pages
-    read that computation live (``obligations_aggregator.todays_price``).  Both
-    update doors refuse a typed amount for such a template before they reach a
-    write door (``routes/_edit_form_amount.refuse_a_typed_worked_out_amount``),
-    so a call for one is a caller's defect.
+    tax year's refund, the loan's contract or the card's balance -- and the
+    Recurring and savings pages read that computation live
+    (``definition_price.todays_price``).  Both update doors refuse a typed amount
+    for such a template before they reach a write door
+    (``routes/_edit_form_amount.refuse_a_typed_worked_out_amount``), so a call for
+    one is a caller's defect.
 
     Args:
         template: The transaction or transfer template being stated.
@@ -462,9 +482,9 @@ def _refuse_a_worked_out_amount(template, amount: Decimal) -> None:
     if not owns_its_amount(template):
         raise ValueError(
             f"{type(template).__name__} {template.id} does not own its "
-            f"amount (a salary profile's, a loan-tracking payment's or a "
-            f"card's worked-out payment's), so {amount} cannot be stated for "
-            f"it: its rows are priced by the computation, not by a price series."
+            f"amount (a salary profile's, a tax return's, a loan-tracking "
+            f"payment's or a card's worked-out payment's), so {amount} cannot "
+            f"be stated for it: its rows are priced by the computation, not by a price series."
         )
 
 
@@ -888,6 +908,7 @@ __all__ = [
     "build_amount_history",
     "current_series",
     "is_salary_linked_template",
+    "is_tax_return_template",
     "open_next_series",
     "open_series",
     "owns_its_amount",

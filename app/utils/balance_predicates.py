@@ -241,7 +241,7 @@ def enters_cancelled(row: Transaction, new_status_id: int) -> bool:
 
     Entering Cancelled from any other status.  A row that is Cancelled already
     and is saved as it stands is not cancelled again, so what a cancel is
-    refused for (``status_seam._refusals.reject_cancelling_held_purchases``)
+    refused for (``status_seam._refusals.reject_cancelling_held_money``)
     never stops that save.
 
     Args:

@@ -184,6 +184,7 @@ class TestTheRowASpentEnvelopeLeaves:
                 corrections={offer.key: offer.amount for offer in offers.values()},
                 transfer_ids=set(),
                 transfer_corrections={},
+                shown={offer.key: offer.amount for offer in offers.values()},
             ),
         ) == 1
         db.session.commit()
@@ -283,7 +284,7 @@ class TestTheQuestion:
     def test_with_nothing_bought_every_list_holds_the_same_figure(
         self, seed_user, seed_periods,
     ):
-        """What it is planned at, what it comes to and what a tick records are one number.
+        """What is left of it, what it comes to and what a tick records are one number.
 
         So the answer does not turn on which of the three a list passes: a ``$50.00``
         bill, a ``$25.00`` transfer, and rows of the second paycheck that ``$30.00`` spent
@@ -306,7 +307,7 @@ class TestTheQuestion:
             map(cell_key, items),
             (Decimal("50.00"), Decimal("25.00"), Decimal("70.00"), _ZERO),
         ))
-        assert cash_ledger.contributions_by_key(items, amounts) == expected
+        assert cash_ledger.remaining_by_key(items, amounts) == expected
         assert cash_ledger.whole_amounts_by_key(items, amounts) == expected
         assert transaction_service.settle_amounts_by_key(items, amounts) == expected
 

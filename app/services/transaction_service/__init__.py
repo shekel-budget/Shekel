@@ -115,13 +115,17 @@ from app.services.transaction_service._row_rules import (
     deletion_refusal,
     reject_unsettleable,
     settles_from_entries,
+    states_no_amount,
 )
 from app.services.transaction_service._settle import (
+    Settled,
     fixed_settle_amount,
     is_correction,
+    pay_in_part,
     settle_amounts_by_key,
     settle_amounts_by_key_or_none,
     settle_transaction,
+    shown_another_amount,
 )
 from app.services.transaction_service._status_rules import (
     offerable_status_ids,
@@ -140,6 +144,7 @@ __all__ = [
     "LeftInCredit",
     "NOTHING_STATED",
     "RowDeletion",
+    "Settled",
     "StatedRecord",
     "apply_requested_status",
     "companion_reopen_refusal",
@@ -152,6 +157,7 @@ __all__ = [
     "preview_deletion",
     "fixed_settle_amount",
     "is_correction",
+    "pay_in_part",
     "kept_out_of_the_opening",
     "mark_as_credit",
     "offerable_status_ids",
@@ -164,9 +170,11 @@ __all__ = [
     "settle_amounts_by_key_or_none",
     "settle_from_entries",
     "settle_transaction",
+    "shown_another_amount",
     "settled_status_id",
     "settled_status_member",
     "settles_from_entries",
+    "states_no_amount",
     "undo_payment",
     "verify_requested_status",
 ]

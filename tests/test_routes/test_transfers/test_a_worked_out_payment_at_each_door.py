@@ -288,7 +288,7 @@ class TestTheReconcilePanel:
                 transaction_ids=set(),
                 corrections={},
                 transfer_ids={first.id, second.id},
-                transfer_corrections={first.id: Decimal("300.00")},
+                transfer_corrections={first.id: Decimal("300.00")}, shown={},
             ),
         )
         db.session.commit()

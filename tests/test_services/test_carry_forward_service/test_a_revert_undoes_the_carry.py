@@ -254,7 +254,10 @@ class TestATargetThatLeftThePlanRefusesNothing:
             if paid_first:
                 transaction_service.settle_transaction(target)
                 db.session.commit()
-            transaction_service.delete_transaction(target, seed_user["user"].id)
+            transaction_service.delete_transaction(
+                target, seed_user["user"].id,
+                named=transaction_service.preview_deletion(target).named,
+            )
             db.session.commit()
             assert not db.session.query(Transaction).filter_by(id=target_id).all()
 

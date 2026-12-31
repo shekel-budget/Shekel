@@ -120,13 +120,16 @@ def release_matches(
 def _unpay(item: UndoneItem, owner_id: int) -> None:
     """Undo one payment that only a match said was made, as its own Undo button does.
 
+    **The one the line was matched to** (finding#6439): a bill can hold others, and those stay.
+    Taking it back opens the bill it finished, whatever else was paid toward it.
+
     Args:
         item: The bill, deposit or transfer.
         owner_id: The owner.
     """
     paid = parent_of(item.plan)
     if isinstance(paid, Transaction):
-        transaction_service.undo_payment(paid)
+        transaction_service.undo_payment(paid, item.matched.side_id)
     else:
         undo_transfer(paid.id, owner_id)
 
@@ -162,7 +165,12 @@ def _remove(item: UndoneItem, owner_id: int) -> None:
     made = parent_of(item.plan)
     if isinstance(made, Transaction):
         unname_the_disposed_definition(made)
-        transaction_service.delete_transaction(made, owner_id)
+        transaction_service.delete_transaction(
+            made, owner_id,
+            # What its page would have named: the payment the match recorded.  Its purchases
+            # went first, and one that holds more by now is not the match's to remove.
+            named=frozenset() if item.matched is None else frozenset({item.matched.side_id}),
+        )
     else:
         remove_one_time_transfer(made, owner_id)
 

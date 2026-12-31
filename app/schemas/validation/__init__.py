@@ -188,6 +188,7 @@ from app.schemas.validation.savings import (
     SavingsGoalUpdateSchema,
 )
 from app.schemas.validation.settings import UserSettingsSchema
+from app.schemas.validation.tax_refunds import RefundDaysSchema
 from app.schemas.validation.templates import (
     AverageTickSchema,
     TemplateCreateSchema,
@@ -293,6 +294,7 @@ __all__ = [
     "RateChangeSchema",
     "ReauthSchema",
     "RefinanceSchema",
+    "RefundDaysSchema",
     "RegisterSchema",
     "RetirementReadinessQuerySchema",
     "RetirementSettingsSchema",

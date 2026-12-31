@@ -39,10 +39,10 @@ from app.services.balance_at import BalanceContext, _contribution_inputs_for_acc
 from app.services.pay_calendar import PayCadence, PayCalendar, PayCalendarError
 from app.services.pay_rhythm import FixedDays
 from app.services.payroll_basis import PayrollBasis
-from app.services.tax_report_service import compute_tax_report
 from app.services.uncovered_tax_year import UncoveredTaxYear
 from tests._empty import EMPTY_LIST
 from tests._tax_configs import payroll_on, tax_configs_for
+from tests._tax_reports import report_on
 from tests._test_helpers import (
     era_of,
     start_test_pay_list,
@@ -407,7 +407,7 @@ class TestWhichOwnerTheSeamSERVESAndWhichItREFUSES:
             start_test_pay_list(profile, Decimal("1923.08"))  # $50,000.00 a year / 26
             _strip_every_payday_keeping_the_schedule(user_id)
 
-            report = compute_tax_report(user_id, 2026, date(2026, 3, 1))
+            report = report_on(user_id, 2026, date(2026, 3, 1))
 
             assert isinstance(report, UncoveredTaxYear)
             assert report.records_start is None
@@ -438,7 +438,7 @@ class TestWhichOwnerTheSeamSERVESAndWhichItREFUSES:
             _strip_every_payday(user_id)
 
             with pytest.raises(PayCalendarError, match="no pay calendar"):
-                compute_tax_report(user_id, 2026, date(2026, 3, 1))
+                report_on(user_id, 2026, date(2026, 3, 1))
 
     @pytest.mark.usefixtures("seed_periods")
     def test_the_balance_seam_serves_an_owner_with_a_cadence_and_no_paydays(self, app, seed_user):

@@ -238,7 +238,7 @@ class TestABillThatLivesOnTheCard:
         row = _groceries(seed_user, seed_periods[0], account=card)
         row = _paid_on(row, _JAN_3)
         assert drawn_status(row) == DRAWN_CREDIT
-        assert status_seam.is_put_on_a_card(row) is False
+        assert status_seam.card_put_on(row, payment_of(row)) is None
 
         row = _undo(row)
 

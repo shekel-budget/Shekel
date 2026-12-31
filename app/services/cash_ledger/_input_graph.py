@@ -3,10 +3,10 @@ Shekel Budget App -- Cash ledger: WHICH RELATIONSHIPS pricing a row walks.
 
 **One declared graph, and both of its readings** (step#4093,
 ruling#4121, ruling#4122, ruling#4162 and ruling#4568).  :data:`PRICING`,
-:data:`VALUATION`, :data:`SETTLEMENT` and :data:`PROJECTION` state, per
-table, the relationships each of the amount model's four questions about a
-row reads -- what a row's amount IS, what it is WORTH, what a settle would
-BOOK, and what a still-planned item moves its account by -- and
+:data:`SETTLEMENT` and :data:`PROJECTION` state, per
+table, the relationships each of the amount model's three questions about a
+row reads -- what a row's amount IS, what a settle would
+BOOK, and what is still to come of it -- and
 :data:`DEFINITION` what pricing a recurring definition with no row reads;
 the amount model's load and its test for a missing input are both read off
 them:
@@ -38,7 +38,7 @@ published two option sets of its own until task#4236
 Recurring and savings pages' loaders; those pages price their definitions as
 one set since then, the definition doors load what they price, and the two
 sets had no caller left.
-:mod:`app.services.cash_ledger._amount_source` owns the five rules; this owns
+:mod:`app.services.cash_ledger._amount_source` owns the six rules; this owns
 the relationship graph those rules traverse, so a rule that starts reading a new
 relationship adds it here in the same edit, and the amount model's loader gets
 it.
@@ -234,25 +234,6 @@ def _has_settled(row) -> bool:
     return row.status_id in settled_status_ids()
 
 
-def _reserves_its_purchases(row) -> bool:
-    """Return whether *row* is a still-Projected expense, which holds back its unspent budget.
-
-    The envelope reservation's own question
-    (``cash_ledger._amounts._entry_aware_amount``, which the plan door
-    ``cash_ledger.planned_deltas`` asks of a projected expense alone): such
-    a row is worth its plan less every purchase recorded against it, so its
-    entries are read; an income row is worth its plan and a row no longer
-    projected moves the plan by nothing, and neither reads them.
-
-    Args:
-        row: A :class:`~app.models.transaction.Transaction`.
-
-    Returns:
-        ``True`` when the row is Projected and an expense.
-    """
-    return is_projected(row) and row.is_expense
-
-
 # A definition's half of the graph, one spelling for each table of definition,
 # composed under a row's link to it below.  Every relationship here is
 # ``lazy="select"``.
@@ -284,6 +265,9 @@ def _reserves_its_purchases(row) -> bool:
 #   payment (rule 4's derive arm) read none (ruling#4594).  The gate
 #   reads the salary link or a settings row, so the series is declared after
 #   them.
+#
+# A tax return's definition (step#7648) is told by a column of its own, so its
+# rule reads none of these, and it states no price, so no series is loaded.
 _TRANSACTION_DEFINITION_INPUTS = (
     PricingInput(TransactionTemplate, "salary_profiles"),
     PricingInput(
@@ -391,44 +375,28 @@ PRICING: Mapping[type, tuple[PricingInput, ...]] = {
     Transfer: OWN_PRICING[Transfer],
 }
 
-#: What a VALUATION reads: what an item is WORTH
-#: (``cash_ledger.contributions_by_key``), the pricing graph plus what was
-#: recorded for a settled one (``row_valuation.settled_figure``).
-VALUATION: Mapping[type, tuple[PricingInput, ...]] = {
-    Transaction: (
-        PricingInput(Transaction, RECORDED_KEY, read_when=_has_settled),
-        *PRICING[Transaction],
-    ),
-    Transfer: (_MOVED, *PRICING[Transfer]),
-}
-
 #: What a SETTLE reads to say what it would book
 #: (``transaction_service.settle_amounts_by_key``), and what a row's three
 #: figures read (``cash_ledger.money_by_key``): what was recorded for every row,
 #: whatever its status -- its purchases decide whether it settles from them, and are
-#: what was spent of it -- and for a paid transfer, then the valuation's pricing graph
+#: what was spent of it -- and for a paid transfer, then the pricing graph
 #: and the row's item.
 SETTLEMENT: Mapping[type, tuple[PricingInput, ...]] = {
     Transaction: (_ENTRIES, *PRICING[Transaction], _ITEM),
     Transfer: (_MOVED, *PRICING[Transfer]),
 }
 
-#: What the PLAN reads: what each still-planned item moves its account by
-#: (``cash_ledger.planned_deltas``, ruling#4568), the pricing graph plus
-#: a still-Projected expense's entries and item, the reservation's inputs.  It is not
-#: :data:`VALUATION`, whose entries are a SETTLED row's record: a parent no
-#: longer projected moves the plan by nothing, so its record is never read
-#: here, and a projected expense's purchases are never read there.  A
-#: transfer holds no purchase, so it reads the pricing graph alone.
+#: What the PLAN reads: what is still to come of each item
+#: (``cash_ledger.remaining_by_key``), which is what it moves its account by
+#: (``cash_ledger.planned_deltas``, ruling#4568): the pricing graph plus what was
+#: recorded for a row still open and its item.  Nothing is to come of any other row, so its
+#: record is never read here.  An open transfer holds no money until step#7733, so it reads
+#: the pricing graph alone.
 PROJECTION: Mapping[type, tuple[PricingInput, ...]] = {
     Transaction: (
-        PricingInput(
-            Transaction, RECORDED_KEY, read_when=_reserves_its_purchases,
-        ),
+        PricingInput(Transaction, RECORDED_KEY, read_when=is_projected),
         *PRICING[Transaction],
-        PricingInput(
-            Transaction, "template", read_when=_reserves_its_purchases,
-        ),
+        PricingInput(Transaction, "template", read_when=is_projected),
     ),
     Transfer: PRICING[Transfer],
 }
@@ -576,8 +544,8 @@ def _inputs_missing(
     Args:
         rows: The rows (or definitions) to judge, each of a table *graph*
             names.
-        graph: :data:`OWN_PRICING`, :data:`PRICING`, :data:`VALUATION`,
-            :data:`SETTLEMENT`, :data:`PROJECTION` or :data:`DEFINITION`.
+        graph: :data:`OWN_PRICING`, :data:`PRICING`, :data:`SETTLEMENT`,
+            :data:`PROJECTION` or :data:`DEFINITION`.
 
     Returns:
         The objects the loader must re-select, each once with what it misses, in

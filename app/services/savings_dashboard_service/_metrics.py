@@ -353,7 +353,7 @@ def _committed_expense_floor(
         return Decimal("0.00")
 
     # The aggregator prices both queries' definitions on the pass's day as
-    # one set (``obligations_aggregator.todays_price``, ruling#2693),
+    # one set (``definition_price.todays_price``, ruling#2693),
     # which loads what pricing reads itself (task#4236), so neither query
     # applies the pricing options it took from task#2733.  This floor reads
     # two facts of a transfer definition itself, before any pricing: the

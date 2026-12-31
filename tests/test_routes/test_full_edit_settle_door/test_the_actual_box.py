@@ -2,6 +2,7 @@
 figure, and what a re-settle books is what the offer showed.
 """
 
+import re
 from decimal import Decimal
 
 import pytest
@@ -14,7 +15,7 @@ from app.services import status_seam, transaction_service
 from app.services.cash_ledger import amounts_by_key
 from app.services.row_valuation import settled_figure
 from app.utils.dates import display_today
-from tests._events import payment_of, reopened
+from tests._events import bought, paid, payment_of, reopened
 from tests._test_helpers import (
     amount_basis_for,
     create_envelope_txn,
@@ -99,6 +100,40 @@ class TestTheActualBoxExistsOnlyWhereTheSettleHonoursIt:
                 "the Actual box rendered disabled, which is the defect that "
                 "got the box deleted the first time"
             )
+
+    def test_the_box_holds_the_payment_where_the_bill_holds_a_purchase_too(
+        self, app, auth_client, seed_user, seed_periods_today,
+    ):
+        """$20.00 bought of $120.00, then $100.00 paid: the box says $100.00, not $120.00.
+
+        The figure in the box is the one it corrects.  Prefilled with $120.00, a save that
+        touched nothing would have raised the payment to $120.00 and the cost to $140.00
+        (step#6239).  No page makes such a bill: it is staged as an envelope made a bill past
+        the doors.
+        """
+        with app.app_context():
+            txn = create_envelope_txn(
+                seed_user, db.session, seed_periods_today[3],
+                "Kayla's Spending Money", Decimal("120.00"),
+            )
+            bought(txn, Decimal("20.00"), display_today())
+            txn.template.leftover_answer_id = leftover_answer_for(is_envelope=False)
+            db.session.commit()
+            paid(txn)
+            db.session.commit()
+            assert settled_figure(txn) == Decimal("120.00")
+
+            page = auth_client.get(f"/transactions/{txn.id}/full-edit").get_data(as_text=True)
+            [box] = re.findall(r'<input[^>]*name="settled_amount"[^>]*value="([^"]*)"', page)
+            assert box == "100.00"
+
+            assert auth_client.patch(f"/transactions/{txn.id}", data={
+                "version_id": txn.version_id, "status_id": str(txn.status_id),
+                "settled_amount": box,
+            }).status_code == 200
+            db.session.expire_all()
+            assert payment_of(txn).amount == Decimal("100.00")
+            assert settled_figure(txn) == Decimal("120.00")
 
     def test_the_settle_day_box_appears_only_once_the_money_has_moved(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -353,7 +388,7 @@ class TestWhatAReSettleBooksIsWhatTheOfferSHOWED:
 
             assert transaction_service.settle_transaction(
                 txn, submitted=Decimal(figure),
-            ) is is_a_correction
+            ).corrected is is_a_correction
             db.session.commit()
 
             reloaded = db.session.get(Transaction, txn_id)

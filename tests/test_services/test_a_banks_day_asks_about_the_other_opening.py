@@ -158,7 +158,7 @@ class _AtTheBank(_Asked):
             self.statement(account),
             reconcile_service.Ticks(
                 entry_ids=set(), transaction_ids=set(), corrections={},
-                transfer_ids={self.transfer.id}, transfer_corrections={},
+                transfer_ids={self.transfer.id}, transfer_corrections={}, shown={},
             ),
             opening_answers={} if said is None else {self.transfer.id: _each(said)},
         )

@@ -44,7 +44,15 @@ from app.services.transfer_legs import side_legs
 from tests._card_payments import payment_due, type_over_payment, worked_out_payment
 from tests._card_terms import a_visa
 from tests._cards import add_card, add_savings
-from tests._events import bought, in_balance, matched, paid, payment_of, transferred
+from tests._events import (
+    bought,
+    in_balance,
+    matched,
+    paid,
+    paid_in_part,
+    payment_of,
+    transferred,
+)
 from tests._hand_paid_bills import monthly_bill
 from tests._reconcile_ticks import balance_typed_for
 from tests._statement_rows import a_bank_line, an_import
@@ -323,6 +331,21 @@ class TestSent:
         )
 
         assert _marks(paid_phone, today=_JAN_22) == [None]
+
+    def test_paid_in_two_it_waits_for_each(self, seed_user, phone):
+        """$20.00 on Jan 17 and $30.00 on Jan 20: sent on the first, until the bank shows it."""
+        statement = self._files_to(seed_user, _JAN_22)
+        first = paid_in_part(phone, Decimal("20.00"), on=date(2026, 1, 17))
+        paid(phone, on=_JAN_20)
+        db.session.commit()
+        assert _marks(phone, today=_JAN_22) == [HandPaidMark(HandPaid.SENT, date(2026, 1, 17), 5)]
+
+        matched(
+            a_bank_line(seed_user, statement, amount="-20.00", posted_on=date(2026, 1, 19)),
+            first,
+        )
+
+        assert _marks(phone, today=_JAN_22) == [self._SENT]
 
     def test_ticked_in_a_balance_it_was_never_waiting(self, seed_user, phone):
         """Ticked as in the balance typed for Jan 21: the bank had it by then."""

@@ -12,7 +12,7 @@ moves the target's figure with nothing to keep in step (``CLAUDE.md`` rule 14).
 **What an envelope carries is what it has left**, which is
 :class:`app.services.planned_and_spent.PlannedAndSpent`'s (step#6232), the
 figure a still-projected envelope holds back from its account
-(:func:`._amount_source._open_envelope`) and the carry-forward confirmation shows.
+(:func:`._amount_source._remaining`) and the carry-forward confirmation shows.
 This module says WHICH envelopes carry into a row (:func:`_carries_into`).  It is
 apart from :mod:`._amount_source`, the rule dispatch, because a carry is not a
 fifth rule but a composition over them.

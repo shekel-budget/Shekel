@@ -128,8 +128,8 @@ def _query_unpaid_expense_rows(
 # source of truth for the 'is this an envelope / entry-capable row?' question
 # across services, routes, and templates".  Its stated purpose was to keep this
 # module's two readers from re-deriving the check inline "and so drift apart",
-# and that purpose was already false: ``_pulse._row_still_due`` prices the same
-# rows and reads ``txn.tracks_purchases`` directly, so there were two spellings
+# and that purpose was already false: ``_pulse`` priced the same
+# rows and read ``txn.tracks_purchases`` directly, so there were two spellings
 # and the centralising one covered neither of the surfaces that could disagree.
 # A second door in front of a single source of truth is not centralisation; it
 # is one more thing that can be pointed somewhere else.  All three sites read
@@ -137,7 +137,7 @@ def _query_unpaid_expense_rows(
 
 
 def txn_to_bill_dict(
-    txn: PlanItem, mark: HandPaidMark | None, contribution: Decimal, money: PlannedAndSpent,
+    txn: PlanItem, mark: HandPaidMark | None, money: PlannedAndSpent,
 ) -> dict:
     """Build a bill dict for the dashboard bills template from a plan item.
 
@@ -162,37 +162,19 @@ def txn_to_bill_dict(
     E-21 / MED-03 / F-028 / F-056: for entry-tracked (envelope) bills
     the ``amount`` field is set from the row's resolved BUDGET so it shares
     the same declared base as ``entry_over_budget`` (built from the same
-    figure in :func:`_entry_progress_fields`).  Non-entry-tracked rows show what
-    the row CONTRIBUTES, and the money set aside for one-time expenses what is LEFT of
-    it (:func:`_amount_listed`).
-
-    **That contribution arrives as an ARGUMENT** (plan step X-au-c2).  It
-    read ``txn.effective_amount``, a model property that could not answer
-    for a row whose amount is DERIVED -- such a row stores no figure, and
-    resolving a paycheck needs the owner's whole pay-period set, which no
-    per-row property can hold.  The caller resolves the whole row set
-    ONCE through :func:`app.services.cash_ledger.contributions_by_key` and
-    indexes it here, so the paycheck engine runs once per read pass
-    rather than once per bill (finding **N-228**).
+    figure in :func:`_entry_progress_fields`).  Any other shows what is LEFT to pay
+    of it (:func:`_amount_listed`).
 
     Args:
         txn: The row or transfer leg to convert.
         mark: How it stands for its owner to pay by hand, from
             :func:`~app.services.hand_paid_bills.mark_of`, which the Budget grid asks too;
             ``None`` for an item they do not, which a page never calls out (step#7066).
-        contribution: What this row contributes, from the caller's
-            :func:`~app.services.cash_ledger.contributions_by_key` map --
-            ``0`` for a row that contributes nothing, the entered
-            figure a SETTLED row RECORDED as moved, else the row's resolved
-            amount.  Read only for a non-entry-tracked row; an envelope
-            answers on its E-21 budget base instead.
         money: What the row's amount RESOLVES to, the E-21 declared base, and
             what was used of it, from the caller's
-            :func:`~app.services.cash_ledger.money_by_key` map.  An ARGUMENT rather
-            than a read of ``txn.estimated_amount`` since plan step X-au-c2b, for the reason
-            the contribution beside it is one: under the amount model a derived
-            row stores no figure in that column, and this is the second of the
-            two questions a caller must resolve for a whole row set at once.
+            :func:`~app.services.cash_ledger.money_by_key` map, which prices the whole
+            row set once: a paycheck needs the owner's whole pay-period set (finding
+            **N-228**), and a derived row stores no figure of its own.
 
     Returns:
         Dict matching the bills template contract, including the
@@ -201,7 +183,7 @@ def txn_to_bill_dict(
     bill = {
         "id": cell_key(txn),
         "name": txn.name,
-        "amount": _amount_listed(txn, contribution, money),
+        "amount": _amount_listed(txn, money),
         "due_date": txn.due_date,
         "category_group": txn.category.group_name if txn.category else None,
         "category_item": txn.category.item_name if txn.category else None,
@@ -211,24 +193,22 @@ def txn_to_bill_dict(
     return bill
 
 
-def _amount_listed(
-    txn: PlanItem, contribution: Decimal, money: PlannedAndSpent,
-) -> Decimal:
-    """Return the amount a due list draws for one bill.
+def _amount_listed(txn: PlanItem, money: PlannedAndSpent) -> Decimal:
+    """Return the amount a due list draws for one unpaid bill.
 
-    An envelope is listed at its budget, with what was bought of it beside that.  The
-    money set aside for one-time expenses is listed at what is left of it alone
+    An envelope is listed at its budget, with what was bought of it beside that.  Any other is
+    listed at what is left to pay (step#6239): $50.00 of a $120.00 bill with $70.00 paid.  The
+    money set aside for one-time expenses is too, though it is an envelope
     (ruling#7572): the expenses that came out of it stand in the same list under their own
     names, so its whole amount beside theirs would be the same money twice.
 
     Args:
         txn: The row or transfer leg.
-        contribution: What it contributes, for one that takes no purchases.
         money: The row's figures.
     """
-    if parent_of(txn).takes_one_time_expenses:
-        return money.left
-    return money.planned if txn.tracks_purchases else contribution
+    if txn.tracks_purchases and not parent_of(txn).takes_one_time_expenses:
+        return money.planned
+    return money.left
 
 
 def _entry_progress_fields(txn: PlanItem, money: PlannedAndSpent) -> dict:

@@ -3,11 +3,11 @@
 The loads next door start from an account or an owner.  These start from a PLAN, a bill, an
 envelope or a transfer, and answer what a screen or a forecast asks of it: what was spent on
 it (:func:`spent_on`, or :func:`spent_from` the accounts asked about alone), which purchases it
-holds (:func:`purchases_of`), its one payment
-(:func:`payment_of`, and :func:`payments_of` for many plans at once), the two together
-(:func:`recorded_for`, and :func:`recorded_for_each` for many), which plans hold any
-(:func:`holds_money`), and which could hold money counted in a paycheck
-(:func:`may_count_in`).
+holds (:func:`purchases_of`), which payments (:func:`payments_of`, and
+:func:`payments_of_each` for many plans at once; :func:`payment_of` for one side of a
+transfer, which holds one at most), the two together (:func:`recorded_for`, and
+:func:`recorded_for_each` for many), which plans hold any (:func:`holds_money`), and which
+could hold money counted in a paycheck (:func:`may_count_in`).
 
 **None of them asks the plan's state** (step#6230) **or whether the bank has taken the
 money.**  An open envelope's purchases are spent though the envelope is not paid, and a
@@ -15,11 +15,11 @@ purchase the bank has not shown is spent though no balance at the bank counts it
 **R-BAL77**).
 
 **What a plan holds, by its kind.**  An envelope open or closed from its purchases holds
-those.  A bill, and an envelope closed on one payment, holds that payment.  A transfer holds
-one event, with one figure and a side on each of its two accounts that says when (rulings
-**R-BAL365**, **R-BAL366**).  No plan holds both a purchase and a payment
-(ruling **R-BAL78**), and a plan not paid holds no payment.  Which of the two a plan row holds
-its own state says (:attr:`app.models.transaction.Transaction.holds_payments`).
+those.  A bill holds each payment made toward it, paid or not (step#6239), and an envelope
+closed at one amount holds that payment.  A transfer holds one event until step#7733, with one
+figure and a side on each of its two accounts that says when (rulings **R-BAL365**,
+**R-BAL366**).  Which of the two each share is, it says itself
+(:attr:`app.models.financial_event.EventShare.is_purchase`).
 """
 
 from __future__ import annotations
@@ -125,7 +125,9 @@ def spent_from(plan: Transaction, account_ids: Collection[int]) -> Decimal:
     )
 
 
-def holds_money(plan: type[Transaction] | type[Transfer]) -> ColumnElement[bool]:
+def holds_money(
+    plan: type[Transaction] | type[Transfer], *, purchases: bool | None = None,
+) -> ColumnElement[bool]:
     """Return the clause selecting the plans that money is recorded for.
 
     A purchase or a payment, dated by the bank or not, whatever became of the plan.  One closed
@@ -138,13 +140,17 @@ def holds_money(plan: type[Transaction] | type[Transfer]) -> ColumnElement[bool]
 
     Args:
         plan: The table asked, a plan row's or a transfer's.
+        purchases: Of a plan row, ``True`` for purchases alone and ``False`` for payments
+            alone, where a sentence names which.
 
     Returns:
         A clause over *plan*, correlated to it.
     """
     if plan is Transfer:
         return Transfer.event.has()
-    return Transaction.shares.any()
+    if purchases is None:
+        return Transaction.shares.any()
+    return Transaction.shares.any(EventShare.is_purchase.is_(purchases))
 
 
 def may_count_in(
@@ -179,7 +185,7 @@ def recorded_for(plan: PlanItem) -> list[Share]:
 
 
 def recorded_for_each(plans: Iterable[PlanItem]) -> list[list[Share]]:
-    """Return everything recorded for each of *plans*: its purchases, or its one payment.
+    """Return everything recorded for each of *plans*: its purchases and its payments.
 
     What dates a payment is read once for them all (:func:`~._read.shares_for`), and so are the
     records of every transfer among them, so a page asks this of its whole list and never
@@ -235,51 +241,76 @@ def _as_listed(shares: list[Share]) -> list[Share]:
     day alone leaves one day's purchases in no order (step#2289).
 
     Args:
-        shares: One plan's purchases, or its payment.
+        shares: What is recorded for one plan, or a part of it.
     """
     return sorted(shares, key=lambda share: (share.happened.day, share.side.id))
 
 
-def payment_of(plan: PlanItem) -> Share | None:
-    """Return the one payment recorded for *plan*, or ``None``: :func:`payments_of` one.
+def payment_of(leg: TransferLeg) -> Share | None:
+    """Return the payment one side of a transfer holds, or ``None``.
+
+    A transfer takes one payment until step#7733, which left one account and reached another,
+    so each side has its own.  A bill can hold several and is asked :func:`payments_of`.
 
     Args:
-        plan: As :func:`payments_of`'s.
-
-    Raises:
-        ValueError: As :func:`payments_of`.
-    """
-    (payment,) = payments_of((plan,))
-    return payment
-
-
-def payments_of(plans: Iterable[PlanItem]) -> list[Share | None]:
-    """Return the one payment recorded for each of *plans*, or ``None``.
-
-    What dates a payment is read once for them all (:func:`~._read.shares_for`), so a page
-    asks this of its whole list and never :func:`payment_of` of each.
-
-    Args:
-        plans: Each a plan row, or one leg of a transfer: a transfer's payment left one
-            account and reached another, so each leg has its own.
+        leg: One side of a transfer.
 
     Returns:
-        One answer for each plan, in the order given.  ``None`` for a plan that is not paid,
-        one closed at ``$0.00`` (ruling **R-BAL82**) and an envelope closed from its
-        purchases.
-
-    Raises:
-        ValueError: When a plan holds more than one, which no door records.
+        The payment; ``None`` for a transfer that is not paid, or was closed at ``$0.00``
+        (ruling **R-BAL82**).
     """
-    recorded = []
-    for plan in plans:
-        stored = (
-            _stored(plan) if isinstance(plan, TransferLeg) or plan.holds_payments else []
-        )
-        if stored:
-            (payment,) = stored
-            recorded.append(payment)
-        else:
-            recorded.append(None)
-    shares = iter(shares_for([one for one in recorded if one is not None]))
-    return [None if one is None else next(shares) for one in recorded]
+    payments = payments_of(leg)
+    return payments[0] if payments else None
+
+
+def refund_estimated(plan: Transaction) -> Decimal | None:
+    """Return what *plan*'s tax return was estimated to come to when its money was recorded.
+
+    One paid in parts kept one with each, and answers the first recorded.
+
+    Args:
+        plan: A plan row.
+
+    Returns:
+        The estimate, below zero where tax was owed
+        (:class:`~app.models.tax_return_estimate.TaxReturnEstimate`); ``None`` where none was
+        kept: the year was not worked out that day, or *plan* is no tax return's.
+    """
+    for share in plan.shares:
+        if share.tax_return_estimate is not None:
+            return share.tax_return_estimate.refund
+    return None
+
+
+def payments_of(plan: PlanItem) -> list[Share]:
+    """Return the payments recorded for *plan*: :func:`payments_of_each` of one.
+
+    Args:
+        plan: As :func:`payments_of_each`'s.
+    """
+    (payments,) = payments_of_each((plan,))
+    return payments
+
+
+def payments_of_each(plans: Iterable[PlanItem]) -> list[list[Share]]:
+    """Return the payments recorded for each of *plans*, paid or not.
+
+    What dates a payment is read once for them all (:func:`~._read.shares_for`), so a page
+    asks this of its whole list and never :func:`payments_of` of each.
+
+    Args:
+        plans: Each a plan row, or one leg of a transfer, which holds one at most.
+
+    Returns:
+        One list for each plan, in the order given: its payments by the day each was made
+        (:func:`_as_listed`), so the one that finished a paid bill is last.  None for a plan
+        nothing is paid toward, one closed at ``$0.00`` (ruling **R-BAL82**) and an envelope
+        closed from its purchases.
+    """
+    held = [
+        _stored(plan) if isinstance(plan, TransferLeg)
+        else [Recorded.for_row(share, plan) for share in plan.payments]
+        for plan in plans
+    ]
+    shares = iter(shares_for([stored for each in held for stored in each]))
+    return [_as_listed(list(islice(shares, len(each)))) for each in held]

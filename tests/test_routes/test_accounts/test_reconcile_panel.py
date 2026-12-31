@@ -17,6 +17,7 @@ from app.models.transaction import Transaction
 from app.services import account_service, entry_service, status_seam, transaction_service
 from app.services.row_valuation import settled_figure
 from tests._events import events_of, paid
+from tests._shown_amounts import shown_fields
 from tests._test_helpers import (
     an_entered_day,
     append_balance_assertion,
@@ -220,8 +221,8 @@ class TestTheReconcileRoute:
 
         The parent is settled through ``status_seam.apply_status_change``
         rather than by assigning ``status_id``.  A raw assignment builds a
-        settled row carrying no settle day and no covering movement -- one no
-        door in the app can create, which ``integrity_check`` DC-11 names.
+        settled row carrying no settle day and no covering movement, which the
+        database refuses.
         """
         with app.app_context():
             past = display_today() - timedelta(days=1)
@@ -570,7 +571,10 @@ class TestTheReconcileRoutesUngradedBranches:
             )
             response = auth_client.post(
                 f"/accounts/{seed_user['account'].id}/reconcile",
-                data={"transaction_ids": [str(bill_id)]},
+                data={
+                    "transaction_ids": [str(bill_id)],
+                    **shown_fields(auth_client, seed_user["account"].id),
+                },
             )
 
             assert response.status_code == 400, response.data
@@ -611,6 +615,7 @@ class TestTheReconcileRoutesUngradedBranches:
                     "transaction_ids": [str(ticked_id)],
                     f"settled_amount-{ticked_id}": "175.42",
                     f"settled_amount-{unticked_id}": "1.00",
+                    **shown_fields(auth_client, seed_user["account"].id),
                 },
             )
             assert response.status_code == 200
@@ -662,6 +667,7 @@ class TestTheReconcileRoutesUngradedBranches:
                 data={
                     "transaction_ids": [str(elsewhere_id)],
                     f"settled_amount-{elsewhere_id}": "999.99",
+                    **shown_fields(auth_client, other.id),
                 },
             )
             assert response.status_code == 200
@@ -732,6 +738,7 @@ class TestTheReconcileRoutesUngradedBranches:
                 data={
                     "transaction_ids": [str(ticked_id), str(alongside_id)],
                     f"settled_amount-{ticked_id}": "10000000000.00",
+                    **shown_fields(auth_client, seed_user["account"].id),
                 },
             )
 
@@ -777,6 +784,7 @@ class TestTheReconcileRoutesUngradedBranches:
                 data={
                     "transaction_ids": [str(bill.id)],
                     f"settled_amount-{bill.id}": amount,
+                    **shown_fields(auth_client, account_id),
                 },
                 headers=(
                     {"HX-Target": sent_from.format(account=account_id)} if sent_from else {}

@@ -236,9 +236,9 @@ class ReviewedRow:
       moves ``-178.32`` to ``-153.32``.  Only the FIGURE sees it -- a CHILD
       insert emits no UPDATE against the parent, so no counter on the parent
       can move.  The row's price then subtracted the card entry
-      (``gross - off_statement_sum(entries)``); since ruling **R-BAL78** a
-      row holding a purchase is priced at ``0`` and its purchases are the
-      candidates (:func:`~._settle_price.settle_prices`);
+      (``gross - off_statement_sum(entries)``); an envelope holding a
+      purchase is priced at ``0`` now and its purchases are the candidates, and
+      a bill at what is left of it (:func:`~._settle_price.settle_prices`);
     * the row's ``purchased_on`` moved three days: ``version_id`` moves 1 to 2
       while the figure is unchanged.  Only the COUNTER sees it -- and that day
       decides whether a match RE-DATES the purchase

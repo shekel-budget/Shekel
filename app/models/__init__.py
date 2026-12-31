@@ -45,6 +45,7 @@ from app.models.transaction import Transaction
 from app.models.transfer_template import TransferTemplate
 from app.models.transfer import Transfer
 from app.models.financial_event import EventShare, EventSide, FinancialEvent
+from app.models.tax_return_estimate import TaxReturnEstimate
 from app.models.unexplained_drop_answer import UnexplainedDropAnswer
 from app.models.template_amount_version import TemplateAmountVersion
 from app.models.leftover_answer_change import LeftoverAnswerChange
@@ -136,6 +137,7 @@ __all__ = [
     "EventShare",
     "EventSide",
     "FinancialEvent",
+    "TaxReturnEstimate",
     "UnexplainedDropAnswer",
     "TemplateAmountVersion",
     "LeftoverAnswerChange",

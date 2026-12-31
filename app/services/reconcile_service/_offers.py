@@ -291,6 +291,10 @@ BALANCE_ANSWER_PREFIX = "transfer_balance_answer-"
 #: says was sent, followed by the transfer's id (step#7183).
 SENT_AMOUNT_PREFIX = "transfer_sent_amount-"
 
+#: The form field that says what a row's tick was shown to book, followed by the row's id
+#: (step#6239): :attr:`OutstandingTransaction.shown_field`.
+SHOWN_AMOUNT_PREFIX = "settled_amount_shown-"
+
 #: The form field that answers one of :attr:`OutstandingTransaction.opening_questions`,
 #: followed by the transfer's id and the balance's (step#7251).
 OPENING_ANSWER_PREFIX = "transfer_opening_answer-"
@@ -344,10 +348,10 @@ class OutstandingTransaction:  # pylint: disable=too-many-instance-attributes
             this field is not the row's contribution.
         is_correctable: Whether the panel renders :attr:`amount` as an editable
             input (ruling **R-FB**, sharpened by **R-FF**): true exactly when
-            the settle verb takes its MANUAL branch, i.e. the row is not
-            (envelope-tracked AND carrying entries).  Read off
+            the settle verb takes its MANUAL branch, i.e. the row is no
+            envelope holding purchases.  Read off
             ``transaction_service.settles_from_entries`` so the panel cannot
-            offer a box for a value the verb would ignore.
+            offer a box for a value the verb would refuse.
         cash_amount: What the STATEMENT shows, when that is LESS than
             :attr:`amount` -- and ``None`` whenever the two agree, which is
             every row but one shape.  Finding **N-226**: an envelope settles at
@@ -423,6 +427,20 @@ class OutstandingTransaction:  # pylint: disable=too-many-instance-attributes
             :attr:`TickForm.amount_prefix` followed by :attr:`tick_id`.
         """
         return f"{self.tick_form.amount_prefix}{self.tick_id}"
+
+    @property
+    def shown_field(self) -> "str | None":
+        """Return the form field name of what this offer showed its tick would book.
+
+        A row's alone.  A transfer takes one payment until step#7733, so its save cannot
+        follow another payment of it.
+
+        Returns:
+            :data:`SHOWN_AMOUNT_PREFIX` followed by :attr:`tick_id`, or ``None``.
+        """
+        if self.tick_form is TickForm.LEG:
+            return None
+        return f"{SHOWN_AMOUNT_PREFIX}{self.tick_id}"
 
     @property
     def answer_field(self) -> str:
@@ -622,10 +640,10 @@ class OutstandingGroup:
         """Return which section this block belongs in (ruling **R-FC**).
 
         **Read off the offers, which their arms tag.**  A block carrying its
-        parent's own tick takes that offer's tag, and a block of purchases alone
-        takes theirs, which are one: a settled row's own payment and purchases in
-        it are refused beside each other from both sides (ruling **R-BAL78**;
-        ``entry_service._refusals``).
+        parent's own tick takes that offer's tag, and a block of what was
+        recorded for it alone takes theirs, which are one: a row's own payment
+        waits for a tick only where Credit put it on a card, and Credit takes no
+        envelope (``transaction_service.mark_as_credit``).
 
         **A purchase's ``ENVELOPE`` tag says it was filed in one WHEN IT WAS
         WRITTEN** (``entry_service.create_entry`` checks ``tracks_purchases``),
@@ -835,9 +853,9 @@ class OutstandingSet:
 class Ticks:
     """What was ticked on one account's list, as the write union receives it.
 
-    A parameter object rather than five arguments, for the reason
+    A parameter object rather than six arguments, for the reason
     ``docs/coding-standards.md`` gives and ``AccountSpec`` / ``TransferSpec``
-    already follow: a signature of five is one whose call sites can transpose two
+    already follow: a signature of six is one whose call sites can transpose two
     ids of the same type without anything noticing.
 
     It is a VALUE: the route parses it, and
@@ -866,6 +884,8 @@ class Ticks:
             ticks' amount boxes, passed through on the same terms as
             :attr:`corrections`.  A field of its own because a transfer id and
             a row id can be the same number.
+        shown: ``{transaction id: amount}``, what each row's tick was shown to book.  One
+            that would book another figure by now is refused (step#6239).
     """
 
     entry_ids: "set[int]"
@@ -873,6 +893,7 @@ class Ticks:
     corrections: "dict[int, Decimal]"
     transfer_ids: "set[int]"
     transfer_corrections: "dict[int, Decimal]"
+    shown: "dict[int, Decimal]"
 
     @property
     def count(self) -> int:

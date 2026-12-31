@@ -48,8 +48,7 @@ def settle_from_entries(
     link naming the row its unspent budget rolled into -- as a single
     source of truth.  It is reached two ways, and the split is
     :func:`~._settle.settle_transaction`'s docstring: every DOOR settles through that
-    verb, which chooses this branch when the row holds purchases (ruling
-    **R-BAL78**: whatever its definition's flag says), while
+    verb, which chooses this branch when an envelope holds purchases, while
     ``carry_forward_service._execute`` calls this directly
     because it settles a batch whose unspent budgets roll forward, or go back
     to checking (see ``docs/carry-forward-aftermath-design.md`` Option F, and
@@ -92,12 +91,12 @@ def settle_from_entries(
         -- which is ``Decimal("0")`` when the row holds no purchase -- see the
         ruling above.
       - ``status_id`` is set to the settled status of the row's type
-        (:func:`~._status_rules.settled_status_id`): ``DONE``, or
-        ``RECEIVED`` for income.
+        (:func:`~._status_rules.settled_status_id`), which is ``DONE``: no income
+        definition takes purchases (``ref.leftover_answers_by_type``, step#6530).
       - ``closed_on`` is *settle_day*'s day when the caller supplied one, else the
         status seam's own rule: the user's today on the first entry into a
         settled status, preserved on a re-settle.  The row says it itself, since
-        an envelope closed on its purchases holds no payment to.
+        an envelope closed on its purchases holds no payment to say it.
       - ``rolled_into`` is *rolled_into* when the caller named one, written
         beside that day.
 
@@ -135,15 +134,11 @@ def settle_from_entries(
          helper's own wording of the transfer rule was a SECOND spelling of
          it (finding **N-233**).
       2. The row is an envelope (``txn.tracks_purchases``: its definition takes
-         purchases in the row's paycheck) OR holds purchases
-         (:func:`~._row_rules.settles_from_entries`, ruling **R-BAL78**):
-         one that holds some closes at what they come to, whatever its
-         definition says.  Until step#6230 the first half alone was asked
-         here, and Paid was refused on such a row; since step#6530 no door
-         makes one, because a change that would hide purchases is refused
-         (``leftover_setting_service.save_answer``).  A row that is neither has
+         purchases in the row's paycheck), or the money set aside for one-time
+         expenses (:func:`~._row_rules.settles_from_entries`).  A row that is neither has
          nothing for this helper to close from: a programming error, which
-         surfaces as a ``ValidationError``.
+         surfaces as a ``ValidationError``.  A bill that holds purchases is one: what is
+         left of it is owed, so Paid records it (step#6239).
       3. ``txn.status`` is mutable (``status.is_immutable`` is False).
          The only mutable status in the current schema is ``Projected``;
          settling a row that is already Paid, Received or Cancelled is
@@ -184,8 +179,8 @@ def settle_from_entries(
     # The definition's answer first, so an envelope's entries are not read here.
     if not (txn.tracks_purchases or settles_from_entries(txn)):
         raise ValidationError(
-            f"Transaction {txn.id} is not envelope-tracked and holds no "
-            "purchase; settle_from_entries closes a row at what its "
+            f"Transaction {txn.id} is not envelope-tracked; "
+            "settle_from_entries closes a row at what its "
             "purchases come to.",
         )
     # Guard against settling an already-finalised row.  ``status`` may

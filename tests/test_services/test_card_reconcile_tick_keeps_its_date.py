@@ -97,7 +97,7 @@ def _tick_a_transfer(statement, transfer, opened, *, already_counted):
         statement,
         reconcile_service.Ticks(
             entry_ids=set(), transaction_ids=set(), corrections={},
-            transfer_ids={transfer.id}, transfer_corrections={},
+            transfer_ids={transfer.id}, transfer_corrections={}, shown={},
         ),
         opening_answers={
             transfer.id: (transfer_service.BalanceAnswer(opened_with, already_counted),),

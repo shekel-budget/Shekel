@@ -6,8 +6,7 @@ paycheck and due date it was planned at -- stays locked until the payment is
 undone (step#6229).  So a page that meets the lock tells the owner to undo
 first, and it may say so only where the undo would be accepted.  This module is
 the one answer to that, read by the two save doors' refusal
-(:func:`locked_edit_refusal`), by the purchase list's
-(``entry_service.closed_purchases_refusal``) and by the paid item's own page,
+(:func:`locked_edit_refusal`) and by the paid item's own page,
 which draws its Undo button only there (``routes._paid_panel``), so no page
 sends the owner to an act another door then refuses.
 
@@ -31,19 +30,18 @@ from app.models.ref import Status
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.card_item import CARD_ITEM_WORDS, item_kind_of_row
-from app.services.money_moved import payment_of
+from app.services.money_moved import Share
 from app.services.planned_rows_books import revert_refusal
 from app.services.state_machine import PlanFact, edit_is_locked
 from app.services.status_seam._record import (
     Settlement,
-    card_paid_on,
-    is_put_on_a_card,
+    card_put_on,
 )
 from app.services.status_seam._refusals import (
     StatusBearingRow,
     spent_carry_refusal,
 )
-from app.utils.balance_predicates import settled_status_ids
+from app.utils.balance_predicates import is_projected, settled_status_ids
 from app.utils.money import ZERO
 
 
@@ -58,6 +56,7 @@ class UndoAct(StrEnum):
     PAYMENT = "undo the payment"
     DEPOSIT = "undo the deposit"
     REOPEN = "reopen the envelope"
+    REOPEN_ITEM = "reopen it"
 
     @property
     def button(self) -> str:
@@ -66,6 +65,7 @@ class UndoAct(StrEnum):
             UndoAct.PAYMENT: "Undo payment",
             UndoAct.DEPOSIT: "Undo deposit",
             UndoAct.REOPEN: "Reopen",
+            UndoAct.REOPEN_ITEM: "Reopen",
         }[self]
 
 
@@ -78,6 +78,9 @@ def undo_act(row: StatusBearingRow) -> UndoAct:
     never its tracking box**: an envelope closed at a typed figure holds a
     payment, and undoing it takes that away.
 
+    **So is a bill closed when nothing was left to pay** (step#6239): it says the day it was
+    closed though it holds payments, and those stay.
+
     Args:
         row: The settled row or transfer, what moved for a row loaded or
             loadable.
@@ -87,8 +90,20 @@ def undo_act(row: StatusBearingRow) -> UndoAct:
     """
     if isinstance(row, Transfer):
         return UndoAct.PAYMENT
-    if not row.payments and (row.tracks_purchases or row.purchases):
-        return UndoAct.REOPEN
+    if not row.payments:
+        if row.tracks_purchases or row.purchases:
+            return UndoAct.REOPEN
+    elif row.closed_on is not None:
+        return UndoAct.REOPEN_ITEM
+    return _undo_one(row)
+
+
+def _undo_one(row: Transaction) -> UndoAct:
+    """Return what taking back one payment of *row* is called.
+
+    Args:
+        row: The transaction.
+    """
     return UndoAct.DEPOSIT if row.is_income else UndoAct.PAYMENT
 
 
@@ -194,53 +209,69 @@ def undo_refusal(row: StatusBearingRow) -> Optional[str]:
     )
 
 
-def _zero_is_refused(row: Transaction) -> bool:
-    """Return whether what moved on *row* cannot be corrected to $0.00.
+def _why_not_zero(row: Transaction, payment: Share) -> Optional[tuple[str, str, str]]:
+    """Return why *payment* cannot be corrected to $0.00, or ``None`` where it can.
 
-    Two facts are the payment's alone, and $0.00 books no payment, so they would go with it.
+    Three facts are the payment's alone, and $0.00 books no payment, so they would go with it.
+    The fourth is that the row is open.
 
-    **The row is on a card from another account** (task#5095): with its payment gone the
+    **It is on a card from another account** (task#5095): with it gone the
     row's money is its own account's again.  Worked, checking at $1,000.00: an $80.00 row
     put on the Visa, corrected to $0.00 and then to $80.00, left checking $920.00 and the
     Visa owing $0.00, where the money went on the Visa (checking $1,000.00, the Visa owing
     $80.00).  A bill that lives on the card may still record $0.00: its next figure is the
     card's as before.
 
-    **The payment is ticked in a balance he typed** (step#6236's Decision): money that
+    **It is ticked in a balance he typed** (step#6236's Decision): money that
     balance already had cannot have been nothing.  Worked, checking opened with $1,000.00
     and $960.00 typed for Jan 5 with a $40.00 bill ticked in it, its bank line on Jan 7:
     corrected to $0.00 and then to $40.00, the bill was ticked in nothing, and the page said
     the bank had $40.00 less than the records.
 
+    **The bill holds another payment** (step#6239): the money would come back and the bill
+    stay paid, where taking a payment back opens it.  Worked, a $120.00 bill paid $70.00 and
+    $50.00, the $50.00 corrected to $0.00: paid, and $50.00 of it owed to nobody.
+
+    **The bill is not paid yet** (step#6239): $0.00 closes a paid one at nothing, and would
+    leave an open one as if it had never been paid toward, which is what the undo says.
+
     step#1041 refuses $0.00 for every payment, and ends this.
 
     Args:
-        row: The transaction, what moved for it loaded or loadable.
+        row: The transaction.
+        payment: The one of its payments being corrected.
 
     Returns:
-        Whether it is refused.  ``False`` for a row holding no payment, which has none to lose.
-
-    Raises:
-        ValueError: From :func:`~app.services.money_moved.payment_of`, on a row
-            holding two payments.
+        ``(where it is, what is so if no money moved, what to do if it did)``, each in the
+        words of :func:`reject_nothing_moved`'s sentence.
     """
-    if is_put_on_a_card(row):
-        return True
-    payment = payment_of(row)
-    return payment is not None and payment.side.balance_id is not None
+    card = card_put_on(row, payment)
+    if card is not None:
+        return f"is on {card.name}", "nothing went on the card", "something did, type what it cost"
+    moved = ("no money moved", "it did, type what it was")
+    if payment.side.balance_id is not None:
+        return ("is ticked in a balance you typed", *moved)
+    if len(row.payments) > 1:
+        return (f"holds another {'deposit' if row.is_income else 'payment'}", *moved)
+    if is_projected(row):
+        return (f"is not {'received' if row.is_income else 'paid'} yet", *moved)
+    return None
 
 
-def reject_nothing_moved(row: Transaction, settlement: Optional[Settlement]) -> None:
-    """Refuse a record of $0.00 where :func:`_zero_is_refused` says so, and say what to do.
+def reject_nothing_moved(
+    row: Transaction, settlement: Optional[Settlement], payment: Optional[Share],
+) -> None:
+    """Refuse a record of $0.00 where :func:`_why_not_zero` says so, and say what to do.
 
     A payment that did not happen is taken back by the act that says so, in the words its
-    button says (:func:`undo_act`).  Where that act would be refused (:func:`undo_refusal`)
+    button says (:func:`_undo_one`).  Where that act would be refused (:func:`undo_refusal`)
     the page draws no button for it, so the delete is named, with why.
 
     Args:
         row: The row being written, its status not yet changed, what moved for it
             loaded or loadable.
         settlement: The record this call writes, or ``None``.
+        payment: The payment it corrects, or ``None``: a row holding none has none to lose.
 
     Raises:
         ValidationError: When *settlement* states $0.00 and it is refused.  A 400:
@@ -248,18 +279,17 @@ def reject_nothing_moved(row: Transaction, settlement: Optional[Settlement]) -> 
         AmountUnresolvable: From :func:`undo_refusal`.
         UnsupportedStateError: From :func:`undo_refusal`.
     """
-    if settlement is None or settlement.amount != ZERO or not _zero_is_refused(row):
+    if payment is None or settlement is None or settlement.amount != ZERO:
         return
-    if is_put_on_a_card(row):
-        where = f"on {card_paid_on(row).name}"
-        nothing, something = "nothing went on the card", "something did, type what it cost"
-    else:
-        where = "ticked in a balance you typed"
-        nothing, something = "no money moved", "it did, type what it was"
-    closed = undo_refusal(row)
-    way = undo_act(row) if closed is None else "delete the item"
+    why = _why_not_zero(row, payment)
+    if why is None:
+        return
+    where, nothing, something = why
+    # What may keep a paid row from being opened keeps nothing from an open one.
+    closed = None if is_projected(row) else undo_refusal(row)
+    way = _undo_one(row) if closed is None else "delete the item"
     said = (
-        f"{row.name} is {where}, so its amount cannot be $0.00. "
+        f"{row.name} {where}, so its amount cannot be $0.00. "
         f"If {nothing}, {way}; if {something}."
     )
     raise ValidationError(said if closed is None else f"{said} It cannot be undone now. {closed}")

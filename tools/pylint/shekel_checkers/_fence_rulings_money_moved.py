@@ -77,8 +77,8 @@ MONEY_MOVED_NON_PRODUCERS = frozenset({
     # side's own facts, and no figure.
     "in_balances_from",
     # The same movements asked of ONE plan already in hand (step#6232): what was
-    # spent on it, its purchases, its one payment, both together (and of each of several
-    # plans, step#6533), and the option that loads them.
+    # spent on it, its purchases, its payments (and a transfer side's one), both together (and
+    # of each of several plans, step#6533), and the option that loads them.
     # ``spent_on`` sums, but one plan's own record on whatever accounts it moved
     # through and in no order of days, so it is no account's balance; it took over
     # ``row_valuation.purchases_total``, ruled a non-producer on that ground.
@@ -89,9 +89,13 @@ MONEY_MOVED_NON_PRODUCERS = frozenset({
     "purchases_of",
     "payment_of",
     "payments_of",
+    "payments_of_each",
     "recorded_for",
     "recorded_for_each",
     "recorded_load",
+    # What a tax return was expected to come to on the day its money was recorded (step#7648):
+    # one stored figure of one payment, and no account's.
+    "refund_estimated",
     # Which plans hold any (step#6232), which could hold money counted in a paycheck
     # (step#6533), and which rows have a movement on an account (ruling#4938): SQL clauses
     # for a loader's filter, which answer no figure.

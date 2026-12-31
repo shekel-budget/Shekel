@@ -13,13 +13,11 @@ names -- ``_integrity_referential`` (FK-*), ``_integrity_orphan`` (OR-*),
 ``_integrity_balance`` (BA-*) and ``_integrity_consistency`` (DC-*) --
 leaving the command line and the orchestration in ``integrity_check.py``.
 Each check id is defined in its family's module and nowhere else, so a note
-elsewhere naming "``scripts/integrity_check.py``'s DC-11" names the tool's
+elsewhere naming "``scripts/integrity_check.py``'s BA-06" names the tool's
 check by its id, which is how the report prints it.  The move itself changed
 no check and one name: the runner lost its leading underscore, because every
 family module now calls it.  What the same step then changed in the checks
-(FK-10, the transfer twins FK-14..16, OR-03 and BA-06) is stated at each;
-its change to DC-11's join went with DC-11's leg arm at plan step
-``balance:X-bi-6-4d-2``.
+(FK-10, the transfer twins FK-14..16, OR-03 and BA-06) is stated at each.
 """
 
 from dataclasses import dataclass, field

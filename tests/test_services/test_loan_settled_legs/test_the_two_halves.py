@@ -55,7 +55,7 @@ def _stage_money_that_moved(transfer, day, amount):
             money_writer.NewSide(transfer.from_account_id, None),
             money_writer.NewSide(transfer.to_account_id, None),
         ),
-        money_writer.NewEvent(amount, transfer.user_id, own_day=day),
+        money_writer.NewEvent(amount, transfer.user_id, is_purchase=False, own_day=day),
     )
     db.session.flush()
 

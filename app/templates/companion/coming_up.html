@@ -9,7 +9,8 @@
    soon      -- the `PaycheckAhead`s shown at once, or none where no paycheck holds today
    later     -- the rest of the year, behind one tap
    budgets   -- each row's planned amount, by `cell_key`
-   entry_sums -- what is left of an envelope, by `part.key`: said once some of it is used
+   entry_sums -- what is left of an envelope or a part-paid bill, by `part.key`: said once some
+                 of it is used
 #}
 {% macro paycheck(ahead) %}
 <h2 class="card-header d-flex justify-content-between align-items-baseline py-2 mb-0 small fw-bold">

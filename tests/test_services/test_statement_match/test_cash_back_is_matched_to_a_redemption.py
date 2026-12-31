@@ -32,7 +32,7 @@ from app.services.balance_at import BalanceContext, card_rewards
 from app.services.card_terms import set_terms
 from app.services.cash_ledger import account_opening_fact
 from app.services.opening_service import BooksOpening, apply_opening_restatement
-from app.services.transaction_service import delete_transaction
+from app.services.transaction_service import delete_transaction, preview_deletion
 from app.services.statement_match import (
     IncomeCreation,
     RowKind,
@@ -212,7 +212,7 @@ class TestTheMoney:
         row = _income(seed_user, card)
         assert _reads(seed_user, card) == (Decimal("25.00"), Decimal("30.00"))
 
-        delete_transaction(row, seed_user["user"].id)
+        delete_transaction(row, seed_user["user"].id, named=preview_deletion(row).named)
         db.session.commit()
         add_income(seed_user, IncomeCreation(line_id=line.id), account=card)
         db.session.commit()

@@ -188,8 +188,8 @@ class TestTheStateIsNamedFromTheProfile:
 
             text = _tab_text(auth_client, 2026)
 
-            assert "2026 federal + SC combined" in text   # hero caption
-            assert re.search(r"SC state \$[\d,]+\.\d\d (refund|owed)", text)
+            # Its figure's label (ruling#7781).
+            assert re.search(r"SC state refund, estimated \$[\d,]+\.\d\d", text)
             assert "fed + SC combined, of Box 1 wages" in text
             assert "State SC · 5.00% flat after $25,500" in text
             assert "SC taxable base" in text

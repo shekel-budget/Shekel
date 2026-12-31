@@ -167,12 +167,11 @@ def test_nothing_after_the_settle_moves_what_a_loan_payment_paid(
       when the derive-mode price drops the extra (``_loan_installment``'s
       P&I + escrow + extra sum) and when the settings door redirects
       without saving it;
-    * the valuation the calendar's day cells index for a transfer leg
-      (``cash_ledger.contributions_by_key``), asked of the PAID Feb 1
-      payment's leg on the loan, still reads 1,499.10: it fails when
-      ``_contribution_of`` stops asking the record first
-      (``fixed_contribution`` of the leg's parent skipped) and reads the
-      plan's 1,599.10;
+    * the figure the calendar's day cells index for a transfer leg
+      (``cash_ledger.whole_amounts_by_key``), asked of the PAID Feb 1
+      payment's leg on the loan, still reads 1,499.10: it fails when a paid
+      payment is priced at its plan, the 1,599.10 (measured again at step#6239,
+      which told what was recorded from what is still to come);
     * the repeat click is answered 200: it fails when the transfer
       workflow loses its ``done -> done`` identity edge and refuses the
       click;
@@ -247,7 +246,7 @@ def test_nothing_after_the_settle_moves_what_a_loan_payment_paid(
         ] == Decimal("1599.10")
         # The valuation the calendar's day cells index still reads the paid
         # Feb 1 payment at what it paid, not at its plan's 1,599.10.
-        assert cash_ledger.contributions_by_key(
+        assert cash_ledger.whole_amounts_by_key(
             [side_leg(paid_id, loan.id)],
             cash_ledger.derived_amount_basis(
                 seed_user["user"].id, seed_user["scenario"].id,

@@ -212,7 +212,7 @@ class TestRecordingAPurchaseDoesNotMoveTheProjection:
     must not move if only the entry is recorded and no anchor follows.
 
     All three rows turn on the reservation formula
-    (``cash_ledger._amounts._entry_aware_amount``):
+    (``cash_ledger._amount_source._remaining``):
 
         impact = max(estimated - settled_debit - credit, outstanding_debit)
 

@@ -39,11 +39,12 @@ from app.services.balance_at import (
 from app.services.cash_ledger import (
     AmountRule,
     amounts_by_key,
-    contributions_by_key,
     derived_amount_basis,
+    remaining_by_key,
     transfer_amount_rule,
 )
-from app.services.obligations_aggregator import template_monthly_or_none, todays_price
+from app.services.definition_price import todays_price
+from app.services.obligations_aggregator import template_monthly_or_none
 from app.services.transfer_legs import side_legs
 from tests._card_charges import plan_charge, post_charge
 from tests._card_payments import (
@@ -373,7 +374,7 @@ class TestEveryReaderReadsOneAnswer:
     """Checking's leg, the card's leg, and the paycheck the payment falls in."""
 
     def test_both_legs_read_one_figure(self, seed_user, seed_periods):
-        """Each leg's amount and contribution is the row's $700.00, to the cent."""
+        """Each leg's amount and what is to come of it is the row's $700.00, to the cent."""
         card = a_visa(seed_user)
         plan_charge(seed_user, card, seed_periods[0], "700.00", date(2026, 1, 3))
         template = worked_out_payment(
@@ -384,12 +385,10 @@ class TestEveryReaderReadsOneAnswer:
         legs = side_legs(payment_due(template, date(2026, 1, 27)))
 
         amounts = amounts_by_key(legs, ctx.amounts())
-        contributions = contributions_by_key(legs, ctx.amounts())
+        to_come = remaining_by_key(legs, ctx.amounts())
 
         assert list(amounts.values()) == [Decimal("700.00"), Decimal("700.00")]
-        assert list(contributions.values()) == [
-            Decimal("700.00"), Decimal("700.00"),
-        ]
+        assert list(to_come.values()) == [Decimal("700.00"), Decimal("700.00")]
 
     def test_the_payable_lands_in_the_due_dates_paycheck_on_checking(
         self, seed_user, seed_periods,

@@ -43,7 +43,7 @@ class TestAMatchedPurchaseHoldsTheDelete:
             txn_id = txn.id
             kroger = _kroger(seed_user, txn_id)
             stale = delete_values(_popover(auth_client, txn_id), txn_id)
-            assert stale == {"shown_purchases": str(kroger)}
+            assert stale == {"shown_money": str(kroger)}
             line = _its_line(seed_user, kroger)
 
             refused(
@@ -93,7 +93,7 @@ class TestTheDeleteDialogIsCheckedAgainstThePurchasesItNamed:
             txn = _groceries(seed_user)
             txn_id = txn.id
             stale = delete_values(_popover(auth_client, txn_id), txn_id)
-            assert stale == {"shown_purchases": ""}
+            assert stale == {"shown_money": ""}
             kroger = _kroger(seed_user, txn_id)
 
             response = auth_client.delete(
@@ -122,7 +122,7 @@ class TestTheDeleteDialogIsCheckedAgainstThePurchasesItNamed:
             assert [one.ref for one in purchases_of(row)] == [kroger]
 
             fresh = delete_values(html, txn_id)
-            assert fresh == {"shown_purchases": str(kroger)}
+            assert fresh == {"shown_money": str(kroger)}
             again = auth_client.delete(
                 f"/transactions/{txn_id}", query_string=fresh,
             )
@@ -141,7 +141,7 @@ class TestTheDeleteDialogIsCheckedAgainstThePurchasesItNamed:
             txn_id = txn.id
             kroger = _kroger(seed_user, txn_id)
             stale = delete_values(_popover(auth_client, txn_id), txn_id)
-            assert stale == {"shown_purchases": str(kroger)}
+            assert stale == {"shown_money": str(kroger)}
             entry_service.delete_entry(kroger, seed_user["user"].id)
             db.session.commit()
 
@@ -172,7 +172,7 @@ class TestTheDeleteDialogIsCheckedAgainstThePurchasesItNamed:
             txn_id = txn.id
             kroger = _kroger(seed_user, txn_id)
             stale = delete_values(_popover(auth_client, txn_id), txn_id)
-            assert stale == {"shown_purchases": str(kroger)}
+            assert stale == {"shown_money": str(kroger)}
             entry_service.delete_entry(kroger, seed_user["user"].id)
             costco = _bought(seed_user, txn_id, "Costco", "300.00")
 
@@ -250,7 +250,7 @@ class TestTheRefusalSaysWhatChanged:
             first = _kroger(seed_user, txn_id)
             second = _bought(seed_user, txn_id, "Aldi", "8.00")
             stale = delete_values(_popover(auth_client, txn_id), txn_id)
-            assert stale["shown_purchases"] == ",".join(
+            assert stale["shown_money"] == ",".join(
                 str(i) for i in sorted((first, second))
             )
             entry_service.delete_entry(first, seed_user["user"].id)

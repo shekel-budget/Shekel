@@ -37,7 +37,7 @@ def settle_prices(
     The one branch here is the verb's own partition rather than a money rule
     of its own:
 
-    * a row that settles from its purchases
+    * an envelope that settles from its purchases
       (``transaction_service.settles_from_entries``, the verb's own
       predicate) is worth ``0`` to the offer: the bank line it could be is one
       of its purchases, each a candidate of its own (ruling **R-BAL78**).  A

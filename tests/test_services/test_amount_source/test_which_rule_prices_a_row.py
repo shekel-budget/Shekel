@@ -23,13 +23,13 @@ from app.services.cash_ledger import (
     derived_amount_basis,
     amount_rule,
     amounts_by_key,
-    contributions_by_key,
+    remaining_by_key,
 )
 from app.services.cash_ledger import transfer_amount_rule, transfer_definition_rule
 from app.services.cash_ledger._amount_rule import _RELATION_RULES, _TRANSFER_RELATION_RULES
 from app.services.cash_ledger._rule_answers import _RULE_ANSWERS, _TRANSFER_RULE_ANSWERS
 from app.services.cash_ledger._definition_cash import _DEFINITION_RULE_ANSWERS
-from app.services.obligations_aggregator import _TODAYS_PRICE_BY_RULE
+from app.services.definition_price import _TODAYS_PRICE_BY_RULE
 from app.models.transfer_template import TransferTemplate
 from tests._card_payments import worked_out_payment
 from tests._card_terms import a_visa
@@ -91,7 +91,8 @@ class TestTheDispatchIsTotal:
 
         A TRANSACTION cannot take rule 4 (its parent transfer answers it) and a
         TRANSFER cannot take rule 2 (a salary profile names a transaction
-        template).  A fifth rule, a shadow's *= my parent*, was the
+        template), nor the tax return's (step#7648: the refund is an income row
+        and what is owed an expense row).  Another rule, a shadow's *= my parent*, was the
         transaction table's alone until plan step balance:X-bi-6-5 deleted it
         (ruling#1850 trimmed it from this set).
         """
@@ -99,6 +100,7 @@ class TestTheDispatchIsTotal:
             AmountRule.OWN,
             AmountRule.SALARY,
             AmountRule.TEMPLATE,
+            AmountRule.TAX_RETURN,
         }
         assert set(_TRANSFER_RULE_ANSWERS) == {
             AmountRule.OWN,
@@ -108,7 +110,7 @@ class TestTheDispatchIsTotal:
         }
 
     def test_every_declarable_relation_has_a_rule(self):
-        """Every relation a row may DECLARE refines into one of the four rules.
+        """Every relation a row may DECLARE refines into a rule.
 
         The second half of the same totality claim, and the one plan step
         X-au-c2 added: :func:`amount_rule` now branches on
@@ -134,8 +136,8 @@ class TestTheDispatchIsTotal:
         assert set(_TRANSFER_RELATION_RULES) == {AmountSourceEnum.TEMPLATE}
         assert set(AmountSourceEnum) - set(_TRANSFER_RELATION_RULES) == set()
 
-    def test_each_pricer_of_a_transfer_definition_answers_the_rules_it_can_take(self):
-        """The estimate's pricer and the Recurring page's answer the same three rules of it.
+    def test_each_pricer_of_a_definition_answers_every_rule_it_can_take(self):
+        """The estimate's pricer and the Recurring page's answer the same rules of it.
 
         ruling#4548: one reading says which rule prices a transfer
         definition (:func:`transfer_definition_rule`), and each pricer of a
@@ -149,16 +151,23 @@ class TestTheDispatchIsTotal:
         taught the card's rule to the row and the Recurring page but not the
         estimate.
 
-        **The estimate's pricer takes rule 2 as well** (step#5219, a Decision on it):
-        it prices a bill, a paycheck and a transfer through one table, and a
-        paycheck was priced by a second one until then.
+        **Each takes a transaction definition's two rules as well.**  The
+        estimate's has priced a bill, a paycheck and a transfer through one
+        table since step#5219 (a Decision on it), and a tax return's item takes
+        a rule of its own at both (step#7648, its Decision that the plan and the
+        Taxes tab read a refund from one place), so the page's pricer now asks
+        which rule of every definition, not of a transfer's alone.
         """
-        definition_rules = {
+        transfer_rules = {
             AmountRule.TEMPLATE, AmountRule.LOAN_PAYMENT, AmountRule.CARD_PAYMENT,
         }
-        assert set(_DEFINITION_RULE_ANSWERS) == definition_rules | {AmountRule.SALARY}
+        definition_rules = transfer_rules | {
+            AmountRule.SALARY, AmountRule.TAX_RETURN,
+        }
+        assert set(_DEFINITION_RULE_ANSWERS) == definition_rules
         assert set(_TODAYS_PRICE_BY_RULE) == definition_rules
-        assert set(_TRANSFER_RULE_ANSWERS) - definition_rules == {AmountRule.OWN}
+        assert definition_rules == set(AmountRule) - {AmountRule.OWN}
+        assert set(_TRANSFER_RULE_ANSWERS) - transfer_rules == {AmountRule.OWN}
 
 
 class TestOneReadingOfATransferDefinition:
@@ -229,7 +238,7 @@ class TestOneReadingOfATransferDefinition:
     def test_a_transaction_template_reads_rule_3(self, seed_user):
         """Kind-agnostic: a bill's definition carries neither settings row.
 
-        ``obligations_aggregator.todays_price`` asks the reading of a
+        ``definition_price.todays_price`` asks the reading of a
         definition of either kind once no paycheck prices it, so a bill reads
         rule 3 here rather than raising on a relationship it does not have.
         """
@@ -511,14 +520,14 @@ class TestPricingReadsNoSTATUS:
         priced it.  Those being different questions is the whole split, and it
         outlived the repair: plan step X-au-g-2c-2 deleted the producer, and
         what remains is that the row's BUDGET is its budget whatever its status
-        (ruling E-21), while its CONTRIBUTION is ``$0.00``.  Both are asserted,
+        (ruling E-21), while nothing of it is still TO COME.  Both are asserted,
         because either alone would pass on a rule that had started reading
         status.
 
         **Asked of the TRANSFER and its checking-side LEG since plan step
         balance:X-bi-6-4d-2** (ruling **R-BAL167** class 1): the status is the
-        transfer's, its price is ``_resolve_transfer_amount``'s and the leg's
-        contribution is ``_contribution_of``'s, where all three were the
+        transfer's, its price is ``_resolve_transfer_amount``'s and what is to come
+        of the leg is ``_remaining``'s, where all three were the
         checking-side shadow's.  The status is written directly, as on the
         shadow.  A Credit case stood beside Cancelled until step#1034: no door
         moves a transfer to Credit (the transfer workflow has no Credit edge),
@@ -527,22 +536,21 @@ class TestPricingReadsNoSTATUS:
         **Both are asked of a set door since step#4093**
         (ruling#4123: pricing one row is the amount model's own; a caller prices
         a set): the price of ``amounts_by_key`` with the transfer a set of
-        one, the contribution of ``contributions_by_key`` with the leg one.
+        one, what is to come of ``remaining_by_key`` with the leg one.
         """
         xfer = _loan_payment(seed_user, derive=True)
         xfer.status_id = ref_cache.status_id(status_enum)
         db.session.flush()
-        # The status RELATIONSHIP, not just the column: the leg's contribution
-        # reads the transfer's ``status`` and the assignment above moves only
-        # the id, so an unexpired row would answer the contribution of the
-        # status it had.
+        # The status RELATIONSHIP, not just the column: the assignment above moves
+        # only the id, so an unexpired row would answer for the status it had
+        # wherever the relationship is read.
         db.session.refresh(xfer)
         basis = _basis_for(seed_user)
         expense_leg, _income_leg = _legs_of(xfer)
 
         assert priced_alone(amounts_by_key, xfer, basis) == Decimal("1499.10")
-        contributions = contributions_by_key([expense_leg], basis)
-        assert contributions[expense_leg.cell_key] == Decimal("0")
+        to_come = remaining_by_key([expense_leg], basis)
+        assert to_come[expense_leg.cell_key] == Decimal("0")
 
 
 #: Every producer that answers "what day is it" without being told.  Matched by

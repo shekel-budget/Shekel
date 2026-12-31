@@ -376,7 +376,7 @@ def preview_carry_forward(
     for txn in ctx.discrete_txns:
         plans.append(
             _build_discrete_plan(
-                txn, money[txn.id].planned, discrete_dates.get(txn.id),
+                txn, money[txn.id].left, discrete_dates.get(txn.id),
             ),
         )
 
@@ -775,7 +775,7 @@ def _build_discrete_plan(
 
     Args:
         source_txn: The row that would move whole.
-        budget: What its amount resolves to, the figure the modal names,
+        budget: What is left to pay of it, the figure the modal names,
             priced with the batch's other figures
             (:func:`preview_carry_forward`).
         carried: Its carried date, or ``None`` for a row whose date the move leaves.

@@ -14,6 +14,7 @@ from app.models.salary_profile import SalaryProfile
 from app.services import pay_schedule_service
 from tests._stub_period import stub_period_on
 from tests._form_controls import rendered_form_controls
+from tests._tax_returns import years_of_pay
 from tests._test_helpers import (
     counting_calls,
     freeze_today,
@@ -311,6 +312,19 @@ class TestOneCalendarDerivationPerRender:
             "and the reconcile panel must take that pass's memoized calendar "
             "rather than resolving its own"
         )
+
+    def test_the_taxes_tab_derives_the_calendar_once(
+        self, monkeypatch, seed_user, auth_client,
+    ):
+        """GET /analytics/taxes derives ONE, for the report and the year list (finding#1414)."""
+        freeze_today(monkeypatch, date(2026, 11, 20))
+        years_of_pay(seed_user)
+
+        with counting_calls(_CALENDAR_DOOR) as counts:
+            resp = auth_client.get("/analytics/taxes", headers={"HX-Request": "true"})
+
+        assert "How the estimate is derived" in resp.get_data(as_text=True)
+        assert counts["derive_periods"] == 1
 
     def test_the_transfer_create_form_derives_the_calendar_once(
         self, app, auth_client, seed_user, seed_periods_today,

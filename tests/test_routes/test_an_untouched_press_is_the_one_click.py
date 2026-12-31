@@ -1,7 +1,7 @@
 """
-Shekel Budget App -- a popup's Paid or Credit with nothing typed is the cell's one-click
+Shekel Budget App -- a window's Paid or card button with nothing typed is the cell's one-click
 
-step#5160.  A popup's button posts every box the popup draws, and the cell's one-click
+step#5160.  A window's button posts every box the window draws, and the cell's one-click
 posts none of them, so any box read as a choice when nobody touched it makes the two part.
 Two alike things are built, one is pressed each way, and everything stored of the one is
 compared with everything stored of the other: every column of the item and of each of its rows,
@@ -51,8 +51,8 @@ _IDENTITY = frozenset({
     "id", "template_id", "transfer_template_id", "created_at", "updated_at",
 })
 
-#: Each button of a bill's popup, with the cell's one-click that does the same.
-_BILL_PRESSES = (("Paid", "mark-done"), ("Credit", "mark-credit"))
+#: Each button of a bill's window, with the cell's one-click that does the same.
+_BILL_PRESSES = (("Paid from Checking", "mark-done"), ("Put on credit card", "mark-credit"))
 
 
 def _stated(record, called):
@@ -159,7 +159,7 @@ def _filed_elsewhere(client, owner, periods, name):
 
 @pytest.fixture(name="accounts")
 def _accounts(seed_user):
-    """A savings account, so "Paid from" is drawn, and a card, so Credit is."""
+    """A savings account, so there is another to pay from, and a card to put a bill on."""
     savings = add_savings(seed_user)
     add_card(seed_user)
     db.session.commit()
@@ -168,7 +168,7 @@ def _accounts(seed_user):
 
 @pytest.mark.usefixtures("accounts")
 class TestOnABill:
-    """The bill popup's Paid and Credit, against the tick and the C key."""
+    """The bill window's two buttons, against the tick and the C key."""
 
     def _assert_alike(self, client, pair, says, door):
         """Press *says* in the first's popup and *door* on the second: stored alike."""
@@ -254,7 +254,7 @@ class TestAnUntouchedCategoryBesideATypedAmount:
 
 
 class TestOnATransfer:
-    """The transfer popup's Paid, against the cell's tick."""
+    """The transfer window's "Mark paid", against the cell's tick."""
 
     def _assert_alike(self, client, pair):
         """Press Paid in the first's popup and the tick on the second: stored alike."""
@@ -265,7 +265,7 @@ class TestOnATransfer:
 
         assert client.post(f"/transfers/instance/{twin.id}/mark-done").status_code == 200
         answered = _press_untouched(
-            client, f"/transfers/{ids[0]}/full-edit?leg_account_id={side}", "Paid",
+            client, f"/transfers/{ids[0]}/full-edit?leg_account_id={side}", "Mark paid",
         )
 
         assert answered.status_code == 200

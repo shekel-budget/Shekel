@@ -90,6 +90,7 @@ from app.routes.accounts._reconcile_query import (
     form_echo,
     opened_ask,
     read_match,
+    read_picks,
     requested_tab,
 )
 from app.routes.accounts._statement_doors import (
@@ -705,12 +706,13 @@ def statement_reconcile_match(account_id, line_id):
     so the difference on screen and the difference the door compares against
     are one derivation rather than two that agree by reading.
 
-    **The rows it offers are the line's own pay period, or every unexplained
-    row on the account when the owner searches** (:class:`~app.services
-    .statement_match.MatchCandidates`).  The developer ruled that shape on
-    2026-08-30, on the measurement in that class's own module: the period
-    holds the payroll group a card is usually about, and the search reaches a
-    row that its period does not hold.
+    **The rows it offers are the line's own pay period and the rows the card
+    is asking about, or every unexplained row on the account when the owner
+    searches** (:class:`~app.services.statement_match.MatchCandidates`,
+    ruling#7804).  The developer ruled the first and the last on 2026-08-30, on
+    the measurement in that class's own module: the period holds the payroll
+    group a card is usually about, and the search reaches a row that its
+    period does not hold.
 
     Args:
         account_id: The account being reconciled.
@@ -766,8 +768,8 @@ def statement_reconcile_match(account_id, line_id):
         # for the card ``?open=`` names, so a ticked row cannot be dropped on
         # one path and kept on the other.  What differs is the REACH: this
         # render has the search box, so it opens on the line's own pay period
-        # (**R-KA**'s byte argument), where the scriptless one cannot narrow
-        # and so is given everything.
+        # and the rows this card names (**R-KA**'s byte argument), where the
+        # scriptless one cannot narrow and so is given everything.
         opened=opened_match(
             scope, review,
             MatchAsk(
@@ -775,6 +777,7 @@ def statement_reconcile_match(account_id, line_id):
                 submitted=submitted,
                 query=query,
                 reach=MatchReach.THE_PERIOD,
+                picks=read_picks(request.form, line_id),
             ),
         ),
         refusal=None,

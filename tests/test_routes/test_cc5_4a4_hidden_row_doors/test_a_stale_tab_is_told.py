@@ -123,7 +123,7 @@ class TestAStaleTabIsToldTheRowIsGone:
     def test_a_purchase_shows_the_banner_alone(
         self, app, auth_client, seed_user, seed_periods_today, host,
     ):
-        """A $12.34 purchase on the deleted Groceries envelope, popover and phone list."""
+        """A $12.34 purchase on the deleted Groceries envelope, window and phone list."""
         with app.app_context():
             period = seed_periods_today[3]
             row_id = _deleted(auth_client, _the_groceries(seed_user, period))
@@ -133,8 +133,7 @@ class TestAStaleTabIsToldTheRowIsGone:
                 data=_a_purchase_form(),
             )
 
-            root = f"entry-list-{host}-{row_id}" if host else f"entry-list-{row_id}"
-            _is_the_banner_list(response, root, ROW_NO_LONGER_EXISTS_MSG)
+            _is_the_banner_list(response, row_id, host, ROW_NO_LONGER_EXISTS_MSG)
             _is_gone_and_locks_nothing(row_id, period, seed_user["user"].id)
 
     def test_an_erased_one_off_is_not_named(self, app, auth_client, seed_user, seed_periods_today):
@@ -161,9 +160,7 @@ class TestAStaleTabIsToldTheRowIsGone:
             )
 
             _is_the_deleted_cell(paid, ROW_NO_LONGER_EXISTS_MSG)
-            _is_the_banner_list(
-                bought, f"entry-list-{envelope_id}", ROW_NO_LONGER_EXISTS_MSG,
-            )
+            _is_the_banner_list(bought, envelope_id, "", ROW_NO_LONGER_EXISTS_MSG)
 
     def test_another_users_row_reads_the_same_words(
         self, app, auth_client, seed_user, seed_second_user, seed_periods_today,

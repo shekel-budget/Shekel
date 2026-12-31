@@ -226,9 +226,7 @@ def phone_figures():
 
     ``#phone-read`` (``grid/_mobile_grid.html``) asks for it on every ``balanceChanged`` below
     768 px.  The Plan tab's body is the answer proper; the rest goes to its place by its id.
-    The purchase lists, the forms and the buttons are not in it, since a card may be open with
-    a purchase half typed: one changed from outside its card waits for a reload
-    (``grid/_phone_figures.html``).
+    The items' windows are not in it: an open one is drawn again by what is pressed in it.
 
     Query parameters: ``period_id``, the paycheck This Period shows, and ``account_id``
     (:func:`_resolve_partial_base`).

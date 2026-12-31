@@ -7,7 +7,7 @@ from decimal import Decimal
 from app.extensions import db
 from app.models.ref import Status
 from app.services import status_seam
-from app.services.cash_ledger import contributions_by_key
+from app.services.cash_ledger import whole_amounts_by_key
 from app.services.row_valuation import settled_contribution, settled_figure
 from tests._events import events_of
 from tests._test_helpers import resolved_amount
@@ -17,23 +17,20 @@ from ._helpers import _make_transaction
 
 
 def _worth(txn):
-    """What *txn* contributes at whatever status it is in right now.
+    """What *txn* comes to in all, at whatever status it is in right now.
 
     The state-machine cases below walk ONE row through Projected, Cancelled
     and the settled band (and Credit, until step#1034 left no row in it), so
     they need the valuation that is total over
-    status: :func:`~app.services.cash_ledger._amount_source._contribution_of`, which answers a
-    settled row from its record and an unsettled one from the amount model.
+    status, ``cash_ledger.whole_amounts_by_key``: what was recorded for a settled row, the plan
+    of one with nothing recorded, and nothing for a cancelled one.
 
     They asked ``row_valuation.owned_contribution`` until plan step X-bx, which
     deleted its fall-through onto the plan column -- so it answers only for a
     row that has SETTLED now (finding **BAL-465**) and cannot grade a walk that
     passes through Projected.  Every figure these cases assert is unchanged.
-
-    It is asked of the set door, ``contributions_by_key``, with the row a set
-    of one since step#4093 (ruling#4123: callers price a set).
     """
-    return priced_alone(contributions_by_key, txn, amount_basis_for(txn))
+    return priced_alone(whole_amounts_by_key, txn, amount_basis_for(txn))
 
 
 # ══════════════════════════════════════════════════════════════════════

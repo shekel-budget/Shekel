@@ -7,6 +7,7 @@ from werkzeug.datastructures import MultiDict
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
+from tests._popup_presses import dialog_delete_values
 from tests._statement_forms import form_fields
 
 
@@ -40,7 +41,8 @@ def delete_by_its_popover(client, row):
     """Delete *row*, a month of a repeating item, by its popover's button: its item knows it."""
     door = "transfers/instance" if isinstance(row, Transfer) else "transactions"
     template, place, day = row.template, row.place_in_line, row.occurs_on
-    response = client.delete(f"/{door}/{row.id}")
+    named = {} if isinstance(row, Transfer) else dialog_delete_values(client, row.id)
+    response = client.delete(f"/{door}/{row.id}", query_string=named)
     assert response.status_code == 200, response.data[:400]
     assert (place, None if place is not None else day) in {
         (month.place_in_line, month.occurs_on) for month in template.deleted_occurrences

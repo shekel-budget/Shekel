@@ -37,9 +37,9 @@ Two questions this file does NOT answer, and their homes:
   ``test_balance_calculator.py``, until plan step X-g4b deleted both.
 
 The rule under test: only rows the shared ``is_projected`` predicate admits
-move the plan; income counts UP at
-:func:`~app.services.cash_ledger._amount_source._contribution_of` and expense DOWN at the
-entries-aware reservation, and the direction follows the transaction TYPE.
+move the plan, each by what of it is still to come
+(:func:`~app.services.cash_ledger._amount_source._remaining`): income UP and expense
+DOWN, so the direction follows the transaction TYPE.
 A transfer's planned LEG is gated on its PARENT's status, worth the
 transfer's resolved amount (:func:`~app.services.cash_ledger._amount_source._resolve_amount`)
 and directed by its SIDE; a movement in flight is an item of its own too
@@ -67,7 +67,7 @@ from app.services.cash_ledger import planned_deltas
 from app.services.money_moved import on_its_way
 from app.services.transfer_legs import leg_of
 from tests._cards import add_card
-from tests._events import bought, planted
+from tests._events import bought, paid_in_part
 from tests._test_helpers import (
     add_txn,
     cancelled_by_hand,
@@ -187,44 +187,27 @@ class TestOnlyProjectedRowsContribute:
 
 
 class TestTheTwoLegs:
-    """Income counts at its amount; expense counts at its reservation."""
+    """Income moves the account UP and expense DOWN, each by what is still to come."""
 
-    def test_income_never_takes_the_entry_formula(self, app, seed_user, seed_periods):
-        """An income row contributes ``effective_amount`` on the INCOME leg.
+    def test_a_part_received_deposit_moves_the_account_by_the_rest(
+        self, app, seed_user, seed_periods,
+    ):
+        """$2,000.00 expected with $500.00 received: +1,500.00 is still to come.
 
-        The split follows the transaction TYPE, so the entries-aware
-        reservation -- an EXPENSE rule -- cannot price it.  Figure: +2000.00
-        (reduction: (2000.00, 0.00)).  (Was: 5000 + 2000 = 7000.)
-
-        **The $500.00 purchase is what gives this test teeth.**  The version
-        this moved from asserted the same figure on an income row carrying NO
-        entries, where both valuation rules return ``effective_amount`` and
-        the assertion therefore held whichever one priced it -- finding
-        N-69's shape.  Measured: routing the
-        income leg through ``_entry_aware_amount`` failed nothing until the entry
-        was added.  With it, the expense rule would answer
-        max(2000.00 - 0 - 500.00, 0) = 1500.00 and this fails.
-
-        An income row does not carry entries in production -- no write door
-        creates one -- so this is a synthetic discriminator, exactly as plan
-        step X-c1's ``is_income`` classification needed one.  It pins which
-        RULE prices the row, and the figure's SIGN pins which way it moves
-        the account (the reduction's ``0.00`` expense leg did); those are two
-        different mistakes and this catches both.
+        One rule prices a bill, a deposit and an envelope (step#6239).  A deposit counted at
+        its whole amount until then, whatever had been received of it, which put the $500.00
+        in the forecast twice: once in the ledger and once as money still to come.
         """
         with app.app_context():
             txn = add_txn(
                 db.session, seed_user, seed_periods[1], "Paycheck", "2000.00",
                 is_income=True, category_key="Salary",
             )
-            planted(
-                txn, Decimal("500.00"), _PURCHASED_ON,
-                reason="only a purchase on income tells the income rule from the expense one",
-            )
+            paid_in_part(txn, Decimal("500.00"), on=_PURCHASED_ON)
             db.session.commit()
 
             assert planned_deltas([txn], _unreconciled(txn)) == {
-                txn: Decimal("2000.00"),
+                txn: Decimal("1500.00"),
             }
 
     def test_every_loaded_entry_counts(self, app, seed_user, seed_periods):

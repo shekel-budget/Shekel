@@ -1,21 +1,21 @@
 """
 Shekel Budget App -- What a paid item's page says of undoing it (step#6229).
 
-A paid item's page opens on its payment's own boxes, with one button above them
-that takes the payment back (ruling#6495): Undo payment, Undo deposit or
-Reopen.  The button asks first, and the question names what goes and what the
-item is afterwards.  This module reads those facts, for the transaction's page
-and the transfer's; ``templates/_paid_item_macros.html`` puts them in words.
+A paid item's window says what happened, with one button at its foot that takes the
+payment back (ruling#6495): Undo, or Reopen.  The button asks first, and the question
+names what goes and what the item is afterwards.  This module reads those facts, for the
+transaction's window and the transfer's; ``templates/_paid_item_macros.html`` puts them in
+words.
 
-**Where the undo would be refused there is no button**, and the reason stands in
-its place: :attr:`RowUndo.refusal` / :attr:`TransferUndo.refusal`
+**Where the undo would be refused the button says why, and asks nothing**
+(``services.item_acts``): :attr:`RowUndo.refusal` / :attr:`TransferUndo.refusal`
 (``status_seam.undo_refusal``, the doors' own answer), or the bank line the
 payment is matched to.
 
 **A payment matched to a bank line is the bank's until the match is undone**
 (**ruling#563**): its amount, its day, its account and its being there at all.
-So each box stays where it is, turned off, there is no Undo and no Delete, and
-one line at the top says which bank line and leads to the match, where it is
+So each box stays where it is, turned off, and the line over them, Undo and Delete
+each say which bank line it is and lead to the match, where it is
 undone (**ruling#7314**, **ruling#7558**; :attr:`RowUndo.matches` /
 :attr:`TransferUndo.matches`).
 
@@ -37,6 +37,7 @@ from app.services.money_moved import (
     matches_of,
     movement_figure_for,
     payment_of,
+    payments_of,
     purchases_of,
 )
 from app.services.old_card_payment import what_an_undo_leaves
@@ -87,8 +88,7 @@ class RowPayment:
 
     Attributes:
         amount: What it was.  The payment's own figure and never the row's
-            total: an envelope closed at a typed figure can hold purchases
-            beside it, and those stay.
+            total: a bill can hold purchases as well, and those stay.
         moved_on: The day the money moved.
         account_name: The account or card it moved through.
     """
@@ -103,9 +103,9 @@ class RowUndo(_Undo):
     """What a paid transaction's page says of undoing it.
 
     Attributes:
-        payment: The payment it takes away, or ``None`` for a row that holds
-            none: an envelope closed from its purchases, or anything closed at
-            ``$0.00``.
+        payment: The payment it takes away, or ``None`` for a row no payment finished:
+            an envelope closed from its purchases, or anything closed with nothing left to
+            pay.
         day: The day the payment moved, or the day the row was closed where it
             holds none (``status_seam.day_on_record``).
         purchases: How many purchases the row keeps.
@@ -121,8 +121,8 @@ class RowUndo(_Undo):
 
     @property
     def reopens(self) -> bool:
-        """Whether this takes no payment away: an envelope closed from its purchases."""
-        return self.act is UndoAct.REOPEN
+        """Whether this takes no payment away: an envelope closed from its purchases, say."""
+        return self.act.reopens
 
 
 @dataclass(frozen=True)
@@ -173,7 +173,8 @@ def row_undo(txn: Transaction, money: PlannedAndSpent) -> RowUndo | None:
     """
     if not txn.status.is_settled:
         return None
-    payment = payment_of(txn)
+    payments = [] if txn.closed_on is not None else payments_of(txn)
+    payment = payments[0] if len(payments) == 1 else None
     settled = day_on_record(txn)
     paid = (
         Decimal("0") if payment is None
@@ -182,7 +183,7 @@ def row_undo(txn: Transaction, money: PlannedAndSpent) -> RowUndo | None:
     return RowUndo(
         act=undo_act(txn),
         refusal=undo_refusal(txn),
-        matches=() if payment is None else tuple(matches_of([payment.side.id]).values()),
+        matches=tuple(matches_of([each.side.id for each in payments]).values()),
         payment=None if payment is None else RowPayment(
             amount=paid,
             moved_on=payment.side.bank_day.civil,

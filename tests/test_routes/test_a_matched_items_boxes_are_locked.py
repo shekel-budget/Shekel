@@ -1,12 +1,12 @@
-"""What a bank line fills is turned off on the item's page, which leads to the match (task#7262).
+"""What a bank line fills is turned off in the item's window, which leads to the match (task#7262).
 
 **ruling#7314** (the owner, 2026-12-27, of three mockups): *"B. Locked boxes"*.  A matched
 item's amount, bank day and account are its line's (ruling#563), so each box stays where it is,
 turned off, and a sentence names the line and leads to the match, which is undone first.  Nor is
-the item undone or deleted while the line is matched to it, so since **ruling#7558** neither
-button is drawn.  What the line says nothing of stays open.
+the item undone or deleted while the line is matched to it (**ruling#7558**), so each of those
+says why when it is pressed (**ruling#7757**).  What the line says nothing of stays open.
 
-Graded here is what each page draws and where its link leads; what the sentence says is
+Graded here is what each window draws and where its link leads; what the sentence says is
 ``test_cc5_4a3_captions``'s.  That a press sent anyway is refused is
 ``test_a_matched_item_keeps_the_banks_word``'s and ``test_an_undo_waits_for_its_match``'s.
 
@@ -39,7 +39,7 @@ from tests._events import events_of, matched, matches
 from tests._ledger_rows import a_transaction
 from tests._popup_presses import committed
 from tests._statement_rows import a_bank_line, an_import
-from tests.test_routes._undo_button import said, undo_button
+from tests.test_routes._undo_button import said, undo_button, why_not
 from tests.test_routes.test_cc5_4a3_captions import (
     _day,
     _matched_transfer,
@@ -80,8 +80,8 @@ def _locked(page):
 
 
 def _edit_boxes(page):
-    """The purchase's edit form alone, of a list that draws the add form below it."""
-    start = page.index("<form hx-patch")
+    """The purchase's edit form alone, of a list that may draw the add form below it."""
+    start = page.rindex("<form", 0, page.index('hx-patch="/transactions/'))
     return page[start:page.index("</form>", start)]
 
 
@@ -94,8 +94,10 @@ def _ways_to_undo(page):
 
 
 def _deletes(page):
-    """Whether *page* has a Delete button for its row."""
-    return "Delete this row" in page
+    """Whether *page* has a button that deletes its row, and not the reason it cannot be."""
+    deletes = re.search(r'hx-delete="/transactions/\d+"', page) is not None
+    assert deletes != bool(why_not(page, "Delete it")), "it deletes, or it says why not"
+    return deletes
 
 
 def _sharing(seed_user, amount, *what):
@@ -133,7 +135,7 @@ class TestABill:
         (("Hotel", "120.00"),), (("Hotel", "70.00"), ("Parking", "50.00")),
     ], ids=["alone on its line", "sharing its line"])
     def test_nothing_of_a_matched_payment_can_change(self, auth_client, seed_user, bills):
-        """Its amount, account and day are locked, with no Undo and no Delete: one reason."""
+        """Its amount, account and day are locked, Undo and Delete held back: one match."""
         paid_bills = [_a_paid_bill(seed_user, *of) for of in bills]
         _sharing(seed_user, "-120.00", *paid_bills)
 
@@ -144,7 +146,7 @@ class TestABill:
         assert f'value="{_day(seed_user).isoformat()}"' in page
         assert undo_button(page) is None
         assert not _deletes(page)
-        assert len(_ways_to_undo(page)) == page.count("undo the match") == 1
+        assert len(_ways_to_undo(page)) == 1
 
     def test_unmatched_every_box_is_open(self, auth_client, seed_user):
         """The control: the same bill with no line."""
@@ -196,13 +198,12 @@ class TestAPurchase:
 
     @pytest.mark.parametrize("shared", [False, True], ids=["alone", "with parking"])
     @pytest.mark.parametrize("on_a_card, way", [
-        (False, "put this on a card or delete it, "),
-        (True, "take this off Visa or delete it, "),
+        (False, "put it on a card"), (True, "take it off Visa"),
     ])
     def test_matched_it_stays_where_it_is(
         self, auth_client, seed_user, on_a_card, way, shared,
     ):
-        """No CC box and no X, and the form says what waits for the match to be undone.
+        """Nothing to move or delete it by, and the form says what waits for the undo.
 
         Its name and the day it was bought are open, being nothing the bank says.
         """
@@ -224,25 +225,25 @@ class TestAPurchase:
 
         form = _list(auth_client, envelope.id, editing=things[0].ref)
 
-        assert _locked(_edit_boxes(form)) == {"amount", "direction", "settled_on"}
+        assert _locked(_edit_boxes(form)) == {"amount", "settled_on"}
         assert _boxes(_edit_boxes(form)).keys() - _locked(_edit_boxes(form)) == {
             "description", "purchased_on",
         }
-        sharing = ", which this shares with 1 other item" if shared else ""
+        sharing = ", which it shares with 1 other item" if shared else ""
         assert (
-            f"The amount and the day it posted come from the bank's {line.posted_on:%-m/%-d} "
-            f"-${figure} line{sharing}. To change them, {way}undo the match first."
+            f"Matched to the bank's {line.posted_on:%-m/%-d} -${figure} line{sharing}. To "
+            f"change what is locked here, {way} or delete it, undo the match first."
         ) in said(form)
-        assert _x(_list(auth_client, envelope.id), envelope.id, things[0].ref) is None
+        assert _x(form, envelope.id, things[0].ref) is None
 
     def test_with_no_card_its_form_speaks_of_none(self, app, auth_client, seed_user):
-        """No tick was ever offered, so there is no card to put it on."""
+        """No card was ever offered, so there is none to put it on."""
         with app.app_context():
             envelope, kroger, _line = _matched_kroger(seed_user)
 
             form = said(_list(auth_client, envelope.id, editing=kroger.ref))
 
-            assert "To change them or delete it, undo the match first." in form
+            assert "To change what is locked here or delete it, undo the match first." in form
 
     def test_a_companion_is_told_who_can_change_it_and_shown_no_line(
         self, app, companion_client, seed_user,
@@ -265,7 +266,7 @@ class TestAPurchase:
 
 
 def _on_the_card(auth_client, envelope, purchase):
-    """Tick CC on *purchase* through its edit form; return it as it is then."""
+    """Put *purchase* on the card through its edit form; return it as it is then."""
     fields, url = _edit_form(_list(auth_client, envelope.id, editing=purchase.ref))
     sent = {**dict(fields), "is_credit": "true"}
     assert auth_client.patch(url, data=sent).status_code == 200
@@ -293,33 +294,31 @@ class TestAnEnvelope:
         return envelope, f"{_day(seed_user):%-m/%-d} -$10.00"
 
     @pytest.mark.parametrize("count, held, why", [
-        (1, 1, "Its purchase is matched to a bank line. To delete this row, undo its match "
-               "first:"),
-        (2, 2, "Its 2 purchases are matched to bank lines. To delete this row, undo their matches "
-               "first:"),
-        (1, 3, "1 of its 3 purchases is matched to a bank line. To delete this row, undo its "
-               "match first:"),
-        (2, 3, "2 of its 3 purchases are matched to bank lines. To delete this row, undo their "
-               "matches first:"),
+        (1, 1, "Its purchase is matched to a bank line. Undo the match first."),
+        (2, 2, "Its 2 purchases are matched to bank lines. Undo both matches first: {}, {}."),
+        (1, 3, "1 of its 3 purchases is matched to a bank line. Undo the match first."),
+        (2, 3, "2 of its 3 purchases are matched to bank lines. Undo both matches first: "
+               "{}, {}."),
     ])
     def test_its_matched_purchases_hold_its_delete(
         self, auth_client, seed_user, count, held, why,
     ):
-        """Each match by its line's day and figure, leading to where it is undone."""
+        """Two matches are told apart by their lines' day and figure; each leads to its undo."""
         envelope, named = self._bought_and_matched(seed_user, count, held)
 
         page = _popover(auth_client, envelope.id)
 
         assert not _deletes(page)
-        assert re.sub(r" ([,.])", r"\1", said(page)).count(
-            f"{why} {', '.join([named] * count)}.",
-        ) == 1
+        assert why_not(page, "Delete it") == why.format(named, named)
         assert len(_ways_to_undo(page)) == count
 
     def test_one_line_that_is_two_of_its_purchases_is_one_match(
         self, app, auth_client, seed_user,
     ):
-        """Kroger and Parking are one -$62.34 line, so one undo frees both."""
+        """Kroger and Parking are one -$62.34 line, so one undo frees both, and it says so.
+
+        The line holds nothing but this envelope's own purchases, so none is said to share it.
+        """
         with app.app_context():
             envelope = _groceries(seed_user)
             _sharing(seed_user, "-62.34", *(
@@ -329,10 +328,9 @@ class TestAnEnvelope:
 
             page = _popover(auth_client, envelope.id)
 
-            assert (
-                "Its 2 purchases are matched to a bank line. To delete this row, undo their match "
-                f"first: {_day(seed_user):%-m/%-d} -$62.34"
-            ) in said(page)
+            assert why_not(page, "Delete it") == (
+                "Its 2 purchases are matched to a bank line. Undo the match first."
+            )
             assert len(_ways_to_undo(page)) == 1
 
     def test_it_is_closed_and_reopened_with_them_and_not_deleted(

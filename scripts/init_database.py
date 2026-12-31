@@ -74,7 +74,7 @@ from app.audit_infrastructure import (
     require_audit_triggers,
 )
 from app.card_only_infrastructure import CARD_ONLY_RULES, apply_card_only_rule
-from app.event_infrastructure import apply_event_infrastructure
+from app.event_infrastructure import apply_event_infrastructure, apply_paid_plan_rule
 from app.extensions import db
 from app.level_infrastructure import apply_level_infrastructure
 from app.migration_runner import stamp_head, upgrade_to_head
@@ -226,11 +226,11 @@ def init_fresh_database(connection: Connection) -> None:
 
     # Money that moved is for some plan and has some day, was not spent after its owner says
     # the bank took it, and is one amount at both accounts of a transfer (step#7254): what no
-    # key of the three tables can hold.  Same fresh-DB reason, same three-caller contract.
+    # key of the three tables can hold.  And a plan that is paid holds a payment or says when it
+    # was closed (step#6239).  Same fresh-DB reason, same three-caller contract.
     print("Applying the rules of money that moved...")
-    apply_event_infrastructure(
-        lambda sql: db.session.execute(db.text(sql))
-    )
+    for apply_rules in (apply_event_infrastructure, apply_paid_plan_rule):
+        apply_rules(lambda sql: db.session.execute(db.text(sql)))
     print("Rules of money that moved ready.")
 
     # A card payment's card, and a Cash back item's, is a credit card (plan

@@ -18,8 +18,7 @@
 
    Distinct from "This Period":
      - This Period focuses on a single pay period with prev/next
-       arrows and full edit affordances (Mark Paid, Edit Amount,
-       Open Full, envelope entries with an add-purchase form).
+       arrows, and a tap on one of its rows opens the item's window.
      - Plan focuses on the forward horizon: balance trajectory across
        N periods, no edit affordances, no envelope entries (entries
        are by design a current / past concept).  Tap a card to drill
@@ -66,9 +65,9 @@
                                   gets `balance-negative`.  Mirrors
                                   the desktop `_balance_row.html`
                                   pattern.
-     payment_notes *           -- `{cell_key(item): its notes}`, why a card
-                                  payment asks for more or less, forwarded
-                                  to `render_row_static`.
+     figure_notes *            -- `{cell_key(item): its notes}`, what a row
+                                  says of its figure, forwarded to
+                                  `render_row_static`.
 #}
 {% from "grid/_grid_row_macros.html" import render_row_static, accrual_class, accrual_money %}
 {% from "_money_macros.html" import money %}
@@ -200,7 +199,7 @@
                       {{ rk.group_name }}
                     </li>
                   {% endif %}
-                  {{ render_row_static(rk, period, plan_matched_by_row_period, entry_sums, budgets, payment_notes, bill_marks) }}
+                  {{ render_row_static(rk, period, plan_matched_by_row_period, entry_sums, budgets, figure_notes, bill_marks) }}
                 {% endfor %}
               </ul>
             </div>
@@ -220,7 +219,7 @@
                       {{ rk.group_name }}
                     </li>
                   {% endif %}
-                  {{ render_row_static(rk, period, plan_matched_by_row_period, entry_sums, budgets, payment_notes, bill_marks) }}
+                  {{ render_row_static(rk, period, plan_matched_by_row_period, entry_sums, budgets, figure_notes, bill_marks) }}
                 {% endfor %}
               </ul>
             </div>

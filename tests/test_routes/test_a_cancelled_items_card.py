@@ -1,13 +1,13 @@
-"""step#6583, ruling#6686: a cancelled item's card has one Undo cancel button, its plan as text.
+"""step#6583, ruling#6686: a skipped item's window has one "Put it back", its plan as text.
 
-And ruling#6685, on the planned card it is cancelled from: the button says what
-it cancels, and the one that closes the card says Close.
+And ruling#6685, on the planned window it is skipped from: "Skip it this time", and the X
+says Close (ruling#7757 for the words; it is stored, and drawn on the grid, as Cancelled).
 
 A bill, a deposit, an envelope and a transfer each cancelled by its own Cancel
 door (an envelope holding purchases by hand, since that door refuses one:
 step#6230), its card read and then pressed as a browser presses it
 (:func:`tests._form_controls.press`), so a box the card does not draw is a box
-no case here can post.  A card whose cancel may not be undone is
+no case here can post.  A window whose skip may not be undone is
 ``test_a_revert_below_the_books``'s.
 
 **The figures** are ``_paid_items``', planned and not paid, one paycheck: a bill
@@ -49,15 +49,15 @@ from tests.test_routes._paid_items import (
 )
 from tests.test_routes._undo_button import said, undo_button
 
-_UNDO = "Undo cancel"
-#: ``{kind: (what its card calls it, the amount it was planned at)}``.
+_UNDO = "Put it back"
+#: ``{kind: the amount it was planned at}``.
 _KINDS = {
-    "bill": ("bill", "$115.00"),
-    "deposit": ("deposit", "$2,000.00"),
-    "envelope": ("envelope", "$400.00"),
-    "transfer": ("transfer", "$500.00"),
+    "bill": "$115.00",
+    "deposit": "$2,000.00",
+    "envelope": "$400.00",
+    "transfer": "$500.00",
 }
-_TAKES_NO_MORE = "Groceries is cancelled, so it takes no new purchase. Undo the cancel first."
+_TAKES_NO_MORE = "Groceries is skipped, so it takes no new purchase. Put it back first."
 
 
 def _planned(kind, seed_user, periods):
@@ -94,32 +94,28 @@ def _send(client, pressed):
 class TestTheCard:
     """One card for every kind."""
 
-    def test_it_says_what_cancelled_means_and_keeps_the_plan_as_text(
+    def test_it_says_it_is_skipped_and_keeps_the_plan_as_text(
         self, auth_client, seed_user, seed_periods_today, kind,
     ):
-        """What it is called, its amount, due date and paycheck; Notes is the one box."""
+        """Its amount, due date and paycheck; Notes is the one box."""
         item = _cancel(auth_client, _planned(kind, seed_user, seed_periods_today))
-        noun, planned = _KINDS[kind]
         due = payday_of(seed_periods_today).strftime("%b %-d, %Y")
 
         page = page_of(auth_client, item)
 
+        assert "Skipped Put it back" in said(page)
         assert (
-            f"This {noun} is cancelled, so it counts for nothing. "
-            "Undo cancel plans it again. "
-        ) in said(page)
-        assert (
-            f"Planned {planned} Due {due} Paycheck "
+            f"Planned {_KINDS[kind]} Due {due} Paycheck "
             f"{derived_span(seed_periods_today[NOW]).label} Notes"
         ) in said(page)
-        assert "<select" not in page, "no Status box, no paycheck and no category to pick"
+        assert "<select" not in page, "no paycheck and no category to pick"
         assert press(page, "Save").posted == {
             "version_id": [str(item.version_id)], "notes": [""],
             **({"from_popup": ["true"]} if kind == "transfer" else {}),
         }
-        assert undo_button(page) is None, "a payment's undo is not a cancel's"
+        assert undo_button(page) is None, "a payment's undo is not a skip's"
 
-    def test_undo_cancel_plans_it_again_and_keeps_the_note(
+    def test_put_it_back_plans_it_again_and_keeps_the_note(
         self, auth_client, seed_user, seed_periods_today, kind,
     ):
         """Every balance is what it was before the cancel, and no question is asked."""
@@ -129,7 +125,7 @@ class TestTheCard:
         assert every_balance(seed_user, seed_periods_today) != planned
         page = page_of(auth_client, item)
         (tag,) = re.findall(r'<button[^>]*name="status_id"[^>]*>', page)
-        assert "hx-confirm" not in tag, "Cancel undoes it, so it asks nothing first"
+        assert "hx-confirm" not in tag, "a skip undoes it, so it asks nothing first"
 
         answer = _send(auth_client, press(page, _UNDO, notes="Wrong one"))
 
@@ -159,25 +155,27 @@ class TestTheCard:
 
 @pytest.mark.parametrize("kind", _KINDS)
 class TestThePlannedCard:
-    """Its two buttons, which both said Cancel."""
+    """The skip in its menu, and its one way to close: two buttons that both said Cancel."""
 
-    def test_one_says_what_it_cancels_and_the_other_says_close(
+    def test_the_skip_says_so_and_the_x_says_close(
         self, auth_client, seed_user, seed_periods_today, kind,
     ):
-        """Cancelling asks no question first: Undo cancel takes it back."""
+        """Skipping asks no question first: "Put it back" takes it back."""
         item = _planned(kind, seed_user, seed_periods_today)
 
+        page = page_of(auth_client, item)
         buttons = {
-            " ".join(said(inside).split()): tag for tag, inside in re.findall(
-                r"<button([^>]*)>(.*?)</button>", page_of(auth_client, item), re.S,
+            said(inside.partition("<small>")[0]): tag for tag, inside in re.findall(
+                r"<button([^>]*)>(.*?)</button>", page, re.S,
             )
         }
 
-        cancels = buttons[f"Cancel this {_KINDS[kind][0]}"]
-        assert f'hx-post="{doors_of(item)[1]}/cancel"' in cancels
-        assert "hx-confirm" not in cancels
-        assert "aria-label" not in cancels, "a screen reader reads the words drawn"
-        assert 'data-action="close-popover"' in buttons["Close"]
+        skips = buttons["Skip it this time"]
+        assert f'hx-post="{doors_of(item)[1]}/cancel"' in skips
+        assert "hx-confirm" not in skips
+        assert "aria-label" not in skips, "a screen reader reads the words drawn"
+        (shut,) = re.findall(r'<button[^>]*data-action="close-popover"[^>]*>', page)
+        assert 'aria-label="Close"' in shut
         assert "Cancel" not in buttons
 
 
@@ -185,31 +183,27 @@ class TestThePlannedCard:
 class TestTheRestOfTheGrid:
     """A card's worked-out payment is priced from what is planned, so its cell moves too."""
 
-    def test_a_save_that_cancels_or_undoes_it_reloads_the_grid(
+    def test_a_skip_and_its_way_back_reload_the_grid(
         self, auth_client, seed_user, seed_periods_today, kind,
     ):
-        """By the Status box and by Undo cancel, as the Cancel button's door does; a note does
-        not.
-        """
+        """The skip's own door, from a cell of the grid, and "Put it back"; a note does not."""
         item = _planned(kind, seed_user, seed_periods_today)
-        cancelled = str(status_id_of(StatusEnum.CANCELLED))
+        cell = {"leg_account_id": str(item.from_account_id)} if kind == "transfer" else {}
 
-        by_the_box = _send(
-            auth_client, press(page_of(auth_client, item), "Save", status_id=cancelled),
-        )
+        skipped = auth_client.post(f"{doors_of(item)[1]}/cancel", data=cell)
         assert fresh(item).status_id == status_id_of(StatusEnum.CANCELLED)
         noted = _send(auth_client, press(page_of(auth_client, item), "Save", notes="June"))
         undone = _send(auth_client, press(page_of(auth_client, item), _UNDO))
         assert fresh(item).status_id == status_id_of(StatusEnum.PROJECTED)
 
-        assert [answer.headers["HX-Trigger"] for answer in (by_the_box, noted, undone)] == [
+        assert [answer.headers["HX-Trigger"] for answer in (skipped, noted, undone)] == [
             "gridRefresh", "balanceChanged", "gridRefresh",
         ]
 
 
 @pytest.mark.parametrize("kind", ["bill", "transfer"])
 class TestAnOldCard:
-    """A cancelled card left open while the item moved on in another tab."""
+    """A skipped item's window left open while the item moved on in another tab."""
 
     def test_its_undo_takes_no_payment_away(
         self, auth_client, seed_user, seed_periods_today, kind,
@@ -282,13 +276,12 @@ class TestWhatABillsCardKeeps:
         """The reason stands where the Add form would, and the door refuses in its words."""
         row = cancelled_by_hand(db.session, envelope_with(seed_user, seed_periods_today))
         entries = f"/transactions/{row.id}/entries"
-        assert f'hx-get="{entries}"' in page_of(auth_client, row)
 
-        listed = auth_client.get(entries).get_data(as_text=True)
+        listed = page_of(auth_client, row)
 
         assert [figure in listed for figure in ("$142.75", "$61.05", "$147.40")] == [True] * 3
         assert _TAKES_NO_MORE in said(listed)
-        assert "hx-post" not in listed, "no Add form"
+        assert f'hx-post="{entries}"' not in listed, "no Add form"
         refused = auth_client.post(entries, data={
             "amount": "5.00", "direction": "charge", "description": "Milk",
             "purchased_on": payday_of(seed_periods_today).isoformat(),
@@ -308,7 +301,7 @@ class TestWhatABillsCardKeeps:
     def test_a_cancelled_cash_back_row_says_where_cash_back_is_recorded(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """It takes no purchase by hand once planned again either, so it never says to undo."""
+        """It takes no purchase by hand once planned again either, so it never says to."""
         row = _cancel(auth_client, _planned("envelope", seed_user, seed_periods_today))
 
         assert hand_purchase_refusal(row, item=None) == _TAKES_NO_MORE
@@ -326,5 +319,5 @@ class TestWhatABillsCardKeeps:
 
         page = page_of(auth_client, _cancel(auth_client, row))
 
-        assert "It is cancelled, so your balance does not count it." in page
+        assert "It is skipped, so your balance does not count it." in page
         assert "still expects" not in page

@@ -1,0 +1,175 @@
+{% from "_match_macros.html" import figures, match_url, undo_the_match %}
+{#- **What every item window is built from** (step#7758, ruling#7757): a part folded away,
+    the button that opens it, and why an act cannot be used now.
+
+    `static/js/item_window.js` opens and shuts the folds, one at a time in a window.  A
+    fold is `hidden`, so its boxes still post with the form it is in, and a box in it the
+    browser refuses is brought into view (`static/js/popup_form.js`). -#}
+
+{#- The button that opens the part `fold_id` names, its words the caller's.  `then_focus`: the
+    id of the box the keyboard goes to, or none to leave it on the button. -#}
+{% macro fold_button(fold_id, class="item-window__foot-act", then_focus=none) %}
+<button type="button" class="{{ class }}" data-fold="{{ fold_id }}"
+        aria-controls="{{ fold_id }}" aria-expanded="false"
+        {%- if then_focus %} data-then-focus="{{ then_focus }}"{% endif %}>{{ caller() }}</button>
+{% endmacro %}
+
+{#- The part itself, shut until its button is pressed. -#}
+{% macro fold(fold_id, class="item-window__fold") %}
+<div class="{{ class }}" id="{{ fold_id }}" data-fold-body hidden>
+{{ caller() }}
+</div>
+{% endmacro %}
+
+{#- **Why an act cannot be used now, and the way out** (`item_acts.WhyNot`).  A bank match is
+    undone where it is, so each one that stands in the way is a link there (ruling#7314,
+    ruling#7558).
+
+    `accounts`: `{account id: its name}` of a transfer, whose two matches are told apart by
+    the account each is on; any other item's are told by their day and figure. -#}
+{% macro why_it_waits(why, accounts=none) %}
+<p class="mb-1">
+  {{ why.says }}
+  {%- if why.needs_a_card %} <a href="{{ url_for('accounts.new_account') }}">Add your card</a> first.{% endif %}
+  {%- if why.matches | length == 1 %} <a href="{{ match_url(why.matches[0]) }}">Undo the match</a> first.
+  {%- elif why.matches %} Undo {{ 'both matches' if why.matches | length == 2 else 'their matches' }} first:
+  {% for match in why.matches %}{{ undo_the_match(match, "the one on " ~ accounts[match.account_id] if accounts else figures(match)) }}{{ ', ' if not loop.last }}{% endfor %}.
+  {%- endif %}
+</p>
+{% endmacro %}
+
+{#- One line of a list of acts: its name, and under it what it does. -#}
+{% macro act_words(act) %}
+{{ act.words }}{% if act.does %}<small>{{ act.does }}</small>{% endif %}
+{% endmacro %}
+
+{#- **Why Shekel worked an amount out as it did**, under the box that holds it: a card's
+    payment that asks more or less than it would (ruling#5805, ruling#6717), and a tax return
+    whose year is not worked out yet (step#7648).  The item's cell says it on hover, which a
+    phone has not, and its row on a phone has the icons alone.  `notes`: the item's own of
+    `figure_notes.figure_notes_by_key`; `said_id`: what the box is described by. -#}
+{% macro why_that_amount(notes, said_id) %}
+{% if notes %}
+<small id="{{ said_id }}">{% for note in notes %}<span class="d-block">{{ note.sentence }}</span>{% endfor %}</small>
+{% endif %}
+{% endmacro %}
+
+{#- A label over its box, two of them to a row where they are short. -#}
+{% macro field(box_id, says) %}
+<div class="item-window__field">
+  <label for="{{ box_id }}">{{ says }}</label>
+  {{ caller() }}
+</div>
+{% endmacro %}
+
+{#- **The account a payment moves through** (ruling **R-CC15**, ruling#3227): the row's own,
+    then every other it may name.  The one drawn chosen is always listed, so an untouched
+    save is the echo the door drops.  Another picked for an item not yet paid holds a press
+    that records nothing, in the words of `nothing_to_record`, as a day changed does.
+    `locked_by`: the id of the note that says a bank line fills it, or none. -#}
+{% macro account_picker(box_id, accounts, chosen, nothing_to_record=none, locked_by=none) %}
+<select name="tender_account_id" id="{{ box_id }}" data-tender
+        {%- if nothing_to_record %} data-unpaid-says="{{ nothing_to_record }}"{% endif %}
+        {%- if locked_by %} class="form-select form-select-sm bank-locked" disabled aria-describedby="{{ locked_by }}"
+        {%- else %} class="form-select form-select-sm"{% endif %}>
+  {% for account in accounts|sort(attribute='name') %}
+  <option value="{{ account.id }}"{{ ' selected' if account.id == chosen else '' }}>{{ account.name }}</option>
+  {% endfor %}
+</select>
+{% endmacro %}
+
+{#- **The day a payment moved**, for every button that records one: `drawn` with the day a
+    press records, or none where the buttons record different ones, which `described_by`
+    then says.  It says nothing until somebody changes it (`routes._popup_act.take_day`), so
+    what was drawn is posted beside it (ruling **R-JR**).  Its first day is never later than
+    the one drawn: a browser holds every button of a form whose box is out of its bounds,
+    and one drawn so would stop a note's save.  A day changed holds a press that records nothing, in the
+    words of `nothing_to_record` (`static/js/popup_form.js`). -#}
+{% macro moved_on_box(box_id, drawn, today, first_day, nothing_to_record, described_by=none) %}
+<input type="date" name="moved_on" id="{{ box_id }}"
+       value="{{ drawn.isoformat() if drawn else '' }}"
+       min="{{ ([first_day, drawn or today]|min).isoformat() }}" max="{{ today.isoformat() }}"
+       data-unpaid-says="{{ nothing_to_record }}"
+       {%- if described_by %} aria-describedby="{{ described_by }}"{% endif %}
+       class="form-control form-control-sm">
+<input type="hidden" name="moved_on_as_rendered" value="{{ drawn.isoformat() if drawn else '' }}">
+{% endmacro %}
+
+{#- **The paycheck the item is in**, one box that lists every one it may be moved to.
+    `moves`: what each does to a card's payoff row, which a move cancels (ruling#4910;
+    `static/js/pay_period_caption.js` shows the picked one's), or none. -#}
+{% macro paycheck_box(box_id, periods, chosen, moves=none) %}
+<div class="item-window__field"{{ ' data-pay-period-captions' if moves else '' }}>
+  <label for="{{ box_id }}">Paycheck</label>
+  <select name="pay_period_id" id="{{ box_id }}" class="form-select form-select-sm">
+    {% for period in periods %}
+    <option value="{{ period.period_id }}"{{ ' selected' if period.period_id == chosen else '' }}>{{ period.label }}</option>
+    {% endfor %}
+  </select>
+  {% if moves %}
+  <div aria-live="polite">
+    {% for period_id, move in moves.items() %}
+    <div class="form-text{{ ' text-danger' if move.refused else '' }}" data-for-pay-period="{{ period_id }}" hidden>{{ move.says }}</div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% endmacro %}
+
+{#- **The day it is due** (step#6885): a box where the day is the item's own, holding the one
+    somebody gave and empty where nobody did, so a payday typed is told from one the app
+    worked out.  Emptied, it takes the day back and the item follows its paycheck; one that
+    `must_stay` may be typed over and not emptied.  Where the day comes from how the item
+    repeats it is words, and the way to it is under it. -#}
+{% macro due_box(box_id, item, is_its_own, must_stay) %}
+{% if is_its_own %}
+{% set given = item.stated_due_date.isoformat() if item.stated_due_date is not none else '' %}
+{% call field(box_id, "Due") %}
+<input type="date" name="due_date" id="{{ box_id }}" value="{{ given }}"
+       class="form-control form-control-sm"{{ ' required' if must_stay else '' }}
+       {%- if not given and item.due_date is not none %} aria-describedby="{{ box_id }}-says"{% endif %}>
+<input type="hidden" name="due_date_as_rendered" value="{{ given }}">
+{% if not given and item.due_date is not none %}
+<div class="form-text" id="{{ box_id }}-says">No day given. Shows as due {{ item.due_date.strftime('%b %-d') }}.</div>
+{% endif %}
+{% endcall %}
+{% else %}
+<div class="item-window__field">
+  <span>Due</span>
+  <div class="item-window__fact">{{ item.due_date.strftime('%b %-d') if item.due_date is not none else 'No day' }}</div>
+</div>
+{% endif %}
+{% endmacro %}
+
+{#- A line of words the owner types, on any item. -#}
+{% macro notes_box(box_id, notes) %}
+{% call field(box_id, "Notes") %}
+<input type="text" name="notes" id="{{ box_id }}" value="{{ notes or '' }}" maxlength="500"
+       class="form-control form-control-sm">
+{% endcall %}
+{% endmacro %}
+
+{#- **The paycheck beside its own, one press each** (step#7758), and the list of them all for
+    any other.  Each saves what is typed in the window too, as every button here does.
+
+    `moves`: as `paycheck_box`'s.  A payoff row's says what each press does, and one its
+    door would refuse is words with no button. -#}
+{% macro move_list(form_id, near, edit_id, paycheck_box_id, moves=none) %}
+{% if near %}
+<div class="item-window__heading">Move to the paycheck of</div>
+{% for period in near %}
+{% set move = moves[period.period_id] if moves and period.period_id in moves else none %}
+{% if move and move.refused %}
+<div class="item-window__item text-muted">{{ period.start_date.strftime('%b %-d') }}<small>{{ move.says }}</small></div>
+{% else %}
+<button type="submit" form="{{ form_id }}" name="move_to" value="{{ period.period_id }}"
+        class="item-window__item">
+  {{- period.start_date.strftime('%b %-d') }}{% if move %}<small>{{ move.says }}</small>{% endif -%}
+</button>
+{% endif %}
+{% endfor %}
+{% call fold_button(edit_id, "item-window__item", paycheck_box_id) %}Another one{% endcall %}
+{% else %}
+<p class="mb-1">There is no other paycheck to move it to.</p>
+{% endif %}
+{% endmacro %}

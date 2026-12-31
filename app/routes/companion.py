@@ -26,9 +26,9 @@ Rendering pipeline (mobile-first v3 plan Commit 13):
     entry aggregate (credit, total, count, left, over,
     over_budget, pct) consumed by the mobile progress bar.
   * ``companion/_paycheck.html`` renders the cards via the owner's own
-    ``render_row_card`` with ``can_edit`` false, which drops Open Full,
-    says what is left of an envelope and asks before one is closed
-    (ruling#7349).  It shared the whole panel round them with the owner's
+    ``render_row_card`` with ``can_edit`` false, whose row opens in place where
+    the owner's opens the item's window, says what is left of an envelope and
+    asks before one is closed (ruling#7349).  It shared the whole panel round them with the owner's
     phone page, ``grid/_mobile_this_period.html``, until step#7082, whose
     tidier page left nothing of that panel in common but the cards.
 
@@ -49,7 +49,12 @@ from app.services import companion_service, grid_view_service, transaction_servi
 from app.services.balance_at import BalanceContext
 from app.services.movement_account import owner_accounts
 from app.services.cash_ledger import money_by_key
-from app.services.entry_service import build_entry_lists_dict, build_entry_sums_dict
+from app.services.entry_service import (
+    ListViewer,
+    build_entry_lists_dict,
+    build_entry_sums_dict,
+)
+from app.services.figure_notes import figure_notes_by_key
 from app.services.planned_and_spent import planned_amounts
 from app.utils.dates import display_today
 from app.exceptions import NotFoundError
@@ -135,34 +140,28 @@ def _build_partial_context(
     # the cards "on CC" is asked of.
     accounts = owner_accounts(owner_id)
     entry_sums = build_entry_sums_dict(view.parts, money, accounts)
-    # Pre-render context for the inline envelope entries list -- see
-    # app/routes/grid/_rows.py::_build_entry_lists for the rate-limit
-    # rationale.  Companion shares the macro with owner mobile
-    # (mobile-first v3 plan Commit 13), so it needs the same context shape.
+    # Which closed envelope is theirs to reopen, or why it is not (step#7082,
+    # ruling#7345), which says too where a purchase of theirs may take the place
+    # of the amount it was closed at.
+    reopen_refusals = transaction_service.companion_reopen_refusals(
+        transactions, money,
+    )
+    # What each envelope opens onto, drawn with the page: the builder says why.
     entry_lists = build_entry_lists_dict(
         view.parts, money, ctx.calendar(), accounts,
-        # The COMPANION is looking, never the owner whose rows these are, so
-        # no purchase list here names the owner's bank lines (rulings
-        # R-CC130 / R-CC132, plan step ``credit_card:CC-5-4a-5``).
-        current_user.id,
+        ListViewer(current_user.id, reopen_refusals),
     )
     return {
         "income_row_keys": income_row_keys,
         "expense_row_keys": expense_row_keys,
         "matched_by_row_period": matched_by_row_period,
         "budgets": planned_amounts(money),
-        # No marker to draw: only a transfer's side can carry one (a card's
-        # payment), and the companion is shown no transfer.
-        "payment_notes": {},
+        "figure_notes": figure_notes_by_key(transactions, ctx),
         # The bills the OWNER has to pay are the owner's to see to (step#7066).
         "bill_marks": {},
         "entry_sums": entry_sums,
         "entry_lists": entry_lists,
-        # Which closed envelope is theirs to reopen, or why it is not
-        # (step#7082, ruling#7345).
-        "reopen_refusals": transaction_service.companion_reopen_refusals(
-            transactions, money,
-        ),
+        "reopen_refusals": reopen_refusals,
         # The USER's civil day, never the process's.  This reaches
         # ``grid/_transaction_entries.html``'s date pickers as their ``max``,
         # and ``entry_service._reject_future_purchase_date`` judges what they

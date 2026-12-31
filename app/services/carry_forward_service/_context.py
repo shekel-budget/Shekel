@@ -29,10 +29,17 @@ from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services import recurrence_engine
 from app.services.card_today import today_on_a_card
-from app.services.cash_ledger import AmountBasis, amount_basis
+from app.services.cash_ledger import (
+    AmountBasis,
+    AmountRule,
+    DefinitionRow,
+    amount_basis,
+    amount_rule,
+    amounts_by_key,
+    is_worked_out,
+)
 from app.services.generation_schedule import GenerationSchedule
 from app.services.loan_ledger import LoanCalendars
-from app.services.money_moved import purchases_of
 from app.services.one_off import (
     PlacedDates,
     another_row_answers,
@@ -48,6 +55,7 @@ from app.services.recurrence_engine import DerivedRowFields
 from app.utils.balance_predicates import is_projected_clause
 from app.utils.dates import display_today
 from app.utils.due_days import day_on_a_card
+from app.utils.money import ZERO
 
 
 @dataclass(frozen=True)
@@ -103,13 +111,45 @@ class _CarryForwardContext:  # pylint: disable=too-many-instance-attributes
     basis: AmountBasis
 
 
+def _without_empty_halves(
+    rows: "Iterable[Transaction]", basis: AmountBasis,
+) -> "List[Transaction]":
+    """Return *rows* less each tax return's that comes to nothing, which stays where it is.
+
+    A return has two rows a year, the refund and the tax owed, and one of them is always
+    ``$0.00`` (:meth:`~app.services.tax_refund.TaxYears.half_of`), so it holds no money to carry
+    (a Decision on step#7648).  Left on the plan, it is a late row like any other should the
+    year's figure cross zero, and the next carry moves it.
+
+    **One whose year is not worked out moves**: it counts nothing for now, and its money may
+    still come.  So does one its owner typed an amount on.
+
+    Args:
+        rows: The source paycheck's projected rows.
+        basis: The request's amount basis.
+
+    Returns:
+        The rows a carry may move, in the order given.
+    """
+    rows = list(rows)
+    returns = [row for row in rows if amount_rule(row) is AmountRule.TAX_RETURN]
+    figures = amounts_by_key(returns, basis)
+    empty = {
+        row.id for row in returns
+        if figures[row.id] == ZERO
+        and is_worked_out(DefinitionRow.of_record(row), lambda: basis)
+    }
+    return [row for row in rows if row.id not in empty]
+
+
 def _partition(
     rows: "Iterable[Transaction]",
 ) -> "tuple[List[Transaction], List[Transaction], List[Transaction]]":
     """Sort the source paycheck's rows by what a carry does with each.
 
     Args:
-        rows: Its projected rows, in the order the modal lists them.
+        rows: Those of its projected rows a carry may move, in the order the modal lists
+            them.
 
     Returns:
         ``(envelopes, returning, discrete)``: those that roll on, those whose
@@ -292,7 +332,9 @@ def _build_carry_forward_context(source_period_id, target_period_id,
         .all()
     )
 
-    envelope_txns, returning_txns, discrete_txns = _partition(projected_txns)
+    envelope_txns, returning_txns, discrete_txns = _partition(
+        _without_empty_halves(projected_txns, basis),
+    )
 
     # The source period's TRANSFERS, walked as transfers (plan step
     # balance:X-bi-6-4c-2; ruling R-BAL86: carry-forward walks
@@ -502,15 +544,12 @@ def _states_and_records_nothing(row: Transaction) -> bool:
     that price becomes, so it is not one.
 
     Args:
-        row: A still-projected envelope row, so what it can hold is purchases:
-            an unpaid row has no payment (step#6229).
+        row: A still-projected row, what was recorded for it loaded or loadable.
 
     Returns:
         ``True`` when both hold.
     """
-    return (
-        row.amount_ownership.figure == Decimal("0") and not purchases_of(row)
-    )
+    return row.amount_ownership.figure == Decimal("0") and not row.shares
 
 
 def _line_beside_the_bill(rows: "Iterable[Transaction]") -> "Transaction | None":

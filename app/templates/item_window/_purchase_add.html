@@ -1,0 +1,47 @@
+{#- **Adding a purchase** (ruling#7345's form, at the window's size): the amount, the store, one
+    answer to where the money went, and one wide button that says what it adds.
+
+    What differs from the usual is behind the link: a refund, another day, another account.
+      * **The day** is empty, and the door dates a purchase with none the day it is saved: a
+        page left open overnight would otherwise post yesterday from where nobody sees it.
+        `max` is the user's today, since the service refuses a later one (ruling **R-M**).
+      * **Another account** is more of the same choice, so two answers cannot be given.  With
+        one account to name there is nothing to ask, and the door files the purchase on the
+        envelope's own (ruling **R-CC34**).
+
+    Reads `txn`, `purchase_list`, `today` and `card_id`, the window its answer redraws. -#}
+{% from "item_window/_macros.html" import field, fold, fold_button %}
+{% from "item_window/_purchase_macros.html" import amount_and_store, half, refund_tick %}
+{% set paid_with = purchase_list.paid_with %}
+{% set another = purchase_list.paid_with_another %}
+{% set buy_id = "buy-" ~ txn.id %}
+<form class="item-window__buy purchase-form" id="{{ buy_id }}"
+      hx-post="{{ url_for('entries.create_entry', txn_id=txn.id) }}"
+      hx-target="#{{ card_id }}" hx-swap="outerHTML"
+      hx-disabled-elt="find button[type=submit]">
+  {{ amount_and_store(buy_id ~ "-amount") }}
+  {% if paid_with %}
+  <div class="item-window__halves" role="radiogroup" aria-label="Paid with">
+    {% for choice in paid_with %}{{ half(buy_id ~ "-with-" ~ choice.account_id, "account_id", choice.account_id, choice.words, loop.first) }}{% endfor %}
+  </div>
+  {% endif %}
+  {% call fold(buy_id ~ "-more", "item-window__more") %}
+  {% if another %}
+  <div class="item-window__field">
+    <span id="{{ buy_id }}-another">{{ 'Or paid with' if paid_with else 'Paid with' }}</span>
+    <div class="item-window__halves" role="radiogroup" aria-labelledby="{{ buy_id }}-another">
+      {% for choice in another %}{{ half(buy_id ~ "-with-" ~ choice.account_id, "account_id", choice.account_id, choice.words, loop.first and not paid_with) }}{% endfor %}
+    </div>
+  </div>
+  {% endif %}
+  {% call field(buy_id ~ "-day", "Day, if it was not today") %}
+  <input type="date" name="purchased_on" max="{{ today.isoformat() }}" id="{{ buy_id }}-day"
+         class="form-control form-control-sm">
+  {% endcall %}
+  {{ refund_tick(buy_id ~ "-refund") }}
+  {% endcall %}
+  <button type="submit" class="item-window__act item-window__act--save">
+    <span class="purchase-form-charge">Add {{ card_item.entry if card_item else 'purchase' }}</span><span class="purchase-form-refund">Add refund</span>
+  </button>
+  {% call fold_button(buy_id ~ "-more", "item-window__link") %}{{ 'Refund, another day or another account' if another else 'Refund, or another day' }}{% endcall %}
+</form>

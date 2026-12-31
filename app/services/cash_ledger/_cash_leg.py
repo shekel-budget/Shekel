@@ -208,13 +208,9 @@ def off_statement_sum(txn) -> Decimal:
     combination a row holds.
 
     Both are read over the row's PURCHASES (ruling **R-BAL68**), so a
-    settled row's payment is in none; and no row the statement
-    matcher prices holds a purchase (ruling **R-BAL78** makes a stated figure
-    beside purchases unrepresentable, and a row settling from its purchases
-    is worth ``0`` to the offer under ruling **R-BAL81**), so for the
-    matcher's corrected figure this is ``0.00`` by construction.  The
-    reconcile panel, which offers a Projected envelope holding purchases, is
-    the reader it is not zero for.
+    payment is in none.  It says something of a row that closes ON its
+    purchases alone, whose tick books them all: what a bill's tick books is
+    what is left of it, which no purchase is part of (step#6239).
 
     Args:
         txn: The row, with its purchases loaded.
@@ -241,12 +237,8 @@ def cash_leg_of(txn, gross: Decimal) -> Decimal:
     does not settle from its purchases (``transaction_service.
     settles_from_entries``, the verb's own predicate): such a row's purchases
     are the candidates and the row is worth ``0`` to the offer (ruling
-    **R-BAL81**).  A row that reaches here therefore holds no purchase, so
-    the two off-statement terms :func:`off_statement_sum` states are ``0``
-    for it by construction; this subtracted them anyway through ``X-bi-4a``'s
-    first cut, a term no caller could observe, and was
-    ``settled_cash_leg`` with its first term supplied until that function
-    lost its last reader.
+    **R-BAL81**).  *gross* is what the settle would record now, so what a bill
+    already holds is in none of it (step#6239).
 
     Args:
         txn: The row being valued.

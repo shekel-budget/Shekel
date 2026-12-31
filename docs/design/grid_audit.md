@@ -5,7 +5,12 @@ first rebuild target. This is the shekel-design Step-1 artifact for the grid: it
 map with the developer's lived daily workflow, since the grid's numbers are trusted and the real
 issues are interaction speed and scannability, not data correctness.
 
-Last evaluated: 2026-06-10.
+Last evaluated: 2026-06-10. Each section after "Rebuild decisions" carries its own date.
+
+**What an amount opens is the one small window since 2026-12-30** (step#7758, the last section). The
+popover of the findings below, the action card that replaced it and "the card" of the sections of
+2026-12 are what stood before it. What those sections settled holds in the window, but where the
+last one says otherwise.
 
 ## Method and scope
 
@@ -170,7 +175,8 @@ Four mockup rounds (directions A-K, theme rounds T1-T4 / U1-U3 / M1-M2) ran on s
 2. **Editing model: one anchored action card replaces the three-tier popover system** (A2 / A3 /
    A5). Anchored positioning fixes the popover misplacement bugs. Single-cell state carries status
    actions, inline amount edit, add-purchase, and recent entries for envelope rows; the full-edit
-   surface remains only for rare deep edits.
+   surface remains only for rare deep edits. **REPLACED 2026-12-30** by the one small window
+   (step#7758): the card had grown to up to 24 things to press.
 3. **Keyboard cursor** (vanilla JS module): arrow keys move a cell cursor; Space marks paid, C marks
    credit, Enter edits.
 4. **Command layer (Ctrl+K):** fuzzy palette over a server-built action index (mark paid or credit,
@@ -211,13 +217,13 @@ The grid's half of the audit in `recurring_audit.md`, under the same heading.
 | Add Transaction, and an empty cell's two forms | The checkbox, or nothing in the small box | The three answers in a dropdown | Replace |
 | Carry Forward window | "Settle source at $X; bump target from $A to $B" for every envelope | Which close and go back, which carry, and whether that is usual or for this paycheck only | Extend |
 
-**Josh's picks (ruling#6635):** one paycheck's choice is two buttons always showing on the
-envelope's card; the forms that add an expense hold a dropdown, nothing picked; the Carry Forward
-window as drawn.
+**Josh's picks (ruling#6635):** one paycheck's choice is two buttons on the envelope's card, always
+showing then and inside Edit since step#7758 (ruling#7757); the forms that add an expense hold a
+dropdown, nothing picked; the Carry Forward window as drawn.
 
-**The card opens under the top bar.** The bar is stuck to the window's top and drawn over the card,
-so a card too tall for the room above its cell hid its title and its close button. In
-`grid_edit.js`, `popoverTopLimit` is the one limit, for where the card starts and how tall it is.
+**What an amount opens stays under the top bar.** The bar is stuck to the screen's top and drawn
+over it, so one too tall for the room above its cell hid its title and its close button. In
+`item_window.js`, `popoverTopLimit` is the one limit, for where it starts and how tall it is.
 
 ## The Due Date box (step#6885, 2026-12-25): the audit and Loop A
 
@@ -240,6 +246,9 @@ typed in.
 **Josh's picks (ruling#7006):** the words beside the box's name, small, only where no date was given
 ("none given, shows as due Dec 31"); a date is taken back by emptying the box, with no button and no
 words saying so.
+
+The card's templates are gone since step#7758: the box is inside the window's Edit
+(`item_window/_macros.html`), and the words under it ("No day given. Shows as due Dec 31.").
 
 ## The balance you type for Checking (step#1226, 2026-12-25): the audit and Loop A
 
@@ -296,8 +305,8 @@ other, the click opens the one it is level with.
 
 **A double click is one act, on what its first press was on.** The card can open over the cell that
 was clicked, and the second press then landed on its Paid or its Cancel. That press now does nothing
-there, on the phone's sheet too. A separate second click still reaches a card that covers its cell:
-where the card opens is a step of its own (step#7135), since it is Josh's to pick.
+there, on the phone's sheet too. A separate second click lands on the cell: since step#7758 the
+window never covers what was pressed (step#7135, ruling#7755).
 
 ## The way to "Can I afford it?" (step#7085, 2026-12-30): the audit and Loop A
 
@@ -346,3 +355,53 @@ again after a change (`#to-pay-read` in `base.html`). In the menu it takes no ro
 its own two places at once, since a line that came later would push a phone's bills down under a
 finger. A press on it scrolls to the bill and outlines it for two seconds (`to_pay.js`), opening the
 grid at that bill's paycheck where the page does not draw it.
+
+## The one small window (step#7758, 2026-12-30): the audit and Loop A
+
+Josh named the grid's pop-overs among the most annoying things in the app. Read on the app over a
+copy of production made the same day, an amount opened a card of up to 24 things to press and 900
+pixels high; a phone's row unfolded, and had a button that opened that card. The same act had two
+names and stood in two places, and each of five templates decided by itself which acts an item had.
+
+| Surface | What it held | What it should hold | Verdict |
+|---|---|---|---|
+| The card of a bill, an envelope, a deposit, a transfer | Every box and every act at once | Its name, when it is due and its amount; the main act; the rest behind Edit, Move and three dots | Replace |
+| Status, a list | Paid, Credit, Cancelled, Projected | Each is an act: Paid, Put on credit card, Skip, Undo or Put it back | Remove |
+| The day the money moved, and the account that paid | Two boxes always shown | One link, "Another day or account" | Fold |
+| Money left over | Two buttons always showing (ruling#6635) | The same two, inside Edit (ruling#7757) | Move |
+| An envelope's purchases | A form of its own on a computer, and a pencil, an X, a tick and a lock on each line | The phone's form on both; a purchase is one line, and a press opens it in its place | Replace |
+| A paid item | A card of its own: the payment in boxes, the plan as text, Undo or Reopen | What happened, in one line, and Undo; the rest behind Edit and three dots | Replace |
+| A phone's row | Unfolded in place, then "Open full" | The same window, up from the screen's foot | Replace |
+| A companion's page | Rows that unfold in place | The same | Leave |
+| After an act | Nothing said | A short message that says what was done | Add |
+
+**Josh's picks (ruling#7755, ruling#7757):** the window opens beside the amount pressed, and not in
+a panel at the right, which would hide about three paychecks; the rest as the mockup drew it.
+
+**As built.**
+
+- **Which acts an item has is one list**, `app/services/item_acts.py`, which the window draws on a
+  computer and on a phone. An act that cannot be done stands in its place and says why when pressed.
+- **The window is one form** (`templates/item_window/_window.html`): every button that saves is a
+  submit that names its act, so what was typed is saved with the act pressed. Skip, Delete and the
+  purchases stand outside it.
+- **It never stands over what was pressed** (step#7135): below the amount, else above it, else
+  beside it. Where it fits nowhere it takes the larger space and scrolls inside. A second click in
+  the same place lands on the grid. On a phone, a tap in the first half second after it comes up
+  does nothing.
+- **One way to close**: the X. Escape, a press outside, and a drag down on a phone do the same.
+- **The short message** stands at the screen's foot for six seconds, also after the page has loaded
+  again (`app/services/item_receipt.py`, `app/routes/_act_said.py`). It has an Undo only where that
+  one press leaves the item exactly as it was: not where an amount was typed in the same press, not
+  at a repeating item's first move, after which it is held as changed by hand, and not after a No to
+  a balance question, which the app keeps. A purchase has no message, since the open window shows
+  it.
+- **A day or an account given for a payment holds a press that pays nothing**
+  (`static/js/popup_form.js`): the window stays, with all that was typed, and the box says why.
+- **A phone's page is loaded again only when a change needs it**: a row that moves or goes, a change
+  to another row, or a press that did not go through. Any other change draws the row, the totals and
+  the Plan tab in place.
+
+**What was measured**, the card of that morning against the window as built: a bill went from 11
+things to press to 8, an envelope with two purchases from 21 to 13, a transfer from 10 to 7, a paid
+transfer from 8 to 4, a closed envelope from 21 to 8.

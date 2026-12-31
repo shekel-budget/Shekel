@@ -39,14 +39,14 @@ from tests._explained import lines_explained_on
 from tests._popup_presses import committed, refused
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import add_txn, an_entered_day, derived_span, LogCapture, on_both_sides
-from tests.test_routes._undo_button import said, undo_button
+from tests.test_routes._undo_button import said, undo_button, why_not
 from tests.test_routes.test_a_row_on_the_card_is_drawn_as_credit import (
     _TODAY_PERIOD,
     _fresh,
     _popover,
     _the_save,
 )
-from tests.test_routes.test_cc5_4a3_captions import _matched_note
+from tests.test_routes.test_cc5_4a3_captions import _bank_day, _matched_note
 
 
 _EIGHT_HUNDRED = Decimal("800.00")
@@ -145,7 +145,7 @@ def _under(html, dom_id):
     if marker not in html:
         return None
     caption = html[html.index(marker):]
-    return said(caption[caption.index(">") + 1:caption.index("</div>")])
+    return said(caption[caption.index(">") + 1:caption.index("</p>")])
 
 
 def _question(day=None):
@@ -158,26 +158,28 @@ def _question(day=None):
 
 
 class TestTheButtonSaysWhatItDoes:
-    """Undo payment and its question, and what stands in its place while the Visa's line holds it.
-    """
+    """Undo and its question, and what it says instead while the Visa's line holds it."""
 
     @pytest.mark.parametrize("lives_on", ["checking", "card"])
-    def test_a_matched_one_draws_no_button_and_names_the_cards_line(
+    def test_a_matched_ones_undo_names_the_cards_line(
         self, auth_client, seed_user, seed_periods_today, lives_on,
     ):
         """Checking's bill put on the Visa, or the Visa's own: the same sentence."""
         card, row = _on_the_card(
             seed_user, seed_periods_today, account="card" if lives_on == "card" else None,
         )
-        _matched_on_the_card(seed_user, card, row)
+        line = _matched_on_the_card(seed_user, card, row)
         day = display_today()
 
         html = _popover(auth_client, row.id)
 
         assert undo_button(html) is None
+        assert why_not(html, "Undo") == (
+            f"Your bank's {_bank_day(line)} line is matched to this. Undo the match first."
+        )
         assert _matched_note(html) == (
-            f"Matched to the bank's {day.month}/{day.day} $800.00 line. To undo the payment, "
-            "delete this, or change what is locked below, undo the match first."
+            f"Matched to the bank's {day.month}/{day.day} $800.00 line. To change what is locked "
+            "here, undo the match first."
         )
 
     @pytest.mark.parametrize("lives_on", ["checking", "card"])
@@ -194,7 +196,7 @@ class TestTheButtonSaysWhatItDoes:
         html = _popover(auth_client, row.id)
         button = undo_button(html)
 
-        assert button.words == "Undo payment"
+        assert button.words == "Undo"
         assert button.question == _question()
         assert _matched_note(html) is None
         assert button.press(auth_client).status_code == 200
@@ -298,6 +300,17 @@ class TestThePageSaysWhatTheCardKeeps:
         """No act on the page takes the payment off the Visa while its line is matched."""
         card, row = _paid_off_on_the_card(auth_client, seed_user, seed_periods_today)
         _matched_on_the_card(seed_user, card, row)
+
+        assert "in credit" not in said(_popover(auth_client, row.id))
+
+    def test_an_unpaid_one_says_nothing_of_it(self, auth_client, seed_user, seed_periods_today):
+        """$800.00 still to be paid from checking: no payment is on the Visa to take away."""
+        add_card(seed_user)
+        row = add_txn(
+            db.session, seed_user, seed_periods_today[_TODAY_PERIOD], "Groceries",
+            _EIGHT_HUNDRED, due_date=display_today(),
+        )
+        db.session.commit()
 
         assert "in credit" not in said(_popover(auth_client, row.id))
 

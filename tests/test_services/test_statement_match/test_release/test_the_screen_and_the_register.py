@@ -58,55 +58,17 @@ class TestWhatTheUndoNames:
         assert str(caught.value) == refusal
         assert match_on(line.id).event_refs == {payment_of(bill).ref}
 
-    def test_a_container_cannot_be_put_beyond_the_purchase_door(self, seed_user):
-        """The state this case once drove is unrepresentable since ruling R-BAL78.
+    def test_an_envelope_it_made_that_holds_a_payment_stays(self, seed_user):
+        """The match made the envelope and its $57.96 purchase; $20.00 is since paid beside it.
 
-        Through plan step ``X-bi-3e`` the owner could put the budget line this
-        act created beyond the purchase door -- a stored figure typed over a
-        row holding the act's purchase -- and this case graded that the undo
-        then refused BEFORE writing anything.  Plan step ``balance:X-bi-4a``
-        refuses the typed figure itself (ruling **R-BAL78**: the purchases
-        ARE the figure), at the settle verb and at the seam, so the container
-        stays on its purchases and the act stays removable; what this case
-        grades now is that the door holds and the release's arithmetic arm is
-        never reached.  The original account of the path follows, kept
-        because it is the record of how the arm was found.
+        The undo takes back the purchase and keeps the envelope with its $20.00, which is no
+        doing of the match's.  It looked for other purchases alone while nothing could stand
+        beside one (ruling **R-BAL78**, from which a Decision on step#6239 departs), and would
+        have been refused halfway, by the delete that reads what its page named.
 
-        Found in this step's OWN build, by driving the case rather than
-        arguing it.
-
-        The owner puts the budget line this act created beyond the purchase
-        door.  ``entry_service`` then refuses to remove the purchase under it,
-        and the first build discovered that HALFWAY through the removal: the
-        panel had already offered *"Undo removes 1 row"*, and the release
-        raised with the act already deleted from the session, which breaks this
-        package's promise that a refused act leaves the database exactly as it
-        was without depending on the rollback.
-
-        So the undo asks the purchase door's own question first, and the refusal
-        arrives before anything is written.
-
-        **The specimen was the ARCHIVE until plan step balance:X-am deleted
-        that status, and a first attempt DELETED this case on the argument that
-        no other container state reaches the arm.  That argument was false**,
-        and the undo's own docstring said so on the same page:
-        *"the container this act created can be put beyond that afterwards, by
-        being archived OR RE-CLOSED AT A STORED FIGURE."*  Two independent
-        adversarial reviews caught it, and the path below was then driven end
-        to end rather than reasoned about -- the `lessons.md` entry is *an
-        ONLY-way argument is one writer from wrong*.
-
-        The path, all of it through controls the owner has: the container is a
-        one-off envelope (a placed row of a rule-less definition since plan
-        step balance:X-bi-7b), so its full-edit popover renders *Track
-        individual purchases* and lands it on the DEFINITION, and
-        ``is_envelope`` is NOT in ``_LOCKED_EDIT_FIELDS`` -- unticking it on a
-        settled row is admitted deliberately, because it gives the row its
-        own amount back.  ``settles_from_entries`` then goes False, ruling
-        **R-FF**'s guard stops biting, and a typed Actual records a
-        ``corrected`` basis.  Editing the PARENT does not bump the ENTRY's
-        ``version_id``, so the edited-row refusal above does not fire first
-        and this arm is the one reached.
+        No door records that payment: an envelope closes on its purchases, and a save that
+        would make a bill of one holding some is refused (step#6530).  So the seam does, on
+        the envelope made a bill past the doors.
         """
         line = _a_swipe(seed_user)
         created = _record(
@@ -116,31 +78,24 @@ class TestWhatTheUndoNames:
         envelope = db.session.get(Transaction, created.transaction_id)
         transaction_service.settle_transaction(envelope)
         db.session.flush()
-
-        # The flag lives on the DEFINITION since the container is a placed
-        # row of one (balance:X-bi-7b: leaf 7b-1 minted it, leaf 7b-2 landed
-        # the popover's control there), which is the act the card performs.
+        # The flag lives on the DEFINITION since the container is a placed row of one
+        # (balance:X-bi-7b).
         envelope.template.leftover_answer_id = leftover_answer_for()
         db.session.flush()
-        with pytest.raises(ValidationError, match="takes its figure from the purchases"):
-            transaction_service.apply_requested_status(
-                envelope, envelope.status_id,
-                stated=transaction_service.StatedRecord(figure=Decimal("999.99")),
-            )
-        db.session.flush()
-        assert status_seam.recorded_settlement(envelope) == (
-            status_seam.Settlement(None)
-        ), (
-            "the container stays on its purchases -- the door held"
+        transaction_service.apply_requested_status(
+            envelope, envelope.status_id,
+            stated=transaction_service.StatedRecord(figure=Decimal("20.00")),
         )
+        db.session.flush()
+        assert payment_of(envelope).amount == Decimal("20.00")
 
-        # The undo still takes both rows the act created -- the purchase and
-        # the container -- and refuses nothing.
         released = _release(seed_user, created.match_id)
         db.session.flush()
-        assert [item.purchase_id for item in released.removed] == [created.entry_id, None]
+
+        assert [item.purchase_id for item in released.removed] == [created.entry_id]
         assert event(created.entry_id) is None
-        assert db.session.get(Transaction, created.transaction_id) is None
+        kept = db.session.get(Transaction, created.transaction_id)
+        assert payment_of(kept).amount == Decimal("20.00")
 
     def test_a_match_that_created_nothing_removes_nothing(self, seed_user):
         """A match of a bill that was there takes back no row: it says the bill was paid."""

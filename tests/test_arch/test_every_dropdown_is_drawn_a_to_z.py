@@ -61,11 +61,10 @@ UNSORTED = {
     ("analytics/_taxes.html", "y in available_years"): _BY_DATE,
     ("debt_strategy/dashboard.html", "i in range(debt_accounts|length)"): _BY_NUMBER,
     ("grid/_mobile_this_period.html", "p in all_periods"): _BY_DATE,
-    ("grid/_transaction_full_edit.html", "p in periods"): _BY_DATE,
     ("grid/grid.html", "p in all_periods"): _BY_DATE,
+    ("item_window/_macros.html", "period in periods"): _BY_DATE,
     ("settings/_pay_periods_manage.html", "row in pp_periods"): _BY_DATE,
     ("templates/unplanned_form.html", "start in starts"): _BY_DATE,
-    ("transfers/_transfer_full_edit.html", "p in periods"): _BY_DATE,
 }
 
 #: Each line that stands first though it posts a value, as ``(template, words)``, and why it may.

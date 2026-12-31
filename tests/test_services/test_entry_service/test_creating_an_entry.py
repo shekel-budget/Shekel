@@ -10,12 +10,13 @@ from app.models.transaction import Transaction
 from app.models.user import User, UserSettings
 from app.services import entry_service
 from app.services.auth_service import hash_password
+from app.services.row_valuation import settled_figure
 from app.exceptions import NotFoundError, ValidationError
 from app import ref_cache
 from app.enums import RoleEnum
 from app.extensions import db
 from tests._cards import add_card
-from tests._events import event, events_of, paid, purchases_of
+from tests._events import event, events_of, paid, payment_of, purchases_of
 from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
@@ -190,7 +191,7 @@ class TestCreateEntry:
                 )
 
     def test_create_entry_rejects_cancelled_transaction(self, app, seed_user, seed_entry_template):
-        """Cannot add entries to a cancelled transaction."""
+        """A cancelled transaction takes no purchase, and says to put it back first."""
         with app.app_context():
             txn_id = seed_entry_template["transaction"].id
             user_id = seed_user["user"].id
@@ -203,7 +204,7 @@ class TestCreateEntry:
             txn.status_id = cancelled.id
             db.session.flush()
 
-            with pytest.raises(ValidationError, match="cancelled"):
+            with pytest.raises(ValidationError, match="is skipped, so it takes no new"):
                 entry_service.create_entry(
                     transaction_id=txn_id,
                     user_id=user_id,
@@ -214,24 +215,20 @@ class TestCreateEntry:
                     ),
                 )
 
-    def test_create_entry_on_done_transaction_is_refused(
+    def test_create_entry_on_done_transaction_takes_its_amounts_place(
         self, app, seed_user, seed_entry_template,
     ):
-        """A Paid (DONE) transaction refuses a late-posting purchase.
+        """A Paid (DONE) envelope closed with nothing listed costs what is bought in it since.
 
-        The row closed holding no purchase, so it records its estimate as one
-        fixed figure, which a purchase would not move (**ruling#4901**).
+        The row closed at its $500.00, and `$42.50` added makes what it cost `$42.50`
+        (**ruling#7829**, asked for by the owner, whose real purchase replaces what was
+        planned).
 
-        **This asserted the opposite until plan step X-au-c3**, on scope doc
-        section 4.2: *"If entries are added to a transaction already in Paid
-        status, the actual amount should update to reflect the new sum."*  That
-        rule is withdrawn (developer ruling, 2026-08-17).  It re-priced a
-        settled row from a PARTIAL record of its purchases -- a single
-        back-filled ``$42.50`` against a row closed at its estimate -- which
-        moves money in the optimistic direction with no human act, and
-        double-counts against the leftover carry-forward has already rolled into
-        the next period.  A forgotten purchase belongs in the period that now
-        holds the money, or in this row once it is put back to Projected.
+        **This is scope doc section 4.2's rule again**: *"If entries are added to a
+        transaction already in Paid status, the actual amount should update to reflect the
+        new sum."*  A developer ruling of 2026-08-17 had withdrawn it, for a payment that was
+        re-priced from a partial record of its purchases, and **ruling#4901** refused the
+        purchase.
         """
         with app.app_context():
             txn_id = seed_entry_template["transaction"].id
@@ -241,19 +238,19 @@ class TestCreateEntry:
             txn = db.session.get(Transaction, txn_id)
             paid(txn)
 
-            with pytest.raises(ValidationError, match="has settled"):
-                entry_service.create_entry(
-                    transaction_id=txn_id,
-                    user_id=user_id,
-                    details=entry_service.EntryDetails(
-                        figure=Decimal("42.50"),
-                        description="Late posting purchase",
-                        purchased_on=date(2026, 1, 10),
-                    ),
-                )
+            entry_service.create_entry(
+                transaction_id=txn_id,
+                user_id=user_id,
+                details=entry_service.EntryDetails(
+                    figure=Decimal("42.50"),
+                    description="Late posting purchase",
+                    purchased_on=date(2026, 1, 10),
+                ),
+            )
 
-            # No PURCHASE was recorded; the row keeps only the seam's covering movement (X-bi-3a).
-            assert not purchases_of(txn)
+            assert settled_figure(txn) == Decimal("42.50")
+            assert payment_of(txn) is None
+            assert [one.amount for one in purchases_of(txn)] == [Decimal("42.50")]
 
     def test_create_entry_boundary_minimum_amount(self, app, seed_user, seed_entry_template):
         """Minimum valid amount (Decimal('0.01')) succeeds."""

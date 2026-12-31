@@ -28,17 +28,13 @@ its last.
 
 from dataclasses import dataclass
 
-from sqlalchemy import inspect
-
 from app.extensions import db
 from app.models.statement_match import StatementMatchCreation
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-
-#: What a save's own bookkeeping moves, which says nothing of what the owner typed.
-_KEPT_BY_THE_APP = frozenset({"version_id", "updated_at"})
+from app.services.stored_fields import KEPT_BY_THE_APP, stored_fields
 
 #: What a row of a one-time item holds as a copy of the item's own.
 _THE_ITEMS = frozenset({"name", "category_id"})
@@ -78,7 +74,7 @@ class HandEdit:
             plan = _its_only_plan(edited)
             if plan is None:
                 return cls()
-        match_id = _made_by(plan)
+        match_id = match_that_made(plan)
         if match_id is None:
             return cls()
         alone = _is_alone(plan)
@@ -118,8 +114,12 @@ def purchase_changed(event_id: int) -> None:
             _say_changed(match_id)
 
 
-def _made_by(plan: Transaction | Transfer) -> int | None:
-    """Return the match that made *plan*, where nobody has changed what it made."""
+def match_that_made(plan: Transaction | Transfer) -> int | None:
+    """Return the match that made *plan*, where nobody has changed what it made.
+
+    Args:
+        plan: The row or transfer.
+    """
     return _unchanged_so_far(
         StatementMatchCreation.transaction_id == plan.id
         if isinstance(plan, Transaction)
@@ -181,15 +181,10 @@ def _holds(plan: Transaction | Transfer, alone: bool) -> tuple:
         plan: The row or transfer.
         alone: As :attr:`HandEdit.alone`.
     """
-    left_out = _KEPT_BY_THE_APP
+    left_out = KEPT_BY_THE_APP
     if not alone and plan.is_placed:
         left_out = left_out | _THE_ITEMS
-    mapped = inspect(type(plan))
-    own = tuple(
-        getattr(plan, stored.key) for stored in mapped.column_attrs
-        if mapped.local_table.columns.contains_column(stored.columns[0])
-        and stored.columns[0].name not in left_out
-    )
+    own = stored_fields(plan, left_out=left_out)
     event = None if isinstance(plan, Transaction) else plan.event
     said = () if event is None else (event.occurred_on, *(
         (side.id, side.stated_bank_day, side.in_balance_id) for side in event.sides

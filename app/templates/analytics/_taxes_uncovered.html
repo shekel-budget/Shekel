@@ -3,16 +3,18 @@
    deduction is shown, because a paycheck of the year is missing from every
    one of them: the hero says why and links the pay stub whose year-to-date
    figures would answer it, and the year-to-date card shows the ones there
-   are.  A year wholly before the records asks for nothing, since a stub is
-   entered on a payday the app holds. #}
+   are.  Under the hero stands what the plan holds for the year's returns, $0.00
+   until it is worked out, and what was recorded for either (step#7648).  A year
+   wholly before the records asks for nothing, the offer to count the refunds
+   included, since a stub is entered on a payday the app holds. #}
 {% set starts = report.records_start %}
 {% set several = report.jobs|length > 1 %}
 <div class="pulse-canvas mb-3">
-  <div class="nw-sky">
+  <div class="nw-sky tax-lead">
     <div class="nw-hero">
       <div class="pulse-hero__label">Estimated {{ year }} refund</div>
       <div class="tax-unknown">Can't be worked out yet</div>
-      {% if starts is none or starts.year > year %}
+      {% if report.is_before_records(year) %}
       <p class="nw-hero__cap tax-unknown__why">Shekel has none of your {{ year }} paychecks.</p>
       {% else %}
       {% for side in report.jobs if side.is_short %}
@@ -45,6 +47,14 @@
       {% endfor %}
       {% endif %}
     </div>
+    {% if returns|selectattr("has_a_story")|list %}
+    <div class="tax-lead__pair">
+      {% for shown in returns if shown.has_a_story %}{{ return_figure(shown) }}{% endfor %}
+    </div>
+    {% endif %}
+    {% if not report.is_before_records(year) %}
+    {% include "analytics/_taxes_refund_offer.html" %}
+    {% endif %}
   </div>
 </div>
 

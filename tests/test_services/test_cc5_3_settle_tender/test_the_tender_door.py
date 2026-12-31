@@ -380,8 +380,9 @@ class TestATenderCorrectionOnASettledRow:
             savings_ledger = linked_key(savings)
             checking_before = ledger_net(db.session, checking_ledger, scenario_id)
             savings_before = ledger_net(db.session, savings_ledger, scenario_id)
-            settle_transaction(txn)
-            status_seam.record_clearing(txn, _latest_anchor(checking.id).id)
+            status_seam.record_clearing(
+                settle_transaction(txn).payment, _latest_anchor(checking.id).id,
+            )
             db.session.commit()
             payment = _payment(txn)
             assert payment.side.in_balance_id is not None
@@ -416,9 +417,9 @@ class TestATenderCorrectionOnASettledRow:
             checking = seed_user["account"]
             _card(seed_user)
             txn = _hotel_bill(seed_user, seed_periods[0])
-            settle_transaction(txn)
+            settled = settle_transaction(txn)
             anchor_id = _latest_anchor(checking.id).id
-            status_seam.record_clearing(txn, anchor_id)
+            status_seam.record_clearing(settled.payment, anchor_id)
             db.session.commit()
             version_before = txn.version_id
 
@@ -441,7 +442,7 @@ class TestATenderCorrectionOnASettledRow:
             db.session.commit()
             projected = ref_cache.status_id(StatusEnum.PROJECTED)
 
-            with pytest.raises(ValidationError, match=r"is not settling, so a 'Paid from'"):
+            with pytest.raises(ValidationError, match="is not being marked paid, so the new"):
                 transaction_service.apply_requested_status(
                     txn, projected,
                     stated=transaction_service.StatedRecord(tender_account_id=card.id),

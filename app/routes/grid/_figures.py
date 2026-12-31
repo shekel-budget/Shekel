@@ -6,8 +6,7 @@ them again after a change (:func:`~app.routes.grid.partials.phone_figures`).  Bo
 grid through :func:`_read_figures` and take every figure a phone shows from
 :func:`_phone_figures`, so each figure a change leaves on the screen is what loading the page
 again would show (step#4866).  Until then each place was read on its own, and the Plan tab and
-the cards' headings, which had no read, kept what the page was loaded with.  A card's buttons
-and purchase list are no part of it (``grid/_phone_figures.html``).
+the cards' headings, which had no read, kept what the page was loaded with.
 """
 
 from typing import NamedTuple
@@ -16,10 +15,10 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.category import Category
 from app.services.balance_at import BalanceContext, GridBalanceView
-from app.services.card_payment_notes import payment_notes_by_key
 from app.services.cash_flow_set import CashFlowSet
 from app.services.cash_ledger import AnchorPoint, money_by_key
 from app.services.entry_service import build_entry_sums_dict
+from app.services.figure_notes import figure_notes_by_key
 from app.services.hand_paid_bills import marks_by_part
 from app.services.movement_account import OwnerAccounts, owner_accounts
 from app.services.pay_calendar import DerivedPeriod
@@ -128,7 +127,7 @@ def _phone_figures(
     """Return every figure a phone's templates read, by the name each reads it under.
 
     The table reads several of these names too, so ``GET /grid`` passes this one dict to both.
-    What is not here is what only one of the two draws: the page's purchase lists, its rows and
+    What is not here is what only one of the two draws: the page's rows and
     its table; and the rows of *period*, which the page has over its whole window.
 
     Args:
@@ -137,7 +136,7 @@ def _phone_figures(
         period: The one paycheck This Period shows.
 
     Returns:
-        The template context: the price map, why a card's payment asks what it does, the mark of
+        The template context: the price map, what a cell says of its figure, the mark of
         each bill the owner pays by hand, each envelope's spending against its budget, the
         columns with the flags and label of their conditional rows, and the ``plan_*`` names of
         :func:`~app.routes.grid._rows._build_plan_view`.
@@ -146,10 +145,11 @@ def _phone_figures(
         "account": figures.account,
         "budgets": planned_amounts(figures.money),
         # Why a card's payment asks for more, where the card charged interest, or for less,
-        # where it redeems cash back by itself: over every item, because the table's cells, the
-        # phone's cards and the Plan rows, whose window reaches further, all index it.  Only a
-        # card's worked-out payment asks the pass anything.
-        "payment_notes": payment_notes_by_key(figures.items, figures.balance_ctx),
+        # where it redeems cash back by itself, and which tax returns are not worked out yet:
+        # over every item, because the table's cells, the phone's cards and the Plan rows, whose
+        # window reaches further, all index it.  Only a card's worked-out payment and a tax
+        # return's row ask the pass anything.
+        "figure_notes": figure_notes_by_key(figures.items, figures.balance_ctx),
         # Over every item too, for the Plan rows (step#7066).  The owner's own day: a bill is
         # late once THEIR day has passed, whatever day the read pass is held on.
         "bill_marks": marks_by_part(

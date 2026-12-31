@@ -453,9 +453,10 @@ def record_reconciliation(
     Raises:
         ValidationError: A ticked ``$0.00`` box (ruling **R-CC125**), or
             propagated from a settle verb -- an illegal transition a stale
-            panel can still submit, or an amount typed over a payoff with nobody saying
-            whether the card's typed balance includes it (``PageOutOfDate``,
-            **ruling#5127**), or a payment unticked that the card's list no
+            panel can still submit, a row that would book another figure than the page
+            showed (``PageOutOfDate``, step#6239), an amount typed over a payoff
+            with nobody saying whether the card's typed balance includes it
+            (``PageOutOfDate``, **ruling#5127**), or a payment unticked that the card's list no
             longer shows (``PageOutOfDate``, **ruling#5128**).
         RuntimeError: A ticked row names a pay period the statement's calendar
             does not hold
@@ -467,7 +468,7 @@ def record_reconciliation(
         _rows.record_settled(arm, statement, tick_ids, corrections)
         for arm, tick_ids, corrections in (
             (
-                _transactions.ARM,
+                _transactions.arm_shown(ticks.shown),
                 ticks.transaction_ids, ticks.corrections,
             ),
             (

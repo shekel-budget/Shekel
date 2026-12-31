@@ -50,8 +50,9 @@ WITH event AS (
     INSERT INTO budget.financial_event_sides (event_id, owner_id, account_id)
     SELECT id, owner_id, %(card)s FROM event
 )
-INSERT INTO budget.financial_event_shares (event_id, owner_id, transaction_id, amount)
-SELECT id, owner_id, %(envelope)s, %(amount)s FROM event
+INSERT INTO budget.financial_event_shares
+    (event_id, owner_id, transaction_id, amount, is_purchase)
+SELECT id, owner_id, %(envelope)s, %(amount)s, TRUE FROM event
 """
 
 

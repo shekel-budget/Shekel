@@ -12,8 +12,8 @@ from app.models.merchant_rule import MerchantRule
 from app.models.transaction import Transaction
 from app.services import transaction_service
 
-from tests._empty import EMPTY_LIST
-from tests._events import BankDay, HowKnown, matches
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
+from tests._events import BankDay, HowKnown, matches, payment_of, purchases_of
 from tests._ledger_rows import a_purchase, a_transaction
 from tests._statement_rows import a_rule, an_import
 from tests._test_helpers import last_covered_day, resolved_amount, is_an_envelope, a_later_period
@@ -211,6 +211,28 @@ class TestARuleFilesANewSwipeByItself:
                 Decimal("10.89"), Decimal("130.11"),
             ]
 
+    def test_it_leaves_one_paid_at_a_single_amount_to_its_owner(self, app, seed_user):
+        """Groceries paid at $500.00, and a $10.89 swipe that would take its place.
+
+        Nobody presses anything at an import, so nothing is filed and the $500.00 stands: the
+        line waits (a Decision on step#6239).
+        """
+        with app.app_context():
+            envelope = _groceries(seed_user)
+            transaction_service.settle_transaction(envelope)
+            db.session.flush()
+            assert payment_of(envelope).amount == Decimal("500.00")
+            a_rule(seed_user, MERCHANT, template_id=envelope.template_id)
+            statement = an_import(seed_user)
+            _swipe(seed_user, statement, amount="-10.89")
+            db.session.flush()
+
+            assert _story(_file(seed_user, statement)) == {
+                "filed": 0, "withheld": [], "refused": [],
+            }
+            assert purchases_of(envelope) == EMPTY_TUPLE
+            assert payment_of(envelope).amount == Decimal("500.00")
+
     def test_an_envelope_holding_a_purchase_no_line_explains_withholds(self, app, seed_user):
         """Ruling **bank_import:R-BI19**, plan step ``bank_import:X-f6b-2``.
 
@@ -285,13 +307,24 @@ class TestARuleFilesANewSwipeByItself:
                 Decimal("50.00"),
             ]
 
-    def test_a_bill_planned_for_the_next_paycheck_withholds_nothing(self, app, seed_user):
-        """The other half of the ruling: a plan is not a record."""
+    @pytest.mark.parametrize("bill, filed, withheld", [
+        ("Food Lion Plus", 0, [
+            "your records already hold $9.99 leaving that no bank line "
+            "explains, named for Food Lion, so recording it automatically "
+            "could count the same money twice",
+        ]),
+        ("Delivery plan", 1, []),
+    ])
+    def test_a_bill_planned_for_the_next_paycheck_withholds_by_its_name(
+        self, app, seed_user, bill, filed, withheld,
+    ):
+        """**ruling#7803**: two days before its paycheck, a bill named for the
+        store holds the `$54.12` back for the owner, and any other does not."""
         with app.app_context():
             envelope = _groceries(seed_user)
             later = a_later_period(seed_user)
             a_transaction(
-                seed_user, name="Food Lion Plus", amount="9.99", period=later,
+                seed_user, name=bill, amount="9.99", period=later,
             )
             a_rule(seed_user, MERCHANT, template_id=envelope.template_id)
             statement = an_import(seed_user)
@@ -305,11 +338,11 @@ class TestARuleFilesANewSwipeByItself:
             db.session.flush()
 
             assert _story(filing) == {
-                "filed": 1, "withheld": [], "refused": [],
+                "filed": filed, "withheld": withheld, "refused": [],
             }
-            assert [p.amount for p in _purchases_in(envelope)] == [
-                Decimal("54.12"),
-            ]
+            assert [p.amount for p in _purchases_in(envelope)] == (
+                [Decimal("54.12")] * filed
+            )
 
     def test_an_empty_envelope_named_for_the_merchant_takes_both_swipes(self, app, seed_user):
         """An envelope with nothing bought from it yet is a plan, not money.

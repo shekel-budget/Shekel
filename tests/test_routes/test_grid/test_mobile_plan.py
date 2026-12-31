@@ -238,9 +238,8 @@ class TestMobilePlanTab:
         """Inside the Plan accordion, no row carries the interactive
         affordances that the This Period rows have.
 
-        Plan is read-only: no Mark Paid form, no Edit Amount button,
-        no Open Full button, no per-card expansion collapse, no
-        ``data-mobile-txn-id`` (the tap-to-expand attribute).  This
+        Plan is read-only: no Paid button, nothing that unfolds, and
+        nothing a tap opens the item's window by (``data-txn-id``).  This
         test seeds a Projected expense in the current period and
         verifies the Plan accordion body for that period is free of
         all interactive markers.
@@ -280,11 +279,10 @@ class TestMobilePlanTab:
             # so pane is the full Plan-tab body.
             del pane_end_marker
 
-            assert "mobile-card-expansion" not in pane
-            assert "data-mobile-txn-id" not in pane
-            assert "Mark Paid" not in pane
-            assert "Edit Amount" not in pane
-            assert "Open Full" not in pane
+            assert "data-txn-id" in body and "aria-haspopup" in body
+            for opens in ("data-txn-id", "data-xfer-id", "data-mobile-txn-id",
+                          "mobile-card-expansion", "aria-haspopup", "/mark-done"):
+                assert opens not in pane, opens
             # Sanity: the static row is still rendering this txn.
             assert "Plan-readonly Groceries" in pane
 
@@ -335,6 +333,7 @@ class TestMobilePlanTab:
                 entry_sums={},
                 bill_marks={},
                 budgets={txn_exp.id: txn_exp.estimated_amount},
+                figure_notes={txn_exp.id: ()},
                 plan_columns={
                     period.period_id: balance_at.GridColumn(
                         balance=Decimal("3000.00"),
@@ -406,6 +405,7 @@ class TestMobilePlanTab:
                 entry_sums={},
                 bill_marks={},
                 budgets={txn_inc.id: txn_inc.estimated_amount},
+                figure_notes={txn_inc.id: ()},
                 plan_columns={
                     period.period_id: balance_at.GridColumn(
                         balance=Decimal("3000.00"),
@@ -487,6 +487,7 @@ class TestMobilePlanTab:
                     txn_a.id: txn_a.estimated_amount,
                     txn_b.id: txn_b.estimated_amount,
                 },
+                figure_notes={txn_a.id: (), txn_b.id: ()},
                 plan_columns={
                     period.period_id: balance_at.GridColumn(
                         balance=Decimal("3000.00"),

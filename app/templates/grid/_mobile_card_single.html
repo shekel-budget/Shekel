@@ -2,23 +2,22 @@
 
    Rendered by ``routes/_mobile_card.render_mobile_card`` -- for a row from
    ``transactions.mark_done``, for a transfer side from the transfer's own
-   doors (ruling#1983: one card renderer for both shapes) -- when the
-   Mark Paid request came from a mobile / companion card.  The
-   form in ``_mobile_card_actions.html`` targets the card wrapper
-   (``hx-target="#card-<prefix-><id>"``, ``hx-swap="outerHTML"``), so
-   the response replaces exactly that one card in place -- the settled
-   badge appears and the Mark Paid button disappears -- without the
-   full-page reload the desktop ``gridRefresh`` path uses.
+   doors (ruling#1983: one card renderer for both shapes) -- when what was
+   pressed is on a phone's row or a companion's card: the row's Paid
+   (``card_heading``), or a form of ``_mobile_card_actions.html``.  Each
+   targets the card's wrapper, so the response replaces exactly that one
+   card in place -- the settled badge appears and the button that paid it
+   goes -- and the page is not loaded again.
 
    This is a thin wrapper around the ``render_one_card`` macro so the
    route and the page share one card producer.  All required context
    (``rk``, ``part``, ``shown_in``, ``entry_sums``, ``budgets``,
-   ``payment_notes``, ``bill_marks``, ``can_edit``, ``id_prefix``, ``entry_lists``,
+   ``figure_notes``, ``bill_marks``, ``can_edit``, ``id_prefix``, ``entry_lists``,
    ``today``, ``reopen_refusals``, ``is_open``) is supplied by the route.
    ``error`` (optional) is a rejection message: the card re-renders
    with current data plus a danger banner (see ``render_one_card``).
 #}
 {% from "grid/_grid_row_macros.html" import render_one_card %}
-{{ render_one_card(rk, part, shown_in, entry_sums, budgets, payment_notes, bill_marks, can_edit, id_prefix, entry_lists, today,
+{{ render_one_card(rk, part, shown_in, entry_sums, budgets, figure_notes, bill_marks, can_edit, id_prefix, entry_lists, today,
                    error=error if error is defined else none,
                    reopen_refusals=reopen_refusals, is_open=is_open) }}

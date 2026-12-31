@@ -29,7 +29,7 @@ _TAXES = (
 
 #: What a year the tab works out shows and this one must not: each needs every paycheck.
 _NEEDS_THE_WHOLE_YEAR = (
-    "Estimated refund", "Estimated amount owed", "Effective rate", "Marginal rate",
+    ", estimated", "Effective rate", "Marginal rate",
     "Next pay stub", "Assumptions", "How the estimate is derived", "W-2 preview",
     "Schedule A check",
 )

@@ -4,8 +4,8 @@ Shekel Budget App -- Paid on a payment due on each statement's due date records 
 Plan step **credit_card:CC-6**, its task#4044 (**ruling#2889**: "Marking
 it Paid records the scheduled date by default; a later real day goes under 'Money
 moved on', and a day after the due date means interest").  A transfer entering the
-settled band with no day typed borrows the day ``transfer_service._status.
-_fallback_day`` gives it, the one derivation every Paid door reaches; for a
+settled band with no day typed borrows the day ``transfer_service.
+day_paid_on`` gives it, the one derivation every Paid door reaches; for a
 transfer whose definition repeats on each statement's due date that day is its due
 date, never after today (ruling R-EJ).  Decided under R-BAL207: the card's
 worked-out scheduled payment and a fixed one set up as a plain recurring transfer
@@ -47,6 +47,7 @@ from tests._card_payments import (
 )
 from tests._card_terms import a_visa
 from tests._events import BankDay, HowKnown, event_of, shown
+from tests._form_controls import press
 from tests._statement_forms import form_fields
 from tests._test_helpers import freeze_today
 from tests.figures.page import parsed
@@ -171,6 +172,36 @@ class TestAScheduledPaymentRecordsItsDueDate:
             _set_paid_in_the_popover(auth_client, row)
 
             assert _days(row) == [_borrowed(_JAN_27), _borrowed(_JAN_27)]
+
+
+class TestItsWindowShowsTheDayItRecords:
+    """The window's box for another day is drawn with the due date, the day Mark paid records."""
+
+    def test_left_alone_it_records_the_day_it_shows(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """Opened Feb 2, the box reads Jan 27, and so do both sides once it is pressed."""
+        _, row = _scheduled(seed_user, seed_periods)
+        asked = press(
+            auth_client.get(f"/transfers/{row.id}/full-edit").get_data(as_text=True), "Mark paid",
+        )
+        assert asked.posted["moved_on"] == ["2026-01-27"]
+
+        assert asked.send(auth_client).status_code == 200
+
+        assert _days(row) == [_borrowed(_JAN_27), _borrowed(_JAN_27)]
+
+    def test_today_can_be_named(self, auth_client, seed_user, seed_periods):
+        """Feb 2 typed, a payment he sent late: checking's side records Feb 2, as his word."""
+        _, row = _scheduled(seed_user, seed_periods)
+
+        response = press(
+            auth_client.get(f"/transfers/{row.id}/full-edit").get_data(as_text=True), "Mark paid",
+            moved_on="2026-02-02",
+        ).send(auth_client)
+
+        assert response.status_code == 200
+        assert _days(row)[0] == BankDay(_FEB_2, HowKnown.OWNER)
 
 
 class TestNeverAfterToday:

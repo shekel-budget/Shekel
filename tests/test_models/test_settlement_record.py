@@ -42,21 +42,18 @@ def _bill(seed_user, seed_periods):
 class TestTheRecordIsWhatMoved:
     """Read for a settled row, and never its plan."""
 
-    @pytest.mark.parametrize("says_a_day", [True, False])
-    def test_a_settled_row_nothing_moved_for_is_the_zero_record(
-        self, bill, seed_periods, says_a_day,
-    ):
-        """``$0.00`` and not the ``$300.00`` it planned, with the day it was closed or none.
+    def test_a_settled_row_nothing_moved_for_is_the_zero_record(self, bill, seed_periods):
+        """``$0.00`` and not the ``$300.00`` it planned.
 
-        Written on the row bare, since the door that closes at nothing says a day.  One that says
-        none is ``integrity_check`` DC-11, not this reader's.
+        Written on the row bare, with the day it was closed, which the database asks of a paid
+        row holding no payment.
         """
         db.session.execute(
             text("UPDATE budget.transactions SET status_id = :paid, closed_on = :day "
                  "WHERE id = :id"),
             {
                 "paid": ref_cache.status_id(StatusEnum.DONE), "id": bill.id,
-                "day": seed_periods[0].start_date if says_a_day else None,
+                "day": seed_periods[0].start_date,
             },
         )
         db.session.commit()

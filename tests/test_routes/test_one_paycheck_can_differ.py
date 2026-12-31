@@ -72,7 +72,8 @@ def _choices():
 def _buttons(html):
     """Return ``[(name, pressed)]`` for the card's two buttons, and the line under them."""
     group = re.search(
-        r'<div class="btn-group leftover-seg".*?</div>', html, re.S,
+        r'<div class="item-window__halves mb-1" role="radiogroup"\s+'
+        r'aria-labelledby="paycheck-leftover-.*?</div>', html, re.S,
     ).group(0)
     pressed = [
         " checked" in tag for tag in re.findall(r"<input [^>]*>", group, re.S)
@@ -94,10 +95,10 @@ class TestWhatTheCardShows:
 
             html = row_card(auth_client, rows[0])
 
-            assert "Money left this paycheck" in html
+            assert "Money left over" in html
             assert _buttons(html) == (
                 [("Back to checking", False), ("Carries over", True)],
-                "As usual, when you press Carry Forward. Paid carries nothing.",
+                "As usual, when you press Carry Forward. Closing it yourself carries nothing.",
             )
             assert 'name="leftover_answer_id"' not in html
 
@@ -117,13 +118,13 @@ class TestWhatTheCardShows:
             )
             assert re.findall(r'data-says="([^"]*)"', html) == [
                 "This paycheck only. It normally carries over.",
-                "As usual, when you press Carry Forward. Paid carries nothing.",
+                "As usual, when you press Carry Forward. Closing it yourself carries nothing.",
             ]
 
     def test_one_that_normally_goes_back_says_so(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """The mirror: carrying over is the exception, and Paid still carries nothing."""
+        """The mirror: carrying over is the exception, and closing it still carries nothing."""
         with app.app_context():
             template, rows = _gas(seed_user, seed_periods_today[_NOW:_NOW + 1])
             _set(template, _BACK, seed_periods_today[_NOW])
@@ -134,7 +135,7 @@ class TestWhatTheCardShows:
             assert re.findall(r'data-says="([^"]*)"', html) == [
                 "As usual, when you press Carry Forward.",
                 "This paycheck only. It normally goes back to checking. "
-                "Paid carries nothing.",
+                "Closing it yourself carries nothing.",
             ]
 
     def test_a_bills_card_gains_nothing(

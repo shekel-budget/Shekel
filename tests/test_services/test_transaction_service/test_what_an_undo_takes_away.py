@@ -42,7 +42,7 @@ class TestAnUndoTakesWhatMovedWithTheAssertion:
     @staticmethod
     def _settle(txn, *, submitted=None):
         """Settle *txn* through the verb, returning whether it booked a human's figure."""
-        return transaction_service.settle_transaction(txn, submitted=submitted)
+        return transaction_service.settle_transaction(txn, submitted=submitted).corrected
 
     @staticmethod
     def _revert(txn):
@@ -251,7 +251,7 @@ class TestAReplayedSettleIsANoOp:
             day = txn.closed_on
 
             # The double click / stale tab / re-POST.
-            assert transaction_service.settle_transaction(txn) is False
+            assert transaction_service.settle_transaction(txn).corrected is False
             db.session.flush()
 
             assert settled_figure(txn) == recorded

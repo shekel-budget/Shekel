@@ -196,7 +196,7 @@ def _dispatch_settle(
     **Why here and not at each door.**  Four doors could move a transfer into
     the settled band and exactly ONE of them froze -- the grid's shadow "Mark
     Paid", which called the loan service itself and passed the answer down.  The
-    transfers page's "Mark Done", the transfer full-edit Status dropdown and a
+    transfers page's "Mark Done", the transfer popup's Status box and a
     transaction PATCH landing on a shadow all booked the stored estimate.  That
     is finding **N-219**'s shape on the transfer table: a ROUTE holding a money
     rule, so one control books a different figure from another for the same
@@ -746,7 +746,7 @@ def settle_transfer(
             on ``asserted``, the matcher's bank day on ``observed``, for the
             leg on the statement's account; the other side borrows it.  Empty
             on a Paid press: both sides borrow the writer's fallback day
-            (``_status._fallback_day``: the owner's today, or a due date).
+            (``_status.day_paid_on``: the owner's today, or a due date).
         opening_answers: As :func:`update_transfer`'s.
 
     Returns:

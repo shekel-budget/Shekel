@@ -151,20 +151,20 @@ As usual, when you press Carry Forward.
 {%- else -%}
 This paycheck only. It normally {{ usual.normally }}.
 {%- endif %}
-{%- if choice.id == LEFTOVER_CARRIES_OVER %} Paid carries nothing.{% endif %}
+{%- if choice.id == LEFTOVER_CARRIES_OVER %} Closing it yourself carries nothing.{% endif %}
 {%- endmacro %}
 
-{# One paycheck's own answer, on its envelope's card: the two an envelope has, one
+{# One paycheck's own answer, in its envelope's window: the two an envelope has, one
    always pressed (ruling#6635, "2A").  `here` is the service's `PaycheckAnswer`:
    the answer this paycheck follows, and the one its item normally gives.
 
-   The answer drawn is posted beside the one pressed, so a save of anything else on
-   the card chooses nothing. #}
+   The answer drawn is posted beside the one pressed, so a save of anything else in
+   the window chooses nothing. #}
 {% macro leftover_buttons(row_id, here) %}
 {% set usual = LEFTOVER_CHOICES|selectattr('id', 'equalto', here.usual)|first %}
 {% call _setting(false, 'mb-2') %}
-  <div class="form-label mb-0 small" id="paycheck-leftover-{{ row_id }}">Money left this paycheck</div>
-  <div class="btn-group leftover-seg" role="radiogroup"
+  <div class="form-label mb-1 small" id="paycheck-leftover-{{ row_id }}">Money left over</div>
+  <div class="item-window__halves mb-1" role="radiogroup"
        aria-labelledby="paycheck-leftover-{{ row_id }}"
        aria-describedby="paycheck-leftover-{{ row_id }}-says">
     {% for choice in LEFTOVER_CHOICES|sort(attribute='name') if choice.normally %}
@@ -173,13 +173,12 @@ This paycheck only. It normally {{ usual.normally }}.
            name="paycheck_leftover_answer_id" value="{{ choice.id }}"
            data-says="{{ _this_paycheck_says(choice, usual) }}"
            {{- ' checked' if choice.id == here.in_force else '' }}>
-    <label class="btn btn-sm btn-outline-primary"
-           for="paycheck-leftover-{{ row_id }}-{{ choice.id }}">{{ choice.name }}</label>
+    <label for="paycheck-leftover-{{ row_id }}-{{ choice.id }}">{{ choice.name }}</label>
     {% endfor %}
   </div>
   <input type="hidden" name="paycheck_leftover_answer_id_as_rendered"
          value="{{ here.in_force }}">
-  <div class="form-text" id="paycheck-leftover-{{ row_id }}-says" data-leftover-says>
+  <div class="form-text mt-0" id="paycheck-leftover-{{ row_id }}-says" data-leftover-says>
     {%- for choice in LEFTOVER_CHOICES if choice.id == here.in_force %}
     {{- _this_paycheck_says(choice, usual) }}
     {%- endfor -%}

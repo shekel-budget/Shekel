@@ -276,7 +276,7 @@ def _existing_envelope(
     screen may offer -- the same one-scope-for-reader-and-writer property
     :func:`~._resolve.resolve_rows` rests on.  An envelope belonging to another
     user, one on an account this statement's lines may not reach, a cancelled or
-    archived row, or a settled row whose figure is a stored number is not a
+    archived row, or one closed at one amount is not a
     destination and cannot be reached by crafting a request.
 
     **What the pass has moved is asked of the rows as they stand NOW, not of
@@ -324,9 +324,8 @@ def _existing_envelope(
         raise ValidationError(
             "That envelope is not one this purchase can go into -- it may "
             "have been deleted or cancelled, it may already be matched to a "
-            "statement line, or it may have closed at a fixed figure that a "
-            "new purchase cannot change.  Reload the page and pick another.  "
-            "Nothing was changed."
+            "statement line, or it may have been closed at one amount.  "
+            "Reload the page and pick another.  Nothing was changed."
         )
     return db.session.get(Transaction, creation.transaction_id)
 

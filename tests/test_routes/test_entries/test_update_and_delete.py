@@ -172,8 +172,10 @@ class TestDeleteEntry:
             assert resp.status_code == 200
             assert resp.headers.get("HX-Trigger") == "balanceChanged"
 
-    def test_delete_last_entry_shows_empty_state(self, app, auth_client, seed_entry_template):
-        """Deleting the last entry shows the empty state message."""
+    def test_deleting_the_last_entry_leaves_the_whole_budget(
+        self, app, auth_client, seed_entry_template,
+    ):
+        """$50.00 deleted: the window drawn again has all $500.00 left and lists nothing."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
             entry = _add_entry(txn, "50.00", "Kroger")
@@ -182,7 +184,8 @@ class TestDeleteEntry:
                 f"/transactions/{txn.id}/entries/{entry.ref}",
             )
             assert resp.status_code == 200
-            assert b"No purchases recorded yet" in resp.data
+            assert b"$500.00" in resp.data
+            assert b"Bought so far" not in resp.data
 
 
 # ---- Manual is_cleared toggle ------------------------------------------
@@ -206,10 +209,9 @@ class TestTheDerivedPostedIndicator:
     tests drive the real ``GET`` list route and read the rendered row.
     """
 
-    #: The screen-reader text of each arm -- the accessible name is what the
+    #: The accessible name of the green check a posted purchase has -- what the
     #: indicator MEANS, and it is stable where an icon class is decoration.
-    _INSIDE = b"Already left your account"
-    _OUTSTANDING = b"Still outstanding"
+    _POSTED = b'aria-label="Posted Jan '
 
     @staticmethod
     def _list(auth_client, txn_id):
@@ -241,13 +243,12 @@ class TestTheDerivedPostedIndicator:
 
             body = self._list(auth_client, txn.id)
 
-        assert self._INSIDE in body
-        assert self._OUTSTANDING not in body
+        assert self._POSTED in body
 
-    def test_a_purchase_with_no_posting_day_reads_outstanding(
+    def test_a_purchase_with_no_posting_day_has_no_check(
         self, app, auth_client, seed_user, seed_entry_template,
     ):
-        """A NULL settled_on is "not observed to have posted" -- outstanding.
+        """A NULL settled_on is "not observed to have posted", so nothing says it has.
 
         The conservative arm, and the default a fresh purchase is in: the
         envelope keeps holding its whole budget back until the user confirms
@@ -264,8 +265,8 @@ class TestTheDerivedPostedIndicator:
 
             body = self._list(auth_client, txn.id)
 
-        assert self._OUTSTANDING in body
-        assert self._INSIDE not in body
+        assert b"Kroger" in body
+        assert self._POSTED not in body
 
     def test_a_purchase_posted_after_the_statement_reads_posted_too(
         self, app, auth_client, seed_user, seed_entry_template,
@@ -273,11 +274,11 @@ class TestTheDerivedPostedIndicator:
         """settled_on AFTER the asserted day -> posted, exactly the same.
 
         **Re-ruled at plan step X-f3b** (ruling **R-FM**), and this pair is the
-        control for it: the row read "Still outstanding" while the indicator
+        control for it: the row read as outstanding while the indicator
         asked whether a declared balance contained the purchase, and it reads
-        "Already left your account" now that it asks whether the bank took the
-        money.  Which statement CLEARED that movement is a separate question the
-        walk asks, and no longer one this row answers.
+        as posted now that it asks whether the bank took the money.  Which
+        statement CLEARED that movement is a separate question the walk asks,
+        and no longer one this row answers.
 
         It must move WITH the reservation and not merely alongside it: the same
         purchase is released from its envelope's budget
@@ -299,8 +300,7 @@ class TestTheDerivedPostedIndicator:
 
             body = self._list(auth_client, txn.id)
 
-        assert self._INSIDE in body
-        assert self._OUTSTANDING not in body
+        assert self._POSTED in body
 
     def test_the_cleared_toggle_route_is_gone(self, app, auth_client, seed_entry_template):
         """The deleted endpoint answers 404 -- no half-live write door.

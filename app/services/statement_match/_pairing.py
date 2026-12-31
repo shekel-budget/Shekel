@@ -33,6 +33,26 @@ from ._subjects import CandidateRow, RowKind
 DAY_WINDOW: int = 14
 
 
+def widened(span: "tuple[date, date]") -> "tuple[date, date]":
+    """Return *span* with :data:`DAY_WINDOW` days added at each end.
+
+    The one place the window is applied (step#5198).  :func:`within_window`
+    widens a ROW's days to ask whether a line is near them, and
+    :func:`~._reach.paychecks_in_reach` widens the recorded LINES' days to
+    leave unread the plans no line is near.  Widened by the same days, the
+    second cannot leave out a row the first would pair.
+
+    Args:
+        span: A ``(first, last)`` span of days, both ends inclusive.
+
+    Returns:
+        The wider span, both ends inclusive.
+    """
+    first, last = span
+    slack = timedelta(days=DAY_WINDOW)
+    return first - slack, last + slack
+
+
 def day_distance(row: CandidateRow, posted_on: date) -> "int | None":
     """Return how far *row*'s recorded day sits from *posted_on*.
 
@@ -114,6 +134,12 @@ def within_window(row: CandidateRow, line: BankLine) -> bool:
     clone at HEAD: 3 offered proposals whose Accept could never succeed, the
     worst pairing a line posted 2026-06-01 with a purchase made 2026-07-27.
 
+    **A tax return's money has a floor of its own** (step#7648): January 1 of
+    the year it is filed in (:attr:`~._subjects.CandidateRow.open_year`).  The
+    year before is not over, so there is no return to pay or refund, and
+    :data:`DAY_WINDOW` does not reach back over it: a December 31 dividend is
+    not asked about.
+
     Args:
         row: The candidate.
         line: The bank line it would be paired with.
@@ -136,6 +162,8 @@ def within_window(row: CandidateRow, line: BankLine) -> bool:
         and line.states_impossible_days
     ):
         return False
+    if row.open_year is not None and line.posted_on.year < row.open_year:
+        return False
     window = row.expected_window
     if window is None:
         # A row the app can date no way at all is not offerable.  It is
@@ -147,9 +175,8 @@ def within_window(row: CandidateRow, line: BankLine) -> bool:
         # declines the same row for the same reason, so the two passes cannot
         # disagree about what an undatable row is worth.
         return False
-    first, last = window
-    slack = timedelta(days=DAY_WINDOW)
-    return first - slack <= line.posted_on <= last + slack
+    first, last = widened(window)
+    return first <= line.posted_on <= last
 
 
 #: What the pass SAYS about a line whose exact counterpart the WINDOW refused.

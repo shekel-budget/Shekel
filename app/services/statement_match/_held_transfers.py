@@ -33,12 +33,13 @@ was drawn, or one the page showed and the owner has edited since, is asked
 about rather than passed.  A row this press's own MATCH claimed is no longer
 held, and so no longer asked about.
 
-**Its three misses, stated.**
+**A transfer only PLANNED is asked about as one recorded is**, where the line
+is within :data:`~._pairing.DAY_WINDOW` days of its paycheck, whatever day the
+file ends on (a Decision on step#5198): a $500.00 payment the bank shows the
+day before the payday it was planned for at $450.00 is asked about.
 
-* A transfer only PLANNED is held only where this account's statement could
-  have shown it (ruling#4889, ``_covered.covered_paychecks``): one planned in
-  the next paycheck is not asked about when the line is the newest the file
-  holds, which is step#5198's question for a deposit.
+**Its two misses, stated.**
+
 * A transfer recorded from the WRONG account has no side on this one: $500.00
   planned from Savings to the card, which the bank took from Checking, is made
   a second time unasked (step#6032).

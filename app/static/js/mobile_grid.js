@@ -1,18 +1,10 @@
 /**
- * mobile_grid.js -- Period navigation, swipe gestures, and
- * tap-to-toggle action-bar handling for the mobile card-based budget
- * grid.
+ * mobile_grid.js -- What a phone's pages do beside opening a window: the grid's tabs and its
+ * read after a change, the pick of a paycheck, and the rows of a companion's page.
  *
- * Tap on a `.mobile-txn-card` no longer opens the bottom sheet
- * directly (Commit 7 of the mobile-first v3 implementation).  It now
- * toggles a sibling `.mobile-card-expansion` collapse via the
- * Bootstrap Collapse API.  The expansion bundles every per-card
- * detail block: any progress detail, the inline entries list for
- * envelope templates, and the action buttons (`[Mark Paid]`,
- * `[Edit Amount]`, `[Open Full]`).  The bottom sheet is still
- * reachable, but explicitly via the `[Open Full]` button, which
- * carries the `txn-expand-btn` + `data-txn-id` attributes that
- * `grid_edit.js`'s delegated handler picks up.
+ * A tap on a row of the owner's grid opens its window (grid_edit.js, item_window.js).  A
+ * companion's page has none, whatever its width: a tap on a row opens it in place, onto its
+ * purchases and what they may do with it.
  */
 (function() {
     'use strict';
@@ -49,53 +41,15 @@
         activateTabFromHash();
     }
 
-    // Tap-to-toggle card expansion: delegated click handler for mobile
-    // transaction cards (Commit 7).  Tapping a `.mobile-txn-card`
-    // expands the sibling `.mobile-card-expansion` (the per-card
-    // panel that bundles progress detail, the envelope entries list,
-    // and the [Mark Paid] / [Edit Amount] / [Open Full] action row).
-    // At most one expansion is open at a time -- opening one collapses
-    // any other.
-    //
-    // Registered at module scope (not inside `init`) so it survives
-    // HTMX swaps that re-render parts of the grid: HTMX never
-    // re-runs `DOMContentLoaded`, and re-running the inner-listener
-    // setup would double-attach the period-nav button handlers.
-    // Delegation on `document` is naturally swap-safe because
-    // dynamically-inserted descendants bubble through the same
-    // listener.
-    //
-    // Guards (top-to-bottom, short-circuit on the first hit):
-    //   - taps that originated inside the expansion itself are
-    //     ignored (otherwise a tap on [Mark Paid] or an entry-list
-    //     button would re-toggle the panel shut as the bubble
-    //     climbed past the card), and so is a tap on the Paid button a
-    //     bill to pay carries on its line (step#7066).
-    //   - `data-mobile-txn-id` (a transaction) or `data-mobile-leg` (a
-    //     transfer leg, balance:X-bi-6-1) scopes the selector to real
-    //     cards so the group-header `<li>` (which carries no data
-    //     attr) cannot accidentally trigger.  Both owner and
-    //     companion cards carry the attribute: the companion needs
-    //     to open the expansion too, since it holds the entries
-    //     list, the add-purchase form, and the Mark Paid button the
-    //     companion is permitted to use.
-    //   - missing wrapper / expansion / Bootstrap is a hard no-op
-    //     rather than a console error -- the expansion's absence on
-    //     a server-render path (companion read-only edge cases,
-    //     test scaffolding) should not break tap handling elsewhere
-    //     on the page.
+    // A tap on a companion's row opens it or shuts it, one open at a time.  Asked of the
+    // document, so a row an answer draws again is heard too.  A press inside what is open is
+    // its own, and so is one on a heading, which carries no `data-mobile-txn-id`.
     document.addEventListener('click', function(e) {
-        if (e.target.closest('.mobile-card-expansion, [data-pays-now]')) return;
+        if (e.target.closest('.mobile-card-expansion')) return;
 
-        var card = e.target.closest(
-            '.mobile-txn-card[data-mobile-txn-id], .mobile-txn-card[data-mobile-leg]');
+        var card = e.target.closest('.mobile-txn-card[data-mobile-txn-id]');
         if (!card) return;
-
-        var wrapper = card.closest('.mobile-card-wrapper');
-        if (!wrapper) return;
-        var expansion = wrapper.querySelector('.mobile-card-expansion');
-        if (!expansion) return;
-        if (typeof bootstrap === 'undefined' || !bootstrap.Collapse) return;
+        var expansion = document.getElementById(card.getAttribute('aria-controls'));
 
         document.querySelectorAll('.mobile-card-expansion.show').forEach(function(other) {
             if (other !== expansion) {
@@ -131,14 +85,14 @@
     });
 
     // A change draws a phone's figures again (step#4866): the Plan tab,
-    // This Period's totals and each card's heading and progress, in one
-    // answer (grid/_phone_figures.html), asked for by `#phone-read`.
+    // This Period's totals and each row, in one answer
+    // (grid/_phone_figures.html), asked for by `#phone-read`.
     // Below 768px only: the cards also exist (CSS-hidden) on a wide
     // screen, where every change would run the read for figures nobody
     // can see.  A JS gate (not an hx-trigger event filter) because htmx
     // filters compile via Function(), which the CSP blocks (script-src
     // 'self', no unsafe-eval).  768 matches the app's mobile breakpoint
-    // (Bootstrap's `d-md-none`, grid_edit.js bottom-sheet checks).  The
+    // (Bootstrap's `d-md-none`, item_window.js's sheet).  The
     // companion page has no `#phone-read`: each press there is answered
     // with its whole card.
     var narrow = window.matchMedia('(max-width: 767.98px)');
@@ -162,24 +116,29 @@
         if (changed) window.location.reload();
     });
 
-    // The answer draws every Plan paycheck closed and every card's
-    // heading as a closed card's, so what is open is put back.  A Plan
-    // paycheck is known by its button's `aria-expanded`, which Bootstrap
+    // The answer draws every Plan paycheck closed, so the open one is put
+    // back.  It is known by its button's `aria-expanded`, which Bootstrap
     // turns as the opening begins, so one tapped a moment before the
     // answer lands stays open too.  Put back at `afterSettle` and not at
     // the swap: htmx's settle writes the answer's own classes last.
     var openPaycheck = null;
     document.body.addEventListener('htmx:beforeSwap', function(e) {
         if (e.detail.target.id !== 'mobile-plan') return;
+        // A row this paycheck no longer holds, moved or deleted on another
+        // screen, is in no answer and would stay as it was: paid just
+        // now, it would say unpaid.  A read that failed says nothing of
+        // any row, and leaves the page as it is.
+        var rows = document.querySelectorAll('#mobile-this-period .mobile-txn-card');
+        var gone = Array.from(rows).some(function(row) {
+            return !e.detail.serverResponse.includes('id="' + row.id + '"');
+        });
+        if (gone && e.detail.shouldSwap) htmx.trigger(document.body, 'gridRefresh');
         var toggle = document.querySelector(
             '#plan-accordion .plan-period-toggle[aria-expanded="true"]');
         openPaycheck = toggle && toggle.getAttribute('aria-controls');
     });
     document.body.addEventListener('htmx:afterSettle', function(e) {
         if (e.target.id !== 'mobile-plan') return;
-        document.querySelectorAll('.mobile-card-expansion.show').forEach(function(open) {
-            _syncAriaExpanded(open, 'true');
-        });
         var body = openPaycheck && document.getElementById(openPaycheck);
         if (!body) return;
         body.classList.add('show');
@@ -213,7 +172,9 @@
 
     // A tap on another purchase opens it in the open one's place, so while
     // that one holds a change it stays, and says why (ruling#7433).  On a
-    // phone alone: a computer's pencil opens the other, as it always has.
+    // phone alone: a computer has this list on the companion's page only, whose
+    // pencil opens the other.  The owner's window holds one on both sizes
+    // (popup_form.js).
     document.body.addEventListener('htmx:beforeRequest', function(e) {
         if (!narrow.matches || !e.target.matches('.purchase-opens')) return;
         var open = e.detail.target.querySelector('.purchase-edit form');

@@ -59,10 +59,10 @@ def _undo_the_match_on(seed_user, line):
     db.session.commit()
 
 
-def _delete(seed_user, txn, purchases_named=frozenset()):
-    """Delete *txn* by the verb every delete door shares, its dialog naming those purchases."""
+def _delete(seed_user, txn):
+    """Delete *txn* by the verb every delete door shares, its dialog naming all it holds."""
     outcome = transaction_service.delete_transaction(
-        txn, seed_user["user"].id, purchases_named=frozenset(purchases_named),
+        txn, seed_user["user"].id, named=transaction_service.preview_deletion(txn).named,
     )
     db.session.flush()
     return outcome
@@ -159,12 +159,12 @@ class TestEveryDoorThatRemovesAnItemWaitsForItsMatch:
         named = {one.ref for one in purchases}
 
         with pytest.raises(MatchedToABankLine, match="undo the match first"):
-            _delete(seed_user, envelope, named)
+            _delete(seed_user, envelope)
         db.session.rollback()
         assert match_on(line.id).event_refs == named
 
         _undo_the_match_on(seed_user, line)
-        _delete(seed_user, envelope, named)
+        _delete(seed_user, envelope)
 
         assert [event(ref) for ref in named] == [None, None]
 

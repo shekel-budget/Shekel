@@ -50,12 +50,16 @@ _PURCHASE = text("""
         INSERT INTO budget.financial_event_sides (id, event_id, owner_id, account_id)
         VALUES (:id, :id, :owner, :account)
     )
-    INSERT INTO budget.financial_event_shares (id, event_id, owner_id, transaction_id, amount)
-    VALUES (:id, :id, :owner, :plan, 10.00)
+    INSERT INTO budget.financial_event_shares
+           (id, event_id, owner_id, transaction_id, amount, is_purchase)
+    VALUES (:id, :id, :owner, :plan, 10.00, TRUE)
 """)
 
-#: A purchase's name in ``grid/_transaction_entries.html``'s display row.
-_LISTED_NAME = re.compile(r'<div class="text-break me-2">\s*(.*?)\s*</div>')
+#: A purchase's name in a companion's list (``grid/_transaction_entries.html``).
+_ON_THEIR_PAGE = re.compile(r'<div class="text-break me-2">\s*(.*?)\s*</div>')
+
+#: A purchase's name in the owner's window (``item_window/_purchase_list.html``).
+_IN_THE_WINDOW = re.compile(r'<span class="item-window__store">(.*?)<')
 
 
 def _purchase(row: Transaction, given_id: int, made_on: date) -> None:
@@ -80,7 +84,7 @@ def _row_id(request, seed_user) -> int:
     row = generate_row_of(
         make_expense_template(
             db.session, seed_user, amount="500.00", name="Weekly Groceries",
-            category_key="Groceries", is_envelope=True,
+            category_key="Groceries", is_envelope=True, companion_visible=True,
         ),
         period,
     )
@@ -138,14 +142,23 @@ def test_the_refusal_to_remove_a_paycheck_names_them_as_the_row_lists_them(row_i
     assert [movement.description for movement in held] == ["Kroger", "Walmart", "Aldi"]
 
 
-@pytest.mark.parametrize("path", ["/grid", "/transactions/{row_id}/entries"])
-def test_the_screen_lists_one_days_purchases_as_entered(auth_client, row_id, path):
-    """The grid's first draw and the list's own refresh name them in one order.
+@pytest.mark.parametrize("path", ["/companion/", "/transactions/{row_id}/entries?host=tp"])
+def test_a_companions_page_lists_one_days_purchases_as_entered(companion_client, row_id, path):
+    """Their page's first draw and the list's own refresh name them in one order.
 
     Kroger the day before, then Walmart and Aldi as they were entered.
     """
-    response = auth_client.get(path.format(row_id=row_id))
+    response = companion_client.get(path.format(row_id=row_id))
 
     assert response.status_code == 200
-    listed = _LISTED_NAME.findall(response.get_data(as_text=True))
+    listed = _ON_THEIR_PAGE.findall(response.get_data(as_text=True))
     assert listed == ["Kroger", "Walmart", "Aldi"]
+
+
+def test_the_window_lists_the_newest_first(auth_client, row_id):
+    """The same order backwards (step#7758): Aldi entered last, Walmart, then the day before's."""
+    response = auth_client.get(f"/transactions/{row_id}/entries")
+
+    assert response.status_code == 200
+    listed = _IN_THE_WINDOW.findall(response.get_data(as_text=True))
+    assert listed == ["Aldi", "Walmart", "Kroger"]

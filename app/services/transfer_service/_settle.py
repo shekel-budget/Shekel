@@ -17,8 +17,8 @@ panel's tick):
 * the grid's shadow "Mark Paid" (``_mark_done_shadow``), which froze;
 * the transfers page's "Mark Done" (``routes/transfers/mutations.mark_done``),
   which did not;
-* the transfer full-edit Status dropdown (``_execute_transfer_update``), which
-  did not;
+* the transfer popup's Status box (``_execute_transfer_update``), whose place its
+  "Mark paid" has taken, which did not;
 * a transaction PATCH landing on a shadow (``_apply_shadow_update``), which did
   not.
 
@@ -96,7 +96,7 @@ from app.services.transfer_service._status import apply_status_to_all_three
 # figure a settle FREEZES* -- because a loan-payment shadow STORED a
 # creation-time estimate that the settle had to supersede.  A transfer has no
 # shadow now, and a transfer is priced by the amount model,
-# so :func:`~app.services.cash_ledger.contributions_by_key` answers the same number
+# so :func:`~app.services.cash_ledger.remaining_by_key` answers the same number
 # for a derive-mode payment (its installment's P&I + escrow + extra), for a
 # manual one (its definition's price + extra) and for a plain transfer (its
 # parent's), and there is nothing left to freeze OVER.
@@ -105,14 +105,7 @@ from app.services.transfer_service._status import apply_status_to_all_three
 # is worth stating because it was load-bearing: it made the capture ONE-SHOT,
 # so a ``done -> done`` replay from a stale tab could not rewrite a recorded
 # figure with a later derivation.  What holds that now is
-# :func:`~app.services.row_valuation.fixed_contribution` of the transfer,
-# asked FIRST inside the amount model's one-parent valuation
-# (:func:`~app.services.cash_ledger._amounts._contribution_of`) -- a
-# settled transfer answers
-# from its transfer's settled figure and never reaches a producer -- plus
-# :func:`settle` running only on the way INTO the settled band.  Two
-# independent reasons
-# where there was one.
+# :func:`settle` running only on the way INTO the settled band.
 
 
 def settle(
@@ -206,7 +199,7 @@ def settle(
             matcher's bank day on ``observed``, each for the side on the
             statement's account.  A settle entering the band admits every
             stated day.  Empty for a Paid press, which places both sides by the
-            writer's fallback day (``_status._fallback_day``: the owner's today,
+            writer's fallback day (``_status.day_paid_on``: the owner's today,
             or a due date).
 
     Returns:
@@ -257,7 +250,7 @@ def settle(
     ]
     correction = (
         submitted
-        if transaction_service.is_correction(transfer, submitted, booked)
+        if transaction_service.is_correction(submitted, booked)
         else None
     )
 

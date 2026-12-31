@@ -5,8 +5,8 @@ task#5809, ruling#5805: "a small marker on that payment's cell; hovering or
 tapping it says" how much less it asks and why.  The figures and the words are
 :mod:`tests.test_services.test_what_lowers_a_card_payment`'s; this module grades
 that each surface drawing the payment draws them: its cell on checking's grid and
-on the card's, the cell a click swaps back in, its phone card, and its row on the
-phone's Plan tab.
+on the card's, the cell a click swaps back in, its window, its row on a phone, and
+its row on the phone's Plan tab.
 
 **The card** is :mod:`tests.test_routes.test_card_rewards_card`'s, holding $3.00 of
 cash back, earning 1.50% and redeeming $25.00 by itself, with a payment each payday
@@ -23,15 +23,15 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
-from flask_login import login_user
 
 from app.enums import CardPaymentModeEnum
 from app.extensions import db
 from app.models.transfer import Transfer
-from app.routes._mobile_card import render_mobile_card
-from app.services.transfer_legs import leg_of
 from tests._card_payments import worked_out_payment
+from tests._grid_reads import by_id
 from tests._test_helpers import add_txn, current_pay_period
+from tests.figures.page import parsed
+from tests.test_routes._row_cards import transfer_card
 from tests.test_routes.test_card_rewards_card import _card
 from tests.test_routes.test_grid.test_a_payoff_with_nothing_to_pay import _cell, _opener
 
@@ -140,37 +140,34 @@ def test_the_cell_a_click_swaps_in_carries_it(auth_client, seed_user, lowered):
     assert "bi-piggy-bank" not in redrawn(before)
 
 
-def test_the_phone_card_says_it_in_the_part_a_tap_opens(
-    app, auth_client, seed_user, lowered,
-):
-    """This Period, moved to the lowered payment's paycheck, and the one card drawn alone.
+def test_its_window_says_it_under_the_amount(auth_client, lowered):
+    """A press on the payment opens what says why, where a phone's row has no hover to say it.
 
-    A phone card has no hover, so the sentence is text in its expansion, and
-    the piggy bank on the closed card is decoration beside it.
+    The box is described by the sentence, so a screen reader says it with the figure.
     """
-    _, before, payment, _, sentence = lowered
+    _, before, payment, after, sentence = lowered
+
+    said = dict(by_id(parsed(transfer_card(auth_client, payment))))
+
+    assert said[f"why-{payment.id}"].text() == sentence
+    box = said[f"transfer-amount-{payment.id}"].attributes
+    assert (box["value"], box["aria-describedby"]) == ("1475.00", f"why-{payment.id}")
+    for other in (before, after):
+        assert "less: the card" not in transfer_card(auth_client, other)
+
+
+def test_a_phones_row_carries_the_icon(auth_client, seed_user, lowered):
+    """This Period, moved to the lowered payment's paycheck: the piggy bank, beside its name."""
+    _, before, payment, _, _ = lowered
     checking = seed_user["account"].id
 
-    def expansion(row, offset):
-        """What a tap on *row*'s card opens, on This Period *offset* paychecks on."""
+    def icons(row, offset):
+        """How many piggy banks *row*'s line holds, on This Period *offset* paychecks on."""
         page = _page(auth_client, f"/grid?periods=1&offset={offset}")
-        opened = page.split(f'id="card-expansion-tp-xfer-{row.id}-{checking}"', 1)[1]
-        return opened.split('class="card ', 1)[0]
+        line = dict(by_id(parsed(page)))[f"card-heading-tp-xfer-{row.id}-{checking}"]
+        return len(list(line.inside("bi-piggy-bank")))
 
-    assert f"{sentence}</p>" in expansion(payment, 2)
-    assert "less: the card redeems" not in expansion(before, 1)
-
-    def alone(row):
-        """*row*'s phone card on checking, drawn by the door a tap's answer is."""
-        with app.test_request_context("/"):
-            login_user(seed_user["user"])
-            return html.unescape(render_mobile_card(
-                leg_of(db.session.get(Transfer, row.id), checking),
-                card_prefix="tp", can_edit=True,
-            ))
-
-    assert f"{sentence}</p>" in alone(payment)
-    assert "less: the card redeems" not in alone(before)
+    assert (icons(payment, 2), icons(before, 1)) == (1, 0)
 
 
 def test_the_plan_row_carries_the_marker(auth_client, lowered):

@@ -36,6 +36,7 @@ from app.services import (
     status_seam,
     transaction_service,
 )
+from app.services.item_receipt import ItemBefore, receipt_of, receipt_of_a_delete
 from app.services.money_writer import HandEdit
 from app.exceptions import NotFoundError, ValidationError
 from app.utils.auth_helpers import require_owner
@@ -47,7 +48,7 @@ from app.routes.transactions._field_updates import (
 )
 from app.routes.transactions._gates import (
     _reject_leftovers_on_income,
-    _place_a_day_changed_beside_credit,
+    _place_the_day_moved,
     _reject_generated_due_date_edit,
     _reject_remaking_a_card_item,
     _resolve_status_change,
@@ -60,9 +61,10 @@ from app.routes.transactions._press import (
     _refused_delete,
     read_asked,
 )
+from app.routes._act_said import say_what_was_done
 from app.routes._authored_figure import figure_was_authored
 from app.routes._popup_act import take_act
-from app.routes._refused_press import PICK_NO_LONGER_EXISTS_MSG, said_in_the_popup
+from app.routes._refused_press import PICK_NO_LONGER_EXISTS_MSG, said_where_it_was_pressed
 from app.utils.rendered_figure import as_rendered_field
 from app.routes._render_helpers import (
     fragment_pass,
@@ -109,7 +111,7 @@ def _apply_regular_update(txn, data, *, target_period, asked: Asked):
 
     **The popup's Credit lands here too** (step#5160): its boxes are saved as a
     Save's are and ``transaction_service.mark_as_credit`` then puts the row on
-    the card, where a Save applies the Status box.  One press and one commit, so
+    the card, where Paid settles it.  One press and one commit, so
     a refusal of either saves nothing.  The boxes go first, so the figure is the
     one typed: ``$64.12`` over ``$50.00`` puts ``$64.12`` on the card.  It
     answers ``gridRefresh``, as Credit's own door does.
@@ -121,7 +123,7 @@ def _apply_regular_update(txn, data, *, target_period, asked: Asked):
 
     **This handler does not know what a status change means, and that is plan
     step X-ap.**  It used to call the status SEAM -- the mechanics primitive --
-    so picking Paid in the popover's Status dropdown flipped an envelope-tracked
+    so a Save that asked for Paid flipped an envelope-tracked
     row into the settled band without ever consulting its purchases: a `$25`
     purchase against a `$400` estimate booked `$400` here and `$25` through the
     grid's own Mark Paid button, from two controls in the same card (finding
@@ -181,8 +183,8 @@ def _apply_regular_update(txn, data, *, target_period, asked: Asked):
         or _reject_leftovers_on_income(txn, data)
         # Gate 5: a card's Cash back row is its redemptions (step#1038).
         or _reject_remaking_a_card_item(txn, data)
-        # Gate 6: a day changed beside Credit is the payment's (step#5160).
-        or _place_a_day_changed_beside_credit(txn, data)
+        # Gate 6: a day typed for a payment is the payment's (step#5160).
+        or _place_the_day_moved(txn, data, asked.day)
     )
     if refusal is not None:
         return refusal
@@ -291,9 +293,9 @@ def _apply_regular_update(txn, data, *, target_period, asked: Asked):
     # Visa left that cell reading `$800` under a payment of `$0` (measured
     # 2026-12-23, step#5160); and an undone envelope takes back what it carried
     # into a later paycheck.  So does a row that starts or stops being
-    # cancelled, by the Status box or by Undo cancel (step#6583): it leaves or
+    # cancelled, as "Put it back" stops it (step#6583): it leaves or
     # joins the forecast a card's worked-out payment is priced from.  The
-    # Cancel button's own door reloads too.  Asked BEFORE any write, as
+    # skip's own door reloads too.  Asked BEFORE any write, as
     # ``period_changed`` is: each reads what the row was.
     reloads = (
         period_changed
@@ -302,6 +304,15 @@ def _apply_regular_update(txn, data, *, target_period, asked: Asked):
         or asked.credit is not None
         or (unlocks and status_seam.settled_on_a_card(txn))
         or starts_or_stops_a_cancel(txn, new_status_id)
+    )
+
+    # For the message that says what the press did (step#7758): asked before any write too.
+    before = ItemBefore.read(txn)
+
+    # And the day a card takes the row on where none is typed: the one its window names, which
+    # a due date typed in the same press does not change.
+    card_day = None if asked.credit is None else (
+        asked.credit.day or transaction_service.credit_day(txn)
     )
 
     # **The three excepts cover the WHOLE tail, commit included, and they were
@@ -328,7 +339,7 @@ def _apply_regular_update(txn, data, *, target_period, asked: Asked):
             # handler keeps one exit per concern rather than one per rule.
             #
             # **INSIDE the net, because it FLUSHES.**  Its derived-amount guard asks
-            # ``settles_from_entries``, which lazy-loads ``template`` (or
+            # ``states_no_amount``, which lazy-loads ``template`` (or
             # the purchases) and so autoflushes the ``setattr`` loop's staged
             # mutations as the version-pinned UPDATE.  Left above the ``try`` that
             # was the request's FIRST flush sitting outside its own exception net: a
@@ -352,8 +363,7 @@ def _apply_regular_update(txn, data, *, target_period, asked: Asked):
                 return refusal
             if asked.credit is not None:
                 transaction_service.mark_as_credit(
-                    txn, card_account_id=asked.credit.card_account_id,
-                    day=asked.credit.day,
+                    txn, card_account_id=asked.credit.card_account_id, day=card_day,
                 )
             elif not (asked.undoes or unlocks):
                 _apply_status(txn, data, new_status_id)
@@ -381,12 +391,14 @@ def _apply_regular_update(txn, data, *, target_period, asked: Asked):
     # A corrected amount restates what a carried envelope cost, and a save that
     # sets it back undoes its carry, so the rows its budget had rolled into are
     # redrawn with it (plan step balance:X-ax).
-    return (
+    return say_what_was_done(
         render_changed_cells(txn, carried_into, fragment_pass(txn)),
-        200,
-        {
-            "HX-Trigger": "gridRefresh" if reloads else refresh_after(txn),
-        },
+        "gridRefresh" if reloads else refresh_after(txn),
+        receipt_of(
+            txn, before,
+            typed=data["estimated_amount"] if amount_authored else None,
+        ),
+        txn,
     )
 
 
@@ -460,15 +472,14 @@ def update_transaction(txn, _target):
     Returns the updated cell fragment.  Sends an HX-Trigger header
     to refresh the balance row.
 
-    **The popup's Paid and Received are this door too** (step#5160): submits of
-    the popup's one form, so what is typed in it is saved and the row settles in
-    one commit, as a Save with Status set to Paid does.  The button names its
-    act and that picks the status (:func:`~app.routes._popup_act.take_act`).
-    **So is its Credit**, which saves the boxes and then puts the row on the
-    card, on the day and the card of the two boxes beside it
-    (:func:`~app.routes.transactions._press.take_credit`).  **So is a paid
-    row's Undo payment, Undo deposit and Reopen** (step#6229): the payment goes,
-    with whatever was typed over it, and the item's own boxes are saved.
+    **The window's Paid and Received are this door too** (step#5160): submits of
+    the window's one form, so what is typed in it is saved and the row settles in
+    one commit.  The button names its act and that picks the status
+    (:func:`~app.routes._popup_act.take_act`).  **So is "Put on credit card"**,
+    which saves the boxes and then puts the row on the card, on the day and the
+    card the window names (:func:`~app.routes.transactions._press.read_asked`).
+    **So is a paid row's Undo and Reopen** (step#6229): the payment goes, with
+    whatever was typed over it, and the item's own boxes are saved.
 
     Optimistic locking (commit C-18 / F-010) operates in two layers:
 
@@ -551,7 +562,7 @@ def update_transaction(txn, _target):
     # the field write, which re-places a moved one-off on its start.
     target_period, fk_error = _verify_owned_fks_in_update(data)
     if fk_error is not None:
-        return said_in_the_popup(PICK_NO_LONGER_EXISTS_MSG, 404) or fk_error
+        return said_where_it_was_pressed(PICK_NO_LONGER_EXISTS_MSG, 404) or fk_error
 
     # Stale-form check.  Performed before any mutation so audit-log
     # triggers record only successful edits.  Conditional on the
@@ -593,7 +604,7 @@ def delete_transaction(txn_id):
     Refusals (``deletion_refusal``) come back as the designed error fragment
     the card's other controls use, so a crafted request or a stale card is told
     why rather than swapping a bare string.  A dialog out of date -- it named
-    other purchases (ruling **R-CC131**) than the row holds now -- redraws the
+    other purchases or payments (ruling **R-CC131**) than the row holds now -- redraws the
     popover instead (ruling **R-CC128**).
 
     Optimistic locking (commit C-18 / F-010): the DELETE is version-pinned by
@@ -607,24 +618,25 @@ def delete_transaction(txn_id):
     txn = _get_owned_transaction(txn_id)
     if txn is None:
         raise _RowGone()
-    # The purchases the card's dialog named (ruling **R-CC131**), which htmx sends as a
-    # DELETE's query string.  A request without them named none, from no dialog.
+    # What the card's dialog named of what the row holds (ruling **R-CC131**), which htmx sends
+    # as a DELETE's query string.  A request without it named nothing, from no dialog.
     errors = _delete_dialog_schema.validate(request.values)
     if errors:
         return _error_transaction_response(
             txn_id, flatten_schema_errors(errors), status=422,
         )
     dialog = _delete_dialog_schema.load(request.values)
+    receipt = receipt_of_a_delete(txn)
 
     try:
         outcome = transaction_service.delete_transaction(
             txn, current_user.id,
-            purchases_named=dialog.get("shown_purchases") or frozenset(),
+            named=dialog.get("shown_money") or frozenset(),
         )
         db.session.commit()
     except ValidationError as exc:
         return _refused_delete(
-            txn_id, exc, from_popup="shown_purchases" in dialog,
+            txn_id, exc, from_popup="shown_money" in dialog,
         )
     except StaleDataError:
         logger.info(
@@ -635,7 +647,7 @@ def delete_transaction(txn_id):
         "user_id=%d deleted transaction %d (month_remembered=%s)",
         current_user.id, txn_id, outcome.is_remembered,
     )
-    return "", 200, {"HX-Trigger": "gridRefresh"}
+    return say_what_was_done("", "gridRefresh", receipt)
 
 
 def mark_done_regular(txn, submitted, target):
@@ -684,9 +696,10 @@ def mark_done_regular(txn, submitted, target):
     """
     # Read before the settle: a refusal's rollback expires the row.
     txn_id = txn.id
+    before = ItemBefore.read(txn)
     try:
         # NO account is named, so the verb's seam books on its default, the
-        # row's own (``status_seam.tender_account_id_of``).  Naming another is
+        # row's own (``status_seam.booked_tender_id``).  Naming another is
         # the popover's "Paid from", at the PATCH door.
         transaction_service.settle_transaction(txn, submitted=submitted)
         db.session.commit()
@@ -715,7 +728,7 @@ def mark_done_regular(txn, submitted, target):
         current_user.id, txn_id, txn.status_id,
     )
 
-    return _mark_done_success_response(txn, target)
+    return _mark_done_success_response(txn, target, receipt_of(txn, before))
 
 
 @transactions_bp.route("/transactions/<int:txn_id>/mark-done", methods=["POST"])
@@ -809,6 +822,7 @@ def cancel_transaction(txn_id):
     # StaleDataError net, so a concurrent commit surfaces here as a 409, not a
     # 500.  The verb's ledger reconcile flushed first until task#3097
     # deleted it.
+    before = ItemBefore.read(txn)
     try:
         transaction_service.apply_requested_status(txn, cancelled_id)
         db.session.commit()
@@ -821,5 +835,6 @@ def cancel_transaction(txn_id):
         return _stale_transaction_response(txn_id)
     logger.info("user_id=%d cancelled transaction %d", current_user.id, txn_id)
 
-    response = render_transaction_cell(txn)
-    return response, 200, {"HX-Trigger": "gridRefresh"}
+    return say_what_was_done(
+        render_transaction_cell(txn), "gridRefresh", receipt_of(txn, before), txn,
+    )

@@ -1,0 +1,53 @@
+{#- **What a planned transfer was opened for**: its amount, what must be answered before it is
+    marked paid, and Mark paid.  Included by `_transfer.html` inside the form.
+
+    The amount's floor is $0.00, what the box itself may be drawn with (task#3699,
+    finding#3028): a card's worked-out payment with nothing to pay shows $0.00, and a box
+    under its own floor would hold every save.  A $0.00 TYPED over another figure is the
+    door's to refuse (`_reject_a_typed_amount_of_nothing`). -#}
+{% from "_balance_question.html" import balance_question_fields, payer_beside_its_opening %}
+{% from "_opening_question.html" import opening_in_popup %}
+{% from "item_window/_macros.html" import field, fold, fold_button, moved_on_box, why_that_amount %}
+{% set pay_id = card_id ~ '-pay' %}
+{% set amount_id = "transfer-amount-" ~ xfer.id %}
+<div class="item-window__amount">
+  <label class="item-window__typed">
+    <span aria-hidden="true">$</span>
+    <input type="number" step="0.01" min="0" inputmode="decimal" name="amount" id="{{ amount_id }}"
+           value="{{ budgets[xfer.id] }}" aria-label="Amount" data-amount{% if figure_notes %} aria-describedby="why-{{ xfer.id }}"{% endif %}>
+  </label>
+  <input type="hidden" name="amount_as_rendered" value="{{ budgets[xfer.id] }}">
+  {{ why_that_amount(figure_notes, "why-" ~ xfer.id) }}
+</div>
+{% if balance_question %}
+{{ balance_question_fields(balance_question, "balance_answer", amount_id, paid_from=xfer.from_account.name, paid_waits=paid_waits, paying=paying_question, sent_field="balance_sent_amount", name=name, dated=dated) }}
+{% endif %}
+{#- Whether what an account was opened with had the money, asked while nobody has said
+    (ruling#7409); one answered is under Edit.  Always here: a save can raise a question the
+    window was not drawn with (`transfers/_openings_unanswered.html`). -#}
+<div id="opening-questions-{{ xfer.id }}">
+  {% for question in openings.values() if question.waits %}
+  {% set opening_id = 'opening-' ~ question.account.id ~ '-of-' ~ xfer.id %}
+  {{ opening_in_popup(question, opening_id, false, holds=paid_waits) }}
+  {% if paying_question and paying_question.after and not question.arriving %}
+  {{ payer_beside_its_opening(paying_question, balance_question, amount_id, opening_id) }}
+  {% endif %}
+  {% endfor %}
+</div>
+<div class="item-window__acts">
+  <button type="submit" name="act" value="paid" class="item-window__act item-window__act--go">{{ acts.main.words }}</button>
+  <button type="submit" class="item-window__act item-window__act--save" data-amount-only hidden>Only change the plan</button>
+</div>
+{#- One day, in one box (step#7758's decision): where the question about the card's balance
+    stands open its Yes asks the day the payment was sent, so this one is left off; where
+    another amount is what opens it, this goes as it comes (`static/js/balance_question.js`). -#}
+{% if not (balance_question and balance_question.decides) %}
+<fieldset{% if balance_question %} data-gives-way-to-amount="{{ amount_id }}"{% endif %}>
+  {% call fold_button(pay_id, "item-window__link") %}Another day{% endcall %}
+  {% call fold(pay_id) %}
+  {% call field("moved-on-" ~ xfer.id, "Paid on") %}
+  {{ moved_on_box("moved-on-" ~ xfer.id, paid_on, today, settle_day_min, changed_day_records_nothing) }}
+  {% endcall %}
+  {% endcall %}
+</fieldset>
+{% endif %}

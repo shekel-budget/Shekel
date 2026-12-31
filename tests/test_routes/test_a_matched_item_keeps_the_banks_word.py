@@ -175,10 +175,16 @@ class TestAPurchasesEditForm:
 
     @staticmethod
     def save(client, envelope, purchase, **typed):
-        """Save the edit form, its locked boxes turned on, with *typed* over what it drew."""
+        """Save the edit form, its locked boxes turned on, with *typed* over what it drew.
+
+        The owner's window leaves out which way the money went, which a page open since before
+        the match says beside the amount.
+        """
         fields, url = _edit_form(
             with_the_banks_boxes_open(_list(client, envelope.id, editing=purchase.ref)),
         )
+        if "direction" not in dict(fields):
+            fields.append(("direction", "charge"))
         assert typed.keys() <= {name for name, _value in fields}, "a box the form does not draw"
         return client.patch(url, data=MultiDict([
             *(pair for pair in fields if pair[0] not in typed), *typed.items(),

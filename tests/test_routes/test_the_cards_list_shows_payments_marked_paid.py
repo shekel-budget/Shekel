@@ -209,7 +209,7 @@ def _unticked_on(day, seed_user, card, row):
             statement,
             reconcile_service.Ticks(
                 entry_ids=set(), transaction_ids=set(),
-                corrections={}, transfer_ids=set(), transfer_corrections={},
+                corrections={}, transfer_ids=set(), transfer_corrections={}, shown={},
             ),
             balance_answers={
                 payment.transfer_id: (

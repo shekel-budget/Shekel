@@ -119,6 +119,7 @@ AUDITED_TABLES: tuple[tuple[str, str], ...] = (
     ("budget", "statement_line_skips"),
     ("budget", "statement_match_creations"),
     ("budget", "statement_matches"),
+    ("budget", "tax_return_estimates"),
     ("budget", "template_amount_versions"),
     ("budget", "transaction_templates"),
     ("budget", "transactions"),

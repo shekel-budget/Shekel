@@ -25,7 +25,6 @@ from app.services.balance_at import BalanceContext
 from tests._another_paycheck import recorded_money_counts_one_paycheck_on
 from tests._events import bought
 from tests._test_helpers import generate_row_of, make_expense_template
-from tests._two_factor_sign_in import sign_in_seed_companion
 
 _PURCHASED_ON = date(2026, 1, 5)
 
@@ -318,31 +317,20 @@ class TestTheEditCardRedrawsTheNextPaycheck:
             assert source.closed_on is not None
 
 
-class TestOnlyTheOwnersDesktopGridGetsTheCells:
-    """The gate the row's own out-of-band cell has always had."""
+@pytest.mark.parametrize("host", ["", "tp"])
+def test_a_companion_gets_none_of_the_cells(
+    app, companion_client, seed_user, seed_periods, host,
+):
+    """From their card or from a request that drops ``host``: no word of the private note.
 
-    def test_the_mobile_card_list_gets_none(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
-        """``host=tp`` names the inline card list, whose page draws no grid cell."""
-        with app.app_context():
-            source, _, _ = _carried(seed_user, seed_periods, "65.00")
+    The gate the row's own out-of-band cell has always had: who is signed in.
+    """
+    with app.app_context():
+        source, target, _ = _carried(seed_user, seed_periods, "65.00")
+        target.notes = "owner-private-note"
+        db.session.commit()
 
-            response = _post_purchase(auth_client, source, "10.00", host="tp")
+        response = _post_purchase(companion_client, source, "10.00", host=host)
 
-            assert not _oob_cells(response)
-
-    @pytest.mark.usefixtures("seed_companion")
-    def test_a_companion_gets_none(self, app, seed_user, seed_periods):
-        """A companion who drops ``host`` never reads the next row's private note."""
-        with app.app_context():
-            source, target, _ = _carried(seed_user, seed_periods, "65.00")
-            target.notes = "owner-private-note"
-            db.session.commit()
-
-            response = _post_purchase(
-                sign_in_seed_companion(app), source, "10.00",
-            )
-
-            assert not _oob_cells(response)
-            assert "owner-private-note" not in response.data.decode()
+        assert not _oob_cells(response)
+        assert "owner-private-note" not in response.data.decode()

@@ -132,7 +132,9 @@ def _a_paid_bill_cancelled(budget: _Budget) -> _Refused:
 def _a_bill_changed_since(budget: _Budget) -> _Refused:
     """Paid at ``$64.12`` in a popup drawn before the bill's notes were changed."""
     row = budget.bill()
-    stale = press(bills_popup(budget.client, row), "Paid", estimated_amount="64.12")
+    stale = press(
+        bills_popup(budget.client, row), "Paid from Checking", estimated_amount="64.12",
+    )
     other = press(bills_popup(budget.client, row), "Save", notes="Meter read")
     assert other.send(budget.client).status_code == 200
     return _Refused(
@@ -210,9 +212,9 @@ def _a_gone_bill_deleted(budget: _Budget) -> _Refused:
 
 def _a_delete_naming_no_purchase(budget: _Budget) -> _Refused:
     """Delete whose dialog names a purchase by no number."""
-    door = f"/transactions/{budget.bill().id}?shown_purchases=x"
+    door = f"/transactions/{budget.bill().id}?shown_money=x"
     return _Refused(
-        lambda headers: budget.client.delete(door, headers=headers), 422, "shown_purchases",
+        lambda headers: budget.client.delete(door, headers=headers), 422, "shown_money",
     )
 
 
@@ -241,7 +243,7 @@ def _a_paid_transfer_cancelled(budget: _Budget) -> _Refused:
 def _a_transfer_changed_since(budget: _Budget) -> _Refused:
     """Paid in a popup drawn before the transfer's notes were changed."""
     xfer = budget.transfer()
-    stale = press(budget.transfers_popup(xfer), "Paid", amount="64.12")
+    stale = press(budget.transfers_popup(xfer), "Mark paid", amount="64.12")
     other = press(budget.transfers_popup(xfer), "Save", notes="Rent")
     assert other.send(budget.client).status_code == 200
     return _Refused(

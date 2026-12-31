@@ -10,7 +10,6 @@ from marshmallow import (
 
 from app.schemas.validation._helpers import (
     BaseSchema,
-    PopupAct,
     RowId,
     ShownIds,
     _NON_NEGATIVE_MONETARY,
@@ -26,9 +25,10 @@ from app.schemas.validation._leftover import (
     PaycheckAnswerField,
 )
 from app.schemas.validation._one_time_answer import OneTimeAnswerSchema
+from app.schemas.validation._window_press import WindowPressSchema
 
 
-class TransactionUpdateSchema(BaseSchema):
+class TransactionUpdateSchema(WindowPressSchema):
     """Validates PATCH data for updating a transaction: the ROW's own fields.
 
     **Loaded for a row whose item is NOT editable at the popover** -- a
@@ -108,15 +108,6 @@ class TransactionUpdateSchema(BaseSchema):
         reject_figure_without_its_rendered_companion(data, "estimated_amount")
 
     @validates_schema
-    def reject_a_day_that_does_not_say_what_was_rendered(self, data, **_kwargs):
-        """Refuse a ``credit_on`` with no rendered companion, by the same rule (step#5160).
-
-        Alone it cannot be told from the day the popup drew, which says nothing
-        about a payment another button records.
-        """
-        reject_figure_without_its_rendered_companion(data, "credit_on")
-
-    @validates_schema
     def reject_a_due_date_that_does_not_say_what_was_rendered(self, data, **_kwargs):
         """Refuse a ``due_date`` with no rendered companion, by the same rule (step#6885).
 
@@ -184,7 +175,7 @@ class TransactionUpdateSchema(BaseSchema):
     # band, which the status seam does as part of the same write.
     settled_on = fields.Date()
     # WHICH ACCOUNT the money moved through -- the TENDER (plan step
-    # ``credit_card:CC-5-3``, ruling **R-CC15**): the popover's "Paid from"
+    # ``credit_card:CC-5-3``, ruling **R-CC15**): the window's account
     # picker, posted on every Save beside ``settled_amount`` and ``settled_on``
     # and read the same way -- an echo of what the row records is dropped, a
     # different account beside a settling or settled status re-points the
@@ -198,22 +189,8 @@ class TransactionUpdateSchema(BaseSchema):
     # only for two or more, ruling **R-CC34**), so a one-account form posts nothing here
     # and ``_normalize_empty_inputs`` drops an empty select.
     tender_account_id = RowId()
-    # Which button was pressed (step#5160): Paid and Received save the boxes as
-    # Save does, then settle the row; Credit saves them, then puts it on a
-    # card; Undo takes a paid row's payment away and saves the item's boxes.
-    # Absent on Save and from the grid's quick edit.
-    # ``routes._popup_act`` takes it out before the field loop.
-    act = fields.Enum(PopupAct, by_value=True)
-    # The two boxes beside CREDIT: the day it puts the row on the card, and the
-    # card when the owner has two or more.  Every press of the form posts them
-    # (``routes/transactions/_press.take_credit`` says who reads which), so
-    # neither shares a name with a box another button reads: as ``settled_on``
-    # an untouched day would date a payment from checking by the bill's due
-    # date.  Not ``allow_none``: an empty box loads as absent, a press that
-    # named none.  The day drawn is posted beside the day in the box, as the
-    # Estimated box's figure is and for its reason (ruling **R-JR**).
-    credit_on = fields.Date()
-    credit_on_as_rendered = fields.Date()
+    # The card "Put on credit card" uses, where the owner has two or more.  Every press of
+    # the form posts it, and only that one reads it (``routes/transactions/_press``).
     credit_card_account_id = RowId()
     # What ONE paycheck does with this envelope's money left over (step#6530),
     # and the answer the card was drawn with: one of the two buttons is always
@@ -441,8 +418,9 @@ class TransactionDeleteSchema(BaseSchema):
 
     The purchases its question counted (ruling **R-CC131**, developer 2026-10-04,
     "Refuse and redraw": *"The dialog also sends back the purchases it named. At
-    10:02 they differ, so nothing is deleted"*).  ``allow_none`` is presence:
-    :class:`ShownIds` says why, and a dialog naming no purchase posts the field empty.
+    10:02 they differ, so nothing is deleted"*), and the payments (a Decision on step#6239).
+    ``allow_none`` is presence:
+    :class:`ShownIds` says why, and a dialog of a row holding neither posts the field empty.
     """
 
     @pre_load
@@ -450,4 +428,4 @@ class TransactionDeleteSchema(BaseSchema):
         """Map an empty field to ``None``: a dialog that named nothing."""
         return _normalize_empty_inputs(self, data)
 
-    shown_purchases = ShownIds(allow_none=True)
+    shown_money = ShownIds(allow_none=True)

@@ -4,6 +4,8 @@
 finds every fixture here by its own name, scope and autouse.
 """
 
+from functools import partial
+
 import bcrypt
 import pytest
 from flask import Flask
@@ -17,19 +19,12 @@ from tests._fixture_profile import (
     _profile_step,
     _profile_write_row,
 )
+from tests._own_database import OwnDatabase
 from tests._per_request_globals import PerRequestGlobalsClient
 from tests._seed_owner_fixtures import log_in_seed_user
-from tests._seeded_start_states import (
-    SEEDED_STATE_BUILDERS,
-    built_worlds,
-    declared_seeded_state,
-)
+from tests._seeded_start_states import SEEDED_STATE_BUILDERS, declared_seeded_state
 from tests._test_helpers import bind_db_clock_rewriter
-from tests._worker_database import (
-    WORKER_DB_NAME,
-    clone_worker_database,
-    drop_worker_database,
-)
+from tests._worker_database import WORKER_DB_NAME, drop_worker_database
 
 
 # --- App & DB Fixtures ---------------------------------------------------
@@ -130,10 +125,10 @@ def _setup_database(app):
 
     Then the start-up database is dropped, with the engine released
     first, as the ``own_database`` fixture's teardown releases it.  It served no
-    test, and a test's database lives exactly as long as the test
-    (ruling#3870): each test's ``own_database`` clones under this worker's
+    test, and a test's database lives no longer than the test
+    (ruling#3870): each test's is cloned under this worker's
     name with no drop before it, so the first one must find the name
-    free, and a world's build takes the name as its scratch the same
+    free, and a prepared state's build takes the name the same
     way.  ``pytest_sessionfinish`` (``tests/conftest.py``) still drops
     the name if a session ends with a database standing under it.
 
@@ -160,45 +155,21 @@ def _setup_database(app):
     return ref_rows
 
 
-@pytest.fixture(scope="session")
-def _seeded_snapshots(request, app):
-    """Every world this run's tests declare, built ONCE on this worker, in one pass.
+@pytest.fixture(scope="session", name="start_states")
+def _start_states(app):
+    """This worker's :class:`~tests._own_database.OwnDatabase`, one for all its tests.
 
-    Requested only by :func:`_declared_world`, from inside the ``own_database`` fixture of
-    the first test on this worker that declares a world, before that test's
-    clone exists, so it runs with the worker's database name free, which a
-    build needs (:func:`tests._seeded_start_states.built_worlds`).  A run whose
-    tests declare no world never builds one.
-
-    Yields:
-        ``{name: (snapshot_database_name, ids)}``, every snapshot dropped at
-        this worker's session end.
+    It makes each test's database, and holds what the run's prepared states are once a test of
+    this worker has named them.
     """
-    with built_worlds(request.session.items, app) as worlds:
-        yield worlds
-
-
-def _declared_world(request):
-    """``(snapshot_database_name, ids)`` of the world *request*'s test declared.
-
-    The first call for a declaring test on this worker builds every declared
-    world (:func:`_seeded_snapshots`); each later one reads what that built.
-
-    Args:
-        request: The test's pytest request.
-
-    Returns:
-        The pair, or ``None`` when the test declared no world.
-    """
-    name = declared_seeded_state(request.node)
-    if name is None:
-        return None
-    return request.getfixturevalue("_seeded_snapshots")[name]
+    database = OwnDatabase(app)
+    database.made_at_the_first_connection()
+    return database
 
 
 @pytest.fixture(autouse=True)
-def own_database(app, request, setup_database):
-    """Give each test a freshly-cloned database, and hand back nothing.
+def own_database(app, request, setup_database, start_states):
+    """Give each test a database of its own, and hand back nothing.
 
     **It yields no value, and a test never names it** (step#7323).  It runs for
     every test by itself, and the object a test reads its database through is
@@ -209,14 +180,12 @@ def own_database(app, request, setup_database):
     What a seeded start state's builder needs of the environment, the
     two-factor key and the breached-password check turned off, is written in
     ``tests/conftest.py`` before the app is imported, so no fixture order can
-    miss it.  ``setup_database`` is ready before this runs, since pytest sets a
-    session's fixtures up before any one test's.
+    miss it.
 
-    Clones the per-worker DB from ``shekel_test_template`` via
-    ``CREATE DATABASE ... TEMPLATE ... STRATEGY WAL_LOG``
-    (Phase 3b of test-performance-implementation-plan.md), and drops
-    it when the test ends.  Each test gets bit-for-bit the same start
-    state the prior TRUNCATE+reseed cycle provided:
+    **The database is a copy** (``CREATE DATABASE ... TEMPLATE``), of the empty
+    template unless the test starts from a prepared state
+    (:mod:`tests._seeded_start_states`): the world its marker names, or the
+    seeded owner its fixtures ask for.  A copy of the template holds:
 
       * ``system.audit_log`` empty -- the template carries zero
         rows by construction; ``scripts/build_test_template.py``
@@ -230,48 +199,18 @@ def own_database(app, request, setup_database):
         as the worker read them once (``setup_database``), whatever
         an earlier test loaded in their place.
 
-    **A test that declares a SEEDED START STATE gets the first, third and
-    fourth of those and not the second** (plan step balance:X-be-2): its
-    database is cloned from that world's snapshot, so it starts holding the
-    rows the world's builder wrote.  ``system.audit_log`` is still empty --
-    the build truncates it, for the reason the template builder does -- and
-    the ref data and cached ids are still the template's, because the snapshot
-    is itself a clone of the template.  **What does NOT change is the
-    isolation**: the clone below, and the drop when the test ends, run for
-    every test either way, so a test still cannot see another's writes.  Only
-    the database it is cloned FROM differs.
+    A prepared state is itself a copy of the template with its rows added, so
+    the reference data and the cached ids are the same there.
 
-    **A test's database lives exactly as long as the test**
-    (ruling#3870).  The clone is made with no drop before it, onto the name the
-    previous test's teardown (or ``setup_database``, for the first test)
-    left free, and dropped in the ``finally`` that follows it, so nothing a
-    test writes is there for the next one.  A drop that failed leaves the
-    name taken, and the next clone refuses it (``already exists``) rather
-    than reuse the database standing there.
+    **It is made at the test's first connection, and at the latest before the
+    test's body** (step#7615, :mod:`tests._own_database`), and dropped when the
+    test ends, so nothing a test writes is there for the next one (ruling#3870).
+    It is made with no drop before it, onto the name the previous test's
+    teardown (or ``setup_database``, or a state's build) left free.  A drop that
+    failed leaves the name taken, and the next copy refuses it (``already
+    exists``) rather than reuse the database standing there.
 
-    Mechanism, in order:
-
-      1. ``setup_restore_ref_cache`` -- put the worker's reference
-         ids back, and the Jinja globals drawn from them.  It reads
-         no database, and comes before a world is built, whose
-         builder reads them.
-      2. Resolve the clone source: the empty template, or the
-         snapshot of the world the test declared.  The first
-         declaring test on this worker builds every declared world
-         here (``_seeded_snapshots``).
-      3. ``setup_clone_template`` -- ``CREATE DATABASE
-         {worker_db} TEMPLATE {source} STRATEGY WAL_LOG``.  See
-         ``clone_worker_database`` for why the strategy is named
-         explicitly and what ``FILE_COPY`` cost.
-      4. ``call`` -- the test body.
-      5. ``teardown`` -- release the engine (``session.remove()``
-         detaches the scoped session; ``engine.dispose()`` closes
-         every pooled connection), then ``DROP DATABASE IF
-         EXISTS {worker_db} WITH (FORCE)``.  Disposing first keeps
-         the pool from holding a connection to a dropped database;
-         FORCE severs a backend the test opened itself.
-
-    Both the clone and the drop go over the worker's one admin
+    Both the copy and the drop go over the worker's one admin
     connection, opened before any test (``tests/_worker_database.py``,
     ruling#3900).  **The teardown runs under the test's own
     environment**: pytest-flask's autouse fixtures take the shared
@@ -283,11 +222,9 @@ def own_database(app, request, setup_database):
     the Flask-SQLAlchemy engine binds to at app-creation time is
     derived from ``TEST_DATABASE_URL`` set by
     ``bootstrap_worker_database``; that URL remains valid across
-    every test because each test's clone takes the same name,
-    never a new URL.  ``engine.dispose()`` at each teardown forces
-    the pool to reconnect on the next session access, and the
-    connection re-establishes against the next test's clone at the
-    same URL.
+    every test because each test's copy takes the same name,
+    never a new URL.  The teardown empties the engine's pool, so the next
+    test's first statement connects anew, to its own copy at the same URL.
 
     The ``_profile_step`` wrappers below are no-ops when
     ``SHEKEL_TEST_FIXTURE_PROFILE`` is unset; when set they capture
@@ -314,46 +251,35 @@ def own_database(app, request, setup_database):
             ref_cache.fill(setup_database)
             register_ref_id_globals(app)
 
-        # WHICH database this test is cloned from -- the empty template, or
-        # the snapshot of a world it declared (plan step balance:X-be-2).
-        # Resolved BEFORE the clone because the first declaring test on this
-        # worker builds every declared world here, and a build takes this
-        # worker's database name as its scratch, which it needs free: with
-        # this test's clone made first, the build's own clone would refuse
-        # the name.  ``None`` clones the empty template.
-        world = _declared_world(request)
-        clone_source = None if world is None else world[0]
+        start_states.begin(
+            request.node, partial(_profile_step, timings, "setup_clone_template"),
+        )
 
-        with _profile_step(timings, "setup_clone_template"):
-            clone_worker_database(WORKER_DB_NAME, clone_source)
-
-        # ``try``/``finally`` from the clone on, so the drop runs however
-        # the rest of setup or the test ends: the database lives exactly as
-        # long as the test.  The teardown timer and the CSV row write run
-        # in it too -- a profile harness that silently dropped rows for
-        # failing tests would bias the summary toward the passing path.
-        # The ``with _profile_step(..., "call")`` captures the elapsed time
-        # of the ``yield`` (i.e. the test body itself); context manager
-        # exit fires after pytest sends back to this generator, so the timer
-        # covers the test exactly.
+        # The drop runs however the rest of setup or the test ends: the
+        # database lives no longer than the test.  The teardown timer and the
+        # CSV row write run in the ``finally`` too -- a profile harness that
+        # silently dropped rows for failing tests would bias the summary toward
+        # the passing path.  The ``with _profile_step(..., "call")`` captures
+        # the elapsed time of the ``yield``: the rest of the test's setup, its
+        # copy included, and its body.
         try:
             with _profile_step(timings, "call"):
                 yield
         finally:
             with _profile_step(timings, "teardown"):
-                # Detach the scoped session and close the engine pool,
-                # so the pool holds no connection to the database the
-                # drop removes; FORCE severs any backend a test opened
-                # outside the pool.  The drop is in a ``finally`` of its
-                # own: a release that raises (a session rolling back a
-                # connection its test severed) must not leave the
-                # database standing for the next test's clone to refuse.
-                try:
-                    db.session.remove()
-                    db.engine.dispose()
-                finally:
-                    drop_worker_database(WORKER_DB_NAME)
+                start_states.end()
             _profile_write_row(nodeid, timings)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_setup(item):
+    """Make the test's database once its set-up has ended, if nothing in it connected.
+
+    So a test's body always has one, for a connection SQLAlchemy does not open too: psycopg's
+    own, or one of a program the test starts.
+    """
+    yield
+    item.funcargs["start_states"].make()
 
 
 @pytest.fixture()
@@ -376,18 +302,10 @@ def owner_client(client):
 
 
 @pytest.fixture()
-def seeded_world(request):
-    """The world this test declared, as the plain data its builder returned.
+def seeded_world(request, start_states):
+    """What the builder of the world this test declared returned: its ids and scalars.
 
-    ``own_database`` has run by then, as it does before anything a test asks
-    for, so this test's own copy of the world exists; the worlds it reads were
-    built before that copy was made, so asking costs nothing.
-
-    Returns:
-        A per-test copy of the builder's dict -- ids and scalars.  A copy, as
-        the dict is built once and shared, and a test that mutated it would be
-        editing every later test's view of the world;
-        ``plain_data_or_raise`` is what makes a SHALLOW copy sufficient.
+    Made anew for each test, so one that changes it changes its own.
 
     Raises:
         LookupError: The test asked for a world without declaring one.  Not a
@@ -395,7 +313,7 @@ def seeded_world(request):
             asked for would get ``KeyError`` on a name that IS registered, and
             the marker it is missing would be nowhere in that traceback.
     """
-    world = _declared_world(request)
+    world = declared_seeded_state(request.node)
     if world is None:
         raise LookupError(
             f"{request.node.nodeid} asked for `seeded_world` without "
@@ -403,8 +321,7 @@ def seeded_world(request):
             f"to the test or its class; known worlds: "
             f"{sorted(SEEDED_STATE_BUILDERS)}"
         )
-    _snapshot, ids = world
-    return dict(ids)
+    return start_states.states[world].answer()
 
 
 @pytest.fixture(name="client")

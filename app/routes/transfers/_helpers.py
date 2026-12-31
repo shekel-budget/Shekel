@@ -28,14 +28,15 @@ from app.schemas.validation import (
     TransferUpdateSchema,
 )
 from app.enums import RecurrenceUnitEnum
+from app.routes._act_said import say_what_was_done
 from app.routes._mobile_card import RenderTarget, render_mobile_card
 from app.routes._next_due import settle_next_due_for_update
 from app.routes._redirect_target import RedirectTarget
 from app.routes._refused_press import (
-    CHANGED_ELSEWHERE_MSG,
     answer_a_vanished_row,
     not_found,
-    said_in_the_popup,
+    said_it_changed_elsewhere,
+    said_where_it_was_pressed,
 )
 from app.routes._render_helpers import (
     render_transaction_cell,
@@ -540,13 +541,13 @@ class _LegRequest:
     grid context), a transfer LEG's desktop grid cell, and a leg's mobile
     card (leaf ``X-bi-6-1``, ruling **R-BAL87**).  The form says which by
     ``leg_account_id`` -- the account the leg is on -- plus, for a card,
-    the render-routing fields the card's one form posts for a row and a leg
-    alike (``render=mobile_card``, ``card_prefix``, ``can_edit``).
+    the render-routing fields a phone's row posts for a row and a leg
+    alike (``render=mobile_card``, ``card_prefix``).
 
     **It HOLDS the transaction routes' render target rather than re-reading
     its fields** (**ruling#1983**): until then this class re-read
-    ``render`` and ``card_prefix`` off the form itself and the leg card
-    hard-coded ``can_edit``, a second reading of one form beside
+    ``render`` and ``card_prefix`` off the form itself, a second reading of one
+    form beside
     :meth:`~app.routes._mobile_card.RenderTarget.from_form`.  What a leg
     adds to a row's request is its account, and that is all it states.
 
@@ -564,8 +565,8 @@ class _LegRequest:
 def _resolve_leg_request(xfer) -> "_LegRequest | None":
     """Return the leg a grid-origin request came from, or ``None``.
 
-    When the transfer full-edit popover, the cell's Mark Paid or the card's
-    action bar posts from a LEG's grid cell, the form carries
+    When the transfer full-edit popover, the cell's Mark Paid or a phone row's
+    Paid posts from a LEG's grid cell, the form carries
     ``leg_account_id`` so the handler renders the leg's own cell (or card)
     back -- ``grid/_transaction_cell.html`` drawing a
     :class:`~app.services.transfer_legs.TransferLeg`, targeted by
@@ -631,8 +632,7 @@ def _render_leg_surface(xfer, leg: _LegRequest, **extra):
     side = leg_of(xfer, leg.account_id)
     if leg.target.render_mode == "mobile_card":
         return render_mobile_card(
-            side, card_prefix=leg.target.card_prefix,
-            can_edit=leg.target.can_edit, error=extra.get("error"),
+            side, card_prefix=leg.target.card_prefix, error=extra.get("error"),
         )
     return render_transaction_cell(side, **extra)
 
@@ -645,8 +645,8 @@ def _stale_transfer_response(xfer_id):
     response instead of a 500.  Re-fetches the transfer so the
     user's view shows the winner's state (never the loser's stale
     in-memory copy) and tags the cell with ``conflict=True``.
-    A press in a popup a phone's card opened is told in that popup
-    (:func:`~app.routes._refused_press.said_in_the_popup`), as each
+    A press in no cell is told where it was pressed
+    (:func:`~app.routes._refused_press.said_where_it_was_pressed`), as each
     refusal here is.
 
     Args:
@@ -660,12 +660,12 @@ def _stale_transfer_response(xfer_id):
     xfer = _transfer_as_stored(xfer_id)
     if xfer is None:
         return (
-            said_in_the_popup(TRANSFER_NO_LONGER_EXISTS_MSG, 404)
+            said_where_it_was_pressed(TRANSFER_NO_LONGER_EXISTS_MSG, 404)
             or ("Not found", 409)
         )
-    in_popup = said_in_the_popup(CHANGED_ELSEWHERE_MSG, 409)
-    if in_popup is not None:
-        return in_popup
+    said = said_it_changed_elsewhere()
+    if said is not None:
+        return said
 
     # Render the leg's cell or card when the request came from the grid
     # (``leg_account_id`` present and validated), or the transfer cell
@@ -706,9 +706,9 @@ def _error_transfer_response(xfer_id, message, status=400):
     xfer = _transfer_as_stored(xfer_id)
     if xfer is None:
         return not_found(TRANSFER_NO_LONGER_EXISTS_MSG)
-    in_popup = said_in_the_popup(message, status)
-    if in_popup is not None:
-        return in_popup
+    said = said_where_it_was_pressed(message, status)
+    if said is not None:
+        return said
 
     leg = _resolve_leg_request(xfer)
     if leg is not None:
@@ -719,7 +719,7 @@ def _error_transfer_response(xfer_id, message, status=400):
     return designed_error(render_transfer_cell(xfer, error=message), status)
 
 
-def _render_post_mutation_cell(xfer, *, leg_trigger, cell_trigger):
+def _render_post_mutation_cell(xfer, receipt, *, leg_trigger, cell_trigger):
     """Render the grid cell for a transfer after a successful mutation.
 
     The transfer-mutating HTMX routes (:func:`update_transfer`,
@@ -738,6 +738,8 @@ def _render_post_mutation_cell(xfer, *, leg_trigger, cell_trigger):
 
     Args:
         xfer: The mutated Transfer.
+        receipt: What the press did (``item_receipt.receipt_of``), for the short
+            message that says so.
         leg_trigger: HX-Trigger event for the leg-cell response.
         cell_trigger: HX-Trigger event for the transfer-cell response.
 
@@ -746,13 +748,11 @@ def _render_post_mutation_cell(xfer, *, leg_trigger, cell_trigger):
     """
     leg = _resolve_leg_request(xfer)
     if leg is not None:
-        db.session.refresh(xfer)
         response = _render_leg_surface(xfer, leg)
         trigger = (
             "balanceChanged" if leg.target.render_mode == "mobile_card"
             else leg_trigger
         )
-        return response, 200, {"HX-Trigger": trigger}
+        return say_what_was_done(response, trigger, receipt, xfer)
 
-    response = render_transfer_cell(xfer)
-    return response, 200, {"HX-Trigger": cell_trigger}
+    return say_what_was_done(render_transfer_cell(xfer), cell_trigger, receipt, xfer)

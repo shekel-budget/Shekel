@@ -29,8 +29,8 @@ from decimal import Decimal
 
 from app.enums import PaycheckLineKindEnum, WithholdingKindEnum
 from app.extensions import db
-from app.services.tax_report_service import compute_tax_report
 from tests._kind_table import change_kind_entry
+from tests._tax_reports import report_on
 from tests._test_helpers import (
     add_test_pay_stub,
     make_flat_paycheck_line,
@@ -61,7 +61,7 @@ def _owner(seed_user, pay):
 
 def _report(seed_user):
     """The 2026 Taxes tab, its next-payday chip read on 2026-03-01."""
-    return compute_tax_report(seed_user["user"].id, 2026, date(2026, 3, 1))
+    return report_on(seed_user["user"].id, 2026, date(2026, 3, 1))
 
 
 def _measured_stub(profile):

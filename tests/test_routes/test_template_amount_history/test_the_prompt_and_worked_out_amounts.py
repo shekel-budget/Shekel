@@ -18,8 +18,8 @@ from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import template_amount_service as tas, transfer_recurrence
 from app.services.balance_at import BalanceContext
+from app.services.definition_price import todays_price
 from app.services.generation_schedule import GenerationSchedule
-from app.services.obligations_aggregator import todays_price
 from tests._test_helpers import (
     all_periods,
     cadence_payload,

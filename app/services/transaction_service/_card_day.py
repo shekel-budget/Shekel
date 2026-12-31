@@ -56,8 +56,8 @@ def credit_day(txn: Transaction) -> date:
     were pressed 4 to 22 days after their date.  A date that has not come is
     today, because a settle day cannot be in the future (ruling R-EJ; S10 of
     the trace).  A settle whose payment lands on a card reads it too
-    (:func:`settle_day_on_a_card`, ruling#3225), and the popover shows it in
-    its "Money moved on" box (task#3056).
+    (:func:`settle_day_on_a_card`, ruling#3225), and the item's window says it
+    where it is not today (task#3056).
 
     Args:
         txn: The row whose money is about to go on the card.
@@ -94,7 +94,7 @@ def settle_day_on_a_card(txn: Transaction, tender: int | None) -> SettleDay | No
     the payment is a charge on the card, so it takes :func:`credit_settle_day`.
     Every Paid door reaches the settle verb naming no day -- the popover's
     Paid, the cell's check (which the keyboard and the palette click), the
-    phone's Mark Paid, the Status dropdown, the companion page -- so the verb
+    phone's Mark Paid, the companion page -- so the verb
     asks this once for all of them; the doors that state a day of their own
     (the reconcile tick, the statement matcher) never reach it.  With a cash
     account picked the payment leaves that account, and the seam's own rule
@@ -135,10 +135,6 @@ def settle_day_on_a_card(txn: Transaction, tender: int | None) -> SettleDay | No
         The :class:`~app.services.settle_day.SettleDay` when the payment
         lands on a credit card and the row is not an envelope; ``None``
         otherwise, which leaves the seam's rule in force.
-
-    Raises:
-        ValueError: From ``status_seam.booked_tender_id``, on a row holding
-            two payments.
     """
     if txn.tracks_purchases:
         return None

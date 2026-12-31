@@ -23,8 +23,8 @@ accepted exact matches.
   merchant into is found whatever it is called;
 * the bound is the day window the pass already pairs across, and NOT the
   amount;
-* a row that RECORDS money moving is found on a day the statements do not
-  reach, and a plan out there is not (**ruling#4889**);
+* a row is found on a day the statements do not reach, one that RECORDS money
+  moving (**ruling#4889**) and one still planned (**ruling#7803**);
 * a bill whose label does not name the merchant and no rule reaches is the
   known limit, pinned so it cannot be mistaken for a defect;
 * an envelope still planned is not money the books hold, whatever it is
@@ -359,12 +359,13 @@ class TestTheBoundIsTheDayWindow:
 
 
 class TestARecordCountsOnADayTheStatementsDoNotReach:
-    """**ruling#4889**: written down is held, whatever its day; planned is not.
+    """**ruling#4889**, and **ruling#7803** for a plan: where the file ends decides nothing.
 
-    Each case has ONE recorded line, so the recorded span is that line's day
-    alone and the row under test lies outside it.  Bounded by that span, a
-    ``$50.00`` purchase dated two days after a ``$54.12`` swipe was not seen,
-    and the swipe was filed beside it: ``$104.12`` for one purchase.
+    Each case has ONE recorded line, but where it says otherwise, so the
+    recorded span is that line's day alone and the row under test lies outside
+    it.  Bounded by that span, a ``$50.00`` purchase dated two days after a
+    ``$54.12`` swipe was not seen, and the swipe was filed beside it:
+    ``$104.12`` for one purchase.
     """
 
     @pytest.mark.parametrize("days_from_the_line", [2, -2])
@@ -411,33 +412,22 @@ class TestARecordCountsOnADayTheStatementsDoNotReach:
         assert held is not None
         assert held.total == Decimal("-50.00")
 
-    def test_a_bill_planned_for_the_next_paycheck_is_not(self, seed_user):
-        """It is two days from the line and inside the window, and still only
-        expected: one planned every paycheck would hold back each of its
-        merchant's swipes for fourteen days before each."""
-        later = a_later_period(seed_user)
-        a_transaction(
-            seed_user, name="Food Lion Plus", amount="9.99", period=later,
-        )
-        line = _a_swipe(
-            seed_user, an_import(seed_user),
-            posted_on=later.start_date - timedelta(days=2),
-        )
-
-        assert _the_fact_for(seed_user, line) is None
-
-    def test_that_same_plan_is_once_the_statements_reach_its_paycheck(self, seed_user):
-        """The control: a second line in the plan's own paycheck, and the bank
-        could have shown it.  So it is the span that kept it out above."""
+    @pytest.mark.parametrize("the_file_reaches_payday", [False, True])
+    def test_a_bill_planned_for_the_next_paycheck_is(
+        self, seed_user, the_file_reaches_payday,
+    ):
+        """Named for the store and two days from its paycheck, it is asked
+        about.  A $3.33 charge dated on payday was once what decided it."""
         later = a_later_period(seed_user)
         a_transaction(
             seed_user, name="Food Lion Plus", amount="9.99", period=later,
         )
         statement = an_import(seed_user)
-        _a_swipe(
-            seed_user, statement, amount="-3.33", merchant="Kobo",
-            posted_on=later.start_date,
-        )
+        if the_file_reaches_payday:
+            _a_swipe(
+                seed_user, statement, amount="-3.33", merchant="Kobo",
+                posted_on=later.start_date,
+            )
         line = _a_swipe(
             seed_user, statement, sequence_in_group=1,
             posted_on=later.start_date - timedelta(days=2),

@@ -14,6 +14,7 @@ import pytest
 
 from app.extensions import db
 from app.utils.dates import display_today
+from tests._shown_amounts import shown_fields
 from tests._test_helpers import add_txn, current_pay_period
 from tests.figures.page import parsed
 
@@ -68,7 +69,9 @@ def test_a_bill_ticked_in_the_window_is_paid_in_the_read(auth_client, seed_user)
         "anchor_balance": "800.00", "observed_on": display_today().isoformat(),
     })
     assert typed.status_code == 200
-    saved = auth_client.post(f"{account}/reconcile", data={"transaction_ids": [str(water.id)]})
+    saved = auth_client.post(f"{account}/reconcile", data={
+        "transaction_ids": [str(water.id)], **shown_fields(auth_client, seed_user["account"].id),
+    })
     assert "itemsChanged" in saved.headers["HX-Trigger"]
 
     answer = auth_client.get(address, headers={"HX-Request": "true"}).get_data(as_text=True)

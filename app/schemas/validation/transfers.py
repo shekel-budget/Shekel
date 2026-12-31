@@ -25,6 +25,7 @@ from app.schemas.validation._helpers import (
 )
 from app.schemas.validation._next_due import NextDueFieldsMixin
 from app.schemas.validation._recurrence import RecurrenceFormFieldsMixin
+from app.schemas.validation._window_press import WindowPressSchema
 from app.services.transfer_service import BalanceAnswer
 
 
@@ -265,7 +266,7 @@ class MatchedOpeningAnswerSchema(BaseSchema):
         return data["transfer_id"], data["opening_answer"]
 
 
-class TransferUpdateSchema(BaseSchema):
+class TransferUpdateSchema(WindowPressSchema):
     """Validates PATCH data for updating a transfer (inline edit).
 
     ``version_id`` is the optimistic-locking counter; see
@@ -464,9 +465,7 @@ class TransferUpdateSchema(BaseSchema):
     # is answered by drawing it again (ruling **R-CC128**).
     from_popup = fields.Boolean()
 
-    # Which button was pressed (step#5160):
-    # ``TransactionUpdateSchema.act``'s twin.  No Credit: a transfer goes on no
-    # card, so its popover draws none.
+    # No "Put on credit card": a transfer goes on no card, so its window draws none.
     act = fields.Enum(
         PopupAct, by_value=True,
         validate=validate.OneOf((PopupAct.PAID, PopupAct.UNDO)),

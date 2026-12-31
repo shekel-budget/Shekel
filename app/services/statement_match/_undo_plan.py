@@ -49,9 +49,10 @@ from app.models.account import Account
 from app.models.financial_event import EventShare, EventSide
 from app.models.statement_match import StatementMatch, StatementMatchCreation
 from app.models.transaction import Transaction
-from app.services.money_moved import Share, only_a_line_says_so, purchases_of
+from app.services.money_moved import Share, only_a_line_says_so, recorded_for
 from app.services.status_seam import undo_refusal
 from app.services.transfer_legs import TransferLeg, parent_of, preload_side_records
+from app.utils.balance_predicates import settled_status_ids
 
 from ._acts import named_rows
 from ._undone import Afterwards, FreedLine, KeptBy, Matched, Reading, UndoneItem, UndoPlan
@@ -258,7 +259,11 @@ class _Undoing:
         for item in items:
             if item.afterwards is not Afterwards.UNPAID:
                 continue
-            refusal = undo_refusal(parent_of(item.plan))
+            paid = parent_of(item.plan)
+            if paid.status_id not in settled_status_ids():
+                # A bill paid in part is open already, so taking a payment back unpays nothing.
+                continue
+            refusal = undo_refusal(paid)
             if refusal is not None:
                 return (
                     f'Undoing the match of "{item.name}" would leave it unpaid, and that '
@@ -385,7 +390,7 @@ def _envelope_item(
         return _envelope_kept(envelope, KeptBy.ANOTHER_LINE)
     if creation.changed_by_hand_at is not None:
         return _envelope_kept(envelope, KeptBy.HIS_CHANGE)
-    if any(purchase.side.id not in going for purchase in purchases_of(envelope)):
+    if any(share.side.id not in going for share in recorded_for(envelope)):
         return _envelope_kept(envelope, KeptBy.WHAT_IT_HOLDS)
     return UndoneItem(Afterwards.REMOVED, envelope.name, Decimal("0.00"), envelope)
 

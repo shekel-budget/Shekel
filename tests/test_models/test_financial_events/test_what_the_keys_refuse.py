@@ -2,7 +2,7 @@
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.exc import DataError
+from sqlalchemy.exc import DataError, IntegrityError
 
 from app.extensions import db
 
@@ -237,7 +237,15 @@ class TestAShare:
         ),
         pytest.param(
             "fk_financial_event_shares_event_kind",
+            _SHARE.format("transaction_id = NULL", "payment_share"), id="a payment for no plan",
+        ),
+        pytest.param(
+            "ck_financial_event_shares_transfer_is_no_purchase",
             _SHARE.format("transaction_id = NULL", "purchase_share"), id="a purchase for no plan",
+        ),
+        pytest.param(
+            "ck_financial_event_shares_transfer_is_no_purchase",
+            _SHARE.format("is_purchase = TRUE", "sent_share"), id="a transfer that was bought",
         ),
         pytest.param(
             "fk_financial_event_shares_plan",
@@ -247,13 +255,14 @@ class TestAShare:
         pytest.param(
             "uq_financial_event_shares_event_plan",
             "INSERT INTO budget.financial_event_shares "
-            "(event_id, owner_id, transaction_id, amount) "
-            "VALUES (:purchase_event, :owner, :groceries, 5)", id="one plan twice",
+            "(event_id, owner_id, transaction_id, amount, is_purchase) "
+            "VALUES (:purchase_event, :owner, :groceries, 5, TRUE)", id="one plan twice",
         ),
         pytest.param(
             "uq_financial_event_shares_one_of_a_transfer",
-            "INSERT INTO budget.financial_event_shares (event_id, owner_id, amount) "
-            "VALUES (:sent_event, :owner, 5)", id="a transfer's money in two",
+            "INSERT INTO budget.financial_event_shares "
+            "(event_id, owner_id, amount, is_purchase) "
+            "VALUES (:sent_event, :owner, 5, FALSE)", id="a transfer's money in two",
         ),
         pytest.param(
             "fk_financial_event_shares_amount_from_match",
@@ -265,6 +274,17 @@ class TestAShare:
         """Each bad share, by the rule that names it."""
         refused(world, rule, statement)
 
+    def test_each_says_whether_it_was_bought(self, world):
+        """With no answer it is refused: nothing else says it, and no default guesses."""
+        with pytest.raises(IntegrityError, match='null value in column "is_purchase"'):
+            write(
+                world,
+                "INSERT INTO budget.financial_event_shares "
+                "(event_id, owner_id, transaction_id, amount) "
+                "VALUES (:purchase_event, :owner, :dining, 5)",
+            )
+        db.session.rollback()
+
     @pytest.mark.parametrize("amount", ["-25.00", "0.01", "9999999999.99"])
     def test_an_amount_a_purchase_may_be(self, world, amount):
         """CONTROL: a refund (ruling bank_import:R-II), a cent, and the most the column holds."""
@@ -275,8 +295,8 @@ class TestAShare:
         write(
             world,
             "INSERT INTO budget.financial_event_shares "
-            "(event_id, owner_id, transaction_id, amount) "
-            "VALUES (:purchase_event, :owner, :dining, 5)",
+            "(event_id, owner_id, transaction_id, amount, is_purchase) "
+            "VALUES (:purchase_event, :owner, :dining, 5, TRUE)",
         )
 
 
@@ -303,13 +323,18 @@ class TestADeletedPlanHoldsNoMoney:
         refused(
             world, self._RULE,
             "INSERT INTO budget.financial_event_shares "
-            "(event_id, owner_id, transaction_id, amount) "
-            "VALUES (:purchase_event, :owner, :dining, 5)",
+            "(event_id, owner_id, transaction_id, amount, is_purchase) "
+            "VALUES (:purchase_event, :owner, :dining, 5, TRUE)",
         )
 
     def test_its_money_taken_off_and_the_plan_hidden_in_one_save(self, world):
-        """CONTROL: which of the two is written first is no matter."""
+        """CONTROL: which of the two is written first is no matter.
+
+        The Rent is planned again in the same save, since a paid plan holds a payment whether or
+        not anybody can see it (step#6239).
+        """
         write(
             world, self._HIDE.format("rent"),
             "DELETE FROM budget.financial_events WHERE id = :payment_event",
+            "UPDATE budget.transactions SET status_id = :projected WHERE id = :rent",
         )

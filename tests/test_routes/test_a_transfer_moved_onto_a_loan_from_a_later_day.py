@@ -21,7 +21,7 @@ from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
 from app.extensions import db
 from app.models.account import Account
 from app.services.balance_at import BalanceContext
-from app.services.obligations_aggregator import todays_price
+from app.services.definition_price import todays_price
 from tests._definition_edits import post_edit, save_edit
 from tests._held_clock import signed_in_on
 from tests._recurring_items import every_row_of, price_read_at, recurring_item

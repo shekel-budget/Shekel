@@ -63,7 +63,7 @@ def _load_active_transaction_templates(user_id):
     ride on that one query.  The price history and the salary link are
     ``lazy="select"``, and since plan step X-bp the producer prices every
     definition on the read pass's day from them
-    (``obligations_aggregator.todays_price``, ruling#2693).  This query
+    (``definition_price.todays_price``, ruling#2693).  This query
     loads neither since task#4236: the producer prices the page's
     definitions in one set, and the amount model's doors load what they
     price themselves, one batched statement per input for the whole set

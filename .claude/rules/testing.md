@@ -78,6 +78,11 @@ Must-knows for the test suite. Full standards: `docs/testing-standards.md`
   runs after its parameters: a clock that must come before rows it reads has both asked for there,
   in order. `db` is imported, never a parameter; `del x` only hides one.
   `docs/testing-standards.md`, How a test asks for its set-up.
+- **`seed_user` and `seed_periods` cost next to nothing asked for first.** They are in the copy a
+  test's database starts as, unless a row or a query came before them, and are then written as the
+  test runs. The owner is always made on 2024-01-05, whatever day the clock is stopped at. A fixture
+  that connects by psycopg itself or starts a program first sends a statement through `db.session`.
+  `docs/testing-standards.md`, What a test's database starts from.
 - **Check for existing coverage** before writing a new test.
 - **A test that checks a package's inside goes in that package's own test folder**, the one of its
   name: `app/services/balance_at` is tested by `tests/test_services/test_balance_at`, a folder or

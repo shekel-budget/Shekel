@@ -151,7 +151,7 @@ def _share(
     event = side.event
     bank_day = _bank_day(given, worked_out)
     of_a_leg = isinstance(plan, TransferLeg)
-    is_purchase = not of_a_leg and not plan.holds_payments
+    is_purchase = stored.share.is_purchase
     return Share(
         side=Side(
             id=side.id,

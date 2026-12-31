@@ -601,11 +601,8 @@ class TestTheBalanceHistoryCard:
         date from 2026-08-10.
 
         **Scoped to the row under test, for the reason its sibling above gives**
-        (plan step X-f3c-2c).  The account's ORIGINATION row is genuinely
-        back-dated now -- ``build_seed_user`` asserts the opening balance for
-        the owner's 2024 bootstrap day and the write records today -- so a bare
-        ``"entered" not in html`` would fail on a caption that is telling the
-        truth about a different row.
+        (plan step X-f3c-2c): the page holds the account's opening balance too,
+        and a caption on that row would be about a different one.
         """
         with app.app_context():
             acct_id = seed_user["account"].id

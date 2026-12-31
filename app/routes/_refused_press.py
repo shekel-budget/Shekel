@@ -27,8 +27,10 @@ object is re-read and which template draws it, and which error fragment the
 surface answers with.
 
 **A popover opened from a phone's card says every other refusal itself**
-(:func:`said_in_the_popup`, step#6598).  The door's designed error is the grid
-cell, which a phone hides, so the popup closed and the press said nothing.
+(:func:`said_where_it_was_pressed`, step#6598).  The door's designed error is the grid
+cell, which a phone hides, so the popup closed and the press said nothing.  **So does the
+Undo of the short message a press leaves behind** (step#7758), which stands in no cell: its
+refusal joins the page's own messages.
 """
 
 from typing import Callable, NamedTuple
@@ -39,13 +41,17 @@ from sqlalchemy.orm.exc import ObjectDeletedError
 
 from app.exceptions import PageOutOfDate, ShekelError
 from app.extensions import db
-from app.utils.error_fragments import designed_error
+from app.utils.error_fragments import designed_error, refused_with_a_message
 
 
 # The header a press carries when its popup was opened from a phone's card.
-# ``static/js/grid_edit.js`` adds it, since what opened the popup is a fact of the
+# ``static/js/item_window.js`` adds it, since what opened the popup is a fact of the
 # page and of no form in it -- the two names must stay in sync.
 POPUP_OVER_CARD_HEADER = "Shekel-Popup-Over-Card"
+
+# The header the Undo of a short message carries (``templates/_act_said.html``): the two
+# names must stay in sync.
+UNDO_IN_A_MESSAGE_HEADER = "Shekel-Undo-In-A-Message"
 
 # Where both popups say a refusal: the top of each, empty until one comes.
 POPUP_REFUSAL_PLACE = "#popup-refusal"
@@ -61,6 +67,11 @@ CHANGED_ELSEWHERE_MSG = (
     "Close this and open it again."
 )
 
+# The same, for the Undo of a short message, whose page may show the item as it was.
+_CHANGED_SINCE_THE_MESSAGE = (
+    "This was changed again since, so nothing was undone. Reload the page to see it."
+)
+
 # One sentence for a pick that is gone and one that was never the owner's.
 PICK_NO_LONGER_EXISTS_MSG = (
     "The paycheck or category picked here no longer exists, so nothing was saved. "
@@ -68,12 +79,18 @@ PICK_NO_LONGER_EXISTS_MSG = (
 )
 
 
-def said_in_the_popup(message: str, status: int) -> ResponseReturnValue | None:
-    """Say a refusal at the top of the popup it came from, when a phone's card opened that.
+def _is_a_messages_undo() -> bool:
+    """Whether the press is the Undo of the short message another press left behind."""
+    return request.headers.get(UNDO_IN_A_MESSAGE_HEADER) == "1"
 
-    The popup stays open with everything typed in it: ``static/js/app.js`` closes it
-    only for an answer that lands outside it.  A caller whose press wrote anything
-    has rolled it back.
+
+def said_where_it_was_pressed(message: str, status: int) -> ResponseReturnValue | None:
+    """Say a refusal where its press can hear it, when that is no cell of the table.
+
+    At the top of the popup a phone's card opened, which stays open with everything typed
+    in it: ``static/js/app.js`` closes it only for an answer that lands outside it.  Or
+    among the page's own messages, for the Undo of a short message.  A caller whose press
+    wrote anything has rolled it back.
 
     Args:
         message: The refusal, in the words the grid's cell would give.
@@ -83,6 +100,8 @@ def said_in_the_popup(message: str, status: int) -> ResponseReturnValue | None:
         The designed error, or ``None`` when the press came from anywhere else, whose
         door answers on its own surface.
     """
+    if _is_a_messages_undo():
+        return refused_with_a_message(message, status)
     if request.headers.get(POPUP_OVER_CARD_HEADER) != "1":
         return None
     return designed_error(
@@ -91,18 +110,30 @@ def said_in_the_popup(message: str, status: int) -> ResponseReturnValue | None:
     )
 
 
-def not_found(message: str) -> ResponseReturnValue:
-    """Answer a press on something gone, saying so where its popup can show it.
-
-    Args:
-        message: What a phone's popup says.
+def said_it_changed_elsewhere() -> ResponseReturnValue | None:
+    """Say that a press's item was changed since its page was drawn, where it can hear it.
 
     Returns:
-        :func:`said_in_the_popup`'s 404, or the bare ``("Not found", 404)`` every other
-        surface gets, which htmx drops.
+        :func:`said_where_it_was_pressed`'s 409, or ``None`` as that gives it.
     """
-    in_popup = said_in_the_popup(message, 404)
-    return ("Not found", 404) if in_popup is None else in_popup
+    return said_where_it_was_pressed(
+        _CHANGED_SINCE_THE_MESSAGE if _is_a_messages_undo() else CHANGED_ELSEWHERE_MSG,
+        409,
+    )
+
+
+def not_found(message: str) -> ResponseReturnValue:
+    """Answer a press on something gone, saying so where the press can hear it.
+
+    Args:
+        message: What a phone's popup says, or the page's messages.
+
+    Returns:
+        :func:`said_where_it_was_pressed`'s 404, or the bare ``("Not found", 404)`` every
+        other surface gets, which htmx drops.
+    """
+    said = said_where_it_was_pressed(message, 404)
+    return ("Not found", 404) if said is None else said
 
 
 def answer_a_vanished_row(blueprint: Blueprint, gone_says: str) -> None:

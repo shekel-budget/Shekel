@@ -223,7 +223,7 @@ def _sent_on(
     The day he types for the account it left is his word for when he sent it, and one already
     paid keeps the day it has.  **None is stored of a payment whose bank line or whose tick is
     what says it was made**: that shows when, and the day this was entered is no part of it
-    (step#7254).  Otherwise it is the day he pressed Paid (:func:`_fallback_day`).
+    (step#7254).  Otherwise it is the day he pressed Paid (:func:`day_paid_on`).
 
     Args:
         legs: The ``(expense, income)`` legs with their records.
@@ -238,7 +238,7 @@ def _sent_on(
     shown = stated.income if left_on is None else left_on
     if shown is not None and not shown.is_his:
         return None
-    return _fallback_day(transfer)
+    return day_paid_on(transfer)
 
 
 def days_by_date(legs: "tuple[TransferLeg, TransferLeg]") -> PairMoved:
@@ -316,13 +316,13 @@ def _reject_a_day_inside_an_opening(
         )
 
 
-def _fallback_day(transfer: Transfer) -> date:
+def day_paid_on(transfer: Transfer) -> date:
     """Return the day a transfer is paid on where this act records its payment.
 
     What places both sides where nobody gives either a day, kept on the payment's event.
     **The one derivation every door that states no day reaches** -- the
     grid's Paid, which the keyboard and the palette post, the phone's Mark
-    Paid, the popover's Paid and its Status dropdown -- for a pair
+    Paid and the window's with its day left alone -- for a pair
     entering the band: the day Paid was pressed, the owner's today, save for
     the two below, each its transfer's DUE DATE but **never a day after
     today** (ruling R-EJ: a day ahead is refused):
@@ -341,8 +341,8 @@ def _fallback_day(transfer: Transfer) -> date:
       card, one of these the owner moved among them (step#6885), is sent by hand:
       it leaves the paying account on the click day, and the card keeps the
       payment's own date (``money_moved``, **ruling#4906**).
-      No door shows the day before the press: the popover's day boxes render
-      for a settled transfer alone.
+      The window's box for another day is drawn with this day, so the day it shows
+      is the one the press records (step#7758).
     * **A pair ALREADY settled with no day on either side is a ``$0.00``
       close** (ruling **R-BAL90**: it stores no day), and a later figure
       correction with no typed day dates it by its due date (ruling

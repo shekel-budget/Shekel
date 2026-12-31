@@ -61,8 +61,6 @@ from app.exceptions import ValidationError
 from app.models.account import Account
 from app.models.transaction import Transaction
 from app.services.account_projection import is_revolving
-from app.services.cash_ledger import movement_figure_for
-from app.services.money_moved import payment_of
 from app.services.movement_account import OwnerAccounts, credit_cards, the_card
 from app.services.status_seam import (
     card_paid_on,
@@ -119,7 +117,7 @@ def mark_as_credit(
             (review J).
         card_account_id: The card the owner named, or ``None`` when the press
             named none (``movement_account.the_card``).
-        day: The day under the popover's "Money moved on" box
+        day: The day typed in the window's box for it
             (task#3056), or ``None`` when the press named none: then
             ``._card_day.credit_day``.  Entered either way, as the press is the
             owner's statement that the money went on the card.
@@ -152,8 +150,7 @@ def mark_as_credit(
         settle_day = settle_day_for_status(
             txn.user_id, settled_status_id(txn), day, day_on_record(txn),
         )
-    settle_onto_card(txn, card, settle_day=settle_day)
-    payment = payment_of(txn)
+    payment = settle_onto_card(txn, card, settle_day=settle_day)
     if payment is None:
         raise ValidationError(
             f"{txn.name} is $0.00, so there is nothing to put on the card: "
@@ -165,8 +162,8 @@ def mark_as_credit(
         user_id=txn.user_id,
         transaction_id=txn.id,
         card_account_id=card.id,
-        settled_on=payment.side.bank_day.civil.isoformat(),
-        amount=str(movement_figure_for(txn, payment.amount)),
+        settled_on=settle_day.day.isoformat(),
+        amount=str(payment.amount),
     )
 
 

@@ -386,7 +386,7 @@ class _Words:
                 return "", one.cancelled, _CANCELLED
             said = "received" if item.plan.is_income and not _is_transfer(item) else "paid"
             return (
-                f"planned {money_text(one.planned)}",
+                _what_is_waiting(one),
                 f"Only {self.match[0].lower()}{self.match[1:]} said it was {said}.",
                 _UNPAID,
             )
@@ -451,6 +451,18 @@ def _as_entered(one: Became) -> str:
         f"{money_text(reading.amount)}, {_verb(one)} "
         f"{day_with_year_if_not_this(reading.day)}{posted}"
     )
+
+
+def _what_is_waiting(one: Became) -> str:
+    """Return the amount an item that is unpaid again waits at.
+
+    With other money still recorded for it, what is left of its plan: $50.00 left of a $120.00
+    bill whose first payment of $70.00 stays (step#6239).
+    """
+    waiting = one.waiting
+    if waiting.spent == 0:
+        return f"planned {money_text(waiting.planned)}"
+    return f"{money_text(waiting.left)} left of {money_text(waiting.planned)}"
 
 
 def _verb(one: Became) -> str:

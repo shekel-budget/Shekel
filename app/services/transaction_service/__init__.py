@@ -21,9 +21,9 @@ making it wrong -- see finding **N-219**.
 
 **THREE doors settle a transaction and all three are on the verb** (plan
 step X-ap, finding **N-219**).  The grid's Mark Paid calls it, the reconcile
-panel's tick calls it since plan step X-f2-c2, and the Status dropdown on the
-full-edit popover reaches it through :func:`apply_requested_status` -- which it
-did not, until X-ap.  That third door flipped the status through the status
+panel's tick calls it since plan step X-f2-c2, and the item window's Paid
+reaches it through :func:`apply_requested_status` -- which the Status dropdown it
+replaced (step#7758) did not, until X-ap.  That third door flipped the status through the status
 seam and reconciled the ledger, but never consulted the entries, so an
 envelope-tracked row with a `$25` purchase against a `$400` estimate booked
 `$25` through Mark Paid and **`$400`** through the dropdown, from two controls
@@ -115,16 +115,19 @@ from app.services.transaction_service._row_rules import (
     deletion_refusal,
     reject_unsettleable,
     settles_from_entries,
+    states_no_amount,
 )
 from app.services.transaction_service._settle import (
+    Settled,
     fixed_settle_amount,
     is_correction,
+    pay_in_part,
     settle_amounts_by_key,
     settle_amounts_by_key_or_none,
     settle_transaction,
+    shown_another_amount,
 )
 from app.services.transaction_service._status_rules import (
-    offerable_status_ids,
     reject_mismatched_settled_status,
     settled_status_id,
     settled_status_member,
@@ -140,6 +143,7 @@ __all__ = [
     "LeftInCredit",
     "NOTHING_STATED",
     "RowDeletion",
+    "Settled",
     "StatedRecord",
     "apply_requested_status",
     "companion_reopen_refusal",
@@ -152,9 +156,9 @@ __all__ = [
     "preview_deletion",
     "fixed_settle_amount",
     "is_correction",
+    "pay_in_part",
     "kept_out_of_the_opening",
     "mark_as_credit",
-    "offerable_status_ids",
     "payment_leaves_in_credit",
     "reject_a_new_row_the_opening_holds",
     "reject_mismatched_settled_status",
@@ -164,9 +168,11 @@ __all__ = [
     "settle_amounts_by_key_or_none",
     "settle_from_entries",
     "settle_transaction",
+    "shown_another_amount",
     "settled_status_id",
     "settled_status_member",
     "settles_from_entries",
+    "states_no_amount",
     "undo_payment",
     "verify_requested_status",
 ]

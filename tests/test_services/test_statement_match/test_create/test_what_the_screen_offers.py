@@ -288,7 +288,7 @@ class TestWhatTheScreenMayOFFER:
             assert envelope.id in self._offered(seed_user)
 
     def test_an_envelope_closed_at_a_fixed_figure_is_not(self, app, seed_user):
-        """THE money clause.  See the refusal test for the measurement.
+        """THE money clause.  See the refusal test for why.
 
         That test is ``test_what_the_door_refuses.py``'s
         ``test_an_envelope_the_screen_could_not_offer_is_refused``.
@@ -306,11 +306,9 @@ class TestWhatTheScreenMayOFFER:
         """A ``$0.00`` close holds no covering movement, so it is a destination.
 
         Ruling **R-BAL82** (plan step ``balance:X-bi-4b-1``): the money
-        clause reads the covering movement, and a movement of nothing is not
-        one -- so a ``$0.00`` close is a close with no entries, a later
-        purchase under it is counted exactly once, and the door
-        (``closed_purchases_refusal``) admits it.  The column read this
-        replaced filed the same row under "a fixed figure" and refused it.
+        clause reads the payment, and a payment of nothing is not
+        one -- so a ``$0.00`` close is a close with no entries, and a later
+        purchase under it is counted exactly once.
         """
         with app.app_context():
             envelope = a_transaction(

@@ -93,14 +93,15 @@ class TestTaxesTab:
             assert resp.status_code == 200
             html = resp.data.decode()
 
-            assert "Estimated refund" in html
-            assert "$105.66" in html     # hero + ledger total
-            assert "$0.06" in html       # federal owed chip + ledger
-            assert "$105.72" in html     # NC refund chip + ledger
+            # The two figures lead, each on its own (ruling#7781); the ledger adds them up.
+            lead = " ".join(re.sub(r"<[^>]+>", " ", html).split())
+            assert (
+                "Federal tax owed, estimated $0.06 NC state refund, estimated $105.72"
+            ) in lead
+            assert "$105.66" in html     # ledger total
             assert "18.93%" in html      # effective rate chip
             assert "24.00%" in html      # marginal rate chip
             assert "modeled estimate" in html
-            assert "withholding fully modeled" in html
 
             # Derivation ledger + W-2 tie-out: Box 2 == federal withheld.
             assert "How the estimate is derived" in html

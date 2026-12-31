@@ -17,15 +17,15 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
 
 from app.enums import CardItemKindEnum
 from app.models.transfer import Transfer
 from app.services.balance_at import BalanceContext
 from app.services.card_item import item_kinds_of_rows
-from app.services.cash_ledger import amounts_by_key
-from app.services.money_moved import payments_of, shares_of
+from app.services.cash_ledger import money_by_key
+from app.services.money_moved import payments_of_each, shares_of
 from app.services.old_card_payment import what_an_undo_leaves
+from app.services.planned_and_spent import PlannedAndSpent
 from app.services.transfer_legs import (
     PlanItem,
     TransferLeg,
@@ -59,7 +59,8 @@ class Became:
         item: The thing, and which of the four became of it.
         reading: What the pages say was recorded of it, ``None`` where nothing is any more
             and for an envelope.
-        planned: What it is waiting to be paid at, where it is unpaid again.
+        waiting: What it was planned at and what is still recorded for it, where it is unpaid
+            again.
         cancelled: Why it is cancelled and not waiting, for a card's payment from an earlier
             schedule (:mod:`app.services.old_card_payment`).
         shown_by: The bank line that keeps a transfer, where another account's does.
@@ -69,7 +70,7 @@ class Became:
 
     item: UndoneItem
     reading: Reading | None = None
-    planned: Decimal | None = None
+    waiting: PlannedAndSpent | None = None
     cancelled: str | None = None
     shown_by: ShownBy | None = None
     card_item: CardItemKindEnum | None = None
@@ -80,7 +81,7 @@ def what_became(undone: UndoPlan, ctx: BalanceContext) -> tuple[Became, ...]:
 
     Args:
         undone: What the undo did.
-        ctx: A read pass begun after the whole act, for what an unpaid item is planned at.
+        ctx: A read pass begun after the whole act, for what is left of an unpaid item.
 
     Raises:
         BaselineMissingError: When something is unpaid again and no scenario can price it.
@@ -89,7 +90,7 @@ def what_became(undone: UndoPlan, ctx: BalanceContext) -> tuple[Became, ...]:
         item.matched.side_id for item in undone.items
         if item.matched is not None and item.afterwards in (Afterwards.BACK, Afterwards.STAYS)
     })
-    planned = amounts_by_key((item.plan for item in undone.unpaid), ctx.amounts()) if (
+    waiting = money_by_key((item.plan for item in undone.unpaid), ctx.amounts()) if (
         undone.unpaid
     ) else {}
     shown_by = _still_shown(undone.stays)
@@ -103,7 +104,7 @@ def what_became(undone: UndoPlan, ctx: BalanceContext) -> tuple[Became, ...]:
             return Became(item)
         if item.afterwards is Afterwards.UNPAID:
             return Became(
-                item, planned=planned.get(cell_key(item.plan)),
+                item, waiting=waiting.get(cell_key(item.plan)),
                 cancelled=_cancelled(item.plan, ctx),
             )
         return Became(
@@ -134,7 +135,9 @@ def _still_shown(kept: Iterable[UndoneItem]) -> dict[int | tuple[int, int], Show
     ]
     return {
         cell_key(side): ShownBy(_account_name(other), payment.side.bank_day.civil)
-        for side, other, payment in zip(sides, others, payments_of(others), strict=True)
+        for side, other, (payment,) in zip(
+            sides, others, payments_of_each(others), strict=True,
+        )
     }
 
 

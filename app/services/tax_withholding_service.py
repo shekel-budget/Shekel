@@ -37,9 +37,8 @@ figures the tab shows as measured.
 
 This module owns the producer (:func:`compute_withholding_to_date`) and the
 year's payday rule (:func:`year_paydays`).  It performs no tax arithmetic of
-its own -- the projection is delegated to the read pass's paycheck pricer in
-full -- and never imports Flask (the read pass is PASSED IN by the caller,
-mirroring ``tax_liability_service`` and the year-end summary).
+its own -- the projection is delegated to the paycheck pricer the caller
+passes in, as ``tax_liability_service`` does -- and never imports Flask.
 
 Period-partition rule (the load-bearing edge behaviour):
 
@@ -79,8 +78,7 @@ from app.services.paycheck_calculator import (
 
 if TYPE_CHECKING:
     from app.models.pay_stub import PayStub
-    from app.services.balance_at import BalanceContext
-    from app.services.income_service import ProfilePaychecks
+    from app.services.income_service import PaycheckPricing, ProfilePaychecks
 
 ZERO = Decimal("0")
 
@@ -213,7 +211,7 @@ def year_paydays(calendar, year: int) -> tuple:
     ``/analytics/taxes`` where it had been a wrong number.
 
     It is HERE rather than in ``tax_report_service`` because that module
-    already imports this one, so the dependency stays one-way.
+    imports this one, so the dependency stays one-way.
 
     Args:
         calendar: The owner's
@@ -274,7 +272,7 @@ def _is_whole(calendar, year: int, stub: "PayStub | None") -> bool:
 
 
 def compute_withholding_to_date(
-    profile, year: int, ctx: "BalanceContext",
+    profile, year: int, paychecks: "PaycheckPricing",
 ) -> WithholdingToDate | None:
     """Compute withholding-to-date = measured year to date + modeled remainder.
 
@@ -283,8 +281,8 @@ def compute_withholding_to_date(
     switched on, and recording its year-to-date column; step#2637), whose
     year-to-date figures are the MEASURED side, and models only the
     periods that stub does not cover (``start_date > stub.payday``) through
-    the read pass's paycheck pricer.  With no such stub the measured side is
-    zero and the whole year is modeled.
+    *paychecks*.  With no such stub the measured side is zero and the whole
+    year is modeled.
 
     **The pass's pricer since plan step salary:S11-c-2c**, where it called
     ``project_salary`` with ONE year's tax configs: a pay stub is priced on
@@ -303,12 +301,14 @@ def compute_withholding_to_date(
             relationships available (read by the pricer, and its
             ``pay_stubs`` here for the measured side).
         year: The tax year.  The paydays it covers are derived here from
-            the pass's calendar through :func:`year_paydays`, rather than
+            the pricer's calendar through :func:`year_paydays`, rather than
             passed in beside it -- see that function for what the third
             argument cost.
-        ctx: The read pass (:class:`~app.services.balance_at.BalanceContext`)
-            whose calendar holds the year's paydays and whose pricer prices
-            them (plan step salary:S11-c-2c; the bare calendar until then).
+        paychecks: The owner's
+            :class:`~app.services.income_service.PaycheckPricing`, whose
+            calendar holds the year's paydays and which prices them.  The
+            whole read pass until step#7648, which put the refund below the
+            balances a pass answers.
             The calendar is the owner's
             :class:`~app.services.pay_calendar.PayCalendar` -- the rhythms
             the engine prices each payday at and the payday set its
@@ -336,12 +336,12 @@ def compute_withholding_to_date(
             which the entry door refuses.
     """
     stub = _starting_stub(profile, year)
-    if not _is_whole(ctx.calendar(), year, stub):
+    if not _is_whole(paychecks.calendar, year, stub):
         return None
     measured = _measured_components(stub)
-    remainder = _remainder_periods(year_paydays(ctx.calendar(), year), stub)
+    remainder = _remainder_periods(year_paydays(paychecks.calendar, year), stub)
     projected, priced_from = (
-        _project_remainder(ctx.paychecks().for_profile(profile), remainder)
+        _project_remainder(paychecks.for_profile(profile), remainder)
         if remainder
         else (added_components(()), ())
     )
@@ -437,9 +437,9 @@ def _project_remainder(
 
     Args:
         pricer: The profile's
-            :class:`~app.services.income_service.ProfilePaychecks`, off the
-            read pass -- the salary profile bound to its owner's pay
-            calendar, whose ``pay_stubs`` price each paycheck's taxes.
+            :class:`~app.services.income_service.ProfilePaychecks` -- the
+            salary profile bound to its owner's pay calendar, whose
+            ``pay_stubs`` price each paycheck's taxes.
         remainder: The non-empty tuple of periods to price, from
             :func:`_remainder_periods`.
 

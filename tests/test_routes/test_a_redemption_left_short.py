@@ -63,7 +63,7 @@ def _edit(client, redemption, **typed):
     drawn = client.get(f"{entries}?editing={redemption.ref}", headers=_HX)
     door = f"{entries}/{redemption.ref}"
     fields = MultiDict(form_fields(
-        drawn.get_data(as_text=True), f"{door}?host=", attribute="hx-patch",
+        drawn.get_data(as_text=True), door, attribute="hx-patch",
     ))
     for name, value in typed.items():
         assert name in fields

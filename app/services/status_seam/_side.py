@@ -172,7 +172,8 @@ def sync_side_records(
             ],
             # By the owner: the seam records it on their behalf.
             money_writer.NewEvent(
-                settlement.amount, by_user_id=transfer.user_id, own_day=days.sent_on,
+                settlement.amount, by_user_id=transfer.user_id, is_purchase=False,
+                own_day=days.sent_on,
             ),
         )
 

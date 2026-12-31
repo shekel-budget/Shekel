@@ -2,13 +2,17 @@
 Shekel Budget App -- Transaction Entry Routes
 
 CRUD operations for individual purchase entries on entry-capable
-transactions.  Returns HTMX fragments for inline management in
-the transaction detail popover and the companion view.
+transactions.
+
+**What a purchase is answered with is whose row it is under.**  Its owner buys in the item's
+window, whatever they hold (step#7758), and is answered with the window: adding, changing or
+deleting one changes what it says of closing, skipping and undoing the envelope, and not its
+list alone.  A companion buys in their page's card, and is answered with the card.
 """
 
 import logging
 import re
-from typing import Any, Literal, NamedTuple
+from typing import Any
 
 from flask import Blueprint, render_template, request
 from flask.typing import ResponseReturnValue
@@ -21,15 +25,15 @@ from app.models.mixins import is_out_of_date
 from app.models.transaction import Transaction
 from app.routes._mobile_card import render_mobile_card
 from app.routes._purchase_form import compose_the_amount, pair_the_posting_day
+from app.routes._purchase_list import purchase_controls_of, purchase_list_of
 from app.routes._refused_press import answer_a_vanished_row
 from app.enums import CardItemKindEnum
 from app.routes._render_helpers import (
     fragment_pass,
-    paycheck_shown,
     refresh_after,
     render_changed_cells,
-    what_is_drawn,
 )
+from app.routes.transactions import PurchaseNotice, render_window, window_dom_id
 from app.schemas.validation import (
     EntryCreateSchema,
     EntryUpdateSchema,
@@ -38,11 +42,8 @@ from app.services import entry_service
 from app.services.balance_at import BalanceContext
 from app.services.card_cash_back import short_after_the_press
 from app.services.card_item import item_kind_of_row
-from app.services.cash_ledger import money_by_key
 from app.services.grid_view_service import card_dom_id
-from app.services.movement_account import owner_accounts, purchase_choices
 from app.services.money_moved import Share, recorded_for
-from app.services.unplanned_paycheck import unplanned_paycheck
 from app.exceptions import MatchedToABankLine, NotFoundError, ValidationError
 from app.utils.auth_helpers import (
     get_accessible_transaction,
@@ -68,10 +69,16 @@ _create_schema = EntryCreateSchema()
 _update_schema = EntryUpdateSchema()
 
 # Accepted shape of the ``host`` query param: a short lowercase id-prefix
-# token.  Today the only non-empty value the templates emit is ``tp``
-# (the inline mobile/companion card list); 16 chars is generous headroom
+# token.  Today the only value the templates emit is ``tp`` (a companion's
+# card); 16 chars is generous headroom
 # for future prefixes while keeping free-form input out of DOM ids.
 _HOST_TOKEN_RE = re.compile(r"[a-z0-9-]{1,16}")
+
+# What the owner's window says over a purchase saved or deleted since it was drawn.
+_CHANGED_SINCE = (
+    "This purchase was changed after this page was drawn, so nothing was saved. "
+    "Here it is as it is now."
+)
 
 
 def _request_host() -> str:
@@ -79,11 +86,10 @@ def _request_host() -> str:
 
     Every entries-CRUD control in ``grid/_transaction_entries.html``
     carries ``?host=<prefix>`` so the route's re-render reconstructs the
-    same entry-list root id the request's ``hx-target`` named: the
-    inline mobile/companion card list sends ``tp``, the desktop popover
-    sends the empty default.  A value outside the short-token shape
-    degrades to ``""`` (the popover surface) instead of echoing
-    free-form input into a DOM id.
+    same entry-list root id the request's ``hx-target`` named.  A companion's
+    card sends ``tp``; the owner's window sends none, and nothing it answers
+    reads one.  A value outside the short-token
+    shape degrades to ``""`` instead of echoing free-form input into a DOM id.
 
     Returns:
         The validated host prefix segment, possibly ``""``.
@@ -94,21 +100,33 @@ def _request_host() -> str:
     return host
 
 
+def _owner_asks(txn: Transaction) -> bool:
+    """Return whether whoever asks owns the row, and so is answered with its window.
+
+    **Never the request's to say**, since a companion may reach these doors too
+    (:func:`~app.utils.auth_helpers.get_accessible_transaction`): the window, and the grid's
+    cells sent with it, hold the row's notes, its other acts and the bank lines it is matched
+    to, which are its owner's alone.
+
+    Args:
+        txn: The row the purchase is under.
+    """
+    return txn.user_id == current_user.id
+
+
 def _entry_list_host_id(txn_id: int, host: str) -> str:
     """Compose the entry-list root DOM id from a txn id and host prefix.
 
     Single Python-side source of truth that mirrors the Jinja default in
     ``grid/_transaction_entries.html`` (and the inline-card host set in
-    ``_grid_row_macros.html``).  ``host=""`` yields the bare
-    ``entry-list-<txn_id>`` (the full-edit popover's id); a non-empty
-    host (e.g. ``"tp"``) yields ``entry-list-<host>-<txn_id>`` so the
-    inline mobile-card list and the popover list never collide.  The
-    route reconstructs the id this way so an entries-CRUD re-render
+    ``_grid_row_macros.html``).  A host (``"tp"``) yields
+    ``entry-list-<host>-<txn_id>``.
+    The route reconstructs the id this way so an entries-CRUD re-render
     lands on the same element the request's ``hx-target`` named.
 
     Args:
         txn_id: The parent transaction id.
-        host: The host prefix segment (``""`` for the bare popover id).
+        host: The host prefix segment, or ``""``.
 
     Returns:
         The DOM id string for the entry-list root element.
@@ -116,54 +134,27 @@ def _entry_list_host_id(txn_id: int, host: str) -> str:
     return "entry-list-" + (host + "-" if host else "") + str(txn_id)
 
 
-class _Notice(NamedTuple):
-    """The ONE banner a purchase list draws about the last submission.
-
-    One typed value rather than a parameter per banner since plan step
-    ``credit_card:CC-5-4a-5`` added the third, so no caller can ask for two.
-
-    Attributes:
-        name: The template variable it sets --
-            ``conflict`` (the most recent edit was rejected by the
-            optimistic-lock check, commit C-18; :func:`_stale_entry_response`),
-            ``error`` (why the last submission was refused, the designed
-            error-fragment path; :func:`_error_entry_response`), or
-            ``cash_back_short`` (what was saved leaves a redemption the card's
-            cash back does not cover; :func:`_cash_back_notice`).
-        value: ``True`` for a conflict; the sentence otherwise.
-    """
-
-    name: Literal["conflict", "error", "cash_back_short"]
-    value: "bool | str"
-
-
 def _render_entry_list(
-    txn: Transaction,
-    editing_id: int | None = None,
-    host: str = "",
-    notice: "_Notice | None" = None,
-    read_pass: BalanceContext | None = None,
+    txn: Transaction, host: str, editing_id: int | None = None, **banner: "bool | str",
 ) -> str:
     """Render the entry list partial for a transaction.
 
     What the envelope has in one paycheck
-    (:func:`~app.routes._render_helpers.what_is_drawn`): what was bought there and
+    (:func:`~app.routes._purchase_list.purchase_list_of`): what was bought there and
     what is left.
 
     Args:
         txn: The parent Transaction, on a request whose door has checked who asks
             (:func:`~app.utils.auth_helpers.get_accessible_transaction`).
+        host: The validated ``host`` id-prefix for this request
+            (:func:`_request_host`), threaded through so a companion's re-rendered
+            list keeps the DOM id of the element HTMX is swapping
+            (:func:`_entry_list_host_id`).
         editing_id: Optional entry ID currently being edited.
             When set, the template shows an inline edit form
-            for that entry instead of the display row.
-        host: The validated ``host`` id-prefix for this request
-            (:func:`_request_host`), threaded through so the re-rendered
-            partial keeps the DOM id of the element HTMX is swapping
-            (:func:`_entry_list_host_id`).  ``""`` for the bare list.
-        notice: The ONE banner about the last submission (:class:`_Notice`),
-            or ``None``.
-        read_pass: The pass of an answer that draws more than this list, opened
-            after whatever the door wrote; ``None`` opens the list's own.
+            for that entry: under its line in the window, in its place on a card.
+        **banner: The ONE banner a companion's list draws about their last submission
+            (:func:`_redraw_refused`); the window says its own at its top.
 
     Returns:
         Rendered HTML string.
@@ -176,61 +167,66 @@ def _render_entry_list(
     # always one the pass's calendar holds (``require_period``).  Four routes
     # reach here.  The GET (:func:`list_entries`) is a query, so one
     # ``REPEATABLE READ`` snapshot holds both reads (``app.db_transaction``).
-    # The three writes
-    # draw the list in the command transaction their commit or rollback
+    # The three writes, refused,
+    # draw the list in the command transaction their rollback
     # opens, which takes the owner's write lock before its first read (plan
     # step ``balance:X-bn``); every door that deletes paydays, ``POST
     # /pay-periods/{reset,regenerate,truncate}`` among them, is a command too
     # and takes the same lock.  What is reachable is the gap BEFORE that
     # transaction: a door queued on the lock commits between the write's
-    # commit or rollback and this redraw (finding **BAL-565**, ruled to ship
+    # rollback and this redraw (finding **BAL-565**, ruled to ship
     # so, **R-BAL156**); plan step ``balance:X-dc`` makes each save one
     # transaction.
-    if read_pass is None:
-        read_pass = fragment_pass(txn)
-    # The accounts a new purchase may name (plan step credit_card:CC-5-2) and
-    # the cards its CC tick offers (task#2930): the row's own plus
-    # every account of the OWNER's that holds cash (ruling#3227), and the
-    # owner's cards, by the row's owner for
-    # the pass's reason -- the purchase door gates against ``txn.user_id``
-    # (ruling R-CC11), so a companion's refresh carries the owner's picker.
-    # The match naming each purchase, and whether the session's user may be shown it
-    # (ruling **R-CC132**), read off the same row the list is.
-    purchase_list = entry_service.entry_list_view(
-        what_is_drawn(txn, read_pass).part,
-        money_by_key([txn], read_pass.amounts())[txn.id],
-        read_pass.calendar(),
-        purchase_choices(txn, owner_accounts(txn.user_id)),
-        entry_service.purchase_controls([txn], current_user.id)[txn.id],
-    )
+    drawn = {
+        "txn": txn,
+        "purchase_list": purchase_list_of(txn, fragment_pass(txn)),
+        "editing_id": editing_id,
+        # Every date picker's ``max``.  It is the USER's today (``display_today``), not the
+        # server's UTC one, because the service refuses a future purchase date
+        # on that same clock (ruling R-M): with two clocks here the app's own form would
+        # offer a value its own guard rejects.
+        "today": display_today(),
+    }
+    if _owner_asks(txn):
+        return render_template(
+            "item_window/_purchase_list.html", card_id=window_dom_id(txn.id), **drawn,
+        )
     return render_template(
         "grid/_transaction_entries.html",
-        txn=txn,
-        # The popup's ``purchased_on`` default, and every date picker's
-        # ``max``.  It is the USER's today (``display_today``), not the
-        # server's UTC one, because the service refuses a future purchase date
-        # on that same clock (ruling R-M): with two clocks here, a UTC-running
-        # process would stamp tomorrow's date for the evening hours the frames
-        # disagree, and the app's own form would post a value its own guard
-        # rejects.
-        today=display_today().isoformat(),
-        editing_id=editing_id,
         entry_list_host=host,
         entry_list_host_id=_entry_list_host_id(txn.id, host),
-        purchase_list=purchase_list,
-        **({notice.name: notice.value} if notice is not None else {}),
+        **drawn,
+        **banner,
     )
+
+
+def _redraw_refused(txn: Transaction, host: str, why: str | None) -> str:
+    """Return what a refused purchase is answered with, saying why: the window, or the list.
+
+    Args:
+        txn: The parent Transaction, read again after the rollback.
+        host: The validated host prefix from :func:`_request_host`.
+        why: The sentence, or ``None`` where the purchase was changed since the page was
+            drawn (commit C-18), which each of the two says in words of its own.
+    """
+    if _owner_asks(txn):
+        return render_window(txn, purchase_notice=PurchaseNotice(
+            _CHANGED_SINCE if why is None else why, refused=True,
+        ))
+    if why is None:
+        return _render_entry_list(txn, host, conflict=True)
+    return _render_entry_list(txn, host, error=why)
 
 
 def _error_entry_response(
     txn: Transaction, message: str, host: str, status: int = 400,
 ) -> ResponseReturnValue:
-    """Roll back and render the entry list as a designed error fragment.
+    """Roll back and answer with a designed error fragment.
 
     The rejected-mutation twin of :func:`_stale_entry_response` (the
     marker-header convention, closeout plan session 4): every
     entries-CRUD 400/422 a user can reach re-renders the requesting
-    surface's entry list with current data plus a danger banner naming
+    surface (:func:`_redraw_refused`) with current data plus a danger banner naming
     the rejection, and stamps the designed-fragment header so the body
     swaps instead of being silently dropped by the app-wide htmx
     config.  The rollback discards any changes the service staged
@@ -251,8 +247,7 @@ def _error_entry_response(
     """
     db.session.rollback()
     return designed_error(
-        _render_entry_list(txn, host=host, notice=_Notice("error", message)),
-        status,
+        _redraw_refused(txn, host, message), status,
     )
 
 
@@ -294,7 +289,9 @@ def _gone_entry_list_response(
     alike, the list and its Add form are replaced by the red banner alone"*
     (``grid/_transaction_entries_gone.html``).  Keyed by the id in the URL,
     the only thing left of a one-off row its delete removed; the root keeps
-    the list's id, so the request's outerHTML swap lands.  Designed and a
+    the list's id, so the request's outerHTML swap lands.  In the owner's window the
+    request names the whole window, so there the banner is sent to the part that holds
+    the form and the list.  Designed and a
     404: the door answers the row "not found" (ruling **R-CC89**), and the
     body says why rather than being dropped.
 
@@ -307,19 +304,19 @@ def _gone_entry_list_response(
     Returns:
         A designed-fragment Flask response tuple at 404.
     """
+    root_id = _entry_list_host_id(txn_id, host) if host else f"purchases-{txn_id}"
     return designed_error(
         render_template(
-            "grid/_transaction_entries_gone.html",
-            entry_list_host_id=_entry_list_host_id(txn_id, host),
-            error=message,
+            "grid/_transaction_entries_gone.html", entry_list_host_id=root_id, error=message,
         ),
         404,
+        retarget=None if host else f"#{root_id}",
     )
 
 
 def _cash_back_notice(
     txn: Transaction, read_pass: BalanceContext,
-) -> "_Notice | None":
+) -> PurchaseNotice | None:
     """Say where a saved redemption leaves its card's cash back short, or ``None``.
 
     task#6168: the answer Redeem gives (``routes.card.cash_back``), in the same
@@ -337,7 +334,7 @@ def _cash_back_notice(
     if item_kind_of_row(txn) is not CardItemKindEnum.CASH_BACK:
         return None
     short = short_after_the_press(txn.account, read_pass)
-    return None if short is None else _Notice("cash_back_short", short)
+    return None if short is None else PurchaseNotice(short, refused=False)
 
 
 def _entry_mutation_response(txn: Transaction, host: str) -> ResponseReturnValue:
@@ -347,31 +344,18 @@ def _entry_mutation_response(txn: Transaction, host: str) -> ResponseReturnValue
     (step#7082's Decision): its figure, its progress, its close and its Undo each
     follow what was bought, and ``HX-Retarget`` puts it where the card was, whichever
     of the list's controls asked.  Their page loaded itself again until then, which
-    folded the card and lost their place.  The owner's answer is below.
+    folded the card and lost their place.
 
-    The refreshed entry list for the requesting surface plus, on the
-    OWNER's desktop popover surface only, the grid cells the mutation moved,
-    out of band: the parent's ("spent / budget") and those of the rows its
-    budget was carried into (:func:`render_changed_cells`).  The primary
-    swap replaces only the list inside the popover, so without them the grid
-    shows old figures until it reloads.  The popup of the money set aside for
-    one-time expenses says what is left of it above the list, so that goes too
-    (step#6129).
-
-    On a card's Cash back row, for the owner, the list says where a redemption
+    The owner is answered with the window drawn again
+    (:func:`~app.routes.transactions.render_window`) and, out of band, the grid cells the
+    mutation moved: the parent's ("spent / budget") and those of the rows its
+    budget was carried into (:func:`render_changed_cells`), without which the grid
+    shows old figures until it reloads.  On a card's Cash back row it says where a redemption
     is left short (:func:`_cash_back_notice`).
 
-    Two gates on the fragments, both required:
-
-    * ``host == ""`` -- the inline card surfaces are ``"tp"``, the mobile
-      grid and the companion page, and the second holds no desktop cell, so
-      an unconditional fragment would raise ``htmx:oobErrorNoTarget`` there.
-    * the requester OWNS the transaction -- ``host`` is
-      client-controlled, and these routes also admit companions (via
-      :func:`get_accessible_transaction`).  The desktop grid cell is an
-      owner-only surface whose markup includes ``txn.notes`` in
-      aria-label/title; a companion stripping the ``host`` param must
-      not receive it.
+    A purchase may take the place of the amount an envelope was closed at (ruling#7829), and
+    the window's figure, its Undo and the version it posts back were about the payment that is
+    gone: drawn again whole, it says what stands now.
 
     The ``balanceChanged`` trigger drives the grid's reads:
     the table's totals and balances (``/grid/table``), and below 768 px
@@ -386,37 +370,28 @@ def _entry_mutation_response(txn: Transaction, host: str) -> ResponseReturnValue
     Returns:
         Flask response tuple ``(html, 200, headers)``.
     """
-    is_owner = txn.user_id == current_user.id
-    if host and not is_owner:
-        return render_mobile_card(txn, card_prefix=host, can_edit=False), 200, {
+    if not _owner_asks(txn):
+        return render_mobile_card(txn, card_prefix=host), 200, {
             "HX-Retarget": f"#{card_dom_id(txn, host)}",
         }
     # One pass for all of it, opened after the save: nothing below writes.
     read_pass = fragment_pass(txn)
-    response = _render_entry_list(
-        txn, host=host, read_pass=read_pass,
-        notice=_cash_back_notice(txn, read_pass) if is_owner else None,
+    window = render_window(
+        txn, read_pass=read_pass, purchase_notice=_cash_back_notice(txn, read_pass),
     )
-    if host == "" and is_owner:
-        response += render_changed_cells(
-            txn, txn.rolled_into, read_pass, wrap_div=True, wrap_oob=True,
-        )
-        unplanned = unplanned_paycheck(txn, read_pass)
-        if unplanned is not None:
-            response += render_template(
-                "grid/_unplanned_panel.html", txn=txn, unplanned=unplanned,
-                shown_in=paycheck_shown(txn, read_pass), oob=True,
-            )
-    return response, 200, {"HX-Trigger": refresh_after(txn)} if is_owner else {}
+    cells = render_changed_cells(
+        txn, txn.rolled_into, read_pass, wrap_div=True, wrap_oob=True,
+    )
+    return window + cells, 200, {"HX-Trigger": refresh_after(txn)}
 
 
 def _refused_reference_response(txn_id: int, host: str) -> ResponseReturnValue:
-    """Answer a write the database refused at flush with the list and a 400.
+    """Answer a write the database refused at flush with a 400.
 
     Shared between :func:`create_entry`, :func:`update_entry` and
     :func:`delete_entry`: an ``IntegrityError`` there is a reference the
     database refused, a backstop behind the door's own refusals, never one to
-    swallow.  The list is drawn as it is now with
+    swallow.  What asked is drawn as it is now with
     :data:`~app.utils.error_fragments.INVALID_REFERENCE_MSG`.  It also
     answered a duplicate CC payback at HTTP 200 (commit C-19) until
     step#1034 deleted the payback sync.
@@ -447,14 +422,14 @@ def _refused_reference_response(txn_id: int, host: str) -> ResponseReturnValue:
 def _stale_entry_response(
     txn: Transaction | None, host: str,
 ) -> ResponseReturnValue:
-    """Roll back the session and render the entry list in conflict mode.
+    """Roll back the session and answer a purchase changed since the page was drawn.
 
     Used by every entry-mutating PATCH/DELETE handler to convert a
     stale form or ``StaleDataError`` flush failure into a coherent
     UI response instead of a 500.  Re-fetches the entries so the
     user's view shows the winner's state -- never the loser's
-    stale in-memory copies -- and tags the list with
-    ``conflict=True`` so the template surfaces a warning banner.
+    stale in-memory copies -- and says that it was changed
+    (:func:`_redraw_refused`).
 
     Args:
         txn: The parent Transaction whose entry list is being
@@ -473,9 +448,7 @@ def _stale_entry_response(
     fresh_txn = db.session.get(Transaction, txn.id) if txn is not None else None
     if fresh_txn is None:
         return "Not found", 404
-    return _render_entry_list(
-        fresh_txn, host=host, notice=_Notice("conflict", True),
-    ), 409
+    return _redraw_refused(fresh_txn, host, None), 409
 
 
 def _accessible_txn_and_entry(
@@ -523,9 +496,7 @@ def list_entries(txn_id):
     if txn is None:
         return "Not found", 404
     editing_id = request.args.get("editing", type=integer_arg)
-    return _render_entry_list(
-        txn, editing_id=editing_id, host=_request_host(),
-    )
+    return _render_entry_list(txn, _request_host(), editing_id=editing_id)
 
 
 @entries_bp.route("/transactions/<int:txn_id>/entries", methods=["POST"])
@@ -535,10 +506,8 @@ def create_entry(txn_id):
     Validates input via EntryCreateSchema, delegates to
     entry_service.create_entry (a ticked purchase goes on the owner's card),
     then commits atomically.
-    Returns the refreshed entry list with a balanceChanged trigger
-    (plus, on the desktop popover surface, the OOB grid-cell
-    re-render), or a companion's whole card -- see
-    :func:`_entry_mutation_response`.
+    Returns the owner's window with the grid's cells and a balanceChanged trigger,
+    or a companion's whole card -- see :func:`_entry_mutation_response`.
 
     A purchase posted with no day was made today, by the user's clock, the one
     the door refuses a later day on (step#7082's Decision).
@@ -593,11 +562,9 @@ def create_entry(txn_id):
         records_a_refund=data.pop("direction") == entry_service.REFUND,
     )
     try:
-        # The list draws this sentence where its Add form would stand, so only
-        # a stale page or a crafted post reaches it (step#1038).
-        refused = entry_service.hand_purchase_refusal(
-            txn, item=item_kind_of_row(txn),
-        )
+        # The list draws no Add form where it has this to say, so only a stale page or a
+        # crafted post reaches it (step#1038).
+        refused = purchase_controls_of(txn).closed
         if refused is not None:
             raise ValidationError(refused)
         entry_service.create_entry(
@@ -634,8 +601,7 @@ def _execute_entry_update(
     ``IntegrityError`` -> the refused reference's 400
     (:func:`_refused_reference_response`); ``NotFoundError`` /
     ``ValidationError`` -> 400 (:func:`_refused_entry_response`).  On success, the
-    shared mutation response (refreshed entry list + OOB cell on the
-    popover surface + ``balanceChanged``).  Extracted so
+    shared mutation response (:func:`_entry_mutation_response`).  Extracted so
     ``update_entry`` keeps only its ownership guards + form validation;
     this owns the service-call/commit/error-translation tail (the
     ``transfers._execute_transfer_update`` precedent).  ``host`` is the

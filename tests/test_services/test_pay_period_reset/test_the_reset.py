@@ -26,13 +26,11 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.services import (
     cash_ledger,
-    money_writer,
     pay_period_admin,
     pay_period_write,
     pay_schedule_service,
 )
 from scripts.integrity_check import check_balance_anomalies, check_referential_integrity
-from tests._events import payment_of
 from tests._test_helpers import (
     rhythm_of,
     add_txn,
@@ -545,8 +543,10 @@ class TestResetRefusals:
         """A soft-deleted settled row does not count -- matches the classifier.
 
         The gate mirrors the lock classifier's notion of "settled"
-        (non-deleted), so a removed settled row neither locks a period nor
-        blocks a reset.
+        (non-deleted), so a hidden settled row neither locks a period nor
+        blocks a reset.  It closed at $0.00: the database lets a hidden row hold no
+        payment (R-CC92), and no act of the app hides a settled one, since deleting it
+        removes it (step#5217).
         """
         with app.app_context():
             user_id = seed_user["user"].id
@@ -554,14 +554,8 @@ class TestResetRefusals:
             periods = all_periods(user_id)
             deleted = add_txn(
                 db.session, seed_user, periods[2], "Paycheck", "2000.00",
-                status_enum=StatusEnum.RECEIVED, is_income=True,
+                status_enum=StatusEnum.RECEIVED, is_income=True, settled_amount="0.00",
             )
-            # The state the delete door leaves (ruling R-CC75): its payment
-            # taken off through the one removal act, then the row hidden --
-            # in that order, because the database refuses a payment written
-            # under a hidden row (R-CC89) and a row hidden holding one
-            # (R-CC92).  Rule-5 re-expressions, developer-confirmed 2026-09-23.
-            money_writer.remove([payment_of(deleted).ref])
             deleted.is_deleted = True
             db.session.commit()
 

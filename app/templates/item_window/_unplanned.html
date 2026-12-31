@@ -1,0 +1,76 @@
+{# Where a paycheck's Unplanned money went, at the top of its popup (ruling#7572,
+   step#6129): what was set aside, what came out of it and what is left, over a list of
+   the one-time expenses that came out of it and one of those on top of it.
+
+   While it is open "Put $120.34 back" heads it, where any other expense's window has Paid,
+   since closing it records nothing as spent and gives back what is left.
+
+   Context:
+     unplanned -- `services.unplanned_paycheck.UnplannedPaycheck`
+     txn       -- the row
+#}
+{% from "_money_macros.html" import money %}
+{% macro figure(says, amount, look="") -%}
+<dt class="col-7 mb-0 {{ look or 'fw-normal' }}">{{ says }}</dt>
+<dd class="col-5 mb-0 text-end font-mono {{ look }}">{{ money(amount) }}</dd>
+{%- endmacro %}
+{% macro expense(line) -%}
+<li class="d-flex align-items-baseline gap-2 border-bottom py-1">
+  <span class="text-truncate me-auto" title="{{ line.name }}">{{ line.name }}</span>
+  <span class="txn-card-meta">{{ line.day.strftime('%-m/%-d') }}</span>
+  <span class="font-mono text-nowrap">{{ money(line.amount) }}</span>
+</li>
+{%- endmacro %}
+{#- Six of them, the largest, and the rest behind one press: a paycheck with twenty-two
+    small orders would push the amount box off the popup. -#}
+{% macro expenses(says, lines) -%}
+{% if lines %}
+<div class="small fw-semibold mb-1">{{ says }}</div>
+<ul class="list-unstyled small mb-2">{% for line in lines[:6] %}{{ expense(line) }}{% endfor %}</ul>
+{% if lines | length > 6 %}
+<details class="small mb-2">
+  <summary class="text-accent">Show {{ lines | length - 6 }} more</summary>
+  <ul class="list-unstyled mb-0">{% for line in lines[6:] %}{{ expense(line) }}{% endfor %}</ul>
+</details>
+{% endif %}
+{% endif %}
+{%- endmacro %}
+{% set held = unplanned.money %}
+<div id="unplanned-{{ txn.id }}">
+  {% if unplanned.can_be_put_back %}
+  <div class="item-window__acts mt-2 mb-2">
+    <button type="submit" form="{{ edit_form_id(txn) }}" name="act" value="paid" data-of-the-plan
+            class="item-window__act item-window__act--go">Put {{ money(held.left) }} back</button>
+  </div>
+  {% endif %}
+  <dl class="row gx-2 gy-1 small mb-2">
+    {{ figure("Set aside", held.planned) }}
+    {{ figure("Came out of it", held.taken) }}
+    {% if held.spent != 0 %}{{ figure("Bought straight from it", held.spent) }}{% endif %}
+    {% if held.over > 0 %}
+    {{ figure("Over", held.over, "border-top pt-1 fs-6 fw-semibold text-danger") }}
+    {% else %}
+    {{ figure(
+         "Left" if unplanned.is_open or held.left == 0
+         else ("Went into the " ~ txn.rolled_into.pay_period.start_date.strftime('%b %-d') ~ " paycheck"
+               if txn.rolled_into else "Went back to " ~ txn.account.name),
+         held.left, "border-top pt-1 fs-6 fw-semibold") }}
+    {% endif %}
+  </dl>
+  {% if held.over > 0 %}
+  <div class="form-text mt-0 mb-2">Later balances fell by the {{ money(held.over) }} that {{ money(held.planned) }} didn't cover.</div>
+  {% endif %}
+  {{ expenses("Came out of it", unplanned.came_out) }}
+  {% if not unplanned.came_out %}
+  <div class="form-text mt-0 mb-2">
+    {%- if not unplanned.is_open -%}
+    Nothing came out of it.
+    {%- elif unplanned.has_begun -%}
+    Nothing has come out of it yet. Any one-time expense you add or import for this paycheck will.
+    {%- else -%}
+    Nothing has come out of it yet. Once this paycheck begins, any one-time expense you add or import will. One you add before then is on top of it.
+    {%- endif -%}
+  </div>
+  {% endif %}
+  {{ expenses("On top of it", unplanned.on_top) }}
+</div>

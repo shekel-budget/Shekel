@@ -241,7 +241,7 @@ def enters_cancelled(row: Transaction, new_status_id: int) -> bool:
 
     Entering Cancelled from any other status.  A row that is Cancelled already
     and is saved as it stands is not cancelled again, so what a cancel is
-    refused for (``status_seam._refusals.reject_cancelling_held_purchases``)
+    refused for (``status_seam._refusals.reject_cancelling_held_money``)
     never stops that save.
 
     Args:
@@ -461,7 +461,7 @@ def is_cancelled(txn: Transaction) -> bool:
     What an item IS, not what a door asks it to become
     (:func:`starts_or_stops_a_cancel`).  The grid asks it to draw a cancelled
     item after a live one in a shared cell and to leave it off the phone's
-    Plan tab, an item's card to offer Undo cancel, and the purchase door to
+    Plan tab, an item's window to offer "Put it back", and the purchase door to
     refuse a purchase.  Pure status equality, does not consider
     ``is_deleted``: a different question from ``is_balance_contributing``,
     which leaves out a soft-deleted row too.

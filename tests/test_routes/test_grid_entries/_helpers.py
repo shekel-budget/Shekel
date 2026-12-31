@@ -10,7 +10,11 @@ from app.models.ref import TransactionType
 from app.routes._render_helpers import fragment_basis
 from app.services.cash_ledger import money_by_key
 from app.services.movement_account import OwnerAccounts, owner_accounts
-from app.services.entry_service import build_entry_lists_dict, build_entry_sums_dict
+from app.services.entry_service import (
+    ListViewer,
+    build_entry_lists_dict,
+    build_entry_sums_dict,
+)
 from app.services.pay_calendar import calendar_for
 
 from tests._events import bought
@@ -75,8 +79,7 @@ def _lists(rows):
     lists = build_entry_lists_dict(
         parts_of(*rows), _money(rows), calendar_for(rows[0].user_id),
         _owners_accounts(rows),
-        # The owner is looking, as on the grid (plan step CC-5-4a-5).
-        rows[0].user_id,
+        ListViewer(rows[0].user_id),
     )
     return {part.plan: purchases for part, purchases in lists.items()}
 

@@ -51,7 +51,8 @@ def _make_template_with_status_txn(seed_user, period, status_name):
     scenario plumbing.  The row is the definition's own, written by the
     engine (:func:`generate_row_of`, plan step balance:X-cf) -- which only
     ever writes Projected.  Paid is then pressed on it, and any other status
-    laid on it.  Resolves Status by name (test scaffolding only -- production
+    laid on it, with the day a settled one closed: a settled row holding no payment
+    says one.  Resolves Status by name (test scaffolding only -- production
     code uses cached IDs per CLAUDE.md rule 4 / E-15).
     """
     status = db.session.query(Status).filter_by(name=status_name).one()
@@ -64,6 +65,7 @@ def _make_template_with_status_txn(seed_user, period, status_name):
         paid(txn)
     else:
         txn.status_id = status.id
+        txn.closed_on = period.start_date if status.is_settled else None
     db.session.commit()
     return template, txn
 
@@ -234,8 +236,9 @@ class TestTemplateHasPaidHistorySemanticIsSettled:
                 seed_user, seed_periods_today[0], "Projected",
             )
             # Written here: the database lets no hidden row hold a payment, so no
-            # door makes a hidden Paid one.
+            # door makes a hidden Paid one.  This one closed at $0.00, on a day.
             txn.status_id = ref_cache.status_id(StatusEnum.DONE)
+            txn.closed_on = seed_periods_today[0].start_date
             txn.is_deleted = True
             db.session.commit()
             assert template_has_paid_history(template.id) is True

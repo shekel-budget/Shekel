@@ -108,7 +108,7 @@ def _put_right(client, card, **typed):
     """
     swipe = only_purchase_on(card)
     entries = f"/transactions/{swipe.shares[0].plan.id}/entries"
-    action = f"{entries}/{swipe.ref}?host="
+    action = f"{entries}/{swipe.ref}"
     page = client.get(f"{entries}?editing={swipe.ref}")
     posted = MultiDict(form_fields(page.data.decode(), action, attribute="hx-patch"))
     for name, value in typed.items():

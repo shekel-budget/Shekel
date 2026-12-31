@@ -1,14 +1,15 @@
-"""step#7082: adding a purchase on a phone, on the companion's page and the owner's.
+"""step#7082: adding a purchase on a companion's phone.
 
 ruling#7345: a large amount, the store, one answer to where the money went and one
 wide button, with a refund and another day behind a link.  Its Decisions: every
 "Paid with" button posts ``account_id``; the day is left empty and the door dates
 such a purchase the day it is saved; and a companion's purchase is answered with
-their whole card, open, where their page loaded itself again.
+their whole card, open, where their page loaded itself again.  The owner adds one in the
+envelope's window (``test_an_envelopes_window.py``, step#7758).
 
 What the form posts is read off the rendered form and never picked by hand, so a
 control a browser would not send fails here.  Which accounts it offers beside the
-popup is ``test_cc5_2_purchase_picker``'s; how large it draws was measured in a
+window is ``test_cc5_2_purchase_picker``'s; how large it draws was measured in a
 browser at 390 px.
 
 The money, worked by hand: Gas is planned at $80.00 with $12.35 bought.  $45.40
@@ -55,17 +56,17 @@ def _gas(seed_user, now):
     return row
 
 
-def _card_of(browser, row, *, page="/companion/"):
-    """*row*'s card on *page*, from its wrapper to the end of its purchase list's form."""
+def _card_of(browser, row):
+    """*row*'s card on their page, from its wrapper to the end of its purchase list's form."""
     db.session.commit()
-    html = browser.get(page).get_data(as_text=True)
+    html = browser.get("/companion/").get_data(as_text=True)
     start = html.index(f'id="card-tp-{row.id}"')
     return html[start:html.index("</form>", start)]
 
 
-def _add(browser, row, *, page="/companion/", **typed):
+def _add(browser, row, **typed):
     """Fill the form *row*'s card draws with *typed* and press its button."""
-    card = _card_of(browser, row, page=page)
+    card = _card_of(browser, row)
     reader = ReconcileFormReader()
     reader.feed(card[card.index("<form"):])
     posted = {**dict(reader.fields), "amount": "45.40", "description": "Highway Stop"}
@@ -132,19 +133,6 @@ class TestWhatItPosts:
         assert 'role="alert"' in answer.get_data(as_text=True)
         assert [one.amount for one in purchases_of(gas)] == [Decimal("12.35")]
 
-    def test_the_owners_phone_posts_the_same(self, auth_client, seed_user, gas):
-        """His form files on savings from behind the link, and his page is told to read again."""
-        savings = add_savings(seed_user)
-
-        answer = _add(
-            auth_client, gas, page="/grid?periods=1&offset=0", account_id=str(savings.id),
-        )
-
-        assert answer.status_code == 200
-        assert answer.headers["HX-Trigger"] == "balanceChanged"
-        assert "HX-Retarget" not in answer.headers
-        assert f'id="entry-list-tp-{gas.id}"' in answer.get_data(as_text=True)
-        assert _newest(gas).side.account_id == savings.id
 
 
 class TestWhatItAsks:
@@ -219,7 +207,7 @@ class TestTheCompanionsCardStaysOpen:
         assert f'id="add-entry-list-tp-{gas.id}"' not in _card_of(companion_client, gas)
         companion_client.post(
             f"/transactions/{gas.id}/mark-done",
-            data={"render": "mobile_card", "card_prefix": "tp", "can_edit": "0"},
+            data={"render": "mobile_card", "card_prefix": "tp"},
         )
 
         folded = f'<div class="collapse" id="add-entry-list-tp-{gas.id}">'

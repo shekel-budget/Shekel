@@ -355,7 +355,7 @@
 
         {{ render_row_cells(rk, periods, matched_by_row_period,
                              entry_sums, budgets,
-                             credit_opens_popover, payment_notes, bill_marks,
+                             credit_opens_popover, figure_notes, bill_marks,
                              TXN_TYPE_INCOME, account, today,
                              current_period_id=current_period.period_id,
                              band=ns.band % 2) }}
@@ -420,7 +420,7 @@
 
         {{ render_row_cells(rk, periods, matched_by_row_period,
                              entry_sums, budgets,
-                             credit_opens_popover, payment_notes, bill_marks,
+                             credit_opens_popover, figure_notes, bill_marks,
                              TXN_TYPE_EXPENSE, account, today,
                              current_period_id=current_period.period_id,
                              band=ns2.band % 2) }}
@@ -460,8 +460,9 @@
 {# --- Mobile Grid (shown only on mobile) --- #}
 {% include "grid/_mobile_grid.html" %}
 
-{# Popover/bottom-sheet container -- outside both grid variants #}
-<div id="txn-popover" class="txn-full-edit-popover d-none" role="dialog" aria-label="Edit transaction" aria-live="assertive"></div>
+{# Where an item's window opens (static/js/item_window.js), outside both grids.  Opened, it is
+   named after its item, and takes the keyboard where no box in it does. #}
+<div id="txn-popover" class="txn-full-edit-popover d-none" role="dialog" aria-label="Item" tabindex="-1"></div>
 
 {# Command palette (rebuild decision 4) -- Ctrl+K fuzzy actions over the
    rendered grid.  The action index is derived from the grid DOM itself

@@ -40,9 +40,10 @@ from app.services import cash_ledger
 from app.services.money_moved import (
     Share,
     other_sides_explained,
-    payment_of,
+    payments_of,
     shares_of,
 )
+from app.services.template_amount_service import is_tax_return_template
 from app.services.transfer_legs import PlanItem, TransferLeg
 
 from ._leg_valuation import leg_candidate, repriced_leg
@@ -91,6 +92,11 @@ def transaction_candidate(
         category_id=txn.category_id,
         is_envelope=txn.tracks_purchases,
         period=period,
+        # Its date names the year it is filed in, wherever the row has been
+        # carried since.
+        open_year=(
+            txn.occurs_on.year if is_tax_return_template(txn.template) else None
+        ),
         # WHICH REVISION the screen is about to show (plan step
         # ``bank_import:X-f6d-3``, finding **N-336**): the offer set and the
         # accept door both build a candidate here, so the state a review is
@@ -239,6 +245,10 @@ def payment_row(plan: PlanItem, calendar: "PayCalendar") -> CandidateRow:
     What a match names once its act has paid a planned bill or transfer: the
     money, never the plan (ruling **R-CC43**).
 
+    **The newest a bill holds** (step#6239): it may have been paid in part before, and each
+    settle records one more.  By the order they were recorded in, never by day, since a bank
+    line can be older than a payment typed after it.
+
     Args:
         plan: The bill's row, or the side of the transfer on the pass's account.
         calendar: The pass's calendar.
@@ -252,14 +262,14 @@ def payment_row(plan: PlanItem, calendar: "PayCalendar") -> CandidateRow:
             one, and no plan worth nothing is offered, so either is a broken
             invariant.
     """
-    payment = payment_of(plan)
-    if payment is None:
+    payments = payments_of(plan)
+    if not payments:
         raise RuntimeError(
             f"{plan!r} was settled for a bank line and holds no payment: a "
             "settle records one for every figure it books, and the page offers "
             "no plan whose settle books nothing."
         )
-    return recorded_row(payment, calendar)
+    return recorded_row(max(payments, key=lambda paid: paid.side.id), calendar)
 
 
 def repriced(

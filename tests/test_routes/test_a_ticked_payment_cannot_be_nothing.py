@@ -36,6 +36,7 @@ from tests._events import (
     shown,
     unmatched,
 )
+from tests._popup_presses import dialog_delete_values
 from tests._statement_forms import with_the_banks_boxes_open
 from tests._test_helpers import (
     add_txn,
@@ -127,7 +128,7 @@ def test_zero_is_refused_and_checking_still_agrees(auth_client, seed_user, seed_
 
 
 def test_a_deposit_is_named_as_one(auth_client, seed_user, seed_periods_today):
-    """A $40.00 refund ticked in $1,040.00: the same refusal, in the word its button says."""
+    """A $40.00 refund ticked in $1,040.00: the same refusal, of a deposit."""
     row_id = _ticked(
         seed_user, seed_periods_today, name="Refund", typed="1040.00", income=True,
     )
@@ -137,7 +138,7 @@ def test_a_deposit_is_named_as_one(auth_client, seed_user, seed_periods_today):
 
     assert response.status_code == 400
     assert "If no money moved, undo the deposit;" in response.get_data(as_text=True)
-    assert undo_button(_popover(auth_client, row_id)).words == "Undo deposit"
+    assert undo_button(_popover(auth_client, row_id)).words == "Undo"
 
 
 def test_an_account_its_typed_balance_sets_keeps_its_balance(
@@ -201,8 +202,8 @@ def test_a_matched_ones_page_does_not_offer_it(auth_client, seed_user, seed_peri
     yesterday = display_today() - timedelta(days=1)
 
     assert _matched_note(_popover(auth_client, row_id)) == (
-        f"Matched to the bank's {yesterday.month}/{yesterday.day} $40.00 line. To undo the "
-        "payment, delete this, or change what is locked below, undo the match first."
+        f"Matched to the bank's {yesterday.month}/{yesterday.day} $40.00 line. To change what "
+        "is locked here, undo the match first."
     )
 
 
@@ -272,7 +273,9 @@ class TestWhereTheUndoIsNotOpen:
             f"which open {due}, so it cannot be planned as unpaid."
         ) in self._told(auth_client, row_id)
 
-        assert auth_client.delete(f"/transactions/{row_id}").status_code == 200
+        assert auth_client.delete(
+            f"/transactions/{row_id}", query_string=dialog_delete_values(auth_client, row_id),
+        ).status_code == 200
         assert (_fresh(row_id), all_events()) == (None, ())
 
     def test_a_bill_on_a_card_names_the_delete_too(self, auth_client, seed_user, seed_periods):

@@ -139,7 +139,7 @@ class TestCanonicalProducerRouting:
         in Commit 6 (the canonical producer does not yet carry an
         interest variant; MED-01 / Commit 28 collapses the dispatcher).
         However the Commit-5 seam softening at the math layer makes
-        ``_entry_aware_amount`` lazy-load entries via the SQLAlchemy
+        the envelope's reservation lazy-load entries via the SQLAlchemy
         descriptor instead of silently degrading to ``effective_amount``,
         so the value is correct regardless.
 

@@ -48,6 +48,7 @@ from app.services.balance_at import BalanceContext
 from app.utils.dates import display_today
 from tests._events import BankDay, HowKnown, event_of
 from tests._reconcile_ticks import OBSERVED_ON, panel_typed_for, tick_and_save
+from tests._shown_amounts import shown_fields, shown_on
 from tests._test_helpers import outstanding_set_of
 from tests._test_helpers import (
     create_transfer,
@@ -75,14 +76,16 @@ def _savings(seed_user, name="Savings"):
 def _settle(seed_user, *, transaction_ids=(), transfer_ids=(),
             corrections=None, transfer_corrections=None):
     """Run the write union with each arm's ticks in its own field."""
+    statement = panel_typed_for(seed_user)
     return reconcile_service.record_reconciliation(
-        panel_typed_for(seed_user),
+        statement,
         reconcile_service.Ticks(
             entry_ids=set(),
             transaction_ids=set(transaction_ids),
             corrections=corrections or {},
             transfer_ids=set(transfer_ids),
             transfer_corrections=transfer_corrections or {},
+            shown=shown_on(statement),
         ),
     )
 
@@ -505,6 +508,7 @@ class TestTheFormCarriesATransfersTickInItsOwnFields:
                 f"settled_amount-{number}": "180.00",
                 "transfer_ids": [str(number)],
                 f"transfer_amount-{number}": "75.00",
+                **shown_fields(auth_client, account_id),
             },
         )
         assert response.status_code == 200, response.data

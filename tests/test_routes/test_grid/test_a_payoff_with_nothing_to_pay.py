@@ -130,7 +130,7 @@ def test_the_mobile_card_and_the_plan_row_draw_it_blank_too(
 
         html = auth_client.get("/grid?periods=3").data.decode()
 
-        start = html.index(f'data-mobile-leg="{now.id}-{checking}"')
+        start = html.index(f'id="card-heading-tp-xfer-{now.id}-{checking}"')
         card = html[start:html.index("</li>", start)]
         assert _ZERO_LABEL in card
         assert _collapsed(
@@ -206,7 +206,7 @@ def test_a_blank_cell_says_no_due_day(
                     "grid/_transaction_cell.html",
                     part=replace(part, paycheck=in_the_one_before),
                     budgets={key: shown},
-                    payment_notes={key: ()},
+                    figure_notes={key: ()},
                     credit_opens_popover={key: None},
                     bill_marks={},
                 )

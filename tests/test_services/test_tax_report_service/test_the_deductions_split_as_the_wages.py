@@ -25,7 +25,7 @@ from decimal import Decimal
 
 from app.enums import PaycheckLineKindEnum, WithholdingKindEnum
 from app.extensions import db
-from app.services.tax_report_service import compute_tax_report
+from tests._tax_reports import report_on
 from tests._test_helpers import (
     add_test_pay_stub,
     make_flat_paycheck_line,
@@ -38,7 +38,7 @@ from ._helpers import a_stub_of_the_year, an_owner_with_two_deductions
 
 def _report(seed_user):
     """The 2026 Taxes tab, read on 2026-07-01."""
-    return compute_tax_report(seed_user["user"].id, 2026, date(2026, 7, 1))
+    return report_on(seed_user["user"].id, 2026, date(2026, 7, 1))
 
 
 class TestAYearThatBeganBeforeTheRecords:

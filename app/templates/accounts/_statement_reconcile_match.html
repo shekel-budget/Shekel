@@ -148,7 +148,8 @@
 
    WHICH ROWS ARRIVE IS THE PRODUCER'S ANSWER AND NEVER THIS TEMPLATE'S
    (statement_match._opened.MatchReach).  Through the fragment it is the line's
-   own pay period, which the search widens; through `?open=` it is every
+   own pay period and the rows the card is asking about (ruling 7804), which the
+   search widens; through `?open=` it is every
    unexplained row on the account, because that render has no search and a
    bound the owner cannot widen is the cap N-374 refused (developer,
    2026-09-05).  A TICKED row THE PASS STILL OFFERS is in the list whichever
@@ -231,10 +232,16 @@
      the box raises: a key, its own x, a paste.  `keyup` missed the last two,
      and `changed` would miss a word pasted over itself.
      `settle:0ms` has the pane an answer brings listen as it is drawn, so a
-     tick made at once is heard. #}
+     tick made at once is heard.
+
+     A PICK ON ANOTHER TAB ASKS AGAIN TOO (ruling 7804): the envelope picked
+     under ADD and the account picked under TRANSFER, `data-rec-pick`, are what
+     the card names its rows by, so picking a card under TRANSFER puts the
+     payment planned to it on this list.  The whole card is sent, so what is
+     ticked here comes back ticked. #}
   <div class="rec-match-picks"
        hx-post="{{ url_for('accounts.statement_reconcile_match', account_id=account.id, line_id=opened.line.line_id) }}"
-       hx-trigger="change target:[data-reprices], input delay:400ms target:[type=search][data-reprices]"
+       hx-trigger="change target:[data-reprices], input delay:400ms target:[type=search][data-reprices], change from:closest .rec-card target:[data-rec-pick]"
        hx-include="closest .rec-card"
        hx-target="closest .rec-match"
        hx-sync="closest .rec-card:replace"
@@ -295,8 +302,8 @@
   {% elif opened.is_cash_back %}
   <p class="small text-body-secondary mb-2">
     {% if opened.query %}
-    No cash back with no bank line yet matches that. Clear the box to see what
-    is recorded in this line's own pay period.
+    No cash back with no bank line yet matches that. Clear the box to go back
+    to the list you started with.
     {% elif opened.re_fetches %}
     No cash back recorded in this line's pay period is left to pick. Search
     above to reach the rest.
@@ -306,8 +313,8 @@
   </p>
   {% elif opened.query %}
   <p class="small text-body-secondary mb-2">
-    No unexplained row on this account matches that. Clear the box to see the
-    rows budgeted in this line's own pay period.
+    No unexplained row on this account matches that. Clear the box to go back
+    to the list you started with.
   </p>
   {% elif opened.re_fetches %}
   <p class="small text-body-secondary mb-2">

@@ -120,7 +120,7 @@ class TestThePlaces:
         assert holder.startswith(f"{REPO_ROOT.name} (pid ")
         assert waiting == 2 * [
             "[tests] This run waits its turn, and starts by itself. It is a large run (each holds "
-            f"up to 10.8 GB of memory), and 1 may be open at once. Open now: {holder}. Runs of "
+            f"up to 11 GB of memory), and 1 may be open at once. Open now: {holder}. Runs of "
             "another size have a line of their own."
         ]
         assert _said(capsys, 2) == 2 * ["[tests] Its turn came after 0.0 minutes."]

@@ -196,9 +196,14 @@ it where many tests write the same rows, not where a few do.
     50 GB, and the kernel killed the databases of all six. So a run takes a place of its size before
     its first worker (`tests/_machine_room.py`), and waits, in the order asked, while none is free.
     Two runs that name up to 750 test functions may be open (about 1,000 tests; 4.3 GB each at the
-    most), one that names up to 4,500 (about 6,000 tests; 6 GB) and one that names more (10.8 GB).
+    most), one that names up to 4,500 (about 6,000 tests; 6 GB) and one that names more (11 GB).
     Each size has a line of its own, so a small run never waits for a large one. A run in one
     process, as ten tests or fewer are, takes no place and holds about 0.5 GB.
+  - **Six full runs started together, measured 2026-12-31** with a release's rehearsal and other
+    sessions at work. The first passed 32,261 tests in 29 minutes and held 10.9 GB at the most. The
+    other five waited at 0.3 GB each, naming it, and the next began by itself within half a minute
+    of its end. All six never held more than 12.6 GB, the computer always had 16 GB available, and
+    the kernel killed nothing. A run of 91 tests started beside them did not wait, and took 35 s.
   - **What a full run's worker holds**, measured 2026-12-31: 157 MB once the app is loaded, 505 once
     it has collected 32,234 tests, and 750 to 810 at the end. That last growth is SQLAlchemy's cache
     of compiled statements. A smaller one is no saving: 100 statements in place of 500 gave back 45

@@ -11,7 +11,7 @@ the order asked, and says for whom.  A place is a lock of the same kind as a slo
 dies, however it dies, has given it back.
 
 **Each size has a line of its own**, so a run never waits for a larger one to end.  Together the
-sizes below hold about 25 GB at their most, and sessions that wait or run ten tests about 0.5 each.
+sizes below hold about 26 GB at their most, and sessions that wait or run ten tests about 0.5 each.
 The computer has about 70 GB with its compressed swap.  The desktop, the containers and the
 sessions take 16 of it, CI up to 18.5 and a release rehearsal up to 8.
 
@@ -51,11 +51,12 @@ class Size:
     gigabytes: float
 
 
-#: Measured 2026-12-31: 888 page tests held 4.3 GB, 4,433 held 5.5, and the whole suite 10.8.
+#: Measured 2026-12-31: 888 page tests held 4.3 GB, 4,433 held 5.5, and the whole suite 10.8
+#: and 10.9.
 SIZES = (
     Size("small", 750, at_once=2, gigabytes=4.3),
     Size("middle", 4_500, at_once=1, gigabytes=6),
-    Size("large", math.inf, at_once=1, gigabytes=10.8),
+    Size("large", math.inf, at_once=1, gigabytes=11),
 )
 
 

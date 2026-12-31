@@ -131,11 +131,27 @@ class TestStillToCome:
         assert (federal.planned, federal.recorded) == (None, None)
 
     @pytest.mark.usefixtures("job")
-    def test_a_year_owed_with_no_bill_in_the_plan_says_nothing_of_the_refund(self, seed_user):
+    def test_a_year_owed_whose_bill_is_not_in_the_plan_is_left_out(self, seed_user):
         """The refund's row for 2027 is worth $0.00, which is not what the $37.84 is in."""
         tax_return_item(seed_user, FEDERAL, date(2027, 3, 15))
 
-        assert _outlooks(seed_user, 2027)[FEDERAL].planned is None
+        federal, state = _outlooks(seed_user, 2027).values()
+        assert (federal.planned, federal.is_left_out) == (None, True)
+        assert not state.is_left_out
+
+    def test_only_tax_that_is_owed_can_be_left_out(self, items, seed_user, auth_client):
+        """2026 comes back, and its archived bill holds nothing; 2027's holds the $37.84.
+
+        Nor is either left out while the bill is there, or once no refund is counted.
+        """
+        def _left_out():
+            return [_outlooks(seed_user, year)[FEDERAL].is_left_out for year in (2026, 2027)]
+
+        assert _left_out() == [False, False]
+        auth_client.post(f"/templates/{items[FEDERAL, _OWED].id}/archive")
+        assert _left_out() == [False, True]
+        auth_client.post(f"/templates/{items[FEDERAL, _REFUND].id}/archive")
+        assert _left_out() == [False, False]
 
     def test_a_figure_typed_over_is_what_the_plan_holds(self, items, seed_user):
         """The estimate stays Shekel's own."""
@@ -205,6 +221,15 @@ class TestWhatCame:
         assert [
             (one.happened.day, one.amount) for one in recorded.payments
         ] == [(date(2027, 4, 16), recorded.came_to)]
+
+    def test_a_year_that_is_done_leaves_nothing_out(self, job, seed_user):
+        """The refund came, and the stub since makes the year $20.00 owed, with no bill there."""
+        refund = tax_return_item(seed_user, FEDERAL, date(2027, 3, 15))
+        record(row_of(refund), "125.00", date(2027, 3, 17))
+        year_end_stub(job, "8100.00")
+
+        federal = _outlooks(seed_user)[FEDERAL]
+        assert (federal.estimate, federal.is_left_out) == (Decimal("-20.00"), False)
 
     def test_a_correction_of_the_year_later_leaves_its_miss(self, items, seed_user, job):
         """The stub makes the year $880.00, and the miss is still $5.06."""

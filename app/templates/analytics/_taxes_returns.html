@@ -55,5 +55,12 @@
   {% endif %}
   {% if shown.plan %}{{ _plan_line(shown.plan) }}{% endif %}
   {% if shown.came %}{{ _came_lines(shown.came) }}{% endif %}
+  {% if shown.is_left_out %}
+  <p class="tax-return__line">
+    <i class="bi bi-exclamation-circle" aria-hidden="true"></i>
+    Your plan leaves this out: its tax bill isn't on your
+    <a href="{{ url_for('templates.list_templates') }}">Recurring page</a>.
+  </p>
+  {% endif %}
 </div>
 {% endmacro %}

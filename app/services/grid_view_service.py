@@ -36,8 +36,8 @@ Architecture (per CLAUDE.md "Architecture" and
     primary key, from the identity map once loaded (task#3054).
     :func:`draws_blank` asks an item's definition what works its amount out,
     which pricing the row has already loaded: ``GET /grid`` issued
-    60 statements with it and without it (measured 2026-11-13,
-    task#3698).
+    156 statements with it and without it, four rows of tax returns
+    among what it was asked of (measured 2026-12-30, step#7648).
   * No monetary arithmetic.  Status / category / income-vs-expense
     filtering only; every displayed dollar amount still flows through
     ``balance_resolver`` per mobile-first v3 plan Section 1 rule 2.

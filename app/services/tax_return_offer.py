@@ -136,7 +136,7 @@ class RefundOffer:
     def year_not_worked_out(self) -> int | None:
         """The first tax year the offer waits for, or ``None`` where it waits for none.
 
-        Asked of an offer on its usual days: a yes would add a refund of ``$0.00``.
+        Asked of an offer on its usual days: a yes would be refused, naming the year.
         """
         return min(
             (choice.year for choice in self.choices if choice.refund is None), default=None,

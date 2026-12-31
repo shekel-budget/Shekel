@@ -16,12 +16,14 @@ Services-boundary discipline (``CLAUDE.md`` Architecture): no Flask import, no w
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 
 from app import ref_cache
 from app.enums import TaxReturnKindEnum
 from app.models.transaction import Transaction
+from app.models.transaction_template import TransactionTemplate
 from app.services.balance_at import (
     BalanceContext,
     TaxReturnMoney,
@@ -33,6 +35,9 @@ from app.services.tax_refund import recorded_rows, tax_year_settled_on
 from app.services.tax_return_items import live_items
 from app.services.template_amount_service import is_tax_return_template
 from app.utils.money import ZERO
+
+#: :func:`~app.services.tax_return_items.live_items`' answer, read once for a page.
+_Items = Mapping[tuple[TaxReturnKindEnum, bool], TransactionTemplate]
 
 
 @dataclass(frozen=True)
@@ -96,12 +101,16 @@ class TaxReturnOutlook:
             cannot be worked out.
         planned: What the plan holds for it, or ``None``: it is counted nowhere, or it came.
         recorded: What came of it, or ``None`` while nothing has.
+        is_left_out: Whether tax is owed that the plan does not count though it counts the
+            return's refunds: its bill was archived or deleted, so later balances stand too
+            high by it.
     """
 
     kind: TaxReturnKindEnum
     estimate: Decimal | None
     planned: PlannedOnReturn | None
     recorded: RecordedOnReturn | None
+    is_left_out: bool
 
 
 def tax_return_outlooks(ctx: BalanceContext, year: int) -> tuple[TaxReturnOutlook, ...]:
@@ -114,7 +123,8 @@ def tax_return_outlooks(ctx: BalanceContext, year: int) -> tuple[TaxReturnOutloo
     Raises:
         BaselineMissingError: This pass has no baseline scenario.
     """
-    return tuple(_outlook(kind, ctx, year) for kind in TaxReturnKindEnum)
+    items = live_items(ctx.user_id)
+    return tuple(_outlook(kind, ctx, year, items) for kind in TaxReturnKindEnum)
 
 
 def recorded_on(
@@ -165,31 +175,40 @@ def last_year_in_plan(ctx: BalanceContext) -> int | None:
     )
 
 
-def _outlook(kind: TaxReturnKindEnum, ctx: BalanceContext, year: int) -> TaxReturnOutlook:
+def _outlook(
+    kind: TaxReturnKindEnum, ctx: BalanceContext, year: int, items: _Items,
+) -> TaxReturnOutlook:
     """Return *kind*'s return for *year*: once any of it is recorded, that is its story."""
     estimate = ctx.amounts().tax_years.refund_of(kind, year)
     recorded = recorded_on(kind, ctx, year)
+    halves = (True, False) if estimate is None else (estimate >= ZERO,)
     return TaxReturnOutlook(
         kind=kind, estimate=estimate, recorded=recorded,
-        planned=None if recorded else _planned(kind, ctx, year, estimate),
+        planned=None if recorded else _planned(
+            [items[kind, half] for half in halves if (kind, half) in items], ctx, year,
+        ),
+        is_left_out=(
+            recorded is None and halves == (False,)
+            and (kind, True) in items and (kind, False) not in items
+        ),
     )
 
 
 def _planned(
-    kind: TaxReturnKindEnum, ctx: BalanceContext, year: int, estimate: Decimal | None,
+    items: list[TransactionTemplate], ctx: BalanceContext, year: int,
 ) -> PlannedOnReturn | None:
-    """Return what the plan holds for *kind*'s return for *year*, or ``None``.
+    """Return what the plan holds for a return for *year*, or ``None``.
 
-    The plan holds a return by two items, and the one its figure is in is the one shown.  With
-    no figure it is the refund, unless its owner typed what is owed over that year's.
+    Args:
+        items: The item its figure is in.  With no figure, the refund and then the tax owed:
+            the refund is the one shown, unless its owner typed what is owed over that year's.
+        ctx: The page's read pass.
+        year: The tax year.
     """
-    items = live_items(ctx.user_id)
-    halves = (True, False) if estimate is None else (estimate >= ZERO,)
     held = [
-        PlannedOnReturn(item_id=item.id, is_income=is_income, money=money)
-        for is_income in halves
-        if (item := items.get((kind, is_income))) is not None
-        and (money := tax_return_money_for(item, ctx, year)) is not None
+        PlannedOnReturn(item_id=item.id, is_income=item.is_income, money=money)
+        for item in items
+        if (money := tax_return_money_for(item, ctx, year)) is not None
     ]
     worked_out = [planned for planned in held if planned.money.is_worked_out]
     return next(iter(worked_out or held), None)

@@ -67,9 +67,8 @@ nothing catches.  The developer refused that as a band-aid (ruling **R-R38**):
 the root cause was that ``extend_pay_periods`` did a write and then a
 read-dependent write in ONE call, so no caller could get between them.  Its
 second half SPLIT the doors, so the route opens the pass between the two
-writes, ``period_population`` takes one and builds none, and C11's predicate
-needs no carve-out for it.  The paragraph above said FIVE, then SIX, and is
-five again.
+writes, ``period_population`` takes one and builds none, and the layer predicate
+needs no carve-out for it.
 
 **This paragraph named EIGHT and three of the names were already wrong**, which
 is why it now carries its date.  It listed
@@ -80,7 +79,7 @@ them into a package no part of which calls ``build``.  Found by that step's
 adversarial design review, in the file the step had just added 281 lines to --
 which is the residue rule's own case: editing a file clears that file's stale
 claims.  Ledger row **P56** carries the predicate, and asserting it here today
-would still fail on the five above, so the gate stays per-render and grows a
+would still fail on the seventeen above, so the gate stays per-render and grows a
 render at a time.
 
 **What this file therefore does NOT prove.** It counts read passes, not clock

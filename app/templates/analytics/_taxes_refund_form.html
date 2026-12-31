@@ -7,13 +7,15 @@
 
    A day in another year is another year's refund, so a changed day asks the server what it
    counts now (hx-select takes that one sentence out of this same form), and the box he is
-   typing in is never replaced. #}
+   typing in is never replaced.  `hx-disinherit` keeps the button's turning off to the form's
+   own request: a date box holds no button to find. #}
 {% from "_money_macros.html" import money %}
 {% set several = offer.choices|length > 1 %}
 <form id="refund-offer" class="tax-offer tax-offer--form"
       hx-post="{{ url_for('analytics.count_refunds', year=year) }}"
       hx-target="#tab-content" hx-swap="innerHTML"
-      hx-indicator="#tab-spinner" hx-disabled-elt="find button[type=submit]">
+      hx-indicator="#tab-spinner" hx-disabled-elt="find button[type=submit]"
+      hx-disinherit="hx-disabled-elt">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <p class="tax-offer__says">
     {{ "Each one goes into your plan on its day, every year." if several else "It goes into your plan on its day, every year." }}

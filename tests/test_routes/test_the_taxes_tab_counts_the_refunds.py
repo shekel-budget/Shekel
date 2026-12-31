@@ -152,11 +152,17 @@ class TestTheTwoFigures:
             "Federal refund, estimated $130.06 In your plan as $95.00, Mar 15, 2027 Change"
         ) in _text(_tab(browser))
 
-    def test_a_refund_planned_where_tax_is_owed_is_no_line_of_its(self, browser, seed_user):
+    def test_tax_owed_whose_bill_is_not_there_is_said_to_be_left_out(self, browser, seed_user):
         """The refund's item alone, on a year that asks $37.84: the plan holds none of that."""
         tax_return_item(seed_user, FEDERAL, date(2027, 3, 15))
+        html = _tab(browser, 2027)
 
-        assert "Federal tax owed, estimated $37.84 NC state refund" in _text(_tab(browser, 2027))
+        assert (
+            "Federal tax owed, estimated $37.84 Your plan leaves this out: its tax bill isn't "
+            "on your Recurring page . NC state refund"
+        ) in _text(html)
+        assert '<a href="/templates">Recurring page</a>' in html
+        assert "leaves this out" not in _text(_tab(browser, 2026))
 
 
 @pytest.mark.parametrize("job", [_AFTER], indirect=True)

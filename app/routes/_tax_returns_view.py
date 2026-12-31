@@ -90,12 +90,15 @@ class ReturnShown:
             where its year cannot be worked out.
         plan: What the plan holds for it, or ``None``.
         came: What came of it, or ``None``.
+        is_left_out: Whether the plan counts its refunds and not this year's tax
+            (:class:`~app.services.tax_return_outlook.TaxReturnOutlook`).
     """
 
     name: str
     figure: Figure | None
     plan: PlanLine | None
     came: CameLine | None
+    is_left_out: bool
 
     @property
     def has_a_story(self) -> bool:
@@ -121,12 +124,13 @@ def _shown(outlook: TaxReturnOutlook, state_code: str) -> ReturnShown:
     if outlook.recorded is not None:
         return ReturnShown(
             name=name, figure=Figure.of(outlook.recorded.came_to), plan=None,
-            came=_came_line(outlook.recorded),
+            came=_came_line(outlook.recorded), is_left_out=False,
         )
     figure = None if outlook.estimate is None else Figure.of(outlook.estimate)
     return ReturnShown(
         name=name, figure=figure, came=None,
         plan=None if outlook.planned is None else _plan_line(outlook.planned, figure),
+        is_left_out=outlook.is_left_out,
     )
 
 

@@ -748,7 +748,6 @@ def _render_post_mutation_cell(xfer, receipt, *, leg_trigger, cell_trigger):
     """
     leg = _resolve_leg_request(xfer)
     if leg is not None:
-        db.session.refresh(xfer)
         response = _render_leg_surface(xfer, leg)
         trigger = (
             "balanceChanged" if leg.target.render_mode == "mobile_card"

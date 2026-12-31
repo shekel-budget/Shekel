@@ -38,7 +38,7 @@ def test_both_are_stored(auth_client, seed_user, held, typed):
     )
     purchase = bought(envelope, Decimal("40.00"), _ago(held[0]), bank_day=_ago(held[1]))
     db.session.commit()
-    door = f"/transactions/{envelope.id}/entries/{purchase.ref}?host="
+    door = f"/transactions/{envelope.id}/entries/{purchase.ref}"
     page = auth_client.get(
         f"/transactions/{envelope.id}/entries", query_string={"editing": purchase.ref},
     )

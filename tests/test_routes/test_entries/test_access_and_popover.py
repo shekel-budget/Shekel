@@ -285,4 +285,5 @@ class TestPopoverIntegration:
 
             resp = auth_client.get(f"/transactions/{txn.id}/full-edit")
             assert resp.status_code == 200
-            assert b"Purchases" not in resp.data
+            assert b"Phone Bill" in resp.data
+            assert f"/transactions/{txn.id}/entries".encode() not in resp.data

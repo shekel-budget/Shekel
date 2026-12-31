@@ -442,7 +442,7 @@ class TestATenderCorrectionOnASettledRow:
             db.session.commit()
             projected = ref_cache.status_id(StatusEnum.PROJECTED)
 
-            with pytest.raises(ValidationError, match=r"is not settling, so a 'Paid from'"):
+            with pytest.raises(ValidationError, match="is not being marked paid, so the new"):
                 transaction_service.apply_requested_status(
                     txn, projected,
                     stated=transaction_service.StatedRecord(tender_account_id=card.id),

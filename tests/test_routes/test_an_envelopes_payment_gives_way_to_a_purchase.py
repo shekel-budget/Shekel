@@ -202,7 +202,7 @@ def test_an_amount_the_bank_shows_is_kept_and_the_page_says_why(
             "until that match is undone."
         )
 
-        page = auth_client.get(f"/transactions/{row.id}/entries?host=")
+        page = auth_client.get(f"/transactions/{row.id}/entries")
         assert says in _said(page)
         assert "hx-post=" not in page.get_data(as_text=True)
 

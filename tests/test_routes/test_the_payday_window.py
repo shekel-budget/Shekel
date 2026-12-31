@@ -540,22 +540,28 @@ class TestWhereItOpensFrom:
 
     @staticmethod
     def _openers(html):
-        """``[(what it says, the window it opens)]`` of every button that opens one."""
+        """``[(what it says, the window it opens)]`` of every button that opens one.
+
+        One that draws a picture says what a screen reader says of it.
+        """
         return [
-            (element.text(), element.attributes["data-payday-window"])
+            (
+                element.text() or element.attributes["aria-label"],
+                element.attributes["data-payday-window"],
+            )
             for element in _elements(parsed(html))
             if "data-payday-window" in element.attributes
         ]
 
     def test_every_paycheck_on_the_budget_page(self, auth_client, seed_periods):
-        """Each column's date, and the date over the phone's one paycheck."""
+        """Each column's date, and the calendar beside the list of paychecks on a phone."""
         openers = self._openers(auth_client.get("/grid?periods=3").text)
 
         assert openers == [
             ("1/30", _address(seed_periods[2])),
             ("2/13", _address(seed_periods[3])),
             ("2/27", _address(seed_periods[4])),
-            ("01/30 - 02/12", _address(seed_periods[2])),
+            ("Change this payday", _address(seed_periods[2])),
         ]
 
     def test_every_paycheck_in_settings(self, auth_client, seed_periods, save):

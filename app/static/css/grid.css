@@ -817,12 +817,20 @@ thead .sticky-col {
     font-size: 1.7rem;
   }
 
-  /* Touch target: the head's three buttons, icons alone here */
-  .grid-head__act {
+  /* Touch target: the head's three buttons and the three beside the list of
+     paychecks, icons alone here */
+  .grid-act {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* Touch target: Add's two lines */
+  #grid-add .dropdown-item {
+    display: flex;
+    align-items: center;
     min-height: 44px;
   }
 

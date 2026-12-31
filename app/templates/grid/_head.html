@@ -86,7 +86,7 @@
     {% set import_url = url_for('accounts.statements', account_id=bank_control.account_id) %}
     {% set review_url = url_for('accounts.statement_reconcile', account_id=bank_control.account_id) %}
     {% set lines_waiting = bank_control.awaiting ~ ' bank line' ~ ('' if bank_control.awaiting == 1 else 's') ~ ' to review' %}
-    <a class="btn btn-sm btn-outline-secondary grid-head__act grid-bank-door"
+    <a class="btn btn-sm btn-outline-secondary grid-act grid-bank-door"
        href="{{ review_url if bank_control.awaiting else import_url }}"
        data-import-url="{{ import_url }}"
        data-review-url="{{ review_url }}"
@@ -99,12 +99,12 @@
     </a>
     {% endif %}
     {# Before he adds it, whether he can afford it: a page of its own (ruling#7679). #}
-    <a href="{{ url_for('afford.page') }}" class="btn btn-sm btn-outline-secondary grid-head__act"
+    <a href="{{ url_for('afford.page') }}" class="btn btn-sm btn-outline-secondary grid-act"
        aria-label="Can I afford it?">
       <i class="bi bi-bag-check" aria-hidden="true"></i><span class="d-none d-md-inline"> Can I afford it?</span>
     </a>
     <div class="dropdown">
-      <button type="button" class="btn btn-sm btn-primary grid-head__act" data-bs-toggle="dropdown"
+      <button type="button" class="btn btn-sm btn-primary grid-act" data-bs-toggle="dropdown"
               aria-expanded="false" aria-label="Add">
         <i class="bi bi-plus-lg" aria-hidden="true"></i><span class="d-none d-md-inline"> Add</span>
       </button>

@@ -130,7 +130,8 @@ def build_entry_sums_dict(
 
     Used by grid routes and HTMX cell-render endpoints to pre-compute
     entry aggregates for the cell template.  A part is in it that holds
-    purchases, and the money set aside for one-time expenses is in it
+    purchases, or that is unpaid and holds a payment (step#6239: a bill paid
+    $70.00 of $120.00), and the money set aside for one-time expenses is in it
     whether or not anything has used it (step#6129): it is drawn in words of
     its own, and what comes out of it is no purchase of its.
 
@@ -177,16 +178,17 @@ def build_entry_sums_dict(
 
     Returns:
         dict mapping each part's key to {"credit": Decimal, "total": Decimal,
-        "used": Decimal, "is_used": bool, "count": int, "budget": Decimal,
-        "left": Decimal, "over": Decimal,
+        "used": Decimal, "is_used": bool, "count": int, "payments": int,
+        "budget": Decimal, "left": Decimal, "over": Decimal,
         "over_budget": bool, "pct": Decimal, "set_aside": bool}, the
         ``credit`` what of ``total`` is on a card, which the cell's title and the
         phone card's label say is "on CC" (:func:`spent_on_a_card`,
         task#3143).  ``total`` is its own purchases and any payment beside them, the
         amount an envelope was closed at (step#6239), ``used`` that and what
         one-time expenses took from it, and ``is_used`` whether there is any of
-        either; ``set_aside`` says it is the money they come out of.  Empty dict
-        if no part is either.  ``pct`` is the used-to-estimate ratio clamped
+        either; ``set_aside`` says it is the money they come out of.  ``count``
+        is how many purchases it holds and ``payments`` how many payments.
+        Empty dict if no part is in it.  ``pct`` is the used-to-estimate ratio clamped
         to [0, 100] via :func:`pct_complete`; it drives the mobile
         progress-bar's ``data-progress-pct`` attribute on the unified
         ``render_row_card`` macro per mobile-first v3 plan Commit 13.
@@ -195,14 +197,15 @@ def build_entry_sums_dict(
     for part in parts:
         purchases = part.purchases
         set_aside = parent_of(part.item).takes_one_time_expenses
-        if purchases or set_aside:
+        if purchases or set_aside or (part.recorded and part.settled is None):
             here = part.against(money[cell_key(part.item)])
             result[part.key] = {
                 "credit": spent_on_a_card(part.recorded, owner),
                 "total": here.spent,
                 "used": here.used,
-                "is_used": bool(purchases) or here.taken != 0,
+                "is_used": bool(part.recorded) or here.taken != 0,
                 "count": len(purchases),
+                "payments": len(part.recorded) - len(purchases),
                 "budget": here.planned,
                 "left": here.left,
                 "over": here.over,

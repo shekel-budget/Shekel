@@ -308,11 +308,11 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
 {%- endmacro %}
 
 {% macro what_is_left(es) -%}
-{#- An envelope's figure on a companion's page (ruling#7349): what is left of it,
+{#- An envelope's or a part-paid bill's figure on a companion's page (ruling#7349): what is left,
     over what it started with.  Whole dollars, as every phone card's figure is.
     The card and the list of what is coming both draw it from here.
 
-    es: the envelope's `entry_sums` record.
+    es: its `entry_sums` record.
 -#}
 <span class="text-end text-nowrap ms-2">
   <span class="d-block font-mono fw-semibold{% if es.over_budget %} text-danger{% endif %}">
@@ -355,6 +355,15 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
 {%- else %}{{ money(es.left) }} left of {{ money(es.budget) }}{{ ', with refunds' if es.used < 0 }}{% endif %}
 {%- if es.count %} -- {{ money(es.total) }} bought straight from it{% endif %}
 {%- if es.credit > 0 %} -- includes {{ money(es.credit) }} on CC{% endif %}
+{%- endmacro %}
+
+{#- **How many things an unfinished item's figure is made of** (step#6239): an envelope's
+    purchases are entries, a bill's part payments are payments.  A bill paid in part and then
+    made an envelope can hold both. -#}
+{% macro how_many(es) -%}
+{%- if es.count or not es.payments %}{{ es.count }} entr{{ 'ies' if es.count != 1 else 'y' }}{% endif %}
+{%- if es.count and es.payments %} and {% endif %}
+{%- if es.payments %}{{ es.payments }} payment{{ 's' if es.payments != 1 }}{% endif -%}
 {%- endmacro %}
 
 {#- **What a bill its owner pays by hand says of itself** (step#7066, ruling#7687):
@@ -454,7 +463,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
       aria-expanded="{{ 'true' if is_open else 'false' }}"
       aria-controls="{{ _card_id | replace("card-", "card-expansion-", 1) }}"
       {%- endif %}
-      aria-label="{% if line %}{{ txn.name }}: {{ set_aside_detail(line, recorded) }}{% if drawn %} -- {{ drawn.name }}{% endif %}{% elif show_progress and not can_edit %}{{ txn.name }}: {% if over_budget %}{{ money(es.over) }} over{% else %}{{ money(es.left) }} left of{% endif %} {{ money(es.budget) }}{% elif show_progress %}{{ txn.name }}: {{ money(es.total) }} / {{ money(es.budget) }} -- {% if over_budget %}{{ money(es.over) }} over{% else %}{{ money(es.left) }} remaining{% endif %} -- {{ es.count }} entr{{ 'ies' if es.count != 1 else 'y' }}{% if es.credit > 0 %} -- includes {{ money(es.credit) }} on CC{% endif %}{% else %}{{ txn.name }}: {{ money(display_amount) }}{% if drawn %} -- {{ drawn.name }}{% endif %}{% endif %}{% if mark %} -- {{ bill_detail(mark) }}{% endif %}">
+      aria-label="{% if line %}{{ txn.name }}: {{ set_aside_detail(line, recorded) }}{% if drawn %} -- {{ drawn.name }}{% endif %}{% elif show_progress and not can_edit %}{{ txn.name }}: {% if over_budget %}{{ money(es.over) }} over{% else %}{{ money(es.left) }} left of{% endif %} {{ money(es.budget) }}{% elif show_progress %}{{ txn.name }}: {{ money(es.total) }} / {{ money(es.budget) }} -- {% if over_budget %}{{ money(es.over) }} over{% else %}{{ money(es.left) }} remaining{% endif %} -- {{ how_many(es) }}{% if es.credit > 0 %} -- includes {{ money(es.credit) }} on CC{% endif %}{% else %}{{ txn.name }}: {{ money(display_amount) }}{% if drawn %} -- {{ drawn.name }}{% endif %}{% endif %}{% if mark %} -- {{ bill_detail(mark) }}{% endif %}">
     <span class="text-truncate me-2{% if cancelled %} text-muted{% endif %}">
       {{ rk.display_name }}
       {% if mark and mark.is_sent %}
@@ -504,7 +513,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
 
 {% macro card_detail(part, entry_sums, payment_notes, id_prefix='', oob=False, can_edit=True) -%}
 {#- What an opened card says first: why a card's payment asks what it does,
-    and how much of an envelope is spent.
+    and how much of an envelope is spent, or of an unpaid bill is paid.
 
     Drawn with its wrapper even when it holds nothing, so the phone's read
     after a change (`_phone_figures.html`, step#4866) finds the place of a
@@ -560,7 +569,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
         </div>
         {% if can_edit %}
         <div class="d-flex justify-content-between small text-muted mt-1">
-          <span>{{ es.count }} entr{{ 'ies' if es.count != 1 else 'y' }}</span>
+          <span>{{ how_many(es) }}</span>
           <span class="font-mono{% if over_budget %} text-danger{% endif %}">
             {% if over_budget %}
               {{ money(es.over, cents=false) }} over

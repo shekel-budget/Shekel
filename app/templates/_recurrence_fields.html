@@ -342,19 +342,25 @@
    (ruling#7743).  ``comes_in`` is income, whose money arrives; bill_account_label.js swaps
    the words as the Type changes, from the two on the label. #}
 {% macro closed_day_choice(item, comes_in=false) %}
-{% set before = item is not none and item.business_day_before %}
-{% set out_words = 'If the bank is closed that day, it comes out' %}
+{% set out_words = closed_day_question() %}
 {% set in_words = 'If the bank is closed that day, it comes in' %}
 <div class="mb-3 d-none" id="field-closed-day">
   <label class="form-label" for="business_day_before"
          data-from-label="{{ out_words }}" data-into-label="{{ in_words }}">
     {{- in_words if comes_in else out_words -}}
   </label>
-  <select id="business_day_before" name="business_day_before" class="form-select">
+  {{ closed_day_list(item is not none and item.business_day_before) }}
+</div>
+{% endmacro %}
+
+{# The question and its list of two, for a form that asks it of money that always comes out of a
+   bank: the loan page's, which makes a loan's payment. #}
+{% macro closed_day_question() %}If the bank is closed that day, it comes out{% endmacro %}
+{% macro closed_day_list(before, small=false) %}
+  <select id="business_day_before" name="business_day_before" class="form-select{{ ' form-select-sm' if small }}">
     <option value="false"{{ '' if before else ' selected' }}>The business day after</option>
     <option value="true"{{ ' selected' if before else '' }}>The business day before</option>
   </select>
-</div>
 {% endmacro %}
 
 {# The live occurrence preview.  recurrence_form.js fetches ``preview_url``

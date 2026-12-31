@@ -14,6 +14,7 @@ from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import BalanceContext
 from app.services.definition_price import todays_price
+from app.services.saved_money_day import money_day_of
 from app.utils.dates import display_today
 from tests._test_helpers import (
     create_account_of_type,
@@ -24,6 +25,7 @@ from tests._test_helpers import (
 )
 from tests.oracles.recurrence_baseline import MONTHLY
 from tests._definition_price import newest_price
+from tests._form_controls import enabled_form_controls
 
 from ._helpers import _create_loan_account, _payment_template, _create_mortgage
 
@@ -374,6 +376,35 @@ class TestTransferPrompt:
         assert todays_price(
             [tpl], BalanceContext.build(seed_user["user"].id),
         )[tpl].amount == Decimal("1711.77")
+
+    @pytest.mark.usefixtures("seed_periods")
+    @pytest.mark.parametrize("picked, leaves", [
+        (None, date(2026, 2, 2)), ("true", date(2026, 1, 30)),
+    ])
+    def test_create_transfer_asks_which_way_a_closed_bank_sends_it(
+        self, auth_client, seed_user, picked, leaves,
+    ):
+        """Feb 1, 2026 is a Sunday: that payment leaves on Monday, or on Friday where he says so.
+
+        The form's list starts at the business day after (ruling#7743), and posts it unchanged.
+        """
+        acct = _create_mortgage(seed_user, db.session)
+        door = f"/accounts/{acct.id}/loan/create-transfer"
+        page = auth_client.get(f"/accounts/{acct.id}/loan").data.decode()
+        posted = enabled_form_controls(page, door)
+        assert (
+            select_option_values(page, "business_day_before"), posted["business_day_before"],
+        ) == (["false", "true"], ["false"])
+        if picked is not None:
+            posted["business_day_before"] = picked
+        posted["source_account_id"] = str(seed_user["account"].id)
+
+        assert auth_client.post(door, data=posted).status_code == 302
+
+        february = db.session.query(Transfer).filter_by(
+            to_account_id=acct.id, occurs_on=date(2026, 2, 1),
+        ).one()
+        assert (february.due_date, money_day_of(february)) == (date(2026, 2, 1), leaves)
 
     @pytest.mark.usefixtures("seed_periods")
     def test_update_payment_settings_changes_extra(self, auth_client, seed_user):

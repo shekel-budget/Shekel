@@ -83,10 +83,6 @@
   text-underline-offset: 3px;
 }
 
-.leftover-words + .dropdown-menu {
-  --bs-dropdown-link-active-bg: var(--shekel-accent);
-}
-
 .leftover-words:hover,
 .leftover-words:focus-visible {
   color: var(--shekel-accent);

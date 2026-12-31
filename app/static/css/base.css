@@ -163,6 +163,14 @@
 }
 
 /* =============================================
+   THEMED BOOTSTRAP COMPONENT SKINS (Both Modes)
+   ============================================= */
+/* The line picked in a list. */
+.dropdown-menu {
+  --bs-dropdown-link-active-bg: var(--shekel-accent);
+}
+
+/* =============================================
    THEMED BOOTSTRAP COMPONENT SKINS (Dark Mode)
    ============================================= */
 [data-bs-theme="dark"] .card {
@@ -264,6 +272,8 @@
   --bs-btn-border-color: var(--shekel-accent);
   --bs-btn-hover-bg: var(--shekel-accent-hover);
   --bs-btn-hover-border-color: var(--shekel-accent-hover);
+  --bs-btn-active-bg: var(--shekel-accent-hover);
+  --bs-btn-active-border-color: var(--shekel-accent-hover);
   --bs-btn-color: #fff;
 }
 
@@ -285,6 +295,8 @@
   --bs-btn-border-color: var(--shekel-accent);
   --bs-btn-hover-bg: var(--shekel-accent-hover);
   --bs-btn-hover-border-color: var(--shekel-accent-hover);
+  --bs-btn-active-bg: var(--shekel-accent-hover);
+  --bs-btn-active-border-color: var(--shekel-accent-hover);
 }
 
 [data-bs-theme="light"] .btn-outline-primary {

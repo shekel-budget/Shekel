@@ -895,7 +895,7 @@ class BalanceContext(RecurrenceMemosMixin, LoanMemosMixin):  # pylint: disable=t
         :meth:`amounts` would refuse the whole page for an owner missing a
         baseline -- which ruling **R-R30** does only for a definition whose
         price needs the scenario: a loan payment, or a card's worked-out
-        payment (``obligations_aggregator.todays_price``).
+        payment (``definition_price.todays_price``).
         :func:`._resolution.resolve_loan_bundle` was the other from plan step
         X-au-g-2c, pricing a loan's payment list --
         its one scenario-scoped input, empty with no baseline while the

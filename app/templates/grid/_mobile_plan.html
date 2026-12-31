@@ -66,9 +66,9 @@
                                   gets `balance-negative`.  Mirrors
                                   the desktop `_balance_row.html`
                                   pattern.
-     payment_notes *           -- `{cell_key(item): its notes}`, why a card
-                                  payment asks for more or less, forwarded
-                                  to `render_row_static`.
+     figure_notes *            -- `{cell_key(item): its notes}`, what a row
+                                  says of its figure, forwarded to
+                                  `render_row_static`.
 #}
 {% from "grid/_grid_row_macros.html" import render_row_static, accrual_class, accrual_money %}
 {% from "_money_macros.html" import money %}
@@ -200,7 +200,7 @@
                       {{ rk.group_name }}
                     </li>
                   {% endif %}
-                  {{ render_row_static(rk, period, plan_matched_by_row_period, entry_sums, budgets, payment_notes, bill_marks) }}
+                  {{ render_row_static(rk, period, plan_matched_by_row_period, entry_sums, budgets, figure_notes, bill_marks) }}
                 {% endfor %}
               </ul>
             </div>
@@ -220,7 +220,7 @@
                       {{ rk.group_name }}
                     </li>
                   {% endif %}
-                  {{ render_row_static(rk, period, plan_matched_by_row_period, entry_sums, budgets, payment_notes, bill_marks) }}
+                  {{ render_row_static(rk, period, plan_matched_by_row_period, entry_sums, budgets, figure_notes, bill_marks) }}
                 {% endfor %}
               </ul>
             </div>

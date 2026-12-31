@@ -1,7 +1,8 @@
 """
 Shekel Budget App -- Category Service
 
-Shared queries over ``budget.categories``.  Flask-isolated per the
+Shared queries over ``budget.categories``, and the one act that makes a category
+nobody asked for (:func:`category_named`).  Flask-isolated per the
 project architecture rule (``CLAUDE.md`` Architecture section): takes
 plain data (a user id), returns plain SQLAlchemy objects, never imports
 ``request``/``session``.  The caller owns the surrounding transaction.
@@ -69,3 +70,31 @@ def list_categories_for_edit(
     if own is not None and own not in categories:
         categories.append(own)
     return categories
+
+
+def category_named(user_id: int, group_name: str, item_name: str) -> Category:
+    """Return *user_id*'s ``group_name: item_name`` category, made where they have none.
+
+    For an act that files what it makes under a category of its own and asks for none: a new
+    salary's paycheck (``Income: Salary``), and the refunds counted from the Taxes tab
+    (step#7648).  One they archived is used as it stands.
+
+    Args:
+        user_id: The owner.
+        group_name: The category's group.
+        item_name: Its name within the group.
+
+    Returns:
+        The :class:`Category`, flushed where it was made, so it has an id to file under.
+    """
+    existing = (
+        db.session.query(Category)
+        .filter_by(user_id=user_id, group_name=group_name, item_name=item_name)
+        .one_or_none()
+    )
+    if existing is not None:
+        return existing
+    category = Category(user_id=user_id, group_name=group_name, item_name=item_name)
+    db.session.add(category)
+    db.session.flush()
+    return category

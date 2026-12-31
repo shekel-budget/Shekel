@@ -208,7 +208,7 @@ def create_payment_transfer(account_id):
     # attached, because the write door reads the mode off it.  A DERIVE-mode
     # payment states no price: its base is the loan's P&I + escrow, which
     # amount rule 4 prices live and the Recurring and savings pages read the
-    # same way (``obligations_aggregator.todays_price``), so the door refuses
+    # same way (``definition_price.todays_price``), so the door refuses
     # one (plan step X-bp, where this wrote that snapshot into the template's
     # ``default_amount`` copy a second time, beside the builder's, until the
     # same step dropped the column).
@@ -400,7 +400,7 @@ def track_payment(account_id, template_id):
     contract.  It also reset the stored base (``default_amount``) to today's
     contract until plan step X-bp, a copy the Recurring and savings pages
     read; they price a tracking payment by amount rule 4 now
-    (``obligations_aggregator.todays_price``), so the flip writes no figure.
+    (``definition_price.todays_price``), so the flip writes no figure.
     The card offers it on every fixed-amount definition, short or not, and
     the definition it flips is the one the URL names -- never a picked one.
 

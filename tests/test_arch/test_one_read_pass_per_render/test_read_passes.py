@@ -1,12 +1,15 @@
 """What one render opens: one read pass, and one resolution of the dashboard's subject."""
 
+from datetime import date
+
 import pytest
 
 from app.extensions import db
 from app.services import account_resolver, pay_schedule_service
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import calendar_for
-from tests._test_helpers import counting_calls, counting_read_passes
+from tests._tax_returns import years_of_pay
+from tests._test_helpers import counting_calls, counting_read_passes, freeze_today
 
 from ._helpers import _seed_projecting_account, _seed_dashboard_owner
 
@@ -24,6 +27,12 @@ _SECTION_RESOLUTION = (
     ("app.services.account_resolver", "resolve_grid_account"),
     ("app.services.dashboard_service._section", "_get_user_settings"),
 )
+
+
+@pytest.fixture(name="a_day_in_2026")
+def _a_day_in_2026(monkeypatch):
+    """Hold the clock inside the year :func:`tests._tax_returns.years_of_pay` pays."""
+    freeze_today(monkeypatch, date(2026, 11, 20))
 
 
 class TestOneReadPassPerRender:
@@ -97,6 +106,23 @@ class TestOneReadPassPerRender:
             f"/ opened {counter['n']} read passes; the route builds one and "
             "both the pulse region and the position tracks must take it"
         )
+
+    @pytest.mark.usefixtures("a_day_in_2026")
+    def test_the_taxes_tab_opens_one_read_pass(self, auth_client, seed_user):
+        """GET /analytics/taxes opens ONE, for the report and the year list alike.
+
+        ``tax_report_service`` opened its own until step#7648, beside a second
+        schedule the route derived for the year list (finding#1414).  The tab
+        says what the plan holds for each refund now, and a refund in the plan
+        is worth what the report says, so the two are read in one pass.
+        """
+        years_of_pay(seed_user)
+
+        with counting_read_passes() as counter:
+            resp = auth_client.get("/analytics/taxes", headers={"HX-Request": "true"})
+
+        assert "How the estimate is derived" in resp.get_data(as_text=True)
+        assert counter["n"] == 1
 
     @pytest.mark.parametrize("path", ["/grid", "/"])
     def test_a_rolling_owner_opens_two_passes_and_that_is_the_bound(

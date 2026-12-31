@@ -777,8 +777,10 @@ def own_page(url: str | None) -> str | None:
 def full_page_redirect(url: str) -> Response:
     """Send the browser to *url* as a page of its own, an htmx request too.
 
-    The one spelling of that answer, read by :func:`fresh_login_required` and
-    the login gate's two-factor hold (``app/login_gate.py``).  HTMX swaps
+    The one spelling of that answer, read by :func:`fresh_login_required`,
+    the login gate's two-factor hold (``app/login_gate.py``) and the Taxes
+    tab's refund form where there is nothing left to offer
+    (``analytics.refund_form``).  HTMX swaps
     response bodies rather than following redirects, so a 302 would render
     the target's HTML into whatever fragment slot the original request
     targeted.  An htmx request therefore gets ``HX-Redirect`` with a 204 (No

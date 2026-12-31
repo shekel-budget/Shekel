@@ -22,13 +22,15 @@ from ._common import (
 
 _WRITER_MODULES = frozenset({"app.services.money_writer"})
 
-#: The models whose rows are money that moved, or what a bank line is matched to.
+#: The models whose rows are money that moved, what is kept beside it, or what a bank line is
+#: matched to.
 _EVENT_MODELS = frozenset({
     "FinancialEvent",
     "EventSide",
     "EventShare",
     "StatementMatch",
     "StatementMatchCreation",
+    "TaxReturnEstimate",
 })
 
 #: The columns no other model has.  ``amount``, ``description``, ``account_id``,

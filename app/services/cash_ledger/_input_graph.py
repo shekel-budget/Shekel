@@ -38,7 +38,7 @@ published two option sets of its own until task#4236
 Recurring and savings pages' loaders; those pages price their definitions as
 one set since then, the definition doors load what they price, and the two
 sets had no caller left.
-:mod:`app.services.cash_ledger._amount_source` owns the five rules; this owns
+:mod:`app.services.cash_ledger._amount_source` owns the six rules; this owns
 the relationship graph those rules traverse, so a rule that starts reading a new
 relationship adds it here in the same edit, and the amount model's loader gets
 it.
@@ -284,6 +284,9 @@ def _reserves_its_purchases(row) -> bool:
 #   payment (rule 4's derive arm) read none (ruling#4594).  The gate
 #   reads the salary link or a settings row, so the series is declared after
 #   them.
+#
+# A tax return's definition (step#7648) is told by a column of its own, so its
+# rule reads none of these, and it states no price, so no series is loaded.
 _TRANSACTION_DEFINITION_INPUTS = (
     PricingInput(TransactionTemplate, "salary_profiles"),
     PricingInput(

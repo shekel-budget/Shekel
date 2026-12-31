@@ -32,13 +32,13 @@ def years_pay(
     year of paychecks at the terms of today's, which every payday between two changes of
     pay, deductions or taxes answers alike.
     :func:`~app.services.obligations_aggregator.monthly_or_none` turned
-    :func:`~app.services.obligations_aggregator._todays_paycheck` itself into a month
+    :func:`~app.services.definition_price._todays_paycheck` itself into a month
     until then, so the salary row, the income total and the net all jumped at a payday a
     deduction skips and jumped back at the next. The Recurring page asks this too, to
     say that a row's figure is an average. The pricer remembers the year
     (:meth:`~app.services.income_service.ProfilePaychecks.level`), and it is priced
     only when a monthly figure is asked for: a reader of
-    :func:`~app.services.obligations_aggregator.todays_price` alone prices one paycheck.
+    :func:`~app.services.definition_price.todays_price` alone prices one paycheck.
 
     Args:
         template: The recurring definition.
@@ -60,7 +60,7 @@ def job_today(
 ) -> "tuple[SalaryPricing, DerivedPeriod] | None":
     """The pass's salary pricer and the paycheck it reads today, or ``None`` with neither.
 
-    What :func:`~app.services.obligations_aggregator._todays_paycheck` and
+    What :func:`~app.services.definition_price._todays_paycheck` and
     :func:`years_pay` both ask, so a row's Amount and its monthly figure are read off
     one job at one paycheck's terms. Which paycheck is today's is
     :func:`~app.services.salary_paydays.current_paycheck`'s to say, the savings page's
@@ -73,7 +73,7 @@ def job_today(
     salary:X-av-3a, the re-statement at X-bp).
 
     **``None`` from either reader** -- the definition is priced by its own rule instead
-    (:data:`~app.services.obligations_aggregator._TODAYS_PRICE_BY_RULE`) -- for every
+    (:data:`~app.services.definition_price._TODAYS_PRICE_BY_RULE`) -- for every
     definition no active profile drives in the pass's scenario, which is every
     definition but a salary one (the pricer's answer), and for a transfer. Two further
     branches answer ``None`` for a salary definition, and neither is a state the
@@ -88,7 +88,7 @@ def job_today(
     :func:`~app.services.obligations_aggregator.committed_monthly` answer the
     ``/savings`` floor for such an owner, as ``recurrence.has_ended`` intends, and lets
     a page of rule-less rows render. **The Archived drawer reads this too since plan
-    step X-bp** (:func:`~app.services.obligations_aggregator.todays_price`), so a salary
+    step X-bp** (:func:`~app.services.definition_price.todays_price`), so a salary
     template archived while its profile stays active shows today's paycheck there rather
     than the stored copy, which was the one place the page still showed it. The state
     itself is still a defect: two doors allow it -- the archive door, and the

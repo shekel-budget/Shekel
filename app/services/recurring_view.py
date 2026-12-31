@@ -128,11 +128,11 @@ out, and adds nothing to the Transfers subtotal or the band
 to the card is left out the same way, which is the ruling's stated cost.  A
 payment the card works out is the exception to the monthly figure: it has
 none, because no one figure of it repeats, and its Amount and Next date are its
-next payment's (task#3700 and task#3894, ``obligations_aggregator``).
+next payment's (task#3700 and task#3894, ``definition_price``).
 
 **Each entry prices its definitions as ONE set** (task#4236,
 ruling#4162): :func:`build_view` hands every section's definitions to
-``obligations_aggregator.todays_price`` at once, and :func:`build_archived_rows`
+``definition_price.todays_price`` at once, and :func:`build_archived_rows`
 its kind's, so the amount model's doors load what they price for the page in
 a handful of statements however many definitions it lists.  Each priced its
 definitions one at a time until then.
@@ -153,16 +153,15 @@ from app.models.account import Account
 from app.models.recurrence_rule import RecurrenceRule
 from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import BalanceContext
-from app.services.cash_ledger import is_card_payment_definition
 from app.services.definition_accounts import accounts_of
-from app.services.job_pay import years_pay
-from app.services.obligations_aggregator import (
+from app.services.definition_price import (
     RecurringTemplate,
     TodaysPrice,
-    monthly_or_none,
-    template_rule,
+    is_its_next_rows,
     todays_price,
 )
+from app.services.job_pay import years_pay
+from app.services.obligations_aggregator import monthly_or_none, template_rule
 from app.services.own_day_bills import (
     due_on_their_own_day,
     without_the_ones_done,
@@ -328,24 +327,25 @@ def _next_scheduled(
 
 
 def _next_date(item: "_PreparedRow", as_of: date) -> date | None:
-    """The row's Next column, from the same answer as its Amount for a card's payment.
+    """The row's Next column, from the same answer as its Amount where that is its next row's.
 
     A card's worked-out payment shows its next payment's day
-    (:attr:`~app.services.obligations_aggregator.TodaysPrice.next_row_on`), the
+    (:attr:`~app.services.definition_price.TodaysPrice.next_row_on`), the
     one answer its Amount comes from, so a cancelled, paid or moved row cannot
     leave the Next date on its own day beside the figure of the row after (
     task#3894: Jan 16's row cancelled read Next Jan 16 beside Jan 30's
-    $800.00).  Every other definition's figure is a price as of the day, and its
-    Next date is its next bill's (:func:`next_placement`).
+    $800.00).  A tax return's item shows its next refund's, for the same reason
+    (step#7648).  Every other definition's figure is a price as of the day, and
+    its Next date is its next bill's (:func:`next_placement`).
 
     Args:
         item: The prepared row.
         as_of: The read pass's day.
 
     Returns:
-        The day, or ``None`` with no next occurrence or no payment to come.
+        The day, or ``None`` with no next occurrence or none to come.
     """
-    if is_card_payment_definition(item.template):
+    if is_its_next_rows(item.template):
         return item.price.next_row_on
     if item.reading is None:
         return None
@@ -548,7 +548,7 @@ def _build_section(
             cannot derive.
         AmountUnresolvable: When the rule that prices a definition's rows has
             no answer for the pass's day
-            (:func:`~app.services.obligations_aggregator.todays_price`): an
+            (:func:`~app.services.definition_price.todays_price`): an
             empty series on a definition that owns its price, a derive-mode
             payment whose loan will not resolve.  The same fail-closed
             disposition, for the same reason: a row the page cannot price is
@@ -558,7 +558,7 @@ def _build_section(
             scenario (ruling **R-R30**): the loan's stop is a fold over its
             forward plan, a loan payment is priced through the pass's amount
             basis and a card's off the card's fold, each built over that
-            scenario (:func:`~app.services.obligations_aggregator.
+            scenario (:func:`~app.services.definition_price.
             todays_price`), and a producer that needs a scenario REFUSES to
             the single application-level handler rather than rendering a
             figure nothing derived.  Every other definition still renders for
@@ -628,7 +628,7 @@ def _build_section(
                 None if goes_into_a_card(item.between) else item.monthly_full,
                 section_total_full,
             ),
-            amount=item.price.amount,
+            price=item.price,
             between=item.between,
         )
         for item in prepared
@@ -768,7 +768,7 @@ def build_archived_rows(
 
     Only the description is resolved and the price read: an archived
     definition generates nothing, so its occurrences are never walked.  The
-    price is :func:`~app.services.obligations_aggregator.todays_price`, the
+    price is :func:`~app.services.definition_price.todays_price`, the
     one the active list's Amount column reads (ruling#2693, plan step
     X-bp), so a definition shows one figure whichever side of an archive it
     is on; it converts nothing, so it reads no cadence.  It is the COMPOSED
@@ -799,7 +799,7 @@ def build_archived_rows(
             :func:`_build_section`.
         AmountUnresolvable: When the rule that prices a definition's rows has
             no answer for the pass's day
-            (:func:`~app.services.obligations_aggregator.todays_price`).
+            (:func:`~app.services.definition_price.todays_price`).
         BaselineMissingError: When an archived loan payment or card payment
             is read for an owner with no baseline scenario; see
             :func:`_build_section`.
@@ -815,6 +815,6 @@ def build_archived_rows(
         rows.append(ArchivedRow(
             template=template,
             recurrence=described(rule, resolved_definition(template, ctx)),
-            amount=prices[template].amount,
+            price=prices[template],
         ))
     return tuple(rows)

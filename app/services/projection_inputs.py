@@ -50,16 +50,11 @@ def load_active_salary_profiles(
 ) -> list[SalaryProfile]:
     """Return a user's active salary profiles for a scenario, primary first.
 
-    The single home for the "active profiles in this scenario, raises and
-    deductions eager-loaded" query the year-end summary
-    (:mod:`app.services.year_end_summary_service._data`) and the analytics
-    Taxes report (:mod:`app.services.tax_report_service`) both drive -- an
-    R0801 duplicate otherwise, the same consolidation rationale as the
-    deduction loaders below.  Ordered by ``(sort_order, name)`` so
-    ``result[0]`` is the PRIMARY profile (the salary cockpit's
-    default-profile rule the Taxes report relies on); the year-end summary,
-    an order-independent sum across the profiles, is unaffected by the
-    ordering.
+    The "active profiles in this scenario, everything their paychecks are
+    priced from eager-loaded" query, for a tax year's refund
+    (:mod:`app.services.tax_refund`), which prices every active job's year.
+    Ordered by ``(sort_order, name)`` so ``result[0]`` is the PRIMARY profile
+    (the salary cockpit's default-profile rule the refund relies on).
 
     Args:
         user_id: The owning user.

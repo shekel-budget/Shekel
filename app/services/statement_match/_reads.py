@@ -47,7 +47,7 @@ from ._already_held import (
     HeldRows,
     already_held,
 )
-from ._bars import BarredLine, MerchantAnswers
+from ._bars import BarredLine, CreationBar, MerchantAnswers
 from ._cash_back_lines import PageMatches, propose_for_the_page
 from ._container import MintedEnvelopes
 from ._creations import IncomeCreation, PurchaseCreation
@@ -134,8 +134,9 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
         held_rows: The app's OWN rows that no accepted match claims, each with
             the line a proposal here names it for
             (:class:`~._already_held.HeldRows`): every one that RECORDS money
-            moving, whatever its day (**ruling#4889**), and each PLAN inside
-            the span the recorded statements cover.  Beside them, in a field
+            moving, whatever its day (**ruling#4889**), and each PLAN of a
+            paycheck a recorded line is near
+            (:func:`~._reach.paychecks_in_reach`).  Beside them, in a field
             no matcher reads, the same of the owner's OTHER accounts
             (:attr:`~._already_held.HeldRows.on_other_accounts`, step#5197).
             The ones no proposal
@@ -395,6 +396,58 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             None,
         )
 
+    def held_on_add(
+        self, line_id: int, creation: "PurchaseCreation | None",
+    ) -> "AlreadyHeld | None":
+        """Return what a card's ADD tab says the books may hold its line as.
+
+        As its form stands: where the owner has picked an envelope, the rows
+        that one adds (:meth:`held_if_added`); where they have picked none, the
+        rows the card was drawn with.
+
+        Args:
+            line_id: The bank line the card is about.
+            creation: Where its ADD tab would file it, or ``None``.
+
+        Returns:
+            The :class:`~._already_held.AlreadyHeld`, or ``None`` where no row
+            could be this line, or where ADD records nothing for it.
+        """
+        if creation is not None:
+            return self.held_if_added(creation)
+        return next(
+            (
+                item.already_held
+                for item in (*self.creatable, *self.recordable_inflows)
+                if item.line.line_id == line_id
+            ),
+            None,
+        )
+
+    def transfers_named_to(self, line: BankLine) -> "tuple[CandidateRow, ...]":
+        """Return the transfers *line*'s own sentence says to match it to.
+
+        *Match the transfer that paid this card*, which one kind of card says:
+        a payment made TO this account (ruling#5048).  The sentence is written
+        by whether there is one (:func:`~._cards.add_shut_card`) and MATCH
+        opens with each (:func:`~._named_rows.named_rows`), so it cannot name
+        a row its list leaves out.
+
+        Args:
+            line: The bank line the card is about.
+
+        Returns:
+            The rows (:meth:`~._already_held.HeldRows.transfers_to_match`).
+            Empty for a line that is no such payment.
+        """
+        if any(
+            barred.line.line_id == line.line_id
+            and barred.barred_by is CreationBar.PAYS_THIS_ACCOUNT
+            for barred in self.add_shut
+        ):
+            return self.held_rows.transfers_to_match(line)
+        return ()
+
     def held_if_added(
         self, creation: "PurchaseCreation | IncomeCreation",
         minted: "MintedEnvelopes | None" = None,
@@ -539,7 +592,7 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
 def _held_rows(
     offerable: "list[CandidateRow]", page: PageMatches, scope: ReviewScope,
 ) -> HeldRows:
-    """Return the app's own rows the statement could have shown, unmatched.
+    """Return the app's own rows that a line of this account could be, unmatched.
 
     The ones no proposal names are ruling **R-FP**'s other side, and the more
     valuable half for a budget: a row the bank never showed, and would have
@@ -548,18 +601,18 @@ def _held_rows(
     with the line it is suggested for, because a suggestion the owner has not
     accepted can have taken another line's own row (ruling#5151).
 
-    **A row that RECORDS money moving is in on any day; a PLAN only where the
-    statement could have shown it** (**ruling#4889**, Josh 2026-12-19).
-    The MATCH pane offers this list and the double-count safeguard searches
-    it, and an owner may have written a charge down on a later day than the
-    bank's.  Bounded by the span alone, a ``$50.00`` purchase dated two days
-    after the newest line was in neither, so the merchant's rule filed the
-    bank's ``$54.12`` beside it and the envelope held ``$104.12`` for one
-    purchase.  A plan keeps the bound: a bill budgeted in the next paycheck is
-    expected rather than written down as paid, and one repeated every paycheck
-    would hold back each of its merchant's charges for the
-    :data:`~._pairing.DAY_WINDOW` days before that paycheck opens.  How near a
-    row must be to one LINE is each reader's own test.
+    **A row that RECORDS money moving is in on any day** (ruling#4889, Josh
+    2026-12-19)**; a PLAN where a recorded line is near a paycheck of its days**
+    (:func:`~._reach.paychecks_in_reach`; ruling#7803, Josh 2026-12-30, and a
+    Decision on step#5198).  The MATCH pane offers this list and the
+    double-count safeguard searches it, and an owner may have written a charge
+    down on a later day than the bank's.  Bounded by the statement's own days,
+    a ``$50.00`` purchase dated two days after the newest line was in neither,
+    so the merchant's rule filed the bank's ``$54.12`` beside it and the
+    envelope held ``$104.12`` for one purchase; and pay planned for the next
+    paycheck was in neither when it landed the day before.  How near a row
+    must be to one LINE is each reader's own test, so nothing here decides
+    that a plan is or is not the line's money.
 
     **This answers "did any line explain it", never "should the bank have shown
     it separately"**, and conflating the two is what plan step
@@ -572,20 +625,21 @@ def _held_rows(
     finding#5716): an envelope's money leaves inside its purchases, and
     one holding any is not a candidate at all (ruling **R-BAL81**).
 
-    **A plan is measured by the PAYCHECK it is budgeted in**, the whole of
-    what it says about when its money moves
-    (:func:`~._covered.covered_paychecks`).  Using "undated is always in" put
-    every forward projection on the account into the list: 712 rows on the
-    developer's own, most of them dated months ahead.  A projection the bank
-    could not yet have shown is not a payment the bank failed to make (found
-    by adversarial review 2026-08-17).
+    **A plan is measured by the days its money could move on**
+    (:attr:`~._subjects.CandidateRow.expected_window`): the PAYCHECK it is
+    budgeted in, which is the whole of what a plan says about it, and for a
+    tax return's the year it is filed in (step#7648), so a refund that comes
+    in February is in the list its March row is matched from.  Using "undated
+    is always in" put every forward projection on the account into the list:
+    712 rows on the developer's own, most of them dated months ahead, which no
+    line could be (found by adversarial review 2026-08-17).
 
     Args:
         offerable: The candidate rows no accepted match has claimed.
         page: What this pass proposes, each proposal naming one line, and what
             the search found for a cash-back line and may not suggest.
-        scope: The pass, for the ids of the paychecks the recorded lines
-            cover (:attr:`~._scope.ReviewScope.covered_paychecks`) and for
+        scope: The pass, for the ids of the paychecks the recorded lines are
+            near (:attr:`~._scope.ReviewScope.paychecks_in_reach`) and for
             the rows on the owner's other accounts, which are read with that
             bound and that narrowing already applied
             (:attr:`~._scope.ReviewScope.other_accounts`).  Every row that is
@@ -595,7 +649,7 @@ def _held_rows(
     Returns:
         The :class:`~._already_held.HeldRows`, in the candidate order.
     """
-    covered = scope.covered_paychecks
+    in_reach = scope.paychecks_in_reach
     suggested_for = {
         (row.kind, row.row_id): proposal.line
         for proposal in page.matches.proposals for row in proposal.rows
@@ -607,7 +661,10 @@ def _held_rows(
                 suggested_for=suggested_for.get((row.kind, row.row_id)),
             )
             for row in offerable
-            if row.records_money_moved or row.period.period_id in covered
+            if row.records_money_moved or any(
+                paycheck.period_id in in_reach
+                for paycheck in scope.calendar.overlapping(*row.expected_window)
+            )
         ),
         on_other_accounts=scope.other_accounts.rows,
         account_name=scope.accounts.statement_name,

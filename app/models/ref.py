@@ -41,6 +41,7 @@ __all__ = [
     "RecurrenceUnit",
     "StatementSource",
     "Status",
+    "TaxReturnKind",
     "TransactionType",
     "UserRole",
     "WithholdingKind",
@@ -800,3 +801,25 @@ class OneTimeAnswer(db.Model):
 
     def __repr__(self):
         return f"<OneTimeAnswer {self.name}>"
+
+
+class TaxReturnKind(db.Model):
+    """A tax return a year's refund comes from, or its tax is owed on (step#7648).
+
+    The catalogue behind ``budget.transaction_templates.tax_return_kind_id``.
+    :class:`app.enums.TaxReturnKindEnum` says what the two are and why they are
+    not the withholding taxes.
+
+    Application code resolves these via ``ref_cache.tax_return_kind_id`` and
+    compares members or integer IDs, never the string ``name``, which no screen
+    shows.
+    """
+
+    __tablename__ = "tax_return_kinds"
+    __table_args__ = {"schema": "ref"}
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(20), unique=True, nullable=False)
+
+    def __repr__(self):
+        return f"<TaxReturnKind {self.name}>"

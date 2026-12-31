@@ -635,7 +635,7 @@ class TestEditFormFlagDisplay:
             ) in html
             assert (
                 "You record each purchase. Carry Forward moves what is left into "
-                "the current paycheck. Marking it Paid carries nothing."
+                "the current paycheck. Closing it yourself carries nothing."
             ) in html
             assert (
                 "A bill you pay once. If it is still unpaid, Carry Forward moves "

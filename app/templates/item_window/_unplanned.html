@@ -2,20 +2,13 @@
    step#6129): what was set aside, what came out of it and what is left, over a list of
    the one-time expenses that came out of it and one of those on top of it.
 
-   While it is open its two presses head it: "Put $120.34 back", where any other
-   expense's popup has Paid, since closing it records nothing as spent and gives back what
-   is left; and its cancel.
-
-   A purchase recorded in the popup changes all of it, so that save sends the panel again
-   out of band (`oob`), found by its id.
+   While it is open "Put $120.34 back" heads it, where any other expense's window has Paid,
+   since closing it records nothing as spent and gives back what is left.
 
    Context:
      unplanned -- `services.unplanned_paycheck.UnplannedPaycheck`
      txn       -- the row
-     shown_in  -- the paycheck whose cell opened the popup, which answers a cancel
-     oob       -- true on the answer to a purchase
 #}
-{% from "_cancelled_item_macros.html" import cancel_button %}
 {% from "_money_macros.html" import money %}
 {% macro figure(says, amount, look="") -%}
 <dt class="col-7 mb-0 {{ look or 'fw-normal' }}">{{ says }}</dt>
@@ -43,16 +36,11 @@
 {% endif %}
 {%- endmacro %}
 {% set held = unplanned.money %}
-<div id="unplanned-{{ txn.id }}"{% if oob is defined and oob %} hx-swap-oob="true"{% endif %}>
-  {% if unplanned.is_open %}
-  <div class="d-flex gap-1 flex-wrap mb-2">
-    {% if unplanned.can_be_put_back %}
-    <button type="submit" form="{{ edit_form_id(txn) }}" name="act" value="paid"
-            class="btn btn-xs btn-success flex-grow-1">
-      <i class="bi bi-arrow-return-left"></i> Put {{ money(held.left) }} back
-    </button>
-    {% endif %}
-    {{ cancel_button(txn, "envelope", cell_dom_id(txn, shown_in)) }}
+<div id="unplanned-{{ txn.id }}">
+  {% if unplanned.can_be_put_back %}
+  <div class="item-window__acts mt-2 mb-2">
+    <button type="submit" form="{{ edit_form_id(txn) }}" name="act" value="paid" data-of-the-plan
+            class="item-window__act item-window__act--go">Put {{ money(held.left) }} back</button>
   </div>
   {% endif %}
   <dl class="row gx-2 gy-1 small mb-2">

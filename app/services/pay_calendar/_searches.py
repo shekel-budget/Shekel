@@ -282,7 +282,7 @@ def period_by_id(
     **"Still not built" is a claim about THIS FUNCTION, and plan step C4-a-3
     is what made the distinction worth stating** (adversarial review,
     2026-08-31, which read the paragraph above as refusing the shape).
-    ``routes.grid._rows._build_entry_lists`` built a
+    The grid's builder of its purchase lists (deleted at step#7758) built a
     ``{period_id: DerivedPeriod}`` index once per render and indexed it once
     per envelope row (until step#6533, whose parts carry their paycheck) --
     which is not the shape refused here, it is the

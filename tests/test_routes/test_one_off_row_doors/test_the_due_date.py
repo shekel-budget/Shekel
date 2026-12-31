@@ -14,6 +14,7 @@ from tests._test_helpers import (
     state_template_price,
 )
 from tests.test_routes._row_cards import placed_one_off, row_card, submit_row_card
+from tests.test_routes._undo_button import said
 
 from ._helpers import _one_off, _recurring
 
@@ -32,13 +33,14 @@ class TestDueDate:
                 f"/transactions/{one_off.id}/full-edit",
             ).data.decode()
             assert re.search(r'<input type="date" name="due_date"', html)
-            assert "Set by this recurring transaction" not in html
+            assert "Change how it repeats" not in html
 
             html = auth_client.get(
                 f"/transactions/{recurring.id}/full-edit",
             ).data.decode()
             assert not re.search(r'<input type="date" name="due_date"', html)
-            assert "Set by this recurring transaction" in html
+            assert f"Due {recurring.due_date:%b %-d}" in said(html)
+            assert "Change how it repeats" in html
 
     def test_moving_the_date_lands_and_the_price_follows_it(
         self, app, auth_client, seed_user, seed_periods_today,

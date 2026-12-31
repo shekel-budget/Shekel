@@ -46,9 +46,7 @@ from tests.manual.verify_a_phone_follows_a_change import (  # pylint: disable=un
     OPENED_MS,
     Grid,
     World,
-    _browser,
     _computer,
-    _open,
     _phone,
     _press_paid,
     _world,
@@ -538,8 +536,7 @@ class TestOnAPhone:
 
     @pytest.mark.parametrize("kind", _KINDS)
     def test_each_kind(self, bought_at_the_store, phone, world, kind):
-        """An opened card's buttons and its purchases say what was ticked."""
-        _open(phone, world.groceries)
+        """Every row, total and Plan line says what was ticked."""
         window = _type_the_balance(phone)
         _tick(window, *_KINDS[kind](world, bought_at_the_store))
         _save(phone, window)

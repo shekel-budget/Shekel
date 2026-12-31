@@ -16,7 +16,6 @@ a re-read.
 
 from __future__ import annotations
 
-import re
 from datetime import timedelta
 from decimal import Decimal
 
@@ -27,6 +26,7 @@ from tests._events import Plan, event, events_of, match_on, matched, purchases_o
 from tests._popup_presses import committed, delete_values, refused
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import generate_row_of, make_expense_template
+from tests.test_routes._undo_button import why_not
 from tests.test_routes.test_cc5_4a3_captions import _claimed, _day, _popover
 
 
@@ -63,7 +63,9 @@ class TestAMatchedPurchaseHoldsTheDelete:
             txn = _groceries(seed_user)
             txn_id = txn.id
             line = _its_line(seed_user, _kroger(seed_user, txn_id))
-            assert "Delete this row" not in _popover(auth_client, txn_id)
+            assert why_not(_popover(auth_client, txn_id), "Delete it") == (
+                "Its purchase is matched to a bank line. Undo the match first."
+            )
             unmatched(match_on(line.id))
             db.session.commit()
 
@@ -115,7 +117,7 @@ class TestTheDeleteDialogIsCheckedAgainstThePurchasesItNamed:
                 "R-CC131's picked question, word for word"
             )
             # "... with the $12.34 shown".
-            assert "$12.34" in _the_cards_purchase_list(auth_client, html, txn_id)
+            assert "$12.34" in html[html.index(f'id="entry-list-{txn_id}"'):]
             committed()
             row = db.session.get(Transaction, txn_id)
             assert not row.is_deleted
@@ -276,22 +278,6 @@ class TestTheRefusalSaysWhatChanged:
             )
             committed()
             assert len(purchases_of(db.session.get(Transaction, txn_id))) == 2
-
-
-def _the_cards_purchase_list(client, html, txn_id):
-    """The purchase list a drawn card loads, fetched as htmx would fire its loader.
-
-    The loader is read off the card itself (its ``hx-get`` on load), and the
-    list prints each figure through the one ``money`` macro.
-    """
-    loader = re.search(
-        rf'<div hx-get="([^"]+)"\s+hx-trigger="load"[^>]*'
-        rf'id="entry-list-{txn_id}"', html,
-    )
-    assert loader is not None, "the card loads no purchase list"
-    listed = client.get(loader.group(1))
-    assert listed.status_code == 200
-    return listed.get_data(as_text=True)
 
 
 def _bought(seed_user, txn_id, description, amount, on=None):

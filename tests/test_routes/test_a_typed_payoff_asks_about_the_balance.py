@@ -170,7 +170,7 @@ def _press_paid(client, row):
 
 
 def _status(member):
-    """*member*'s id as the Status menu posts it."""
+    """*member*'s id as a page posts it."""
     return str(ref_cache.status_id(member))
 
 
@@ -283,7 +283,7 @@ class TestThePopupAsks:
         popup = _popup(client, row).get_data(as_text=True)
 
         assert press(
-            popup, "Paid", amount="300.00",
+            popup, "Mark paid", amount="300.00",
             balance_answer=_said(balance, already_in, _FILLED_IN[owed]),
         ).send(client).status_code == 200
 
@@ -298,8 +298,8 @@ class TestThePopupAsks:
         popup = _popup(client, row_answering(payoff, _JAN_16)).get_data(as_text=True)
 
         with pytest.raises(BrowserHoldsThePress, match="balance_answer"):
-            press(popup, "Paid", amount="300.00")
-        assert "balance_answer" not in press(popup, "Paid").posted
+            press(popup, "Mark paid", amount="300.00")
+        assert "balance_answer" not in press(popup, "Mark paid").posted
 
     def test_a_balance_typed_since_the_page_was_drawn(self, client, card, payoff):
         """An answer about Jan 17's $800.00 once Jan 17's $500.00 is typed: asked again."""

@@ -115,11 +115,11 @@ checks it against the map and finds the map permissive.)
 The workflow is chosen by the ROW, never by the caller
 ------------------------------------------------------
 
-:func:`verify_transition` and :func:`allowed_transitions` take the row
-whose status is in question and derive the map from its own type.  They
-used to take ``(status_id, context="transaction")`` -- an id lifted off a
-row plus a separate string naming that row's kind, which is ONE fact
-stated twice and kept in step by hand.  Every call site spelled it
+:func:`verify_transition` takes the row whose status is in question and
+derives the map from its own type.  It used to take
+``(status_id, context="transaction")`` -- an id lifted off a row plus a
+separate string naming that row's kind, which is ONE fact stated twice
+and kept in step by hand.  Every call site spelled it
 correctly and every one of them could have got it wrong; the transaction
 default made the wrong answer the silent one, since a transfer's
 ``status_id`` passed without the kwarg would have been graded against the
@@ -138,7 +138,7 @@ Consumers
   that ASSIGNS a status, for both row types.  Every status-changing path
   in the application writes through it.
 
-The other three callers READ the rules without assigning, so they are
+The other two callers READ the rules without assigning, so they are
 listed too rather than left to be discovered -- the sentence above is
 about writes, and a "everything goes through the seam" claim that
 quietly meant "every write" is the kind of overclaim this arc keeps
@@ -147,19 +147,14 @@ paying for:
 * ``app/services/transfer_service/_status.py:apply_status_to_all_three`` --
   verifies the transfer's transition BEFORE the seam assigns it or its
   Transfer arm writes either side's record, so an illegal move leaves all
-  three untouched (F-047 atomicity).  It verified each twin row's too, and
-  ``_validation.assert_restorable`` asked :func:`allowed_transitions` of a
-  drifted twin (ruling R-DO), until plan step ``balance:X-bi-6-4d-2``
-  stopped keeping a twin's status.
+  three untouched (F-047 atomicity).
 * ``app/services/transaction_service/_status_rules.py:verify_requested_status``
   -- the PATCH handler's error-precedence pre-check (its gate,
   ``app/routes/transactions/_gates.py``), which deliberately duplicates the
   seam's own verification so an illegal transition reports its own message
   before any other guard speaks, worded as the row is drawn (task#3057).
-* ``app/routes/transfers/forms.py`` / ``app/routes/transactions/forms.py``
-  -- the two status dropdowns' pre-hint.
 
-In all three the seam remains the enforcement point; none of them writes
+In both the seam remains the enforcement point; neither writes
 a ``status_id``.
 
 Caching
@@ -290,38 +285,6 @@ def _build_transitions():
             cancelled: {cancelled, projected},
         },
     }
-
-
-def allowed_transitions(row):
-    """Return the set of status ids legally reachable from *row*'s current one.
-
-    The template-facing half of the state machine (grid audit D2, ruled
-    2026-07-11): the action cards' status dropdowns disable options this
-    set excludes, so the user is pre-hinted instead of discovering an
-    illegal transition through a 400.  The transaction popover reads it
-    through ``transaction_service.offerable_status_ids``, which drops the
-    settled status the row's type does not take.  :func:`verify_transition`
-    remains the enforcement seam -- this helper is display guidance only, and a
-    crafted request that ignores it is still rejected there.
-
-    Args:
-        row: The :class:`~app.models.transaction.Transaction` or
-            :class:`~app.models.transfer.Transfer` the dropdown is being
-            rendered for.  Its class selects the workflow and its
-            ``status_id`` is the state read from (ruling R-DN).
-
-    Returns:
-        frozenset of legal successor status ids (identity included).
-        Empty for a current status the map does not recognise (a
-        corrupt row -- the dropdown then offers nothing rather than
-        guessing).
-
-    Raises:
-        TypeError: If *row* is not a status-bearing model (programming
-            error at the call site).
-    """
-    transitions = _build_transitions()[_context_for(row)]
-    return frozenset(transitions.get(row.status_id, ()))
 
 
 def _status_labels():

@@ -130,7 +130,7 @@ def test_the_mobile_card_and_the_plan_row_draw_it_blank_too(
 
         html = auth_client.get("/grid?periods=3").data.decode()
 
-        start = html.index(f'data-mobile-leg="{now.id}-{checking}"')
+        start = html.index(f'id="card-heading-tp-xfer-{now.id}-{checking}"')
         card = html[start:html.index("</li>", start)]
         assert _ZERO_LABEL in card
         assert _collapsed(

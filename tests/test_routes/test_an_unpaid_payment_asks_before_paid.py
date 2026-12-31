@@ -139,7 +139,10 @@ def _popup(client, row, query=""):
 
 
 def _pressed(client, row, says, *, query="", **typed):
-    """Press *says* on *row*'s popup with *typed* over its boxes, and re-read the row."""
+    """Press *says*, ``None`` for Enter, on *row*'s popup, and re-read the row.
+
+    *typed* goes over what its boxes hold.
+    """
     response = press(
         _popup(client, row, query).get_data(as_text=True), says, **typed,
     ).send(client)
@@ -154,15 +157,15 @@ def _days(row):
 
 
 def _status(member):
-    """*member*'s id as the Status menu posts it."""
+    """*member*'s id as a page posts it."""
     return str(ref_cache.status_id(member))
 
 
 class TestOneClickPaidAsks:
-    """The grid's tick and the phone's Mark Paid, which have nowhere to answer."""
+    """The grid's tick and the Paid on a phone's row, which have nowhere to answer."""
 
     @pytest.mark.parametrize("surface", [
-        {}, {"render": "mobile_card", "card_prefix": "", "can_edit": "1"},
+        {}, {"render": "mobile_card", "card_prefix": "tp"},
     ], ids=["grid", "phone"])
     @pytest.mark.usefixtures("balance")
     def test_it_saves_nothing_and_opens_the_popup(self, client, extra, surface):
@@ -186,17 +189,17 @@ class TestOneClickPaidAsks:
     def test_the_popup_it_opens(
         self, client, seed_user, card, extra, balance, already_in,
     ):
-        """Status drawn Paid and neither answer chosen, so the Save that answers marks it Paid."""
+        """Neither answer chosen, and Enter means Mark paid there, since Paid was pressed."""
         page = _popup(client, extra, "&paid_waits=1")
         assert _WAITS in _words(page) and _ASKS in _words(page)
         assert (
             "It is marked Paid, and comes off what the card owes after that balance."
         ) in _words(page)
         with pytest.raises(BrowserHoldsThePress, match="balance_answer"):
-            press(page.get_data(as_text=True), "Save")
+            press(page.get_data(as_text=True), None)
 
         response = _pressed(
-            client, extra, "Save", query="&paid_waits=1",
+            client, extra, None, query="&paid_waits=1",
             balance_answer=_said(balance, already_in),
         )
 
@@ -215,9 +218,7 @@ class TestOneClickPaidAsks:
         page = _popup(client, extra, "&paid_waits=1")
 
         assert _WAITS not in _words(page)
-        assert press(page.get_data(as_text=True), "Save").posted["status_id"] == [
-            _status(StatusEnum.PROJECTED),
-        ]
+        assert "act" not in press(page.get_data(as_text=True), None).posted
 
     def test_once_answered_it_marks_it_paid(self, client, seed_user, card, extra, balance):
         """No, then the tick: Paid, and still not in the balance."""
@@ -247,10 +248,10 @@ class TestTheQuestionInThePopup:
         assert 'value="2026-01-16" max="2026-01-17"' in words
         assert 'checked' not in words
 
-    @pytest.mark.parametrize("says", ["Save", "Paid"])
+    @pytest.mark.parametrize("says", ["Save", "Mark paid"])
     @pytest.mark.usefixtures("balance")
     def test_every_save_waits_for_it(self, client, extra, says):
-        """A note alone, or Paid: the browser holds the press until one is chosen."""
+        """A note alone, or Mark paid: the browser holds the press until one is chosen."""
         page = _popup(client, extra).get_data(as_text=True)
         with pytest.raises(BrowserHoldsThePress, match="balance_answer"):
             press(page, says, notes="From the joint account")
@@ -277,7 +278,7 @@ class TestTheQuestionInThePopup:
     def test_yes_marks_it_paid_on_the_day_given(
         self, client, seed_user, card, extra, balance,
     ):
-        """Status left Projected and Jan 15 typed: Paid, on both accounts, Jan 15.
+        """Save pressed and Jan 15 typed: Paid, on both accounts, Jan 15.
 
         The card's side is in the balance he said had it (a Decision on step#6768), on the day
         he gave.
@@ -298,7 +299,7 @@ class TestTheQuestionInThePopup:
 
     def test_no_and_paid(self, client, seed_user, card, extra, balance):
         """No, with Paid pressed: sent since, so it comes off the $800.00 today."""
-        _pressed(client, extra, "Paid", balance_answer=_said(balance, False))
+        _pressed(client, extra, "Mark paid", balance_answer=_said(balance, False))
 
         assert not is_projected(extra)
         assert balance_it_is_not_in(extra, card) == balance
@@ -539,7 +540,7 @@ class TestTheCardsOwnLine:
         Pylint: ``too-many-arguments``, ``too-many-positional-arguments`` (7/5) -- the
         scenario's fixtures, the day and the answer.
         """
-        _pressed(client, extra, "Paid", balance_answer=_said(balance, False))
+        _pressed(client, extra, "Mark paid", balance_answer=_said(balance, False))
         matched(payment_on_the_cards_statement(seed_user, card, line_day), extra)
         db.session.commit()
 

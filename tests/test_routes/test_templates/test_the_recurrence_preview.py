@@ -540,8 +540,8 @@ class TestPreviewRecurrence:
                 name="Expense"
             ).one()
             category = seed_user["categories"]["Rent"]
-            # DERIVED, never a literal.  A seeded world "holds rows dated from
-            # ``display_today()``" (tests/_seeded_start_states.py), and this module is not
+            # DERIVED, never a literal.  The seeded calendar is dated from
+            # ``display_today()`` (tests/_seed_owner_fixtures.py), and this module is not
             # under the conftest that freezes the clock -- that one covers
             # tests/test_services/ only.  A hardcoded day therefore sits inside
             # the calendar when it is written and DECAYS INTO THE PAST as the

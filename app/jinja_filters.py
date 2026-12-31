@@ -35,7 +35,6 @@ from app.services.grid_view_service import (
     drawn_status,
     due_caption,
     leg_dom_id,
-    opens_its_popup,
 )
 from app.services.statement_match import (
     BankLine,
@@ -292,8 +291,6 @@ def register_template_filters(app: Flask) -> None:
     # Whether a cell draws no figure (task#3698, step#7648): a card's payoff
     # row with nothing to pay, or a tax return's with nothing to count.
     app.add_template_global(draws_blank, "draws_blank")
-    # Whether a phone's card opens its popup at a tap (step#6129).
-    app.add_template_global(opens_its_popup, "opens_its_popup")
     # The due date a cell says beside its figure, or none (step#6533).
     app.add_template_global(due_caption, "due_caption")
     app.add_template_filter(to_percent, "to_percent")

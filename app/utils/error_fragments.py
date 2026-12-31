@@ -161,21 +161,22 @@ def flatten_schema_errors(errors: dict[str, list[str]]) -> str:
     return "; ".join(parts)
 
 
-def refused_with_a_message(message: str) -> ResponseReturnValue:
-    """Answer an HTMX form whose save was refused with a message and nothing else.
+def refused_with_a_message(message: str, status: int = 400) -> ResponseReturnValue:
+    """Answer an HTMX press that was refused with a message and nothing else.
 
-    For a form that has nowhere of its own to draw a refusal, a grid cell's quick
-    create among them: a bare 400 reaches the browser and is never shown.  The words
-    join the page's own messages, and the form keeps what was typed.
+    For one that has nowhere of its own to draw a refusal, a grid cell's quick create
+    and the Undo of a short message among them: a bare 400 reaches the browser and is
+    never shown.  The words join the page's own messages, and a form keeps what was typed.
 
     Args:
         message: The refusal, in the words its owner reads.
+        status: The HTTP status the door answers with.
 
     Returns:
-        The designed 400.
+        The designed error.
     """
     flash(message, "danger")
     return designed_error(
-        render_template("_messages_alone.html"), 400,
+        render_template("_messages_alone.html"), status,
         retarget=_MESSAGES_REGION, reswap="beforeend",
     )

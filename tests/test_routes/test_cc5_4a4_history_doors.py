@@ -72,7 +72,7 @@ from tests._test_helpers import (
     rhythm_of,
     a_later_period,
 )
-from tests.test_routes._undo_button import said
+from tests.test_routes._undo_button import why_not
 
 
 def _day(seed_user):
@@ -510,11 +510,9 @@ class TestTheRowDoorsDeleteOfAMonth:
             assert event(created.entry_id) is not None
             assert lines_explained_on(seed_user["account"].id) == {line.id}
             page = auth_client.get(f"/transactions/{row.id}/full-edit").data.decode()
-            assert "Delete this row" not in page
-            assert (
-                "Its purchase is matched to a bank line. To delete this row, undo its match "
-                f"first: {line.posted_on.month}/{line.posted_on.day} -$40.00"
-            ) in said(page)
+            assert why_not(page, "Delete it") == (
+                "Its purchase is matched to a bank line. Undo the match first."
+            )
 
     def test_the_occurrence_is_emptied(self, app, seed_user):
         """Once its match is undone the press takes the purchase, and the item remembers it."""

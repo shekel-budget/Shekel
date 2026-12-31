@@ -1,11 +1,12 @@
-"""What a paid item's page says of the bank line it is matched to, in one line at its top.
+"""What a paid item's window says of the bank line it is matched to.
 
-**ruling#7558** (2A): while a bank line is matched to a payment, its page says so, names the
-line, says what waits for the match to be undone, and leads there.  A bill has one payment on
+**ruling#7558** (2A): while a bank line is matched to a payment, its window says so, names the
+line, says what waits for the match to be undone, and leads there: over the boxes behind Edit,
+and where Undo or "Delete it" is pressed (**ruling#7757**).  A bill has one payment on
 one account; a transfer has one on each of its accounts, each matched on that account's own
 statement or not at all, and either's line gives the one amount.
 
-Which boxes are turned off, and which buttons are not drawn, is
+Which boxes are turned off, and which acts are held back, is
 ``test_a_matched_items_boxes_are_locked``'s; a line two items share,
 ``test_a_payment_that_shares_its_bank_line``'s; and what each door answers a press sent
 anyway, ``test_a_matched_item_keeps_the_banks_word``'s.
@@ -36,7 +37,7 @@ from tests._test_helpers import (
     create_account_of_type,
     create_transfer,
 )
-from tests.test_routes._undo_button import said
+from tests.test_routes._undo_button import said, sentence, why_not
 
 
 def _day(seed_user):
@@ -93,11 +94,15 @@ def _claimed(seed_user, line):
 
 
 def _matched_note(html):
-    """What a paid item's page says of its bank lines, or ``None`` where it says nothing."""
-    notes = re.findall(r'<div[^>]*id="matched-[^"]*"[^>]*>(.*?)</div>', html, re.S)
-    assert len(notes) < 2, "a page says it once"
-    # Its links stand in the sentence with no space of their own.
-    return said(re.sub(r"</?a\b[^>]*>", "", notes[0])) if notes else None
+    """What a paid item's Edit says of its bank lines, or ``None`` where it says nothing."""
+    notes = re.findall(r'<div[^>]*id="[^"]*-matched"[^>]*>(.*?)</div>', html, re.S)
+    assert len(notes) < 2, "a window says it once"
+    return sentence(notes[0]) if notes else None
+
+
+def _bank_day(line):
+    """The day of *line* as the reason an act waits prints it: "Dec 22"."""
+    return f"{line.posted_on:%b} {line.posted_on.day}"
 
 
 def _matched_transfer(seed_user, *, legs=("checking",)):
@@ -166,7 +171,7 @@ class TestABill:
     def test_a_matched_one_names_its_line_and_what_waits(
         self, app, auth_client, seed_user, income,
     ):
-        """The line by day and figure, unsigned as the amount box is, and the three acts."""
+        """The line by day and figure, unsigned as the amount box is, and by day for each act."""
         with app.app_context():
             row = a_transaction(seed_user, name="Hotel", amount="120.00", income=income)
             db.session.commit()
@@ -182,9 +187,11 @@ class TestABill:
             html = _popover(auth_client, row.id)
 
             assert _matched_note(html) == (
-                f"Matched to the bank's {_on(line)} $120.00 line. To undo the "
-                f"{'deposit' if income else 'payment'}, delete this, or change what is locked "
-                "below, undo the match first."
+                f"Matched to the bank's {_on(line)} $120.00 line. To change what is locked here, "
+                "undo the match first."
+            )
+            assert why_not(html, "Undo") == why_not(html, "Delete it") == (
+                f"Your bank's {_bank_day(line)} line is matched to this. Undo the match first."
             )
 
     def test_an_unmatched_one_says_nothing_of_the_bank(self, app, auth_client, seed_user):
@@ -209,14 +216,20 @@ class TestATransfer:
 
     @pytest.mark.parametrize("leg", ["checking", "savings"])
     def test_one_side_matched_names_its_line(self, app, auth_client, seed_user, leg):
-        """No account is named, there being one line; its popup has no Delete to speak of."""
+        """No account is named, there being one line; its window has no Delete to speak of."""
         with app.app_context():
             xfer, (line,) = _matched_transfer(seed_user, legs=(leg,))
 
-            assert _matched_note(_transfer_popover(auth_client, xfer.id)) == (
-                f"Matched to the bank's {_on(line)} $500.00 line. To undo the payment, or "
-                "change what is locked below, undo the match first."
+            html = _transfer_popover(auth_client, xfer.id)
+
+            assert _matched_note(html) == (
+                f"Matched to the bank's {_on(line)} $500.00 line. To change what is locked here, "
+                "undo the match first."
             )
+            assert why_not(html, "Undo") == (
+                f"Your bank's {_bank_day(line)} line is matched to this. Undo the match first."
+            )
+            assert why_not(html, "Delete it") is None
 
     def test_both_sides_matched_names_each_line_and_its_account(
         self, app, auth_client, seed_user,
@@ -226,11 +239,17 @@ class TestATransfer:
             xfer, (out, into) = _matched_transfer(seed_user, legs=("checking", "savings"))
             checking = seed_user["account"].name
 
-            assert _matched_note(_transfer_popover(auth_client, xfer.id)) == (
+            html = _transfer_popover(auth_client, xfer.id)
+
+            assert _matched_note(html) == (
                 f"Matched to the bank's {_on(out)} $500.00 line on {checking} and its "
-                f"{_on(into)} $500.00 line on Savings. To undo the payment or change the "
-                f"amount, undo both matches first: the one on {checking}, the one on Savings. "
+                f"{_on(into)} $500.00 line on Savings. To change the amount, undo both matches "
+                f"first: the one on {checking}, the one on Savings. "
                 "To change one account's day, undo that account's match alone."
+            )
+            assert why_not(html, "Undo") == (
+                f"Your bank's two {_bank_day(out)} lines are matched to this. Undo both matches "
+                f"first: the one on {checking}, the one on Savings."
             )
 
     def test_neither_matched_says_nothing_of_the_bank(self, app, auth_client, seed_user):

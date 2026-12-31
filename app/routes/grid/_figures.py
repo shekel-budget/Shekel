@@ -6,8 +6,7 @@ them again after a change (:func:`~app.routes.grid.partials.phone_figures`).  Bo
 grid through :func:`_read_figures` and take every figure a phone shows from
 :func:`_phone_figures`, so each figure a change leaves on the screen is what loading the page
 again would show (step#4866).  Until then each place was read on its own, and the Plan tab and
-the cards' headings, which had no read, kept what the page was loaded with.  A card's buttons
-and purchase list are no part of it (``grid/_phone_figures.html``).
+the cards' headings, which had no read, kept what the page was loaded with.
 """
 
 from typing import NamedTuple
@@ -128,7 +127,7 @@ def _phone_figures(
     """Return every figure a phone's templates read, by the name each reads it under.
 
     The table reads several of these names too, so ``GET /grid`` passes this one dict to both.
-    What is not here is what only one of the two draws: the page's purchase lists, its rows and
+    What is not here is what only one of the two draws: the page's rows and
     its table; and the rows of *period*, which the page has over its whole window.
 
     Args:

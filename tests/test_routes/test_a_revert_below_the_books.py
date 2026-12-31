@@ -41,7 +41,7 @@ from tests._planned_rows import (
     planned_transfers_of,
 )
 from tests._test_helpers import months_deleted
-from tests.test_routes._undo_button import said, undo_button
+from tests.test_routes._undo_button import said, undo_button, why_not
 from tests.test_routes.test_archived_rows_bound_the_books import _forecast, _restate_directly
 
 _ONE_DAY = timedelta(days=1)
@@ -310,10 +310,10 @@ def _refused_in_place(client, page, door, item):
 
 
 class TestTheCancelledCardSaysSo:
-    """The reason stands where Undo cancel would (step#6583), a bill's card and a transfer's."""
+    """"Put it back" says the reason where it stands (step#6583), a bill's and a transfer's."""
 
     def test_a_cancelled_bill_on_its_books(self, app, auth_client, seed_user, seed_periods):
-        """No button, no word of one, and a locked change is told why and not to undo."""
+        """Pressed, it posts nothing, and a locked change is told why and not to undo."""
         with app.app_context():
             account, first_id, first_due = _first_rent_row(seed_user, seed_periods)
             door = f"/transactions/{first_id}"
@@ -327,7 +327,7 @@ class TestTheCancelledCardSaysSo:
     def test_a_cancelled_transfer_on_its_books(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """The transfer's card the same."""
+        """The transfer's window the same."""
         with app.app_context():
             savings = account_opened_early(seed_user, name="Revert savings")
             template_id = paycheck_save_into(seed_user, seed_periods, savings).id
@@ -345,18 +345,17 @@ class TestTheCancelledCardSaysSo:
 
 
 def _offers_its_undo_until(client, page, account, books_open):
-    """The cancelled card at *page* offers its undo until *account* opens on *books_open*."""
-    assert "Undo cancel plans it again. " in said(
-        client.get(page).get_data(as_text=True),
-    ), "CONTROL: before its books reach it"
+    """The skipped window at *page* puts it back until *account* opens on *books_open*."""
+    before = client.get(page).get_data(as_text=True)
+    assert why_not(before, "Put it back") is None, "CONTROL: before its books reach it"
+    assert 'name="status_id"' in before
     _restate_directly(account, books_open)
     db.session.expire_all()
 
     html = client.get(page).get_data(as_text=True)
 
-    assert "so it cannot be planned as unpaid." in said(html)
-    assert "is cancelled, so it counts for nothing." in said(html)
-    assert "Undo cancel" not in html
+    assert "so it cannot be planned as unpaid." in why_not(html, "Put it back")
+    assert 'name="status_id"' not in html
 
 
 def _locked_change_says_why(client, door, change):

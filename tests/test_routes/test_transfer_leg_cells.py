@@ -344,7 +344,7 @@ class TestTheTransferDoorsServeTheLeg:
     ):
         """``render=mobile_card`` on the transfer door returns the leg's CARD.
 
-        The card's Mark Paid form posts ``render=mobile_card`` and its tab
+        The row's Paid posts ``render=mobile_card`` and its tab
         prefix; the response is one card (``card-tp-xfer-<id>-<account>``)
         drawn settled, with ``HX-Trigger: balanceChanged`` so the page draws
         its other figures again (step#4866) -- the transaction card's shape,
@@ -360,16 +360,15 @@ class TestTheTransferDoorsServeTheLeg:
                     "leg_account_id": str(checking_id),
                     "render": "mobile_card",
                     "card_prefix": "tp",
-                    "can_edit": "1",
                 },
             )
             xfer_id = xfer.id
         assert resp.status_code == 200, resp.get_data(as_text=True)[:300]
         html = resp.get_data(as_text=True)
         assert f'id="card-tp-xfer-{xfer_id}-{checking_id}"' in html
-        assert f'data-mobile-leg="{xfer_id}-{checking_id}"' in html
+        assert f'data-xfer-id="{xfer_id}" data-leg-account-id="{checking_id}"' in html
         assert "badge-done" in html
-        assert "Mark Paid" not in html
+        assert "/mark-done" not in html
         assert resp.headers.get("HX-Trigger") == "balanceChanged"
 
     def test_a_refused_mobile_mark_paid_on_a_cancelled_leg_keeps_the_cards_id(
@@ -395,7 +394,6 @@ class TestTheTransferDoorsServeTheLeg:
                     "leg_account_id": str(checking_id),
                     "render": "mobile_card",
                     "card_prefix": "tp",
-                    "can_edit": "1",
                 },
             )
             xfer_id = xfer.id
@@ -434,7 +432,6 @@ class TestTheTransferDoorsServeTheLeg:
                     "version_id": "1",
                     "render": "mobile_card",
                     "card_prefix": "tp",
-                    "can_edit": "1",
                 },
             )
         assert resp.status_code == 409, resp.get_data(as_text=True)[:300]
@@ -479,13 +476,13 @@ class TestTheTransferDoorsServeTheLeg:
                 login_user(seed_user["user"])
                 row_card = render_mobile_card(
                     db.session.get(Transaction, row_id),
-                    card_prefix="tp", can_edit=True,
+                    card_prefix="tp",
                 )
                 leg_card = render_mobile_card(
                     leg_of(
                         db.session.get(Transfer, xfer_id), checking_id,
                     ),
-                    card_prefix="tp", can_edit=True,
+                    card_prefix="tp",
                 )
         assert f'data-txn-id="{row_id}"' in row_card
         assert "$61" in row_card
@@ -497,7 +494,7 @@ class TestTheTransferDoorsServeTheLeg:
     def test_the_popover_from_a_leg_carries_the_leg_back_on_every_door(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """The form, which Paid is a submit of, and Cancel target the leg's cell and name it."""
+        """The form, which "Mark paid" is a submit of, and the skip target the leg's cell."""
         with app.app_context():
             savings = _create_savings(seed_user)
             xfer = _create_transfer(seed_user, seed_periods_today[4], savings)
@@ -507,7 +504,7 @@ class TestTheTransferDoorsServeTheLeg:
             ).get_data(as_text=True)
             target = f'hx-target="#{_leg_id(xfer, checking_id)}"'
         assert html.count(target) == 2, html.count(target)
-        for says in ("Save", "Paid"):
+        for says in ("Save", "Mark paid"):
             assert press(html, says).posted["leg_account_id"] == [str(checking_id)]
         assert html.count(f'hx-vals=\'{{"leg_account_id": "{checking_id}"}}\'') == 1
         assert 'name="amount_as_rendered"' in html

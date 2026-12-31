@@ -50,8 +50,7 @@ def cancelled_purchase_refusal(txn: Transaction) -> "str | None":
     if not is_cancelled(txn):
         return None
     return (
-        f"{txn.name} is cancelled, so it takes no new purchase. Undo the "
-        "cancel first."
+        f"{txn.name} is skipped, so it takes no new purchase. Put it back first."
     )
 
 
@@ -367,10 +366,11 @@ def _reject_tick_beside_another_account(
 
     Plan step ``credit_card:CC-5-2``, ruling **R-CC15**: a card swipe in a
     checking envelope is a movement ON the card, named by the purchase's own
-    ``account_id``.  The add form draws the CC tick and "Paid from" together
-    (task#2930), and each would say where the money went, so a submission
-    naming both is refused rather than one of them silently ignored.  The
-    edit form draws no "Paid from": its tick MOVES the purchase (task#3142).
+    ``account_id``.  An add form drew the CC tick and "Paid from" together
+    (task#2930) until step#7758, and one still open does: each would say where
+    the money went, so a submission naming both is refused rather than one of
+    them silently ignored.  The edit form draws no "Paid from": its tick MOVES
+    the purchase (task#3142).
 
     Args:
         account_id: The account "Paid from" names, or the row's own where it
@@ -417,9 +417,9 @@ def _reject_settlement_record(entry: Share) -> None:
     no row at all.
 
     **The advice is the PARENT's too since leaf ``X-bi-6-4d-1``**: a
-    transfer's payment is corrected on the TRANSFER -- its "Money moved on"
-    box for that side's account and its "Amount moved", the labels its page shows
-    while the transfer is marked paid -- and a transfer has no purchases to
+    transfer's payment is corrected on the TRANSFER -- its day for that side's
+    account and its "Amount moved", which its window's Edit holds while the
+    transfer is marked paid -- and a transfer has no purchases to
     be closed from, so the row's advice ("edit the row's settle day ...
     closing the row from its own purchases") named acts no transfer has.  It
     says only where the record is changed, not every way it can leave the
@@ -440,9 +440,8 @@ def _reject_settlement_record(entry: Share) -> None:
         raise ValidationError(
             f"This is the payment record of {parent.name}, written when "
             "that transfer was marked paid. It is not a purchase: change it "
-            "on the transfer itself, through its \"Money moved on\" day "
-            f"for {parent.account.name} and its \"Amount moved\", which the "
-            "transfer shows while it is marked paid."
+            f"on the transfer itself, where Edit holds its day for {parent.account.name} "
+            "and its \"Amount moved\" while it is marked paid."
         )
     raise ValidationError(
         f"This is the payment record of {parent.name}, "

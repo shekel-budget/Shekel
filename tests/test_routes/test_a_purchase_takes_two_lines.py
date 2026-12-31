@@ -1,4 +1,4 @@
-"""step#4992: in the purchase list, a purchase's store has its line to itself but for the amount.
+"""step#4992: in a companion's purchase list, a store has its line to itself but for the amount.
 
 A purchase was one line that never wrapped, holding up to nine things, and the store was the only
 one allowed to shrink: with a card's badge and name beside it, "Trader Joe's" read "Tra...", and
@@ -8,7 +8,8 @@ fixed width cut a long store besides, on any account and at any screen size.
 **Two lines since ruling#6691**: the store and the amount, then everything else.  What is graded is
 the structure that keeps the store whole: what stands on its line, and that no class on it, its
 line or its purchase cuts or caps it.  A route test sees no widths; those were measured in a
-browser (task#6694, and again at task#6705).
+browser (task#6694, and again at task#6705).  The owner's purchases are in the item's window, one
+line each (``test_an_envelopes_window.py``, step#7758).
 """
 
 from datetime import timedelta
@@ -85,7 +86,7 @@ class TestTheStoreHasTheFirstLine:
     """The store and the amount stand alone on the first line, whatever the purchase carries."""
 
     def test_every_flag_at_once_leaves_the_store_and_the_amount_their_line(
-        self, auth_client, seed_user, payday, groceries,
+        self, companion_client, seed_user, payday, groceries,
     ):
         """A long store, on a card, bought before the paycheck: line one says it whole."""
         bought(
@@ -93,7 +94,7 @@ class TestTheStoreHasTheFirstLine:
             account=add_card(seed_user), description=_LONG_STORE,
         )
 
-        purchase = _purchases(_list(auth_client, groceries))[_LONG_STORE]
+        purchase = _purchases(_list(companion_client, groceries))[_LONG_STORE]
 
         first, second = purchase.children
         assert [part.text() for part in first.children] == [_LONG_STORE, "$1,204.50"]
@@ -103,14 +104,14 @@ class TestTheStoreHasTheFirstLine:
         assert told.text() == f"{payday - timedelta(days=1):%m/%d} Visa", "the card is said once"
 
     def test_nothing_cuts_a_store_or_holds_it_to_a_width(
-        self, auth_client, payday, groceries,
+        self, companion_client, payday, groceries,
     ):
         """On checking too, where the fixed width cut every store past about 14 letters."""
         bought(
             groceries, Decimal("8.00"), payday, description=_LONG_STORE,
         )
 
-        purchase = _purchases(_list(auth_client, groceries))[_LONG_STORE]
+        purchase = _purchases(_list(companion_client, groceries))[_LONG_STORE]
 
         line = purchase.children[0]
         store = next(line.inside("text-break"))
@@ -124,7 +125,7 @@ class TestOneMarkNamesTheAccount:
     """A purchase names the account it was paid from once, and only when it is not the row's."""
 
     def test_a_card_a_savings_account_and_the_rows_own(
-        self, auth_client, seed_user, payday, groceries,
+        self, companion_client, seed_user, payday, groceries,
     ):
         """The card's mark is the credit one with a card's icon; savings' is the plain one."""
         for store, account in (
@@ -135,7 +136,7 @@ class TestOneMarkNamesTheAccount:
                 account=account, description=store,
             )
 
-        purchases = _purchases(_list(auth_client, groceries))
+        purchases = _purchases(_list(companion_client, groceries))
 
         assert {store: _marks(row) for store, row in purchases.items()} == {
             "Kroger": [("badge-credit", "On Visa", "Visa")],
@@ -196,12 +197,12 @@ class TestTheEditFormsStoreHasItsOwnLine:
     """The pencil's form gives the store a line, and posts what it did before."""
 
     def test_the_store_stands_apart_from_the_amount_and_the_direction(
-        self, auth_client, payday, groceries,
+        self, companion_client, payday, groceries,
     ):
         """The store box is the form's own child; the amount shares its line with the direction."""
         bought(groceries, Decimal("12.34"), payday, description=_LONG_STORE)
 
-        form = _edit_form(auth_client, groceries, _LONG_STORE)
+        form = _edit_form(companion_client, groceries, _LONG_STORE)
 
         assert [
             box.attributes["value"] for box in form.children
@@ -211,11 +212,11 @@ class TestTheEditFormsStoreHasItsOwnLine:
             names for line in form.children if "amount" in (names := _names(line))
         ] == [["amount", "direction"]]
 
-    def test_the_form_posts_the_fields_it_did(self, auth_client, payday, groceries):
+    def test_the_form_posts_the_fields_it_did(self, companion_client, payday, groceries):
         """With no card to tick: its version, and the five a person sets."""
         bought(groceries, Decimal("12.34"), payday, description="Kroger")
 
-        form = _edit_form(auth_client, groceries, "Kroger")
+        form = _edit_form(companion_client, groceries, "Kroger")
 
         assert sorted(_names(form)) == [
             "amount", "description", "direction", "purchased_on", "settled_on",

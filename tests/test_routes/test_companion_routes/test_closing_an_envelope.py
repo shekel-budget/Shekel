@@ -1,8 +1,8 @@
 """A companion closes an envelope: the question asked first, and what the answer does.
 
 step#7082, ruling#7349 (4B): "Close this envelope" stands at the foot of an open card,
-asks before it closes, and says where the money left goes.  The owner's "Mark Paid",
-and a bill's, are one press as they were (ruling#7345, 7A).  "Yes" closes only what the
+asks before it closes, and says where the money left goes.  The owner's "Close envelope",
+and a bill's Mark Paid, are one press as they were (ruling#7345, 7A).  "Yes" closes only what the
 question described: its form posts the figures it named, and the door compares them.
 
 The money, worked by hand: Gas is planned at $80.00.  With $57.75 bought, $22.25 is
@@ -25,6 +25,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.utils.dates import display_today
 from tests._events import bought, paid, payment_of, purchases_of
+from tests._popups import bills_popup
 from tests._unplanned import bought_once, set_aside
 
 from ._helpers import checking_after, foot_of, gas_with, press_yes
@@ -225,15 +226,15 @@ class TestWhatTheClosedCardSays:
         assert "press Undo first" not in card
 
     def test_so_may_the_owner(self, auth_client, seed_user, now):
-        """His phone card draws the link, and no sentence of the door's."""
+        """His window has the form a press away, and no sentence of the door's."""
         row = gas_with(seed_user, period=now)
+        auth_client.post(f"/transactions/{row.id}/mark-done")
 
-        card = auth_client.post(f"/transactions/{row.id}/mark-done", data={
-            "render": "mobile_card", "card_prefix": "tp", "can_edit": "1",
-        }).get_data(as_text=True)
+        window = bills_popup(auth_client, row)
 
-        assert "Add a purchase to it" in card
-        assert "mark it paid again" not in card
+        assert "Add a purchase" in window
+        assert f'hx-post="/transactions/{row.id}/entries"' in window
+        assert "mark it paid again" not in window
 
     def test_an_amount_that_is_not_theirs_to_undo_has_no_form(
         self, companion_client, seed_user, now,
@@ -270,20 +271,17 @@ class TestWhoIsAsked:
         assert "Mark Paid" in page
         assert "close-envelope" not in page
 
-    def test_the_owners_phone_keeps_mark_paid(self, auth_client, seed_user, now):
-        """His card says what is spent of it, what remains, and Mark Paid (7A); no close."""
+    def test_the_owner_is_not_asked(self, auth_client, seed_user, now):
+        """His row says what is spent of it, and closes in the window: the question is theirs."""
         row = gas_with(seed_user, ("57.75",), period=now)
         page = auth_client.get("/grid").get_data(as_text=True)
         card = page[page.index(f'id="card-tp-{row.id}"'):]
-        card = card[:card.index("Open Full")]
+        card = card[:card.index("</li>")]
 
         assert auth_client.post(
             f"/transactions/{row.id}/close", data={"plan": "80.00", "spent": "57.75"},
         ).status_code == 404
         assert "$58 / $80" in card
-        assert "$22 left" in card
-        assert "Remaining" in card
-        assert "Mark Paid" in card
         assert "close-envelope" not in page
 
 

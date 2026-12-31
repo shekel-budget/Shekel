@@ -117,7 +117,7 @@ def mark_as_credit(
             (review J).
         card_account_id: The card the owner named, or ``None`` when the press
             named none (``movement_account.the_card``).
-        day: The day under the popover's "Money moved on" box
+        day: The day typed in the window's box for it
             (task#3056), or ``None`` when the press named none: then
             ``._card_day.credit_day``.  Entered either way, as the press is the
             owner's statement that the money went on the card.

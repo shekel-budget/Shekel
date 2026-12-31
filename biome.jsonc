@@ -81,6 +81,7 @@
       "bootstrap",
       "activePopover",
       "closeFullEdit",
+      "openItemWindow",
       "creditFromShortcut"
     ]
   }

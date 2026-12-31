@@ -682,7 +682,7 @@ class TestPurchaseStaleFormPrevention:
     def test_returns_409_on_stale_version(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """A stale ``version_id`` returns 409 + entry list with warning banner."""
+        """A stale ``version_id`` returns 409 and the envelope's window, saying so."""
         with app.app_context():
             _tmpl, txn = _make_envelope_template_and_txn(
                 seed_user, seed_periods[0],
@@ -710,7 +710,9 @@ class TestPurchaseStaleFormPrevention:
 
             assert response.status_code == 409, response.data
             body = response.data.decode()
-            assert "changed by another action" in body.lower()
+            assert (
+                "This purchase was changed after this page was drawn, so nothing was saved."
+            ) in body
 
             db.session.expire_all()
             persisted = moved_event(entry_id)

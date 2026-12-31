@@ -35,6 +35,7 @@ from app.utils.dates import display_today
 from tests._card_items import charged_under
 from tests._cards import add_card
 from tests._events import purchases_of
+from tests._popups import bills_popup
 from tests._statement_forms import form_fields
 from tests._test_helpers import is_an_envelope, leftover_answer_for
 from tests.test_routes._undo_button import said, undo_button
@@ -239,7 +240,7 @@ def test_its_page_offers_its_category_and_no_way_to_remake_it(
     assert f"{item.name} lists {item.lists} your card has already charged" in said(html)
     assert 'name="leftover_answer_id"' not in html
     assert 'name="settled_amount"' not in html
-    assert "Make this repeat" not in html
+    assert "Make it repeat" not in html
     assert "Charges" in html
     assert "Purchases" not in html
 
@@ -247,13 +248,14 @@ def test_its_page_offers_its_category_and_no_way_to_remake_it(
 def test_a_charge_is_added_to_it_by_hand(
     auth_client, seed_user, seed_periods_today, item,
 ):
-    """The list draws its add form and no Remaining; $5.00 more posted to it is taken."""
+    """The window draws its add form and nothing left to spend; $5.00 more posted is taken."""
     row = _charged(seed_user, seed_periods_today, item)
-    listed = _page(auth_client, f"/transactions/{row.id}/entries")
-    assert "$29.00" in listed
-    assert f'hx-post="/transactions/{row.id}/entries' in listed
-    assert "Remaining" not in listed
-    assert "Redeem" not in listed
+    drawn = bills_popup(auth_client, row)
+    assert "$29.00" in drawn
+    assert f'hx-post="/transactions/{row.id}/entries"' in drawn
+    assert "Add charge" in said(drawn)
+    assert "left of" not in drawn
+    assert "Redeem" not in drawn
 
     taken = auth_client.post(f"/transactions/{row.id}/entries", data={
         "amount": "5.00", "description": "Late fee",
@@ -275,7 +277,7 @@ def test_putting_its_date_right_moves_its_posted_day(
     """Its edit form saved with an earlier Bought and Posted as drawn: posted that day too."""
     row = _charged(seed_user, seed_periods_today, item)
     (charge,) = purchases_of(row)
-    action = f"/transactions/{row.id}/entries/{charge.ref}?host="
+    action = f"/transactions/{row.id}/entries/{charge.ref}"
     listed = _page(auth_client, f"/transactions/{row.id}/entries?editing={charge.ref}")
     drawn = dict(form_fields(listed, action, attribute="hx-patch"))
     assert drawn["settled_on"] == display_today().isoformat()

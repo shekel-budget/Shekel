@@ -1,11 +1,12 @@
 """
-Shekel Budget App -- Why a card payment asks what it does, said on its cell
+Shekel Budget App -- Why a card payment asks what it does, said on its cell and in its window
 
 Two things move a card's worked-out payment with no row of their own on the grid to say
 so: the cash back the card redeems by itself, which lowers it (ruling#5805, task#5809),
 and the interest the card charges, which raises it (ruling#6717 and ruling#6786,
 task#6726).  Each says by how much and why, in a tip on a small icon beside the
-payment.  One payment can carry both, the interest first.
+payment, and under the amount in its window, which is where a phone says it.  One payment
+can carry both, the interest first.
 
 **The figures are the read pass's own**, the ones the cell's amount was priced from
 (:func:`~app.services.balance_at.payments_raised_on`,
@@ -23,6 +24,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from app.models.transfer import Transfer
 from app.services.balance_at import (
     AutomaticRedemption,
     BalanceContext,
@@ -107,26 +109,30 @@ def payment_notes_by_key(
     """
     return {
         cell_key(item): (
-            _notes_of(item, ctx)
-            if isinstance(item, TransferLeg)
-            and is_card_payment_definition(item.transfer.template)
-            else ()
+            payment_notes(item.transfer, ctx) if isinstance(item, TransferLeg) else ()
         )
         for item in items
     }
 
 
-def _notes_of(payment: TransferLeg, ctx: BalanceContext) -> "tuple[PaymentNote, ...]":
-    """Return the notes of one side of a card's payment.
+def payment_notes(transfer: Transfer, ctx: BalanceContext) -> "tuple[PaymentNote, ...]":
+    """Return why *transfer* asks what it does, as its window says under its amount.
 
     Args:
-        payment: The side, of a transfer that pays a card.
-        ctx: The read pass.
+        transfer: Any transfer.
+        ctx: The read pass that prices it.
 
     Returns:
-        The notes, interest's before cash back's.
+        The notes, interest's before cash back's; ``()`` for every transfer but a card's
+        payment still planned that its card's interest raises or its automatic redemptions
+        lower.
+
+    Raises:
+        ForeignAccountError: The payment's card belongs to another owner than *ctx*'s.
     """
-    card, item_key = payment.transfer.to_account, key_of(payment.transfer)
+    if not is_card_payment_definition(transfer.template):
+        return ()
+    card, item_key = transfer.to_account, key_of(transfer)
     raised = payments_raised_on(card, ctx).get(item_key)
     lowered = payments_lowered_on(card, ctx).get(item_key)
     notes = []

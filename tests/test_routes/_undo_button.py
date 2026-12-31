@@ -1,11 +1,11 @@
-"""The Undo button of a paid item's page, read off the page and pressed as a browser presses it.
+"""The Undo button of a paid item's window, read off it and pressed as a browser presses it.
 
-step#6229, ruling#6495: a paid transaction's and a paid transfer's page each
-draw one button that takes the payment back, Undo payment, Undo deposit or
-Reopen.  It is a press of the page's one form, so what it posts is every box the
-page draws, beside its act; a test reads those off the page
-(:func:`tests._form_controls.press`) rather than writing a payload the page may
-not send.
+step#6229, ruling#6495: a paid transaction's and a paid transfer's window each
+draw one button that takes the payment back, Undo or Reopen.  It is a press of the page's
+one form, so what it posts is every box the page draws, beside its act; a test reads those
+off the page (:func:`tests._form_controls.press`) rather than writing a payload the page
+may not send.  Where the undo is held back, as any act of the window may be, the button opens
+the reason instead (step#7758): :func:`why_not` reads that.
 """
 
 import html as html_lib
@@ -75,6 +75,32 @@ def undo_button(html, **typed):
         },
         target=attribute("hx-target"),
     )
+
+
+def why_not(html, words):
+    """Return what an item's window says when an act it holds back is pressed.
+
+    Args:
+        html: The window.
+        words: The act's name, "Undo" or "Delete it".
+
+    Returns:
+        The reason and the way out, as one line; ``None`` where the window has no act of
+        that name that opens a part of it.
+    """
+    for tag, inside in re.findall(
+        r'<button([^>]*data-fold="[^"]*"[^>]*)>(.*?)</button>', html, re.S,
+    ):
+        if said(inside.partition("<small>")[0]) == words:
+            part = re.search(r'data-fold="([^"]*)"', tag).group(1)
+            (reason,) = re.findall(rf'<div[^>]*id="{part}"[^>]*>(.*?)</div>', html, re.S)
+            return sentence(reason)
+    return None
+
+
+def sentence(html):
+    """Return *html* as :func:`said` does, a link in it taking no space of its own."""
+    return said(re.sub(r"</?(?:a|span)\b[^>]*>", "", html))
 
 
 def said(html):

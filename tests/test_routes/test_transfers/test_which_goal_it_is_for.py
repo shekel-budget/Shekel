@@ -817,7 +817,7 @@ class TestWhatThePopupDraws:
         """One press pays it and says which goal it was for."""
         february = row_answering(world.repeat, _FEB_8)
 
-        press(self._popup(auth_client, february), "Paid", **{
+        press(self._popup(auth_client, february), "Mark paid", **{
             f"to_goal-{world.savings.id}": str(world.homeschool.id),
         }).send(auth_client)
 

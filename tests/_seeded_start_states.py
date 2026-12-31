@@ -1,446 +1,301 @@
-"""Named seeded start states: the registry, the one build pass, and the marker reader.
+"""The prepared states a test's database can start as a copy of, each built once a run.
 
-A test declares a world with ``@pytest.mark.seeded_start_state("name")``, and the ``own_database``
-fixture (:mod:`tests._app_fixtures`) clones its database from that world's snapshot,
-which :func:`built_worlds` made with every other world the run declares.
+A test's database is a copy: of the empty template, or of a PREPARED STATE, a database some
+builder filled for the whole run.  Two things name one:
+
+- **A fixture in the test's own list.**  The seeded owner, and that owner on the calendar of
+  ``seed_periods`` (:mod:`tests._seed_owner_fixtures`), are what two thirds of the tests start
+  from.  The fixture asks for its state as it runs, and gets it where nothing has reached the
+  test's database yet (:meth:`tests._own_database.OwnDatabase.start_from`).
+- **A marker**, ``@pytest.mark.seeded_start_state("name")``, for a world that one module's
+  tests share.  The world is there before the test's first fixture runs.
+
+**Built once a run, as the first test that names it begins** (step#7615).
+:func:`prepared_states` holds one lock on the run's cluster while it builds what is missing.
+Every other worker waits, then reads what the first one left.  A copy is as good for any
+worker, and one for each worker held twelve of every state in memory: a database is 19 MB
+(2026-12-30).
+
+**Before that test's own set-up**, so no clock, key or stand-in it sets reaches rows that every
+test copies.  A fixture wider than one test is set up earlier still, and a builder would run
+under what it changes.  Only the app's own are (``tests/_app_fixtures.py``), and the deploy
+tests', which name no state.
+
+**A builder that breaks fails the tests that name its state, and no other**: the error is each
+one's own.
+
+**A state exists only whole.**  It is built under the worker's own database name, and given its
+own name last, once its builder's answer is on it and it takes no more connections.  So no test
+can write to it (ruling#3870), and a build that dies leaves nothing by that name.
+
+**It is never kept for another run.**  Its rows are dated from the day it was built, and a
+builder may since have changed, so its name carries the run's.  Nothing drops it: the run's
+cluster goes with the run (``scripts/test.sh``).
+
+**A test that starts from a world may not also ask for a fixture that seeds the same rows.**
+``seed_user`` in a test whose world holds that owner inserts a second one, and PostgreSQL
+refuses it on the email.  A test needing another owner declares no world.
 """
 
+import os
+import pickle
+import uuid
+from base64 import b64decode, b64encode
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
-from datetime import date, datetime
-from decimal import Decimal
+from dataclasses import dataclass
+from typing import Any
 
-from psycopg import sql
+import pytest
+from flask import Flask
+from psycopg import Cursor, sql
+from sqlalchemy import inspect
 
 from app.extensions import db
 from tests._worker_database import (
     ADMIN_CONNECTION,
-    SNAPSHOT_INFIX,
+    TEST_DATABASE_PREFIX,
     WORKER_DB_NAME,
     clone_worker_database,
     drop_worker_database,
 )
 
+#: This run, as every worker of it knows it: pytest-xdist's own id, and one of this process's
+#: where it runs alone.
+_RUN = os.environ.get("PYTEST_XDIST_TESTRUNUID", uuid.uuid4().hex)[:8]
 
-# ---------------------------------------------------------------------------
-# Named seeded start states (plan step balance:X-be-2)
-# ---------------------------------------------------------------------------
-# **A test says what world it starts in; it does not build one.**
-#
-# The suite has always been able to express two start states: EMPTY -- the
-# ``shekel_test_template`` clone every test gets -- and "build it yourself",
-# a function-scoped fixture writing rows.  Nothing could say *start from a
-# prepared world*, so a module whose every test needs the same world built it
-# once per test.
-#
-# **The measurement, stated once and in full here** -- the other two files
-# that cite it give the headline and point at this paragraph, because three
-# copies of one number is how two of them come to disagree.  Measured on the
-# ``url_map`` sweep serially, 2026-08-30 (local dates; the figures it
-# supersedes are 2026-08-29): 236 cases at 302 ms of setup for 22 ms of
-# requests, the world byte-identical every time.  Setup was 93% of the file --
-# but 93% is NOT the removable share, and reading it as one over-claims by
-# about 2x.  That setup splits: ~180 ms the module's own seven-account
-# fixture, ~50 ms ``seed_user``, ~30 ms the pay calendar, ~40 ms the per-test
-# clone, ~10 ms the login.  A world removes the first three.  **The clone
-# stays, because the clone is the isolation.**  End to end the file went
-# 82.26 s -> 18.73 s, a 77% cut, which takes it from 6.8x the suite's ordinary
-# per-test cost to about 1.0x -- it stops being special, which is the whole of
-# what was wanted.
-#
-# **It is not a suite-level speedup and was not measured as one.**  Full suite
-# before 11,770 tests in 278.25 s, after 11,781 in 281.64 s: unchanged, since
-# the sweep's tests are ~2% of the suite's work and the expected saving sits inside a
-# run-to-run variance measured at 18 s.
-#
-# What this seam separates is ISOLATION from CONTENT.  The per-test clone,
-# dropped when its test ends, is what keeps tests independent and it does not
-# change here: every test still gets its own database and may write to it
-# freely.  What changes is only which database it is cloned FROM.  Every world
-# the run's tests declare is built once per worker, in one pass, into a snapshot
-# database of its own, and the marker names it:
-#
-#     @pytest.mark.seeded_start_state("baseline_less_owner")
-#     class TestSomething:
-#         ...
-#
-# **Why no test checks that the copies are separate** (ruling#3870).
-# PostgreSQL refuses every way one could leak into another.  No one can
-# connect to a snapshot: it is created with ``ALLOW_CONNECTIONS false``, as the
-# empty template is (``scripts/build_test_template.py``), so a test can write
-# only to its own clone.  A test's clone is dropped when the test ends and
-# created with no drop before it, so a clone that outlived its test makes the
-# next clone under that name refuse (``already exists``) rather than be reused.
-# And a snapshot is created once, with no drop before it, so a second world
-# under the same name, two long names PostgreSQL truncated to one included, is
-# refused at its create rather than overwriting the first.
-#
-# **Why a snapshot database rather than a wider fixture scope.**  A
-# module- or class-scoped fixture cannot hold this state: every test on an
-# xdist worker takes ONE database name, so the next test from any OTHER module
-# replaces it mid-module.  Observed under ``-n 12`` on 2026-08-29 with gw0,
-# gw10 and gw11 each running two modules interleaved -- measured, not inferred
-# from the scheduler's documentation.  ``xdist_group`` pins a group to one
-# worker and does not keep other tests off that worker, so it is not the fix
-# either.  A snapshot is a different database, so nothing else re-clones it.
-#
-# **Why it is never persisted between runs.**  A world holds rows dated from
-# ``display_today()``, so a snapshot kept across midnight -- or across a
-# builder edit -- would be a start state no code describes.  It is built by the
-# session's first declaring test and dropped when the session ends, by the
-# teardown of the ``_seeded_snapshots`` fixture (``tests/_app_fixtures.py``);
-# the name carries the worker DB as its prefix, so the bootstrap's own-name
-# sweep collects one a SIGKILL left behind on a cluster a later session reuses.
-# This is finding **N-385**'s shape (a stored artifact whose stamp says current
-# while its content is not), and the answer there is the same: do not stamp it
-# harder, do not keep it.
-#
-# **Why ONE PASS over every declared world** (step#2954, ruling#3767).  A
-# world used to be built the first time a test asked for it and remembered in a
-# per-process memo, so "built once" was a property of that memo, which only
-# several tests run in order in ONE process could observe -- and keeping them in
-# one process took an ``xdist_group``, the marker pytest 9.2.0 stopped honouring.
-# Now :func:`built_worlds` is the only place a world is built.  It names each
-# declared world once (:func:`declared_worlds`), and it runs inside a
-# session-scoped fixture, which pytest runs once per process: the contract the
-# ``app`` fixture already relies on.  Because it builds every declared world
-# before any declaring test clones one, two worlds that shared a snapshot would
-# fail one world's tests on every run, whatever order the tests run in.  What it
-# costs: a worker that runs any declaring test builds every world the run
-# declares, not only its own; and a builder that raises errors every declaring
-# test on that worker, since pytest keeps a session fixture's error for each
-# later test that asks.  **One session fixture PER WORLD was measured and
-# refused** (2026-11-13, a scratch project): pytest keeps a separate fixture for
-# each module that holds one, so a world's fixture imported into a second module
-# was built twice.
-#
-# **A world is built inside the ``own_database`` fixture of whichever declaring test
-# reaches it first on the worker, which may be another world's, and that is a
-# real limit rather than an oversight.**  Every world's build sees exactly the
-# fixtures THAT test has set up by then:
-#
-# - What a builder needs of the environment, the two-factor key and the
-#   breached-password check turned off, is in it before the app is imported
-#   (``tests/conftest.py``), so no fixture has to run first.
-# - A function-scoped fixture defined below it in the tree, a SUBDIRECTORY
-#   conftest's autouse one included, sorts after ``own_database`` unconditionally, so no
-#   build sees it.
-# - A session-, package-, module- or class-scoped fixture active for that test
-#   is set up before every function-scoped one, so the build of each world sees
-#   it, a world declared in another module included.  None of the three
-#   declaring modules (``tests/test_arch/test_a_seeded_start_state_is_built_once.py``
-#   and the two ``tests/test_routes/test_no_baseline_policy/`` sweeps) or their
-#   conftests holds one, read 2026-11-13.
-#
-# So no world may depend on any fixture outside ``tests/_app_fixtures.py``.
-# The live example: ``tests/test_services/conftest.py`` freezes
-# ``pay_period_service.date.today()`` to a fixed day for every test under it.
-# A world declared there would be BUILT on the real clock and then READ by
-# tests that see the frozen one.  No world is declared under such a conftest
-# today.  Before adding one, check what its directory's conftest does to the
-# environment -- the build will not have had it.
-#
-# **A test that declares a world may not ALSO request a fixture that seeds the
-# same rows.**  ``seed_user`` inside a test whose world already holds that owner
-# inserts a second one and PostgreSQL refuses it on the unique email -- loudly,
-# at the fixture, which is why this is a note rather than a guard: the failure
-# names the collision itself, and a guard would have to enumerate which fixtures
-# write what, which is the census this seam exists to stop anyone keeping.  A
-# test needing a DIFFERENT owner declares no world (see
-# ``TestTheHandlerIsInertForAHealthyOwner`` in the no-baseline sweep) or gets
-# its own.
-#
-# **What a builder may return.**  Plain data only -- ids and scalars.  The
-# dict is computed once, at build time, and handed to every test that asks for
-# the world; an ORM object in it would be bound to a session that closed with
-# the build, and a caller would get a detached row rather than an error.  Row
-# ids are safe because ``CREATE DATABASE ... TEMPLATE`` preserves them, which
-# is the same property the per-test clone already depends on for ``ref.*``.
-SEEDED_STATE_BUILDERS = {}
+#: The longest name PostgreSQL keeps whole.  It cuts a longer one short, so two states whose
+#: names part only after it would be one database.
+_LONGEST_DATABASE_NAME = 63
+
+#: The advisory lock one worker holds while it builds.  Nothing else in the suite takes one on
+#: the ``postgres`` database, which the admin connection is on.
+BUILD_LOCK = 7615
 
 
-def register_seeded_state(name, builder):
-    """Register a named world tests may declare as their start state.
+@dataclass(frozen=True)
+class _Recipe:
+    """How one prepared state is made.
 
-    Called at import time by the module that defines the world.  A marker in
-    that same module has always registered it by the time its test runs; a
-    marker anywhere else is reached only through an import of that module.  So
-    the defining module binds the name this returns, and every marker reads
-    that binding rather than spelling the string: a test carrying the marker
-    then imports the module that registers its world wherever the test sits,
-    a part of a split package included.
+    Attributes:
+        build: Writes the state through ``db.session`` and returns what its askers are handed.
+            It is given the answer of the state it is built onto, where there is one.
+        onto: The state this one starts as a copy of; ``None`` for the empty template.
+        fixture: The fixture that asks for it; ``None`` where a marker does.
+    """
+
+    build: Callable[..., Any]
+    onto: str | None = None
+    fixture: str | None = None
+
+
+@dataclass(frozen=True)
+class PreparedState:
+    """One state that stands on the run's cluster, ready to be copied.
+
+    Attributes:
+        database: The database a test's own is a copy of.
+        onto: The state it was built onto; ``None`` for the empty template.
+        written: The builder's answer, as :func:`_written` put it.
+    """
+
+    database: str
+    onto: str | None
+    written: str
+
+    def answer(self) -> Any:
+        """The builder's answer, made anew for this test, each row of it in ``db.session``.
+
+        A row it holds comes back as the builder left it, loaded or still to be read, and nothing
+        is asked of the database for it.  What else the builder had read is not in the session.
+        """
+        return _into_session(pickle.loads(b64decode(self.written)))
+
+
+#: Every state that can be prepared, by its name.
+SEEDED_STATE_BUILDERS: dict[str, _Recipe] = {}
+
+
+def state_database(name: str) -> str:
+    """The database that holds the state *name* on this run's cluster."""
+    return f"{TEST_DATABASE_PREFIX}_state_{_RUN}_{name}"
+
+
+def register_seeded_state(
+    name: str,
+    build: Callable[..., Any],
+    *,
+    onto: str | None = None,
+    fixture: str | None = None,
+) -> str:
+    """Name a state tests can start from.
+
+    Called as the module that defines it is imported.  A world's module binds the name this
+    returns and every marker reads that binding, so a test carrying the marker imports the
+    module that registers its world, wherever the test sits.
 
     Args:
-        name: The name tests pass to ``@pytest.mark.seeded_start_state``.
-        builder: ``builder() -> dict`` -- writes the world through
-            ``db.session`` and returns plain data (ids, scalars) describing it.
-            It must COMMIT nothing it does not want in the snapshot and must
-            not depend on the wall clock beyond ``display_today()``.
+        name: What a marker, or the fixture, calls it.
+        build: Writes it and returns what its askers are handed: ids for a world, rows for a
+            fixture.  It runs ahead of any test's own set-up, so it sees no test's clock or
+            environment, and depends on the day at most through ``display_today()``.
+        onto: The state it starts as a copy of, whose answer *build* is given.
+        fixture: The fixture that asks for it, where no marker does.
 
     Returns:
-        *name*, for the defining module to bind and its markers to read.
+        *name*.
 
     Raises:
-        ValueError: The name is already registered to a different builder.
+        ValueError: The name is another builder's already, or longer than PostgreSQL keeps.
     """
-    existing = SEEDED_STATE_BUILDERS.get(name)
-    if existing is not None and existing is not builder:
+    known = SEEDED_STATE_BUILDERS.get(name)
+    if known is not None and known.build is not build:
         raise ValueError(
             f"seeded start state {name!r} is already registered to "
-            f"{existing.__module__}.{existing.__qualname__}. Two worlds under "
-            f"one name would share one snapshot database and each would serve "
-            f"the other's tests."
+            f"{known.build!r}: one name is one state."
         )
-    SEEDED_STATE_BUILDERS[name] = builder
+    if len(state_database(name)) > _LONGEST_DATABASE_NAME:
+        raise ValueError(
+            f"seeded start state {name!r} makes a database name longer than PostgreSQL's "
+            f"{_LONGEST_DATABASE_NAME} characters, which it would cut short to one another "
+            f"state may have. Give it {_LONGEST_DATABASE_NAME - len(state_database(''))} at most."
+        )
+    SEEDED_STATE_BUILDERS[name] = _Recipe(build, onto, fixture)
     return name
 
 
-def seeded_snapshot_name(name):
-    """The snapshot database a world is built into on THIS worker.
-
-    Prefixed with the worker database's own name, which is what lets the
-    orphan sweep in :func:`bootstrap_worker_database` recover a snapshot's
-    OWNER and answer "is this in use?" by asking about the owner instead.  A
-    snapshot can never answer that for itself: no one can connect to one.
-
-    Args:
-        name: The world's registered name.
-
-    Returns:
-        The snapshot database name.
-    """
-    return f"{WORKER_DB_NAME}{SNAPSHOT_INFIX}{name}"
-
-
-#: What a builder may put in the dict it returns.  Not a style preference:
-#: the dict is computed ONCE and handed to every declaring test, so anything
-#: with interior state would be shared across tests that each believe they
-#: hold their own copy, and an ORM object in it would be bound to a session
-#: that closed with the build.
-_PLAIN_DATA_TYPES = (int, str, float, bool, Decimal, date, datetime, type(None))
-
-
-def plain_data_or_raise(name, ids):
-    """Refuse a builder's return value unless it is a flat dict of scalars.
-
-    **Enforced rather than documented**, because the failure it prevents is
-    silent: the ``seeded_world`` fixture hands out ``dict(ids)``, a SHALLOW copy,
-    so a nested list or dict would be one object shared by every test that
-    declared the world -- and a test mutating it would be editing what every
-    later test sees, with nothing to point at.
-
-    Args:
-        name: The world's registered name, for the message.
-        ids: Whatever the builder returned.
-
-    Returns:
-        *ids*, unchanged, when it is a flat mapping of scalars.
+def declared_seeded_state(node: pytest.Item) -> str | None:
+    """The world *node*'s marker names, or ``None``.
 
     Raises:
-        RuntimeError: It is not.
-    """
-    if not isinstance(ids, dict):
-        raise RuntimeError(
-            f"the builder for seeded start state {name!r} returned "
-            f"{type(ids).__name__}, not a dict. A world describes itself with "
-            f"plain data its declaring tests read by key."
-        )
-    nested = sorted(
-        key for key, value in ids.items()
-        if not isinstance(value, _PLAIN_DATA_TYPES)
-    )
-    if nested:
-        raise RuntimeError(
-            f"the builder for seeded start state {name!r} returned "
-            f"non-scalar values under {nested}. The dict is built once and "
-            f"shallow-copied to every declaring test, so anything with "
-            f"interior state would be shared between tests that each believe "
-            f"they hold their own. Return ids, not rows."
-        )
-    return ids
-
-
-def build_seeded_snapshot(name, app):
-    """Build a world once and freeze it into a snapshot database.
-
-    Called by :func:`built_worlds`, once for each world the run declares, under
-    the first declaring test on this worker, before that test's clone exists.
-    The build takes this worker's database name as its SCRATCH: it clones the
-    empty template under it, builds the world there, freezes the scratch into
-    the snapshot, and drops the scratch however the build ends.  It drops
-    nothing first, so the name must be free: a database standing under it is a
-    clone that outlived its test, and the clone refuses it (``already exists``)
-    rather than build on its rows (ruling#3870).  A test that calls this
-    itself drops its own database first.
-
-    The snapshot is created once, with no drop before it and with
-    ``ALLOW_CONNECTIONS false``: a second world whose snapshot takes the same
-    name, two long names PostgreSQL truncated to one included, is refused at
-    its create, and no one can connect to the snapshot to write to it.  It is
-    still a template every declaring test's clone copies.
-
-    The freeze is ``CREATE DATABASE ... TEMPLATE``, which is refused while any
-    session holds the source -- hence the dispose before it.
-
-    ``system.audit_log`` is truncated after the build for the reason
-    ``scripts/build_test_template.py`` truncates it after seeding the template:
-    the rows a SEED writes are not a test's to assert on, and a world that
-    shipped them would silently change the meaning of every ``audit_log`` count
-    in a test that adopts it.
-
-    Args:
-        name: The world's registered name.
-        app: The application whose context the builder writes through.
-
-    Returns:
-        ``(snapshot_database_name, ids)``.
-
-    Raises:
-        KeyError: No builder is registered under *name*.
-        RuntimeError: The builder returned something other than plain data.
-        psycopg.errors.DuplicateDatabase: A database already stands under this
-            worker's name, or under the snapshot's.
-    """
-    try:
-        builder = SEEDED_STATE_BUILDERS[name]
-    except KeyError:
-        raise KeyError(
-            f"no seeded start state named {name!r} is registered. The module "
-            f"defining the world must call register_seeded_state({name!r}, ...) "
-            f"at import time; known worlds: {sorted(SEEDED_STATE_BUILDERS)}"
-        ) from None
-
-    snapshot = seeded_snapshot_name(name)
-    clone_worker_database(WORKER_DB_NAME)
-    try:
-        with app.app_context():
-            # ``try``/``finally`` so a builder that RAISES still releases this
-            # nested context's session.  Flask-SQLAlchemy scopes a session to
-            # the app context, so the one opened here is not the ``own_database``
-            # fixture's; a raise that popped the context without removing it
-            # would leave a session holding an aborted transaction, and the
-            # connection it holds is exactly what the freeze below is refused
-            # for.
-            try:
-                ids = plain_data_or_raise(name, builder())
-                # The seed's own audit rows are not a test's to see -- same
-                # contract, and same reason, as the template builder's
-                # post-seed TRUNCATE.
-                db.session.execute(db.text("TRUNCATE system.audit_log"))
-                db.session.commit()
-            finally:
-                # ``CREATE DATABASE ... TEMPLATE src`` is refused while any
-                # session holds ``src``; releasing the engine here is what
-                # makes the freeze below legal, exactly as it is for the
-                # per-test DROP.
-                db.session.remove()
-                db.engine.dispose()
-
-        with ADMIN_CONNECTION.cursor() as cur:
-            cur.execute(
-                sql.SQL(
-                    "CREATE DATABASE {} TEMPLATE {} STRATEGY WAL_LOG "
-                    "ALLOW_CONNECTIONS false"
-                ).format(
-                    sql.Identifier(snapshot),
-                    sql.Identifier(WORKER_DB_NAME),
-                )
-            )
-    finally:
-        drop_worker_database(WORKER_DB_NAME)
-    return snapshot, ids
-
-
-def declared_seeded_state(node):
-    """The world *node* DECLARED, or ``None``.  Builds nothing.
-
-    It only reads a marker, so the build pass asks it of every collected test
-    (:func:`declared_worlds`) and the ``own_database`` and ``seeded_world`` fixtures ask
-    it of their own test, none of them touching a database.
-
-    Args:
-        node: A collected test (``request.node`` in a fixture).
-
-    Returns:
-        The declared world's name, or ``None`` when the test declared none.
-
-    Raises:
-        ValueError: The marker is present but names no world.
+        ValueError: The marker is there and names no world.
     """
     marker = node.get_closest_marker("seeded_start_state")
     if marker is None:
         return None
     if not marker.args:
-        # A marker written without its argument is an ordinary typo, and
-        # ``marker.args[0]`` would report it as an IndexError raised inside
-        # this file -- naming neither the test nor the thing it forgot.
         raise ValueError(
-            f"{node.nodeid} carries @pytest.mark.seeded_start_state "
-            f"with no world named. Pass one: "
-            f"@pytest.mark.seeded_start_state(\"<name>\"); known worlds: "
+            f"{node.nodeid} carries @pytest.mark.seeded_start_state with no world named. Pass "
+            f"one: @pytest.mark.seeded_start_state(\"<name>\"); known states: "
             f"{sorted(SEEDED_STATE_BUILDERS)}"
         )
     return marker.args[0]
 
 
-def declared_worlds(items):
-    """The worlds *items* declare, each named ONCE, in sorted order.
+def states_asked_for(item: pytest.Item) -> set[str]:
+    """The states *item* names: its marker's world, and those of the fixtures in its own list.
 
-    The one place a run's worlds are named, so the one place "each world is
-    built once" is decided: :func:`built_worlds` builds exactly this list.
-    Sorted so that a run builds its worlds in the same order every time.
-
-    Args:
-        items: The collected tests (``session.items``).
-
-    Returns:
-        A list of world names, without repeats.
+    A test may ask for a fixture only as it runs, which its list does not show.  That fixture
+    builds its rows there and then.
 
     Raises:
-        ValueError: An item's marker names no world (:func:`declared_seeded_state`).
+        ValueError: The marker is there and names no world.
     """
-    names = {declared_seeded_state(item) for item in items}
-    names.discard(None)
-    return sorted(names)
+    listed = set(item.fixturenames)
+    named = {name for name, recipe in SEEDED_STATE_BUILDERS.items() if recipe.fixture in listed}
+    world = declared_seeded_state(item)
+    return named if world is None else named | {world}
+
+
+def prepared_states(names: Iterable[str], app: Flask) -> dict[str, PreparedState]:
+    """Every state of *names*, and each they are built onto, built now unless this run holds it.
+
+    It takes this worker's database name to build under, so no database may stand by that name,
+    and the worker's engine must be free.
+
+    Raises:
+        KeyError: No state is registered by one of *names*.
+    """
+    held: dict[str, PreparedState] = {}
+    with ADMIN_CONNECTION.cursor() as cur, _one_worker_at_a_time(cur):
+        for name in names:
+            _hold(name, held, cur, app)
+    return held
 
 
 @contextmanager
-def built_worlds(items, app):
-    """Build every world *items* declare, in one pass; drop each snapshot on exit.
+def _one_worker_at_a_time(cur: Cursor) -> Iterator[None]:
+    """Hold the run's one build lock; the wait for it has no limit but the test's own.
 
-    **The only place a world is built** (ruling#3767): the
-    ``_seeded_snapshots`` fixture runs it once per worker, under the first test
-    whose ``own_database`` fixture asks for a world.  It must run there, before that
-    test's clone holds the worker's database name, with the worker's engine
-    released; see :func:`build_seeded_snapshot`.
-
-    A build that raises leaves no snapshot behind: the ones built before it are
-    dropped as the error leaves.
-
-    Args:
-        items: The collected tests (``session.items``).
-        app: The application whose context each builder writes through.
-
-    Yields:
-        ``{name: (snapshot_database_name, ids)}`` for every declared world.
+    The cluster gives a statement 10 seconds to get a lock, and a slow machine's first worker
+    may take longer over all that the test in its hands names.
     """
-    worlds = {}
+    with ADMIN_CONNECTION.transaction():
+        cur.execute("SET LOCAL lock_timeout = 0")
+        cur.execute("SET LOCAL statement_timeout = 0")
+        cur.execute("SELECT pg_advisory_lock(%s)", (BUILD_LOCK,))
     try:
-        for name in declared_worlds(items):
-            worlds[name] = build_seeded_snapshot(name, app)
-        yield worlds
+        yield
     finally:
-        _drop_seeded_snapshots(worlds)
+        cur.execute("SELECT pg_advisory_unlock(%s)", (BUILD_LOCK,))
 
 
-def _drop_seeded_snapshots(worlds):
-    """Drop the snapshot database of every world in *worlds*.
+def _hold(name: str, held: dict[str, PreparedState], cur: Cursor, app: Flask) -> PreparedState:
+    """Put *name* in *held*, after the state it is built onto, building it where it is missing."""
+    if name in held:
+        return held[name]
+    if name not in SEEDED_STATE_BUILDERS:
+        raise KeyError(
+            f"no seeded start state named {name!r} is registered. The module defining it must "
+            f"call register_seeded_state({name!r}, ...) as it is imported; known states: "
+            f"{sorted(SEEDED_STATE_BUILDERS)}"
+        )
+    recipe = SEEDED_STATE_BUILDERS[name]
+    under = None if recipe.onto is None else _hold(recipe.onto, held, cur, app)
+    database = state_database(name)
+    cur.execute(
+        "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = %s",
+        (database,),
+    )
+    row = cur.fetchone()
+    written = row[0] if row else _build(recipe, under, database, cur, app)
+    held[name] = PreparedState(database, recipe.onto, written)
+    return held[name]
 
-    A world's rows are dated from ``display_today()``, so a snapshot that
-    outlived its session would be a start state no code describes.
 
-    Args:
-        worlds: ``{name: (snapshot_database_name, ids)}``, as
-            :func:`built_worlds` yields it.
+def _build(
+    recipe: _Recipe, under: PreparedState | None, database: str, cur: Cursor, app: Flask,
+) -> str:
+    """Build *recipe* into *database*, and return its builder's answer as it is written there.
+
+    A world's own writes are cleared from the change log, as the template's are
+    (``scripts/build_test_template.py``): its test asked for a place to start, and counts what it
+    writes itself.  A fixture's are kept, since its test asked for the rows to be made and finds
+    the log as it would have, had they been made there and then.
     """
-    for snapshot, _ids in worlds.values():
-        drop_worker_database(snapshot)
+    clone_worker_database(WORKER_DB_NAME, under and under.database)
+    try:
+        with app.app_context():
+            try:
+                written = _written(recipe.build(*([under.answer()] if under else [])))
+                if recipe.fixture is None:
+                    db.session.execute(db.text("TRUNCATE system.audit_log"))
+                db.session.commit()
+            finally:
+                # PostgreSQL renames no database a session is connected to.
+                db.session.remove()
+                db.engine.dispose()
+        own, named = sql.Identifier(WORKER_DB_NAME), sql.Identifier(database)
+        cur.execute(sql.SQL("COMMENT ON DATABASE {} IS {}").format(own, sql.Literal(written)))
+        cur.execute(sql.SQL("ALTER DATABASE {} ALLOW_CONNECTIONS false").format(own))
+        cur.execute(sql.SQL("ALTER DATABASE {} RENAME TO {}").format(own, named))
+    finally:
+        # Nothing, once it has its own name.
+        drop_worker_database(WORKER_DB_NAME)
+    return written
+
+
+def _written(answer: Any) -> str:
+    """*answer* as text for the database's comment, each row in it as SQLAlchemy pickles one."""
+    return b64encode(pickle.dumps(answer)).decode("ascii")
+
+
+def _into_session(answer: Any) -> Any:
+    """*answer* with each row in it made ``db.session``'s, and nothing read."""
+    if isinstance(answer, dict):
+        return {key: _into_session(value) for key, value in answer.items()}
+    if isinstance(answer, list):
+        return [_into_session(value) for value in answer]
+    if inspect(answer, raiseerr=False) is not None:
+        return db.session.merge(answer, load=False)
+    return answer

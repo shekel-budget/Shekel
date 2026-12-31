@@ -40,6 +40,7 @@ from app.services.pay_calendar import (
     calendar_for,
 )
 from tests._empty import EMPTY_LIST
+from tests._events import paid
 from tests._plans import savings_of
 from tests._test_helpers import (
     create_transfer,
@@ -48,6 +49,7 @@ from tests._test_helpers import (
     add_txn as _add_txn,
     select_option_values as _select_option_values,
 )
+from tests.test_routes._undo_button import said
 
 
 def _planned(seed_user, period, savings):
@@ -354,12 +356,12 @@ class TestTheRenderedSelect:
 
 
 class TestTheCardNamesTheDERIVEDPaycheck:
-    """The full-edit card's context line reads the calendar, not the column.
+    """A paid item's window names its paycheck off the calendar, not the column.
 
     Pay-calendar plan step **C4-a-5**.  The card printed
     ``txn.pay_period.label`` -- an ORM accessor that formatted the STORED
-    ``budget.pay_periods.end_date`` -- while the period ``<select>`` two
-    sections below it printed ``DerivedPeriod.label`` for the SAME paycheck.
+    ``budget.pay_periods.end_date`` -- while the period ``<select>`` of an
+    unpaid one printed ``DerivedPeriod.label`` for the SAME paycheck.
     Wherever the stored end had gone stale (plan findings **P12** and **P28**
     both moved it), one card named one paycheck two ways.
 
@@ -373,8 +375,8 @@ class TestTheCardNamesTheDERIVEDPaycheck:
     second label for a card to print: the plant is unconstructible and the
     absence has no subject.
 
-    What survives is the positive property, and it is located rather than
-    searched for so it cannot drift onto the ``<select>``'s own option text.
+    What survives is the positive property, asked of a paid item, whose window
+    says the paycheck in words and draws no ``<select>`` of them.
 
     *A deleted case, named because a gap is worse than a note*:
     ``test_the_context_line_shows_the_derived_span`` was the absence half.  It
@@ -384,36 +386,22 @@ class TestTheCardNamesTheDERIVEDPaycheck:
     have contained.
     """
 
-    def test_the_context_line_is_the_region_that_carries_it(
+    def test_a_paid_bills_window_says_its_paycheck(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """Located rather than searched for, so the assertion cannot drift.
+        """The DERIVED label, after the word Paycheck.
 
-        It proves the DERIVED label is in the context line specifically,
-        rather than only in the ``<select>`` that would still render it if the
-        context line printed nothing at all.  *It used to say "the test above
-        proves the stale label is nowhere on the card"; that sibling was
-        deleted at plan step ``pay_calendar:C4-c`` with the plant it rested on,
-        and this class's own docstring records why.*  Jinja renders a missing
-        attribute as the empty string, so "nothing at all" is a real outcome
-        here and not a hypothetical.
+        Jinja renders a missing attribute as the empty string, so "nothing at
+        all" is a real outcome here and not a hypothetical.
         """
         with app.app_context():
             own = db.session.get(PayPeriod, seed_periods_today[1].id)
             derived = calendar_for(seed_user["user"].id).period_by_id(own.id)
             txn = _add_txn(db.session, seed_user, own, "Rent", "1200.00")
+            paid(txn)
             db.session.commit()
 
-            resp = auth_client.get(f"/transactions/{txn.id}/full-edit")
-            html = resp.data.decode()
+            html = auth_client.get(f"/transactions/{txn.id}/full-edit").data.decode()
 
-            # ANCHORED ON THE FIRST ``txn-card-meta`` DIV, which is the
-            # context line (``grid/_transaction_full_edit.html``, the div
-            # directly under the header).  The template holds three divs with
-            # that class and this picks the first by DOCUMENT ORDER, not by
-            # identity -- so a reorder would silently re-point this at the
-            # Actual box's caption.  Named here rather than left implicit
-            # (adversarial review of C4-a-5).
-            start = html.index('class="txn-card-meta')
-            context_line = html[start:html.index("</div>", start)]
-            assert derived.label in context_line
+            assert 'name="pay_period_id"' not in html
+            assert f"Paycheck {derived.label}" in said(html)

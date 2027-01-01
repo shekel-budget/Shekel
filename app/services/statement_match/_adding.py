@@ -267,22 +267,24 @@ def reject_unanswered_rows(
     if held is None or held.is_answered_by(separate_from):
         return
     raise ValidationError(_refused(
-        line, act, _could_be_held(held, answered=bool(separate_from)),
+        line, act, _could_be_held(held),
         f"Say first whether it is {'that item' if len(held.rows) == 1 else 'one of them'}.",
     ))
 
 
-def _could_be_held(held: "AlreadyHeld", *, answered: bool) -> str:
+def _could_be_held(held: "AlreadyHeld") -> str:
     """Return why a line that could be money already recorded was not recorded again.
 
     **It names none of the items and says nothing of what to do about each** (step#7759, a
     recorded Decision).  The line comes back asking about them by name, with what each can be
     answered with, and that question stands under this sentence.
 
+    **Nor whether he had answered already** (a recorded Decision).  A No to the suggested match
+    says nothing of what the envelope he then presses holds, so this can be the first time he is
+    asked; and where what he was shown has changed, the question is the same.
+
     Args:
         held: The items the line could be.
-        answered: Whether the owner said it is none of some items.  They are not these, then,
-            or have changed since the page showed them.
 
     Returns:
         The clause.
@@ -291,7 +293,7 @@ def _could_be_held(held: "AlreadyHeld", *, answered: bool) -> str:
     return (
         f"it could be the {figure} item you already have" if count == 1
         else f"it could be one of {count} items you already have, {figure} in all"
-    ) + (", and the page you answered on was out of date" if answered else "")
+    )
 
 
 def _reject_another_day(

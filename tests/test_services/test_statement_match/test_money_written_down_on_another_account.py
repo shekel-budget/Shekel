@@ -226,7 +226,7 @@ class TestOneShopOnTwoAccounts:
 
         reason = refusal_of(press(seed_user, card, sent))
 
-        assert "the page you answered on was out of date" in reason
+        assert reason.endswith("Say first whether it is that item.")
         assert _spent_in(groceries) == before
         again = answered(a_scope(seed_user, card), sent)
         assert press(seed_user, card, *again).recorded_count == 1

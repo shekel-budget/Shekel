@@ -9,6 +9,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.enums import StatementSourceEnum
 from app.extensions import db
 from app.services.statement_match import (
     IncomeCreation,
@@ -17,6 +18,7 @@ from app.services.statement_match import (
     skip_line,
 )
 from app.services.statement_match._done import Listed, done_lines, done_on
+from tests._card_items import CASH_BACK_ITEM_NAME
 from tests._empty import EMPTY_TUPLE
 from tests._events import matched
 from tests._filed_lines import add_income, add_purchase, an_envelope
@@ -131,9 +133,9 @@ class TestWhereALineWent:
 
 
 class TestWhoAnswered:
-    """What an import recorded by a store's rule says so."""
+    """What an import recorded with no press says why it did."""
 
-    def test_an_import_did(self, seed_user, statement):
+    def test_an_import_did_by_a_rule_of_his(self, seed_user, statement):
         """The rule put Kroger in Groceries with no press; he pressed nothing."""
         a_rule(seed_user, "Kroger", template_id=an_envelope(seed_user).template_id)
         _line(seed_user, statement, "Kroger", "-41.10")
@@ -142,7 +144,46 @@ class TestWhoAnswered:
 
         (done,) = _done(seed_user).lines
 
-        assert (done.where, done.by_itself) == ("Groceries", True)
+        assert (done.where, done.unpressed) == ("Groceries", "by your rule")
+
+    def test_an_import_did_since_it_is_a_cards_cash_back(self, seed_user):
+        """No rule can be about cash back, so none of his is named (ruling#5726).
+
+        An Amazon rule files the other line of the same file, and says it did.
+        """
+        card = a_card(seed_user)
+        statement = an_import(
+            seed_user, card, source=StatementSourceEnum.CAPITAL_ONE_CARD_OFX,
+        )
+        a_rule(seed_user, "Amazon", account=card, template_id=an_envelope(seed_user).template_id)
+        for merchant, amount in (("CASH BACK", "25.00"), ("Amazon", "-40.00")):
+            a_bank_line(seed_user, statement, amount=amount, merchant=merchant)
+        db.session.commit()
+        file_new_swipes(a_scope(seed_user, card), statement.id)
+        db.session.commit()
+
+        done = done_lines(seed_user["user"].id, card.id)
+
+        assert {one.line.merchant_label: (one.where, one.unpressed) for one in done.lines} == {
+            "CASH BACK": (CASH_BACK_ITEM_NAME, "added at import"),
+            "Amazon": ("Groceries", "by your rule"),
+        }
+
+    def test_he_did_of_a_cards_cash_back(self, seed_user):
+        """The same line, added by his press."""
+        card = a_card(seed_user)
+        line = a_bank_line(
+            seed_user,
+            an_import(seed_user, card, source=StatementSourceEnum.CAPITAL_ONE_CARD_OFX),
+            amount="25.00", merchant="CASH BACK",
+        )
+        db.session.commit()
+        add_income(seed_user, IncomeCreation(line_id=line.id), account=card)
+        db.session.commit()
+
+        (done,) = done_lines(seed_user["user"].id, card.id).lines
+
+        assert (done.where, done.unpressed) == (CASH_BACK_ITEM_NAME, None)
 
     def test_he_did(self, seed_user, statement):
         """The same line, matched by a press."""
@@ -151,7 +192,7 @@ class TestWhoAnswered:
 
         (done,) = _done(seed_user).lines
 
-        assert not done.by_itself
+        assert done.unpressed is None
 
 
 class TestSinceTheLastImport:

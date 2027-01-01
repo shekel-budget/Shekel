@@ -104,8 +104,9 @@ from ._placement import (
     inflow_placement_for,
     placement_for_line,
 )
-from ._rules import LinePipeline, RuleView, is_inflow
+from ._rules import LinePipeline, RuleView
 from ._scope import ReviewScope, impossible_days_refusal, no_period_refusal
+from ._sign import is_inflow
 
 if TYPE_CHECKING:  # pragma: no cover -- the edge back would be a cycle
     # :mod:`._verdict` imports THIS module, so the annotation is a forward

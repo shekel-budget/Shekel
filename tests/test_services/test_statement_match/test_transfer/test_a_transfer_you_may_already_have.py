@@ -286,10 +286,10 @@ class TestTransferAsksFirst:
             make_transfer(seed_user, line, card, separate_from=frozenset({shown}))
         db.session.rollback()
 
-        assert (
-            "it could be the $450.00 item you already have, and the page you answered on was "
-            "out of date"
-        ) in str(caught.value)
+        assert str(caught.value).endswith(
+            "it could be the $450.00 item you already have.  Nothing was changed.  "
+            "Say first whether it is that item."
+        )
         assert transfers_of(seed_user) == [transfer]
 
     def test_a_settled_transfer_is_asked_about_too(self, seed_user):

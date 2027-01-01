@@ -5,6 +5,7 @@ step#7759, ruling#7757.  Which list a line is in, and what each says, are the se
 """
 
 import re
+from datetime import timedelta
 
 import pytest
 
@@ -17,6 +18,7 @@ from tests._plans import a_plan
 from tests._statement_rows import CARD_PAYMENT, a_rule
 from tests._bank_page import BankPage
 from tests.test_routes.test_the_reconcile_page._lines import (
+    POSTED,
     POSTED_SAID,
     a_bank_balance,
     a_bill_and_its_line,
@@ -55,7 +57,8 @@ class TestTheTopOfThePage:
         page = BankPage.opened(auth_client, seed_user["account"])
 
         assert page.named("bank-sums").text() == (
-            "No lines need you No day can be compared with your bank yet."
+            "No lines need you No day can be compared with your bank yet. Import a statement that "
+            "says your balance."
         )
 
     def test_says_both_balances_where_they_differ(self, auth_client, seed_user):
@@ -98,6 +101,61 @@ class TestTheTopOfThePage:
             ("Skipped lines", f"{base}/reconcile?skipped=1"),
         ]
         assert f'href="{base}" aria-label="Import a statement"' in page.html
+
+
+class TestTheDayAPurchaseWasMade:
+    """The bank gives the day it took the money, and often the day he spent it."""
+
+    def _the_line(self, auth_client, seed_user, made_on):
+        """One line of Jan 7 the bank says was made *made_on*, on the page."""
+        line = a_line(seed_user, "La Cocina", "-31.34", transaction_on=made_on)
+        return line, BankPage.opened(auth_client, seed_user["account"])
+
+    def test_is_said_where_it_is_another_day(self, auth_client, seed_user):
+        """Bought Jan 5 and posted Jan 7: the purchase is dated the 5th, in that day's
+        paycheck."""
+        an_envelope(seed_user, name="Dining")
+        line, page = self._the_line(auth_client, seed_user, POSTED - timedelta(days=2))
+
+        assert page.row(line.id).count("made Jan 5, 2024") == 1
+        answer = page.press("Dining", line.id)
+        assert answer.ids("done") == [line.id]
+        assert answer.row(line.id).count("made Jan 5, 2024") == 1
+
+    def test_is_said_beside_what_the_line_is_matched_to(self, auth_client, seed_user):
+        """Both in the small print under the name."""
+        a_plan(seed_user, "Electricity", "180.00")
+        line = a_line(
+            seed_user, "Duke Energy", "-180.00", transaction_on=POSTED - timedelta(days=2),
+        )
+
+        page = BankPage.opened(auth_client, seed_user["account"])
+
+        assert "made Jan 5, 2024 · your Electricity" in page.row(line.id)
+
+    @pytest.mark.parametrize("made_on", [None, POSTED])
+    def test_is_not_said_where_it_is_the_same_or_the_bank_gives_none(
+        self, auth_client, seed_user, made_on,
+    ):
+        """The day at the front of the line is the only one there is."""
+        line, page = self._the_line(auth_client, seed_user, made_on)
+
+        assert "made" not in page.says(line.id)
+
+
+def test_an_opened_line_gives_the_banks_own_words_and_category(auth_client, seed_user):
+    """The category is after the words; a file that gives none leaves nothing behind."""
+    said = a_line(seed_user, "Publix", "-12.00", source_category="Groceries")
+    silent = a_line(seed_user, "La Cocina", "-31.34")
+
+    page = BankPage.opened(auth_client, seed_user["account"])
+
+    raw = [
+        words.text() for one in (said, silent) for words in page.line(one.id).inside("bank-raw")
+    ]
+    assert raw == [
+        "POINT OF SALE DEBIT (Publix) · Groceries", "POINT OF SALE DEBIT (La Cocina)",
+    ]
 
 
 class TestTheLists:

@@ -33,11 +33,16 @@
 {%- endmacro %}
 
 {# The day, the name, what a line says under it, and the figure.  A phone has no room for a
-   column of days, so there the day leads the line under the name. #}
+   column of days, so there the day leads the line under the name.
+
+   THE DAY HE SPENT IT is under the name where the bank gives one that is not the day it took the
+   money (a recorded Decision): it is the day an added purchase is dated, and the paycheck whose
+   envelopes the line offers. #}
 {% macro facts_of(line, under=none) %}
+{% set made = line.happened_on != line.posted_on %}
 <span class="bank-day">{{ line.posted_on | day_with_year_if_not_this }}</span>
 <span class="bank-name">{{ caller() }}
-  <small><span class="bank-day-under">{{ line.posted_on | day_with_year_if_not_this }}{% if under %} &middot; {% endif %}</span>{% if under %}{{ words(under) }}{% endif %}</small></span>
+  <small><span class="bank-day-under">{{ line.posted_on | day_with_year_if_not_this }}{% if made or under %} &middot; {% endif %}</span>{% if made %}made {{ line.happened_on | day_with_year_if_not_this }}{% if under %} &middot; {% endif %}{% endif %}{% if under %}{{ words(under) }}{% endif %}</small></span>
 <span class="bank-amount font-mono">{{ line.amount | bank_figure }}</span>
 {% endmacro %}
 
@@ -308,7 +313,7 @@
   </div>
   {% for reason in choices.reasons %}<p class="bank-note">{{ reason }}</p>{% endfor %}
   {% if choices.answer_door %}<p class="bank-note"><a href="{{ url_for('accounts.statement_merchants', account_id=account.id) }}">{{ choices.answer_door }}</a></p>{% endif %}
-  <p class="bank-raw font-mono">{{ waiting.line.description }}</p>
+  <p class="bank-raw font-mono">{{ waiting.line.description }}{% if waiting.line.source_category %} &middot; {{ waiting.line.source_category }}{% endif %}</p>
 </div>
 {% endmacro %}
 
@@ -359,7 +364,7 @@
   <div class="bank-row bank-row-done">
     {% call facts_of(line) %}{{ line.merchant_label }}
     {%- if done.is_skip %} <span class="bank-where">skipped</span>
-    {%- else %}<i class="bi bi-arrow-right" role="img" aria-label="is"></i><span class="bank-where">{{ done.where }}{% if done.by_itself %}, by your rule{% endif %}</span>{% endif %}{% endcall %}
+    {%- else %}<i class="bi bi-arrow-right" role="img" aria-label="is"></i><span class="bank-where">{{ done.where }}{% if done.unpressed %}, {{ done.unpressed }}{% endif %}</span>{% endif %}{% endcall %}
     <span class="bank-answer">
       {% if done.is_skip %}
       <form method="post" action="{{ url_for('accounts.unskip_from_reconcile', account_id=account.id, **view.args) }}">

@@ -29,7 +29,7 @@
 {# How far apart the two are, on the last day both have a balance for. #}
 {% macro how_far_apart(compared) %}
 {% if not compared %}
-No day can be compared with your bank yet.
+No day can be compared with your bank yet. Import a statement that says your balance.
 {% elif compared.apart > 0 %}
 <span class="bank-apart">{{ money(compared.apart) }} apart</span> on {{ compared.day | day_with_year_if_not_this }}. Your bank has <b class="font-mono">{{ worded(compared.bank) }}</b>, Shekel <b class="font-mono">{{ worded(compared.shekel) }}</b>
 {%- if compared.not_posted > 0 %}, with {{ money(compared.not_posted) }} not posted at your bank yet{% endif %}.

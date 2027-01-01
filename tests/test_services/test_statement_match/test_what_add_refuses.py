@@ -267,11 +267,11 @@ class TestWhatChangedSinceThePageWasDrawn:
         refusal = _refused(_press(seed_user, sent))
 
         assert _on_the_books() == before
-        # 50.00 + 12.00, and out of date because a box WAS ticked.
-        assert (
-            "it could be one of 2 items you already have, $62.00 in all, and the page you "
-            "answered on was out of date"
-        ) in refusal.reason
+        # 50.00 + 12.00, whatever he had answered about the first.
+        assert refusal.reason.endswith(
+            "it could be one of 2 items you already have, $62.00 in all.  Nothing was changed.  "
+            "Say first whether it is one of them."
+        )
 
     @pytest.mark.usefixtures("logged")
     def test_a_row_logged_at_the_exact_amount_is_offered_instead(
@@ -319,7 +319,7 @@ class TestWhatChangedSinceThePageWasDrawn:
         refusal = _refused(_press(seed_user, sent))
 
         assert _on_the_books() == before
-        assert "the page you answered on was out of date" in refusal.reason
+        assert refusal.reason.endswith("Say first whether it is that item.")
         assert _press(
             seed_user, *answered(a_scope(seed_user), sent),
         ).recorded_count == 1
@@ -351,10 +351,10 @@ class TestWhatChangedSinceThePageWasDrawn:
         refusal = _refused(_press(seed_user, sent))
 
         assert _on_the_books() == before
-        assert (
-            "it could be the $35.00 item you already have, and the page you answered on was "
-            "out of date"
-        ) in refusal.reason
+        assert refusal.reason.endswith(
+            "it could be the $35.00 item you already have.  Nothing was changed.  "
+            "Say first whether it is that item."
+        )
         assert _press(
             seed_user, *answered(a_scope(seed_user), sent),
         ).recorded_count == 1

@@ -18,11 +18,13 @@ import enum
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from app.enums import CardItemKindEnum
 from app.extensions import db
 from app.models.statement_import import BankStatementLine
 from app.models.statement_line_skip import StatementLineSkip
 from app.models.statement_match import StatementMatch
 from app.services import transfer_legs
+from app.services.card_item import held_item
 
 from ._acts import acts_where, shares_named
 from ._last_import import newest_import_at
@@ -33,12 +35,17 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from collections.abc import Collection, Sequence
     from datetime import datetime
 
+    from app.models.transaction_template import TransactionTemplate
     from app.services.money_moved import Share
 
     from ._offers import BankLine
 
 #: Where money coming in went, when it was recorded under no category.
 _MONEY_IN = "money in"
+
+#: Why an import recorded a line with no press of his.  A rule is his to change.  No rule can be
+#: about a card's cash back, which every import adds (ruling#5726).
+_BY_A_RULE, _BY_THE_IMPORT = "by your rule", "added at import"
 
 
 class Listed(enum.Enum):
@@ -59,14 +66,15 @@ class DoneLine:
         where: What the line is in his records: the envelope of a purchase, the name of a bill
             or a transfer, or the category of money that came in.  ``None`` for one he put
             aside.
-        by_itself: Whether an import recorded it by a store's rule, with no press of his.
+        unpressed: Why an import recorded it with no press of his, as the line says it, or
+            ``None`` for one he answered.
         answered_at: When it was answered.
     """
 
     line: "BankLine"
     act_id: int
     where: "str | None"
-    by_itself: bool
+    unpressed: "str | None"
     answered_at: "datetime"
 
     @property
@@ -171,10 +179,11 @@ def _matched(owner_id: int, account_id: int, *narrowed) -> "tuple[DoneLine, ...]
     """
     acts = acts_where(owner_id, account_id, *narrowed)
     shares = shares_named(acts)
+    cash_back = held_item(account_id, CardItemKindEnum.CASH_BACK)
     return tuple(
         DoneLine(
             line=as_bank_line(act.line), act_id=act.id, where=_where(act, shares[act.id]),
-            by_itself=act.filed_at_import, answered_at=act.created_at,
+            unpressed=_unpressed(act, shares[act.id], cash_back), answered_at=act.created_at,
         )
         for act in acts
     )
@@ -201,11 +210,33 @@ def _put_aside(owner_id: int, account_id: int, *narrowed) -> "tuple[DoneLine, ..
     )
     return tuple(
         DoneLine(
-            line=as_bank_line(line), act_id=skip_id, where=None, by_itself=False,
+            line=as_bank_line(line), act_id=skip_id, where=None, unpressed=None,
             answered_at=answered_at,
         )
         for skip_id, answered_at, line in skips
     )
+
+
+def _unpressed(
+    act: StatementMatch, shares: "Sequence[Share]", cash_back: "TransactionTemplate | None",
+) -> "str | None":
+    """Return why an import recorded one matched line with no press of his.
+
+    Args:
+        act: The match.
+        shares: What it names (:func:`~._acts.shares_named`).
+        cash_back: The Cash back item of the card the statement is for, or ``None`` where the
+            account holds none.
+
+    Returns:
+        The words, or ``None`` for a match he pressed.
+    """
+    if not act.filed_at_import:
+        return None
+    is_cash_back = cash_back is not None and any(
+        share.is_purchase and share.plan.template_id == cash_back.id for share in shares
+    )
+    return _BY_THE_IMPORT if is_cash_back else _BY_A_RULE
 
 
 def _where(act: StatementMatch, shares: "Sequence[Share]") -> str:

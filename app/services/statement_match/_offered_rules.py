@@ -7,8 +7,10 @@ that store's money went this time, and one press can make it the answer every ti
   (:attr:`~._outcome.BatchOutcome.applied`), which names the store it filed for.  A rule read
   from what was pressed would outlive a purchase the door refused, and the next import would
   file that store with no press at all.
-* **Only for a store with no rule yet** (a recorded Decision).  A rule he has given is changed
-  where his rules are listed.
+* **Only for a store with no rule yet, and once for each** (a recorded Decision).  A rule he has
+  given is changed where his rules are listed.  One with none can have a dozen lines in an
+  import, and a rule is one fact about the store, so the question is under the first of them he
+  puts somewhere (:func:`_asked_already`).
 * **Only where the rule door would take it.**  A line can go in an envelope whose template is
   archived, and no rule may name one.
 
@@ -24,7 +26,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from app.models.statement_import import BankStatementLine
+from app.models.statement_match import StatementMatch
+
+from ._acts import acts_where, shares_named
 from ._item_lines import item_token
+from ._last_import import newest_import_at
 from ._rule_submission import (
     RuleSubmission,
     rule_creating,
@@ -34,7 +41,7 @@ from ._rule_submission import (
 from ._rules import RuleView
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Collection, Iterable, Mapping
 
     from ._creations import PurchaseCreation
     from ._outcome import AppliedItem
@@ -77,8 +84,9 @@ def always_offers(
         scope: The pass they ran against, whose envelopes say which template each is of.
 
     Returns:
-        One :class:`AlwaysOffer` for each purchase that was saved, is of a store with no rule,
-        and went where a rule may point.  Empty where nothing was, and no query is then made.
+        An :class:`AlwaysOffer` for each store with no rule whose purchase was saved and went
+        where a rule may point, under the first such purchase, and none for a store asked about
+        since the last import.  Empty where nothing was saved, and no query is then made.
     """
     filed = {
         line_id: item.merchant
@@ -92,15 +100,57 @@ def always_offers(
         one.transaction_id: one.template_id
         for one in scope.destinations if one.template_id in view.template_names
     }
+    settled = {*view.rules, *_asked_already(
+        scope, view, {merchant.merchant_id for merchant in filed.values()}, filed,
+    )}
     offers = {}
     for creation in creations:
         merchant = filed.get(creation.line_id)
-        if merchant is None or merchant.merchant_id in view.rules:
+        if merchant is None or merchant.merchant_id in settled:
             continue
         rule = _rule_saying(creation, merchant.merchant_id, templates)
         if rule is not None:
             offers[creation.line_id] = AlwaysOffer(merchant=merchant.name, rule=rule)
+            settled.add(merchant.merchant_id)
     return offers
+
+
+def _asked_already(
+    scope: "ReviewScope", view: RuleView, merchant_ids: "Collection[int]",
+    just_saved: "Collection[int]",
+) -> "set[int]":
+    """Return the stores an earlier press since the last import was asked about.
+
+    **Read off what the books hold**: nothing records that a question was asked.  A press that
+    added a purchase where a rule could have put it was asked about, and undoing it takes the
+    question back with it.
+
+    Args:
+        scope: The pass, for whose account it is.
+        view: What a rule may name, for the envelopes and the card's items.
+        merchant_ids: The stores this press saved a purchase of.
+        just_saved: Its bank lines, which ask for themselves.
+
+    Returns:
+        Those of *merchant_ids* that were.
+    """
+    may_be_named = {
+        *view.template_names,
+        *(choice.template_id for choice in view.item_choices.values()),
+    }
+    acts = acts_where(
+        scope.owner_id, scope.account_id,
+        StatementMatch.created_at >= newest_import_at(scope.account_id),
+        StatementMatch.filed_at_import.is_(False),
+        StatementMatch.bank_line_id.not_in(just_saved),
+        StatementMatch.line.has(BankStatementLine.merchant_id.in_(merchant_ids)),
+    )
+    shares = shares_named(acts)
+    return {
+        act.line.merchant_id for act in acts
+        if any(creation.event_id is not None for creation in act.creations)
+        and any(share.plan.template_id in may_be_named for share in shares[act.id])
+    }
 
 
 def _rule_saying(

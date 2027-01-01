@@ -24,7 +24,8 @@ from app.services.statement_match import (
     review_set,
 )
 from app.utils.dates import display_today
-from tests._empty import EMPTY_DICT, EMPTY_TUPLE
+from tests._empty import EMPTY_DICT, EMPTY_LIST, EMPTY_TUPLE
+from tests._events import match_on, matched, unmatched
 from tests._filed_lines import (
     a_one_off_envelope,
     an_envelope,
@@ -32,6 +33,7 @@ from tests._filed_lines import (
     answered,
     filed_by,
 )
+from tests._ledger_rows import a_purchase
 from tests._made_transfers import a_card
 from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, a_merchant, a_rule, an_import, the_merchant_id
@@ -159,7 +161,8 @@ class TestWhenNothingIsAsked:
         """
         envelope = an_envelope(seed_user, name="Home Improvement")
         garden = an_envelope(seed_user, name="Garden")
-        first, second = _a_swipe(seed_user), _a_swipe(seed_user, "-12.10")
+        first = _a_swipe(seed_user)
+        second = an_unexplained_outflow(seed_user, merchant="Amazon", amount="-12.10")
         db.session.commit()
         filed_by(seed_user, second, garden, by_rule=False)
         db.session.commit()
@@ -244,6 +247,124 @@ class TestWhenNothingIsAsked:
 
         assert [(item.line_ids, item.merchant) for item in applied] == [((line.id,), None)]
         assert offers == EMPTY_DICT
+
+
+class TestOnceForEachStore:
+    """A rule is one fact for each store, and an import can hold a dozen of its lines (ruling#184).
+
+    The question is under the first line of the store he puts somewhere since the import.
+    """
+
+    def _saved(self, seed_user, line, envelope):
+        """Put one line in an envelope, and return the lines the question is under."""
+        _applied, offers = _pressed(
+            a_scope(seed_user),
+            PurchaseCreation(line_id=line.id, transaction_id=envelope.id),
+        )
+        db.session.commit()
+        return list(offers)
+
+    def test_it_is_not_asked_again_under_the_next_line(self, seed_user):
+        """Two Lowe's lines, each its own press; then one from Amazon, which is another store."""
+        home = an_envelope(seed_user, name="Home Improvement")
+        first, second = _a_swipe(seed_user), _a_swipe(seed_user, "-12.10")
+        other = an_unexplained_outflow(seed_user, merchant="Amazon", amount="-20.00")
+        db.session.commit()
+
+        assert self._saved(seed_user, first, home) == [first.id]
+        assert self._saved(seed_user, second, home) == EMPTY_LIST
+        assert self._saved(seed_user, other, home) == [other.id]
+
+    def test_two_lines_in_one_press_are_asked_about_once(self, seed_user):
+        """Under the first of them."""
+        home = an_envelope(seed_user, name="Home Improvement")
+        first, second = _a_swipe(seed_user), _a_swipe(seed_user, "-12.10")
+        db.session.commit()
+
+        applied, offers = _pressed(
+            a_scope(seed_user),
+            *(PurchaseCreation(line_id=line.id, transaction_id=home.id)
+              for line in (first, second)),
+        )
+
+        assert [item.line_ids for item in applied] == [(first.id,), (second.id,)]
+        assert list(offers) == [first.id]
+
+    def test_the_next_import_asks_again(self, seed_user):
+        """He said nothing the last time, and a week has gone by."""
+        home = an_envelope(seed_user, name="Home Improvement")
+        first = _a_swipe(seed_user)
+        db.session.commit()
+        self._saved(seed_user, first, home)
+        second = _a_swipe(seed_user, "-12.10")
+        db.session.commit()
+
+        assert self._saved(seed_user, second, home) == [second.id]
+
+    def test_a_line_that_was_undone_asked_nothing(self, seed_user):
+        """The question went with its line, so the next line asks it."""
+        home = an_envelope(seed_user, name="Home Improvement")
+        first, second = _a_swipe(seed_user), _a_swipe(seed_user, "-12.10")
+        db.session.commit()
+        self._saved(seed_user, first, home)
+        unmatched(match_on(first.id))
+        db.session.commit()
+
+        assert self._saved(seed_user, second, home) == [second.id]
+
+    def test_nor_did_one_no_rule_could_be_about(self, seed_user):
+        """The first went in an envelope he has put away, which no rule may name."""
+        home = an_envelope(seed_user, name="Home Improvement")
+        garden = an_envelope(seed_user, name="Garden")
+        garden.template.archive(display_today())
+        first, second = _a_swipe(seed_user), _a_swipe(seed_user, "-12.10")
+        db.session.commit()
+
+        assert self._saved(seed_user, first, garden) == EMPTY_LIST
+        assert self._saved(seed_user, second, home) == [second.id]
+
+    def test_nor_did_one_matched_to_a_purchase_of_his(self, seed_user):
+        """A match adds nothing, so there was nothing to always do."""
+        home = an_envelope(seed_user, name="Home Improvement")
+        first, second = _a_swipe(seed_user), _a_swipe(seed_user, "-12.10")
+        matched(first, a_purchase(seed_user, home, amount="35.72"))
+        db.session.commit()
+
+        assert self._saved(seed_user, second, home) == [second.id]
+
+    def test_nor_did_one_an_import_added_by_a_rule_since_taken_back(self, seed_user):
+        """He pressed nothing for it."""
+        home = an_envelope(seed_user, name="Home Improvement")
+        first, second = _a_swipe(seed_user), _a_swipe(seed_user, "-12.10")
+        db.session.commit()
+        filed_by(seed_user, first, home, by_rule=True)
+        db.session.commit()
+
+        assert self._saved(seed_user, second, home) == [second.id]
+
+    def test_a_cards_fee_is_asked_about_once_too(self, seed_user):
+        """Two late fees, put under the card's own Fees item."""
+        card = a_card(seed_user)
+        statement = an_import(seed_user, card)
+        lines = [
+            a_bank_line(
+                seed_user, statement, amount=amount, merchant="Late Fee",
+                posted_on=seed_user["bootstrap_period"].start_date,
+            )
+            for amount in ("-35.00", "-29.00")
+        ]
+        db.session.commit()
+
+        asked = []
+        for line in lines:
+            _applied, offers = _pressed(
+                a_scope(seed_user, card),
+                PurchaseCreation(line_id=line.id, card_item=CardItemKindEnum.FEE),
+            )
+            db.session.commit()
+            asked.append(list(offers))
+
+        assert asked == [[lines[0].id], EMPTY_LIST]
 
 
 def test_the_store_asked_about_is_the_one_the_door_saved_it_under(seed_user):

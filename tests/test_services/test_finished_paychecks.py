@@ -11,7 +11,7 @@ import pytest
 from app.extensions import db
 from app.services.balance_at import BalanceContext
 from app.services.bank_file_coverage import SpendingShown
-from app.services.finished_paychecks import paychecks_of_the_year
+from app.services.finished_paychecks import paychecks_on_record
 from tests._cards import add_card
 from tests._statement_rows import an_import
 
@@ -53,7 +53,7 @@ def _finished(seed_user, periods):
     """Which of *periods* are finished, by their place in it, read afresh."""
     db.session.commit()
     db.session.expire_all()
-    found = paychecks_of_the_year(
+    found = paychecks_on_record(
         seed_user["account"], BalanceContext.build(seed_user["user"].id),
     ).finished
     places = {period.id: place for place, period in enumerate(periods)}

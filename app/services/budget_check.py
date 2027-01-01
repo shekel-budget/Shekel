@@ -24,6 +24,10 @@ amount planned now count, and why it is off only when it runs over.  Anywhere el
 money not spent: clothes at ``$300.00`` twice a year with ``$80.00`` spent each time are too high,
 wherever the rest went.
 
+**What comes less than six times a year, and not once in the last 12 months, says its last time**,
+whenever that was: a birthday's leaves those months about when the next one comes, which is when
+it is wanted.
+
 **Off** is 5% or more from the amount planned now.  **A bill charged the same twice running has a
 price, and is off where its amount is any other**: its average holds older prices, so it would
 call a bill put right last month too high.  **Cancelled** is a repeating expense or
@@ -68,14 +72,15 @@ from app.services.budget_rounds import (
 from app.services.cash_ledger import is_card_payment_definition, load_definition_inputs
 from app.services.definition_price import RecurringTemplate, todays_price
 from app.services.finished_paychecks import (
-    YearOfPaychecks,
+    PaychecksOnRecord,
     began_in_the_last_year,
-    paychecks_of_the_year,
+    paychecks_on_record,
 )
 from app.services.money_moved import recorded_load, spent_on
 from app.services.obligations_aggregator import template_rule
 from app.services.one_time_average import average_over
 from app.services.own_day_bills import due_on_their_own_day, without_the_ones_done
+from app.services.pay_calendar import DerivedPeriod
 from app.services.recurrence import cadence_of
 from app.services.recurring_definition import read_definition
 from app.services.recurring_view import described, next_placement
@@ -128,12 +133,12 @@ class SameName(NamedTuple):
 class Skips(NamedTuple):
     """The rounds nothing came of: how many of the last year, and those in a row up to now.
 
-    With what became of the newest round, which may be one still waited for.
+    With whether something has come of any other, counted yet or not.
     """
 
     in_the_year: int
     in_a_row: tuple[RoundState, ...]
-    newest: RoundState
+    has_come: bool
 
 
 @dataclass(frozen=True)
@@ -275,6 +280,15 @@ class BudgetCheck:
 
 
 @dataclass(frozen=True)
+class _Paychecks:
+    """The ids of one account's paychecks (:class:`PaychecksOnRecord`), and of the last year's."""
+
+    held: Collection[int]
+    finished: Collection[int]
+    of_the_year: Collection[int]
+
+
+@dataclass(frozen=True)
 class _Schedule:
     """How often an item comes round, and the first day after today it is due."""
 
@@ -304,8 +318,8 @@ def budget_check(ctx: BalanceContext) -> BudgetCheck:
     schedules = _schedules(
         [item for item in expenses if not item.is_income and owns_its_amount(item)], ctx,
     )
-    years = {
-        account.id: paychecks_of_the_year(account, ctx)
+    records = {
+        account.id: paychecks_on_record(account, ctx)
         for account in {item.newest_account for item in schedules}
     }
     repeating = {
@@ -313,9 +327,9 @@ def budget_check(ctx: BalanceContext) -> BudgetCheck:
         if not item.takes_one_time_expenses
     }
     lines = [
-        *_lines(repeating, years, ctx),
+        *_lines(repeating, records, ctx),
         *(
-            _one_time_line(item, schedule, years[item.newest_account_id], ctx)
+            _one_time_line(item, schedule, records[item.newest_account_id], ctx)
             for item, schedule in schedules.items() if item.takes_one_time_expenses
         ),
     ]
@@ -338,7 +352,7 @@ def budget_check(ctx: BalanceContext) -> BudgetCheck:
         )),
         rest=tuple(line for line in still_coming if not line.is_off),
         counted_through=min(
-            (year.finished[-1].end_date for year in years.values() if year.finished),
+            (record.finished[-1].end_date for record in records.values() if record.finished),
             default=None,
         ),
     )
@@ -379,24 +393,28 @@ def _schedules[Item: (TransactionTemplate, TransferTemplate)](
 
 
 def _lines(
-    schedules: Mapping[TransactionTemplate, _Schedule], years: Mapping[int, YearOfPaychecks],
-    ctx: BalanceContext,
+    schedules: Mapping[TransactionTemplate, _Schedule],
+    records: Mapping[int, PaychecksOnRecord], ctx: BalanceContext,
 ) -> list[BudgetLine]:
     """Return the line of each repeating expense.
 
     Args:
         schedules: The items, each with how it repeats.
-        years: The last year's paychecks, by the account an item is on.
+        records: The paychecks, by the account an item is on.
         ctx: The read pass.
     """
     asked = _asked(schedules, ctx)
+    paychecks = {
+        account_id: _Paychecks(_ids(record.held), _ids(record.finished), asked.paycheck_ids)
+        for account_id, record in records.items()
+    }
     rounds = rounds_by_item(asked, ctx)
     same_names = _one_time_items_named(
         {item.name for item in schedules}, asked.paycheck_ids, ctx,
     )
     return [
         _line_of(
-            item, schedule, rounds[item.id], years[item.newest_account_id],
+            item, schedule, rounds[item.id], paychecks[item.newest_account_id],
             same_names.get(item.name),
         )
         for item, schedule in schedules.items() if item.id in rounds
@@ -405,7 +423,7 @@ def _lines(
 
 def _line_of(
     item: TransactionTemplate, schedule: _Schedule, rounds: Sequence[Round],
-    year: YearOfPaychecks, same_name: SameName | None,
+    paychecks: _Paychecks, same_name: SameName | None,
 ) -> BudgetLine:
     """Return the line of a repeating expense.
 
@@ -413,14 +431,11 @@ def _line_of(
         item: The expense.
         schedule: How it repeats.
         rounds: Its rounds, oldest first; at least one.
-        year: The last year's paychecks on its account.
+        paychecks: Its account's.
         same_name: The one-time items of its name, if there are any.
     """
     planned, kind = _next_round(item, schedule), _kind_of(item, schedule)
-    held = {paycheck.period_id for paycheck in year.held}
-    ended = held if kind is BudgetKind.BILL else {
-        paycheck.period_id for paycheck in year.finished
-    }
+    ended = paychecks.held if kind is BudgetKind.BILL else paychecks.finished
     said = [
         one for one in rounds
         if one.state is RoundState.CAME and _says_something_of(one, item, planned, kind)
@@ -428,25 +443,49 @@ def _line_of(
     return BudgetLine(
         item=item, kind=kind, planned=planned,
         came=tuple(
-            Came(one.day, _came_to(one, kind)) for one in said if one.last_paycheck_id in ended
+            Came(one.day, _came_to(one, kind)) for one in _the_years_or_the_last(
+                [one for one in said if one.last_paycheck_id in ended], paychecks.of_the_year,
+            )
         ),
         price=_same_again(said) if kind is BudgetKind.BILL else None,
         skips=Skips(
             in_the_year=sum(
-                one.state.is_skipped and one.last_paycheck_id in held for one in rounds
+                one.state.is_skipped and one.last_paycheck_id in paychecks.of_the_year
+                for one in rounds
             ),
             in_a_row=skipped_in_a_row([one.state for one in rounds]),
-            newest=rounds[-1].state,
+            has_come=any(
+                one.state in (RoundState.CAME, RoundState.UNDERWAY) for one in rounds
+            ),
         ),
         same_name=same_name,
     )
+
+
+def _the_years_or_the_last(
+    rounds: Sequence[Round], of_the_year: Collection[int],
+) -> Sequence[Round]:
+    """Return those of *rounds* in the last year, or the last of them where none is.
+
+    Only what comes seldom has one from before the year (:func:`_asked`).
+
+    Args:
+        rounds: Rounds that count, oldest first.
+        of_the_year: The paychecks of the last year.
+    """
+    return [one for one in rounds if one.last_paycheck_id in of_the_year] or rounds[-1:]
+
+
+def _ids(paychecks: Iterable[DerivedPeriod]) -> set[int]:
+    """Return the id of each of *paychecks*."""
+    return {paycheck.period_id for paycheck in paychecks}
 
 
 def _asked(items: Collection[RecurringTemplate], ctx: BalanceContext) -> RoundsAsked:
     """Return the rounds to read of *items*: a year's, and all of those that come seldom."""
     return RoundsAsked(
         item_ids=[item.id for item in items],
-        paycheck_ids={paycheck.period_id for paycheck in began_in_the_last_year(ctx)},
+        paycheck_ids=_ids(began_in_the_last_year(ctx.calendar().saved(), ctx)),
         whole_ids=[item.id for item in items if _times_a_year(item, ctx) < _TOPPED_UP_FROM],
     )
 
@@ -505,17 +544,20 @@ def _same_again(charges: Sequence[Round]) -> Decimal | None:
 
 
 def _one_time_line(
-    item: TransactionTemplate, schedule: _Schedule, year: YearOfPaychecks, ctx: BalanceContext,
+    item: TransactionTemplate, schedule: _Schedule, record: PaychecksOnRecord,
+    ctx: BalanceContext,
 ) -> BudgetLine:
     """Return the line of the money set aside for one-time expenses, on its form's figures."""
-    average = average_over(year.finished, item.newest_account, ctx)
+    average = average_over(
+        began_in_the_last_year(record.finished, ctx), item.newest_account, ctx,
+    )
     return BudgetLine(
         item=item, kind=BudgetKind.ONE_TIME, planned=_next_round(item, schedule),
         came=tuple(
             Came(paycheck.start_date, total) for paycheck, total in average.by_paycheck
         ),
         price=None,
-        skips=Skips(0, (), RoundState.CAME),
+        skips=Skips(0, (), has_come=True),
         same_name=None,
     )
 

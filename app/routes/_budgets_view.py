@@ -239,8 +239,18 @@ def _rest_says(check: BudgetCheck) -> str:
 
 
 def _day(day: date) -> str:
-    """Return *day* as the tab names one, all of them in the last year: ``Dec 16``."""
+    """Return *day* as the tab names one of the last year: ``Dec 16``."""
     return f"{day:%b} {day.day}"
+
+
+def _last_time(line: BudgetLine) -> str:
+    """Return which time the only one *line* counts was: ``last time, Dec 16, 2026``.
+
+    With its year: what comes once a year can have come last over a year ago.
+    """
+    return ", ".join(
+        ["last time", *(f"{_day(one.day)}, {one.day.year}" for one in line.came[-1:])],
+    )
 
 
 def _times(count: int) -> str:
@@ -294,7 +304,10 @@ def _rest_line(line: BudgetLine) -> RestLine:
     saves = line.kind is BudgetKind.TOPPED_UP and line.gap < ZERO
     return RestLine(
         item=line.item,
-        counts=_why_nothing_counts(line) if line.comes_to is None else _counts(line),
+        counts=(
+            _why_nothing_counts(line) if line.comes_to is None
+            else _counts(line, says_when=True)
+        ),
         figure=None if saves else line.comes_to,
         planned=line.planned.amount,
         notes=_same_name_note(line.same_name),
@@ -318,17 +331,23 @@ def _unit(line: BudgetLine, paychecks_a_year: Decimal) -> str:
     if line.planned.a_year == MONTHS_PER_YEAR:
         return "a month"
     if len(line.came) == 1 and line.price is None:
-        return f"last time, {_day(line.came[0].day)}"
+        return _last_time(line)
     return "each time" if line.price is not None else "on average"
 
 
-def _counts(line: BudgetLine) -> str:
-    """Return how often *line* ran over or under, with the times nothing came of it."""
+def _counts(line: BudgetLine, *, says_when: bool = False) -> str:
+    """Return how often *line* ran over or under, with the times nothing came of it.
+
+    Args:
+        line: The budget.
+        says_when: Whether the only time counted says its day here: a line on top has it beside
+            its figure.
+    """
     skipped = line.skips.in_the_year
-    return _how_often(line) + (f", {skipped} skipped" if skipped else "")
+    return _how_often(line, says_when) + (f", {skipped} skipped" if skipped else "")
 
 
-def _how_often(line: BudgetLine) -> str:
+def _how_often(line: BudgetLine, says_when: bool) -> str:
     """Return how many of *line*'s rounds were past its amount, or how far the only one was."""
     rounds = len(line.came)
     if line.gap == ZERO:
@@ -338,9 +357,10 @@ def _how_often(line: BudgetLine) -> str:
             return "as planned the last 2 times"
         if rounds > 1 and len({one.amount for one in line.came}) > 1:
             return "as planned on average"
-        return f"as planned {'every' if rounds > 1 else 'last'} time"
+        return f"as planned {'every time' if rounds > 1 else _last_time(line)}"
     if rounds <= 1:
-        return f"{money_text(abs(line.gap))} {_side(line)}"
+        past = f"{money_text(abs(line.gap))} {_side(line)}"
+        return f"{past} {_last_time(line)}" if says_when else past
     if line.kind is BudgetKind.ONE_TIME:
         side = "more" if line.is_over else "less"
         return f"{side} than that in {line.same_side} of {rounds}"
@@ -350,21 +370,21 @@ def _how_often(line: BudgetLine) -> str:
 def _why_nothing_counts(line: BudgetLine) -> str:
     """Return why no round of *line* counts yet.
 
-    A bill counts as soon as it is paid, so where none does, none was.  Anything bought counts
-    once its paycheck is finished, so of that it is said only where nothing was.
+    "Nothing bought yet" only where nothing ever was: what was bought waits for its paycheck to
+    finish, and a bill paid on the schedule it had before says nothing of the one it has now.
     """
     is_bill = line.kind is BudgetKind.BILL
     if line.skips.in_a_row == (RoundState.CANCELLED,):
         return "Cancelled last time"
     if line.skips.in_a_row == (RoundState.UNUSED,):
         return "Nothing bought last time"
+    if not line.skips.has_come:
+        return "Not paid yet" if is_bill else "Nothing bought yet"
     if line.planned.set_on is not None and is_bill:
         return "Not paid since you changed it"
     if line.planned.set_on is not None and line.kind is BudgetKind.TOPPED_UP:
         return "Nothing counted since you changed it"
-    if line.skips.newest is RoundState.WAITING:
-        return "Not paid yet" if is_bill else "Nothing bought yet"
-    return "Not paid in the last 12 months" if is_bill else "Too soon to say"
+    return "Too soon to say"
 
 
 def _notes(line: BudgetLine) -> tuple[str, ...]:

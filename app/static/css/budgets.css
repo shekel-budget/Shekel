@@ -262,6 +262,11 @@ a.bc-line-in:focus-visible {
     gap: 0.25rem;
   }
 
+  /* What the figure is of goes under it, or "last time, Oct 15, 2026" leaves the name no room. */
+  .bc-fig small {
+    display: block;
+  }
+
   /* A name and its figure, with the count under the name. */
   .bc-rest {
     grid-template-columns: minmax(0, 1fr) auto;

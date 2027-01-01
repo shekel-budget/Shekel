@@ -184,6 +184,20 @@ def test_what_comes_seldom_and_an_amount_to_come(auth_client, seed_user, two_yea
     )
 
 
+def test_what_did_not_come_in_the_last_year_says_its_last_time(
+    auth_client, seed_user, two_years, tmp_path,
+):
+    """Gift, once a year: 120.00 on 90.00 over a year ago, and nothing bought yet this time."""
+    gift = a_budget(
+        seed_user, "Gift", "90.00", cadence=ANNUAL, starts_on=two_years[3].start_date, **_KEEPS,
+    )
+    came_round(gift, two_years[3], "120.00")
+    generate_row_of(gift, two_years[29])
+    db.session.commit()
+
+    assert _both_say(tmp_path, auth_client) == amounts("120.00, 90.00, 30.00")
+
+
 def test_what_comes_seldom_did_not_spend_what_it_kept(
     auth_client, seed_user, two_years, tmp_path,
 ):

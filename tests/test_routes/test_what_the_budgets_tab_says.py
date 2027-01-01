@@ -19,7 +19,6 @@ from tests._budgets import a_line
 from tests._empty import EMPTY_TUPLE
 
 _BILL, _ONE_TIME, _KEEPS = BudgetKind.BILL, BudgetKind.ONE_TIME, BudgetKind.TOPPED_UP
-_CAME, _WAITING = RoundState.CAME, RoundState.WAITING
 _CANCELLED, _UNUSED = RoundState.CANCELLED, RoundState.UNUSED
 _SET = date(2025, 12, 1)
 
@@ -43,9 +42,9 @@ def _rest(*asked, **said):
     return line
 
 
-def _skipped(*in_a_row, in_the_year=0, newest=_CAME):
+def _skipped(*in_a_row, in_the_year=0, has_come=True):
     """The rounds nothing came of."""
-    return Skips(in_the_year, in_a_row, newest)
+    return Skips(in_the_year, in_a_row, has_come)
 
 
 class TestWhatItComesTo:
@@ -62,7 +61,7 @@ class TestWhatItComesTo:
     @pytest.mark.parametrize(("a_year", "came", "said", "unit"), [
         ("12", ["90.00", "96.00"], {}, "a month"),
         ("12", ["90.00"], {}, "a month"),
-        ("1", ["90.00"], {}, "last time, Jan 8"),
+        ("1", ["90.00"], {}, "last time, Jan 8, 2026"),
         ("4", ["90.00", "96.00"], {}, "on average"),
         ("1", ["90.00"], {"kind": _BILL, "price": "90.00"}, "each time"),
         ("4", ["90.00", "90.00"], {"kind": _BILL, "price": "90.00"}, "each time"),
@@ -113,7 +112,7 @@ class TestHowOften:
 
     @pytest.mark.parametrize(("came", "said", "counts"), [
         (["100.00"] * 3, {}, "as planned every time"),
-        (["100.00"], {}, "as planned last time"),
+        (["100.00"], {}, "as planned last time, Jan 8, 2026"),
         (["80.00", "120.00"], {}, "as planned on average"),
         (["80.00", "100.00", "100.00"], {"kind": _BILL, "price": "100.00"},
          "as planned the last 2 times"),
@@ -126,15 +125,26 @@ class TestHowOften:
         assert (line.counts, line.figure) == (counts, Decimal("100.00"))
 
 
+def test_the_only_time_counted_says_which_it_was():
+    """Beside the figure on top, and with the count where it is folded away, once either way."""
+    skips = _skipped(in_the_year=1)
+    top = _line("100.00", "107.00", a_year="1", skips=skips)
+    folded = _rest("100.00", "103.00", a_year="1", skips=skips)
+
+    assert (top.unit, top.counts) == ("last time, Jan 8, 2026", "$7.00 over, 1 skipped")
+    assert folded.counts == "$3.00 over last time, Jan 8, 2026, 1 skipped"
+
+
 @pytest.mark.parametrize(("said", "why"), [
     ({"skips": _skipped(_CANCELLED)}, "Cancelled last time"),
-    ({"skips": _skipped(_UNUSED, newest=_WAITING)}, "Nothing bought last time"),
+    ({"skips": _skipped(_UNUSED, has_come=False)}, "Nothing bought last time"),
     ({"kind": _BILL, "set_on": _SET}, "Not paid since you changed it"),
     ({"kind": _KEEPS, "set_on": _SET}, "Nothing counted since you changed it"),
-    ({"skips": _skipped(newest=_WAITING)}, "Nothing bought yet"),
-    ({"skips": _skipped(newest=_WAITING), "set_on": _SET}, "Nothing bought yet"),
-    ({"kind": _BILL, "skips": _skipped(newest=_WAITING)}, "Not paid yet"),
-    ({"kind": _BILL}, "Not paid in the last 12 months"),
+    ({"skips": _skipped(has_come=False)}, "Nothing bought yet"),
+    ({"skips": _skipped(has_come=False), "set_on": _SET}, "Nothing bought yet"),
+    ({"kind": _BILL, "skips": _skipped(has_come=False)}, "Not paid yet"),
+    ({"kind": _BILL, "skips": _skipped(has_come=False), "set_on": _SET}, "Not paid yet"),
+    ({"kind": _BILL}, "Too soon to say"),
     ({}, "Too soon to say"),
     ({"kind": _ONE_TIME, "set_on": _SET}, "Too soon to say"),
 ])

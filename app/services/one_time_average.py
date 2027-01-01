@@ -35,7 +35,7 @@ from app.enums import OneTimeAnswerEnum
 from app.models.account import Account
 from app.models.transaction import Transaction
 from app.services.balance_at import BalanceContext
-from app.services.finished_paychecks import paychecks_of_the_year
+from app.services.finished_paychecks import began_in_the_last_year, paychecks_on_record
 from app.services.money_moved import spent_on
 from app.services.one_time_answer import paycheck_of, terms_of
 from app.services.one_time_expenses import (
@@ -120,7 +120,8 @@ def one_time_average(account: Account, ctx: BalanceContext) -> OneTimeAverage:
     Returns:
         The :class:`OneTimeAverage`.
     """
-    return average_over(paychecks_of_the_year(account, ctx).finished, account, ctx)
+    finished = paychecks_on_record(account, ctx).finished
+    return average_over(began_in_the_last_year(finished, ctx), account, ctx)
 
 
 def average_over(
@@ -129,7 +130,8 @@ def average_over(
     """Return :func:`one_time_average` for a caller that holds its finished paychecks already.
 
     Args:
-        paychecks: *account*'s (:func:`~app.services.finished_paychecks.paychecks_of_the_year`).
+        paychecks: *account*'s of the last year
+            (:func:`~app.services.finished_paychecks.paychecks_on_record`).
         account: The checking account the money is set aside on.
         ctx: The read pass.
 

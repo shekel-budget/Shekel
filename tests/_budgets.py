@@ -19,7 +19,6 @@ from app.services.budget_check import (
     Skips,
     budget_check,
 )
-from app.services.budget_rounds import RoundState
 from tests._cadences import EVERY_PERIOD
 from tests._carried_envelopes import spend_on_payday
 from tests._events import paid
@@ -63,7 +62,7 @@ def a_line(planned, *came, kind=BudgetKind.BOUGHT, price=None, said_no=None, **s
             for at, amount in enumerate(came)
         ),
         price=price and Decimal(price),
-        skips=said.get("skips", Skips(0, (), RoundState.CAME)),
+        skips=said.get("skips", Skips(0, (), has_come=True)),
         same_name=said.get("same_name"),
     )
 

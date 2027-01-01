@@ -98,8 +98,8 @@ class TestTheTab:
         ]
         assert _said(tab, "bc-rest") == [
             "came to planned",
-            "Gas $12.00 more on 1 one-time item of the same name $2.00 over "
-            "came to $82.00 planned $80.00",
+            "Gas $12.00 more on 1 one-time item of the same name "
+            "$2.00 over last time, Jan 2, 2026 came to $82.00 planned $80.00",
             "Camp Nothing bought yet planned $200.00",
         ]
         assert _said(tab, "bc-foot") == [

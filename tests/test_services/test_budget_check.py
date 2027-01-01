@@ -73,11 +73,11 @@ def _bought(seed_user, periods, *spent, planned="100.00", name="Food", **said):
     return item
 
 
-def _a_year_on(periods):
-    """The paycheck of *periods* holding the day a year after the first of them began."""
+def _a_year_on(periods, years=1):
+    """The paycheck of *periods* holding the day *years* after the first of them began."""
+    day = add_months(periods[0].start_date, 12 * years)
     return max(
-        (one for one in periods if one.start_date <= add_months(periods[0].start_date, 12)),
-        key=lambda one: one.start_date,
+        (one for one in periods if one.start_date <= day), key=lambda one: one.start_date,
     )
 
 
@@ -432,6 +432,42 @@ class TestWhichRoundsCount:
 
         assert _amounts(line_of(seed_user, "Food")) == [Decimal("90.00")]
 
+    def test_what_comes_seldom_keeps_its_last_time(self, seed_user, seed_schedule_at_cadence):
+        """Once a year, 80.00 and then 120.00 on $90.00: 120.00, until the next is finished.
+
+        Read first on the day the last year stops holding its paycheck, which the next is in.
+        """
+        periods = seed_schedule_at_cadence(14, num_periods=84, periods_before=56)
+        began = periods[0].start_date
+        gift = _bought(
+            seed_user, periods, "80.00", planned="90.00", name="Gift", cadence=ANNUAL,
+            starts_on=began,
+        )
+        came_round(gift, _a_year_on(periods), "120.00")
+        came_round(gift, _a_year_on(periods, years=2), "95.00")
+
+        line = line_of(seed_user, "Gift", as_of=add_months(began, 24) + timedelta(days=1))
+
+        assert line.came == (Came(add_months(began, 12), Decimal("120.00")),)
+        assert (line.is_off, line.gap) == (True, Decimal("30.00"))
+        assert _amounts(line_of(seed_user, "Gift")) == [Decimal("95.00")]
+
+    def test_a_yearly_bill_keeps_its_last_time_since_its_amount_was_set(
+        self, seed_user, two_years,
+    ):
+        """60.00 on $55.00 a year ago and more; once it is raised to $60.00, none."""
+        began = two_years[0].start_date
+        dues = a_budget(seed_user, "Dues", "55.00", cadence=ANNUAL, starts_on=began, **_BILL)
+        charged(dues, two_years[0], "60.00")
+        later = add_months(began, 12) + timedelta(days=1)
+
+        assert _amounts(line_of(seed_user, "Dues", as_of=later)) == [Decimal("60.00")]
+
+        set_amount(dues, Decimal("60.00"), effective_on=two_years[20].start_date)
+        db.session.commit()
+
+        assert line_of(seed_user, "Dues", as_of=later).came == EMPTY_TUPLE
+
     def test_none_from_before_the_last_year(self, seed_user, two_years):
         """Read a year after paycheck 1 began: 0's 500.00 is out, and 1's 90.00 is in."""
         _bought(seed_user, two_years, "500.00", "90.00")
@@ -454,7 +490,7 @@ class TestRoundsNothingCameOf:
         line = line_of(seed_user, "Food")
 
         assert (line.average, len(line.came)) == (Decimal("90.00"), 2)
-        assert line.skips == (2, (), RoundState.CAME)
+        assert line.skips == (2, (), True)
 
     def test_the_last_two_name_it(self, seed_user, seed_periods_today):
         """One cancelled is a line of its own still, and the second names it, at its amount."""
@@ -462,9 +498,7 @@ class TestRoundsNothingCameOf:
         cancelled(came_round(item, seed_periods_today[2], closed=False))
 
         assert checked(seed_user).cancelled == EMPTY_TUPLE
-        assert line_of(seed_user, "Food").skips == (
-            1, (RoundState.CANCELLED,), RoundState.CANCELLED,
-        )
+        assert line_of(seed_user, "Food").skips == (1, (RoundState.CANCELLED,), True)
 
         came_round(item, seed_periods_today[3])
         found = checked(seed_user)
@@ -497,7 +531,7 @@ class TestRoundsNothingCameOf:
 
         line = line_of(seed_user, "Gift", as_of=add_months(began, 12) + timedelta(days=1))
 
-        assert line.skips == (0, (RoundState.CANCELLED,), RoundState.CANCELLED)
+        assert line.skips == (0, (RoundState.CANCELLED,), False)
 
     def test_a_transfer_is_named_too(self, seed_user, seed_periods_today):
         """$200.00 to savings, cancelled twice running; once says nothing."""
@@ -598,6 +632,16 @@ class TestTheMoneySetAside:
             Decimal("200.00"), Decimal("30.00"), Decimal("0"), Decimal("0"),
         ]
 
+    def test_is_over_the_last_year(self, seed_user, two_years):
+        """Read a year after paycheck 1 began: 0's 500.00 is out, and 26.00 over 26 is 1.00."""
+        set_aside(seed_user, two_years[4], amount="60.00")
+        bought_once(seed_user, two_years[0], "Roof", "500.00")
+        bought_once(seed_user, two_years[1], "Tire", "26.00")
+
+        line = line_of(seed_user, "Unplanned", as_of=add_months(two_years[1].start_date, 12))
+
+        assert (line.average, len(line.came)) == (Decimal("1.00"), 26)
+
     def test_over(self, seed_user, seed_periods_today):
         """$20.00 a paycheck and 90.00 in one of four: 22.50, more than 20 in 1 of 4."""
         set_aside(seed_user, seed_periods_today[4], amount="20.00")
@@ -651,14 +695,19 @@ class TestWhatIsListed:
         assert found.off + found.rest == EMPTY_TUPLE
 
     def test_one_open_for_the_first_time(self, seed_user, seed_periods_today):
-        """It is a line with nothing counted, whose newest round is waited for."""
+        """It is a line with nothing counted, and nothing has come until something is bought."""
         item = a_budget(seed_user, "Food", "90.00")
-        came_round(item, seed_periods_today[4], closed=False)
+        row = came_round(item, seed_periods_today[4], closed=False)
 
         line = line_of(seed_user, "Food")
 
         assert (line.came, line.average, line.gap) == ((), None, Decimal("0"))
-        assert line.skips == (0, (), RoundState.WAITING)
+        assert line.skips == (0, (), False)
+
+        spend_on_payday(row, "20.00")
+
+        assert line_of(seed_user, "Food").came == EMPTY_TUPLE
+        assert line_of(seed_user, "Food").skips == (0, (), True)
 
 
 def test_more_budgets_cost_no_more_reads(seed_user, seed_periods_today):

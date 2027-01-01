@@ -12,7 +12,8 @@ expenses in it, with an amount suggested), ruling#7922 and the step's Decisions.
    of: a paycheck counts once every bank file reaches 5 days past its end, not as it ends.
 
 What a round came to is what the version before says was spent on each of its rows, and where
-money is topped up each time, less what it was carried, plus what it carried on.
+money is topped up each time, less what it was carried, plus what it carried on.  What comes less
+than six times a year, and not in the last one, says its last time.
 
 Not stated here, so a run on a dump holding one fails on that page: a repeating transfer cancelled
 twice in a row; a schedule that is not by paychecks, months or years, ends after so many times or
@@ -233,10 +234,10 @@ class _Known(NamedTuple):
     files: "dict[int, set[date]]"
 
     def held(self, item) -> "list[_Paycheck]":
-        """The last year's paychecks that the books of *item*'s account hold whole."""
+        """The paychecks that the books of *item*'s account hold whole."""
         return [
-            one for one in self.paychecks if one.is_recent
-            and (item.books_opened is None or one.starts > item.books_opened)
+            one for one in self.paychecks
+            if item.books_opened is None or one.starts > item.books_opened
         ]
 
     def ended(self, item) -> "list[_Paycheck]":
@@ -267,7 +268,7 @@ def expected(figures, records):
         if item.is_one_time_money:
             lines.append(_one_time_line(item, planned[1], known))
             before, after = (
-                _what_it_is_made_of(known, paychecks)
+                _what_it_is_made_of(known, _the_last_years(paychecks))
                 for paychecks in (known.ended(item), known.shown(item))
             )
             for form in ("page/templates/unplanned/new", f"page/templates/{item.id}/edit"):
@@ -275,6 +276,11 @@ def expected(figures, records):
         else:
             lines.extend(_line(item, planned, known))
     return {**moved, "page/analytics/budgets": figures_text(_the_page(lines)) or "no amount"}
+
+
+def _the_last_years(paychecks):
+    """Those of *paychecks* that began in the last year."""
+    return [one for one in paychecks if one.is_recent]
 
 
 def _cents(amount):
@@ -403,13 +409,14 @@ def _line(item, planned, known):
     elif item.kind == "topped up":
         said = [one for one in said if one.given == amount]
     those, recent = ({one.id for one in some} for some in (
-        counted, [one for one in known.paychecks if one.is_recent],
+        counted, _the_last_years(known.paychecks),
     ))
+    over = [one for one in said if one.last_in in those]
     return [_Line(
         item.name, item.kind, amount, item.a_year,
         [
             one.spent + (one.saved if item.kind == "topped up" else _NOTHING)
-            for one in said if one.last_in in those
+            for one in [one for one in over if one.last_in in recent] or over[-1:]
         ], price,
         same_name=tuple(
             known.money.spent[row.id] for row in known.rows
@@ -434,7 +441,7 @@ def _one_time_line(item, amount, known):
     """The line of the money set aside for one-time expenses, a paycheck a time."""
     return _Line(item.name, "one-time", amount, item.a_year, [
         sum((spent for spent, is_counted in _bought_once(known, [one]) if is_counted), _NOTHING)
-        for one in known.shown(item)
+        for one in _the_last_years(known.shown(item))
     ])
 
 

@@ -5,7 +5,6 @@ renumbered with it), and reads them again.  Two things are held: the second read
 module says, and what it says is what is worked by hand here.
 """
 
-import calendar
 import json
 import re
 from dataclasses import dataclass
@@ -340,29 +339,33 @@ def test_a_planned_bill_a_dollar_more(plant_and_read, world):
     assert planted.after == planted.must
 
 
-def test_a_bill_due_on_a_day_its_bank_is_closed_is_passed_over(
-    plant_and_read, seed_user, periods,
+def test_a_bill_due_while_its_bank_is_closed_is_passed_over(
+    plant_and_read, seed_user, world, periods,
 ):
-    """One due on a Saturday leaves when the bank opens; the one due that day is a dollar more."""
-    saturday = next(
-        day for day in days_in_range(periods[6].start_date, periods[7].start_date)
-        if day.weekday() == calendar.SATURDAY
-    )
-    opens = bank_day(saturday, before=False)
-    _waits, leaves = [
-        one_off_row_of(
-            periods[6], name=name, amount=amount, due_date=due, user_id=seed_user["user"].id,
-            account_id=seed_user["account"].id, scenario_id=seed_user["scenario"].id,
-            transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-        ).id for name, amount, due in (("Water", "30.00", saturday), ("Phone", "50.00", opens))
-    ]
+    """Rent due on a Saturday leaves checking on another day, so its due day says nothing of when.
+
+    The next bill the bank takes on its due day is the one a dollar more: Water, 40.00 becomes
+    41.00, and checking holds a dollar less from that day on.
+    """
+    checking, eighth = world.checking, periods[7].start_date
+    db.session.get(Transaction, world.rent).stated_due_date = next(
+        day for day in days_in_range(world.paydays[5], world.paydays[6]) if day.weekday() == 5)
+    due = bank_day(eighth, before=False)
+    water = one_off_row_of(
+        periods[7], name="Water", amount="40.00", user_id=world.user_id, account_id=checking,
+        scenario_id=seed_user["scenario"].id, due_date=due,
+        transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+        category_id=seed_user["categories"]["Rent"].id,
+    ).id
     db.session.commit()
 
     planted = plant_and_read("planned_bill", "balance", "paycheck", "cell", "plan", "sheet")
 
-    budgeted = {name: moved for name, moved in planted.moves.items() if name.endswith("/budgeted")}
-    assert budgeted == {f"plan/row-{leaves}/budgeted": ("50.00", "51.00")}
-    assert min(name for name in planted.moves if name.startswith("balance/")).endswith(str(opens))
+    assert planted.moves[f"plan/row-{water}/budgeted"] == ("40.00", "41.00")
+    assert f"plan/row-{world.rent}/budgeted" not in planted.moves
+    assert min(name for name in planted.moves if name.startswith("balance/")) == (
+        f"balance/{checking}/{due}")
+    assert planted.moves[f"balance/{checking}/{due}"] == ("570.00", "569.00")
     assert planted.after == planted.must
 
 

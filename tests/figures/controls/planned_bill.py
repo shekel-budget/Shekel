@@ -3,8 +3,7 @@
 Its plan holds back a dollar more, its paycheck spends one more, every balance from the day it is
 due is a dollar lower, and its cell says the new amount on every account's grid.
 
-One due on a day its bank is closed is passed over: its money leaves on another day, before it or
-after it as its payee does.
+A bill somebody dated on a day its bank is closed leaves on another day, so it is passed over.
 """
 
 from datetime import date
@@ -17,8 +16,8 @@ from tests.figures.readings import last_day_read, of_families, raise_by, replace
 _DOLLAR = Decimal(1)
 
 #: Every bill still planned that is due in its own paycheck after a day: its id, its account, the
-#: day it is due, its payday and whether it was given a day, the soonest first.  One nobody gave a
-#: day is due on its payday, and leaves then whether or not its bank is open.
+#: day it is due, its payday and whether somebody gave it a day, the soonest first.  One nobody
+#: gave a day is due on its payday, and leaves that day though the bank is closed.
 #: A purchase holds an envelope's money, not a bill's, so a bill is one with neither.
 _BILLS = """
 SELECT t.id, t.account_id, COALESCE(t.due_date, p.start_date), p.start_date,
@@ -45,11 +44,10 @@ UPDATE budget.transactions SET estimated_amount = %s, amount_source_id = NULL WH
 
 
 def planted(figures, records):
-    """Plan the next such bill a dollar higher."""
-    for bill, account, due, payday, has_a_day in records.execute(
-        _BILLS, (last_day_read(figures),),
-    ):
-        if has_a_day and is_closed(due):
+    """Plan the next such bill its bank takes the day it is due a dollar higher."""
+    for bill, account, due, payday, is_dated in records.execute(
+            _BILLS, (last_day_read(figures),)):
+        if is_dated and is_closed(due):
             continue
         plan = f"plan/{plan_name(bill)}"
         cost = Decimal(figures[f"{plan}/budgeted"])

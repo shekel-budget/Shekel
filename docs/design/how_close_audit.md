@@ -69,8 +69,11 @@ bad: near is what is wanted.
   each point. The slider picks which forecast the difference, the Close? mark, the reasons and every
   bar are compared with. It starts three months before.
 
-Three parts of it are not obvious from the page:
+Four parts of it are not obvious from the page:
 
+- **A payment to a card counts once, on the day it left checking**, whichever day the card's bank
+  gives it. So for the day or two it is on its way, "Owed on Visa" counts it as paid before the
+  card's own page does.
 - **The line says no Close or Not close.** Close is judged with timing set aside, which needs every
   item of that forecast; a mark by the balance alone could disagree with the chip the slider sets.
 - **The slider's handle stands under its point.** One pair of numbers in `how_close.css` places both

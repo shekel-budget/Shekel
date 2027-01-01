@@ -1,7 +1,7 @@
-"""The days a bank is closed, worked out here and not asked of the app that is being read.
+"""The days banks are closed, which both a step's module and a planted change ask.
 
-What a planted change or a step's statement says of a day is held against what the app says of it,
-so neither takes the app's own calendar for it.
+Worked out here and not read from the app, whose own list (``app/utils/business_days.py``) is
+part of what the comparison measures.
 """
 
 import calendar

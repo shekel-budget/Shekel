@@ -312,6 +312,28 @@ class TestWhichRoundsCount:
             seed_periods_today[3].start_date - timedelta(days=1)
         )
 
+    def test_one_account_waits_for_the_files_of_another(self, seed_user, seed_periods_today):
+        """Checking's reach past paycheck 3 and Savings' past 2: neither's budget counts 3.
+
+        What is bought for either can be on the other.  Savings' books open in paycheck 0, so
+        its own has 1 and 2 alone.
+        """
+        began = seed_periods_today[0].start_date
+        savings = add_savings(seed_user, observed_on=began)
+        _bought(seed_user, seed_periods_today, *["90.00"] * 4)
+        _bought(seed_user, seed_periods_today[1:], *["40.00"] * 3, name="Pool", account=savings)
+        for account, last in ((seed_user["account"], 4), (savings, 3)):
+            an_import(seed_user, account, declared=(
+                began, seed_periods_today[last].start_date + timedelta(days=4),
+            ))
+        db.session.commit()
+
+        assert _amounts(line_of(seed_user, "Food")) == [Decimal("90.00")] * 3
+        assert _amounts(line_of(seed_user, "Pool")) == [Decimal("40.00")] * 2
+        assert checked(seed_user).counted_through == (
+            seed_periods_today[3].start_date - timedelta(days=1)
+        )
+
     def test_money_topped_up_counts_where_it_was_given_what_is_planned_now(
         self, seed_user, seed_periods_today,
     ):

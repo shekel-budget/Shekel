@@ -159,6 +159,13 @@ class TestUse:
         assert any(f"{later:%b} {later.day}, {later.year}" in said for said in _flashed(page))
 
 
+def test_what_a_press_sends(auth_client, phone):
+    """What the line said, and the token without which the live site refuses the press."""
+    assert rendered_form_controls(_tab(auth_client), _use(phone)).keys() == {
+        "csrf_token", "version_id", "amount", "effective_from",
+    }
+
+
 def test_leave_keeps_the_amount_and_says_so(auth_client, phone):
     """The line stays on top, its two buttons gone and Change in their place."""
     drawn = _tab(auth_client)
@@ -273,7 +280,7 @@ class TestTheLineOnRecurring:
 def test_an_item_cancelled_again_and_again_is_archived_from_here(
     auth_client, seed_user, seed_periods_today,
 ):
-    """Its Archive is the Recurring page's own, and Change its form."""
+    """Its Archive is the Recurring page's own, asked about first, and Change its form."""
     filters = a_budget(seed_user, "Filters", "40.00")
     for period in seed_periods_today[:2]:
         cancelled(generate_row_of(filters, period))
@@ -285,7 +292,14 @@ def test_an_item_cancelled_again_and_again_is_archived_from_here(
         f"/templates/{filters.id}/edit",
     ]
 
-    _press(auth_client, door, rendered_form_controls(drawn, door))
+    [form] = [one for one in acts.children if one.tag == "form"]
+    assert form.attributes["data-confirm"] == (
+        "Archive this recurring transaction? All projected transactions will be removed."
+    )
+    posted = rendered_form_controls(drawn, door)
+    assert posted.keys() == {"csrf_token"}
+
+    _press(auth_client, door, posted)
 
     db.session.expire_all()
     assert db.session.get(TransactionTemplate, filters.id).is_active is False

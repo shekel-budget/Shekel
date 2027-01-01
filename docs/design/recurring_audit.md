@@ -388,7 +388,8 @@ item cancelled again and again Change and Archive.
 whole page that asks about rows changed by hand, which a swap into the tab could not hold.
 
 **The line on Recurring is asked for once the page is drawn**: working it out takes about as long as
-the page does. It keeps its place until then, so nothing below it moves.
+the page does. It keeps its place until then, so nothing below moves when it comes; with nothing to
+look at it goes away, and the page closes up.
 
 Color is never the only signal: "over" and "under" are words, and a bar over its amount goes up. The
 chart's values are in its label, read aloud, and each bar says its own on a hover.

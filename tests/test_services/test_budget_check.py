@@ -71,6 +71,14 @@ def _bought(seed_user, periods, *spent, planned="100.00", name="Food", **said):
     return item
 
 
+def _a_year_on(periods):
+    """The paycheck of *periods* holding the day a year after the first of them began."""
+    return max(
+        (one for one in periods if one.start_date <= add_months(periods[0].start_date, 12)),
+        key=lambda one: one.start_date,
+    )
+
+
 def _amounts(line):
     """What each counted round of *line* came to."""
     return [one.amount for one in line.came]
@@ -231,6 +239,49 @@ class TestWhichRoundsCount:
         assert line_of(seed_user, "Phone").average is None
         assert line_of(seed_user, "Phone").is_off is False
 
+    def test_a_bill_charged_the_same_twice_running_has_a_price(
+        self, seed_user, seed_periods_today,
+    ):
+        """90, 90, 104 and 104 on $100.00 average 97.00, as planned; its price is 104.00.
+
+        4.00 x 26 = $104 a year.  Charged 100.00 in between it has none, and its average, 99.50,
+        is as planned.
+        """
+        phone = a_budget(seed_user, "Phone", "100.00", **_BILL)
+        rows = [
+            charged(phone, period, amount) for period, amount in zip(
+                seed_periods_today, ("90.00", "90.00", "104.00", "104.00"), strict=False,
+            )
+        ]
+
+        line = line_of(seed_user, "Phone")
+
+        assert (line.average, line.price) == (Decimal("97.00"), Decimal("104.00"))
+        assert (line.comes_to, line.gap) == (Decimal("104.00"), Decimal("4.00"))
+        assert (line.is_off, line.same_side, line.alone) == (True, 2, None)
+        assert line.effect_in_a_year == Decimal("104.00")
+
+        phone = a_budget(seed_user, "Water", "100.00", **_BILL)
+        for row, amount in zip(rows, ("90.00", "104.00", "100.00", "104.00"), strict=True):
+            charged(phone, row.pay_period, amount)
+
+        assert line_of(seed_user, "Water").price is None
+        assert line_of(seed_user, "Water").is_off is False
+
+    def test_a_yearly_bills_price_is_a_year_old(self, seed_user, seed_schedule_at_cadence):
+        """$120.00 a year apart is its price, though the year counted holds the second alone."""
+        periods = seed_schedule_at_cadence(14, num_periods=60, periods_before=30)
+        dues = a_budget(
+            seed_user, "Dues", "100.00", cadence=ANNUAL, starts_on=periods[0].start_date, **_BILL,
+        )
+        charged(dues, periods[0], "120.00")
+        assert line_of(seed_user, "Dues").price is None
+
+        charged(dues, _a_year_on(periods), "120.00")
+
+        line = line_of(seed_user, "Dues")
+        assert (len(line.came), line.price) == (1, Decimal("120.00"))
+
     def test_a_bill_counts_none_of_its_schedule_before(self, seed_user, seed_periods_today):
         """Set to come at another rhythm, what one charge of the old one was says nothing."""
         phone = a_budget(seed_user, "Phone", "80.00", **_BILL)
@@ -359,11 +410,7 @@ class TestRoundsNothingCameOf:
         """Its last two rounds are a year apart, and the first is in no paycheck of this year."""
         began = two_years[0].start_date
         gift = a_budget(seed_user, "Gift", "90.00", cadence=ANNUAL, starts_on=began)
-        a_year_on = max(
-            (period for period in two_years if period.start_date <= add_months(began, 12)),
-            key=lambda period: period.start_date,
-        )
-        for period in (two_years[0], a_year_on):
+        for period in (two_years[0], _a_year_on(two_years)):
             cancelled(came_round(gift, period, closed=False))
 
         found = checked(seed_user, as_of=add_months(began, 12) + timedelta(days=1))

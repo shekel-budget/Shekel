@@ -18,14 +18,16 @@ itself.
   year of ``$50.00`` rounds would call a new ``$75.00`` too high the day it was typed.  And it is
   off only when it runs over: saving some of it is what it is for.
 
-**Off** is 5% or more from the amount planned now.  **Cancelled** is a repeating expense or
+**Off** is 5% or more from the amount planned now.  **A bill charged the same twice running has a
+price, and is off where its amount is any other**: its average holds older prices, so it would
+call a bill put right last month too high.  **Cancelled** is a repeating expense or
 transfer whose last two rounds were skipped.
 
 **The money set aside for one-time expenses is a line too** (ruling#7921), whose rounds are the
 finished paychecks and what was bought once in each.  Every figure of it is
 :mod:`app.services.one_time_average`'s, the one its own form shows.
 
-Nothing is stored, and nothing here is offered: that is another module's.
+Nothing is stored, and nothing here is offered: :mod:`app.services.budget_offer` does that.
 
 Boundary discipline (``CLAUDE.md`` Architecture): plain data out, no Flask import, no write.
 """
@@ -33,7 +35,7 @@ Boundary discipline (``CLAUDE.md`` Architecture): plain data out, no Flask impor
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
@@ -87,6 +89,9 @@ _TOPPED_UP_FROM = 6
 #: How many rounds in a row are skipped before an item is named for it.
 _SKIPPED_AGAIN = 2
 
+#: How many of a bill's charges in a row are the same before that is its price.
+_SAME_AGAIN = 2
+
 #: How few rounds cannot say that one of them alone is what puts the item off.
 _TOO_FEW_TO_LEAVE_ONE_OUT = 2
 
@@ -133,12 +138,14 @@ class NextRound:
         amount: The amount planned.
         due: The first day after today it is due.
         set_on: The day that amount started, or ``None`` for the one it began with.
+        schedule: How often it repeats, in words.
         a_year: How many times a year it comes round.
     """
 
     amount: Decimal
     due: date
     set_on: date | None
+    schedule: str
     a_year: Decimal
 
 
@@ -148,10 +155,11 @@ class BudgetLine:
 
     Attributes:
         item: The item.
-        schedule: How often it repeats, in words.
         kind: What its rounds are compared as.
         planned: What its next round will use.
         came: What each counted round came to, oldest first.
+        price: What a bill was charged both of its last two times since its amount was set,
+            where the two are the same to the cent.
         skips: The rounds nothing came of, which :attr:`average` leaves out.
         same_name: One-time items of the last year that say they are the same thing, if there
             are any.  Nothing of theirs is in the average: no record says which round they
@@ -159,10 +167,10 @@ class BudgetLine:
     """
 
     item: TransactionTemplate
-    schedule: str
     kind: BudgetKind
     planned: NextRound
     came: tuple[Came, ...]
+    price: Decimal | None
     skips: Skips
     same_name: SameName | None
 
@@ -172,9 +180,14 @@ class BudgetLine:
         return average_money([one.amount for one in self.came])
 
     @property
+    def comes_to(self) -> Decimal | None:
+        """What it comes to now: a bill's price where it has one, else the average."""
+        return self.average if self.price is None else self.price
+
+    @property
     def gap(self) -> Decimal:
-        """How far the average is past the amount planned now, below zero under it."""
-        return ZERO if self.average is None else self.average - self.planned.amount
+        """How far what it comes to is past the amount planned now, below zero under it."""
+        return ZERO if self.comes_to is None else self.comes_to - self.planned.amount
 
     @property
     def is_over(self) -> bool:
@@ -183,7 +196,7 @@ class BudgetLine:
 
     @property
     def same_side(self) -> int:
-        """How many counted rounds were on the side of the amount that the average is on."""
+        """How many counted rounds were on the side of the amount that it comes to."""
         return sum(
             one.amount > self.planned.amount if self.is_over
             else one.amount < self.planned.amount
@@ -192,10 +205,12 @@ class BudgetLine:
 
     @property
     def is_off(self) -> bool:
-        """Whether the amount planned now is 5% or more from what it comes to."""
-        if self.gap == ZERO or (self.kind is BudgetKind.TOPPED_UP and not self.is_over):
+        """Whether its amount is not what it comes to (module docstring)."""
+        if self.price is not None:
+            return self.gap != ZERO
+        if self.comes_to is None or (self.kind is BudgetKind.TOPPED_UP and not self.is_over):
             return False
-        return abs(self.gap) >= _OFF_BY * self.planned.amount
+        return is_far_from(self.comes_to, self.planned.amount)
 
     @property
     def effect_in_a_year(self) -> Decimal:
@@ -240,7 +255,7 @@ class BudgetCheck:
     """Every budget beside what it has come to.
 
     Attributes:
-        off: Those 5% or more from their amount, the largest effect in a year first.
+        off: Those whose amount is not what they come to, the largest effect in a year first.
         cancelled: Those cancelled again and again, by name.
         rest: The others, in the order of *off*.
         counted_through: The last day of the last finished paycheck, or ``None`` before one
@@ -260,6 +275,11 @@ class _Schedule:
     words: str
     next_due: date
     a_year: Decimal
+
+
+def is_far_from(comes_to: Decimal, figure: Decimal) -> bool:
+    """Return whether what something comes to is 5% of *figure* or more away from it."""
+    return comes_to != figure and abs(comes_to - figure) >= _OFF_BY * figure
 
 
 def budget_check(ctx: BalanceContext) -> BudgetCheck:
@@ -301,8 +321,8 @@ def budget_check(ctx: BalanceContext) -> BudgetCheck:
             [
                 *(
                     Cancelled(
-                        line.item, line.schedule, line.planned.amount, line.skips.in_a_row,
-                        line.same_name,
+                        line.item, line.planned.schedule, line.planned.amount,
+                        line.skips.in_a_row, line.same_name,
                     )
                     for line in lines if line.skips.in_a_row >= _SKIPPED_AGAIN
                 ),
@@ -368,34 +388,51 @@ def _lines(
     same_names = _one_time_items_named(
         {item.name for item in schedules}, asked.paycheck_ids, ctx,
     )
-    lines = []
-    for item, schedule in schedules.items():
-        his = rounds.get(item.id)
-        if his is None:
-            continue
-        planned, kind = _next_round(item, schedule), _kind_of(item, schedule)
-        year = years[item.newest_account_id]
-        held = {paycheck.period_id for paycheck in year.held}
-        lines.append(BudgetLine(
-            item=item, schedule=schedule.words, kind=kind, planned=planned,
-            came=tuple(
-                Came(one.day, one.came_to) for one in his
-                if one.state is RoundState.CAME and not one.is_open
-                and one.last_paycheck_id in (held if kind is BudgetKind.BILL else {
-                    paycheck.period_id for paycheck in year.finished
-                })
-                and _says_something_of(one, item, planned, kind)
+    return [
+        _line_of(
+            item, schedule, rounds[item.id], years[item.newest_account_id],
+            same_names.get(item.name),
+        )
+        for item, schedule in schedules.items() if item.id in rounds
+    ]
+
+
+def _line_of(
+    item: TransactionTemplate, schedule: _Schedule, rounds: Sequence[Round],
+    year: YearOfPaychecks, same_name: SameName | None,
+) -> BudgetLine:
+    """Return the line of a repeating expense.
+
+    Args:
+        item: The expense.
+        schedule: How it repeats.
+        rounds: Its rounds, oldest first; at least one.
+        year: The last year's paychecks on its account.
+        same_name: The one-time items of its name, if there are any.
+    """
+    planned, kind = _next_round(item, schedule), _kind_of(item, schedule)
+    held = {paycheck.period_id for paycheck in year.held}
+    ended = held if kind is BudgetKind.BILL else {
+        paycheck.period_id for paycheck in year.finished
+    }
+    said = [
+        one for one in rounds
+        if one.state is RoundState.CAME and not one.is_open
+        and _says_something_of(one, item, planned, kind)
+    ]
+    return BudgetLine(
+        item=item, kind=kind, planned=planned,
+        came=tuple(Came(one.day, one.came_to) for one in said if one.last_paycheck_id in ended),
+        price=_same_again(said) if kind is BudgetKind.BILL else None,
+        skips=Skips(
+            in_the_year=sum(
+                one.state.is_skipped and one.last_paycheck_id in held for one in rounds
             ),
-            skips=Skips(
-                in_the_year=sum(
-                    one.state.is_skipped and one.last_paycheck_id in held for one in his
-                ),
-                in_a_row=skipped_in_a_row([one.state for one in his]),
-                newest=his[-1].state,
-            ),
-            same_name=same_names.get(item.name),
-        ))
-    return lines
+            in_a_row=skipped_in_a_row([one.state for one in rounds]),
+            newest=rounds[-1].state,
+        ),
+        same_name=same_name,
+    )
 
 
 def _asked(items: Collection[RecurringTemplate], ctx: BalanceContext) -> RoundsAsked:
@@ -416,7 +453,8 @@ def _next_round(item: TransactionTemplate, schedule: _Schedule) -> NextRound:
     """Return what *item*'s next round will use."""
     version = version_in_effect(item, schedule.next_due)
     return NextRound(
-        version.amount, schedule.next_due, version.effective_date, schedule.a_year,
+        version.amount, schedule.next_due, version.effective_date, schedule.words,
+        schedule.a_year,
     )
 
 
@@ -443,17 +481,28 @@ def _says_something_of(
     return kind is not BudgetKind.TOPPED_UP or one.given == planned.amount
 
 
+def _same_again(charges: Sequence[Round]) -> Decimal | None:
+    """Return what the last two of a bill's *charges* were, or ``None`` where they differ.
+
+    However long ago the earlier one was: a yearly bill's are a year apart.
+    """
+    newest = [one.came_to for one in charges[-_SAME_AGAIN:]]
+    if len(newest) < _SAME_AGAIN or len(set(newest)) > 1:
+        return None
+    return newest[0]
+
+
 def _one_time_line(
     item: TransactionTemplate, schedule: _Schedule, year: YearOfPaychecks, ctx: BalanceContext,
 ) -> BudgetLine:
     """Return the line of the money set aside for one-time expenses, on its form's figures."""
     average = average_over(year.finished, item.newest_account, ctx)
     return BudgetLine(
-        item=item, schedule=schedule.words, kind=BudgetKind.ONE_TIME,
-        planned=_next_round(item, schedule),
+        item=item, kind=BudgetKind.ONE_TIME, planned=_next_round(item, schedule),
         came=tuple(
             Came(paycheck.start_date, total) for paycheck, total in average.by_paycheck
         ),
+        price=None,
         skips=Skips(0, 0, RoundState.CAME),
         same_name=None,
     )
@@ -515,4 +564,5 @@ __all__ = [
     "SameName",
     "Skips",
     "budget_check",
+    "is_far_from",
 ]

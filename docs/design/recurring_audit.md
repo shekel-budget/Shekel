@@ -339,3 +339,57 @@ half, what the Budget grid does with it, is in `grid_audit.md`.
 
 **One home:** `paid_by_hand_tick` in `_form_macros.html`, on both forms. The Type turns it off for
 income (`bill_account_label.js`), and `tests/manual/verify_recurrence_form.py` drives that.
+
+## Budgets to look at (step#7650, 2026-12-31): the audit
+
+Read in the code and rendered over a copy of production, desktop 1440 and phone 390, both themes.
+The question: where does an owner learn that a budget is too low or too high?
+
+| Surface | What it says | What it should say | Verdict |
+|---|---|---|---|
+| Recurring page (`_recurring_body.html`) | The amount he typed, and what it is a month | What the item has really come to beside it, where the two part | Add |
+| An item's edit form (`templates/form.html`) | The amount, and the amounts before it | The same: it is where an amount is typed, opened from the list | Leave |
+| Unplanned's form (`_one_time_average_macros.html`) | What one-time expenses really come to in a paycheck, and what that is made of | The same figure wherever it is shown, and only for paychecks the bank files cover | Leave the design; one meaning of "finished" |
+| Analytics, Spending, its surprises (`_surprises.py`) | Each closed item against its own plan, in one window | The same: it answers what surprised him this month, not whether an amount is wrong | Leave |
+| Budget grid, Dashboard | Each paycheck's plan and what was spent of it | The same | Leave |
+
+**Why no surface can say it today.** Each reads one row against that row's own figure, and he types
+the real bill over the row, so a row always agrees with itself. An item cancelled every time says
+nothing anywhere: a cancelled row leaves the grid's totals and the item keeps its amount.
+
+**What no screen may say:** that a budget is wrong, before enough of its paychecks are finished; or
+that Kayla's spending money should be cut (what she saves is not money unspent).
+
+**On a phone** the Recurring page's tables scroll sideways, so what is said on a table's line is off
+the screen until it is scrolled to. What he must see goes above them.
+
+Three places were drawn for him from his own records (the drawings are outside the repository): a
+box at the top of Recurring, a tab in Analytics that a line on Recurring opens, and a line under
+each expense's amount.
+
+### What he chose, and what was built
+
+- **Where** (ruling#7920): a tab of its own in Analytics, Budgets, and one line on Recurring that
+  opens it. The line says how many new amounts there are to use, else how many budgets there are to
+  look at, and is not there when there are none.
+- **The Unplanned money is in it, with an amount to use** (ruling#7921). The audit had said no
+  screen may suggest one, since its average holds what he would never plan for; he chose otherwise.
+  Its line says "more than that in 3 of 8" in the quiet colour, since running over it is no fault,
+  and "What's in it" opens the purchases the figure is made of.
+- **Its average waits for the bank files everywhere** (ruling#7922): the form and the list say one
+  figure.
+
+Each line, left to right: the item; what it comes to, the largest figure on the line, over the
+amount planned; its rounds as bars up or down from a line that is the amount planned, with how often
+it ran over; and what to do. A line with an amount to use has Use and Leave, the rest Change, and an
+item cancelled again and again Change and Archive.
+
+**Use and Leave are plain forms.** Use is the edit form's own save, and that can answer with the
+whole page that asks about rows changed by hand, which a swap into the tab could not hold.
+
+**The line on Recurring is asked for once the page is drawn**: working it out takes about as long as
+the page does. It keeps its place until then, so nothing below moves when it comes; with nothing to
+look at it goes away, and the page closes up.
+
+Color is never the only signal: "over" and "under" are words, and a bar over its amount goes up. The
+chart's values are in its label, read aloud, and each bar says its own on a hover.

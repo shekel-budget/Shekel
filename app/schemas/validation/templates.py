@@ -226,6 +226,29 @@ class TemplateLeftoverSchema(RecurrenceFormFieldsMixin, BaseSchema):
         super().__init__(only=(LEFTOVER_ANSWER_KEY,), **kwargs)
 
 
+class TemplateSuggestedAmountSchema(RecurrenceFormFieldsMixin, BaseSchema):
+    """What a press of Use or Leave on the Budgets tab states: the line as it was drawn.
+
+    The amount suggested, the day it would start and the item's version, each required, since
+    the press is held to all three still being so (step#7650).
+
+    **A Use goes to the edit form's save**, so it is handed what that form's schema hands it:
+    the amount and its first day, and a recurrence of which nothing is stated.
+    """
+
+    recurrence_start_is_required = False
+
+    amount = fields.Decimal(
+        required=True, places=2, as_string=True, validate=validate.Range(min=0),
+    )
+    effective_from = fields.Date(required=True, validate=_EFFECTIVE_DATE_RANGE)
+    version_id = RowId(required=True, validate=validate.Range(min=1))
+
+    def __init__(self, **kwargs):
+        """Build the schema over those three alone; a field beside them is not read."""
+        super().__init__(only=("amount", "effective_from", "version_id"), **kwargs)
+
+
 class UnplannedCreateSchema(BaseSchema):
     """What the form that sets money aside for one-time expenses states (step#6129).
 

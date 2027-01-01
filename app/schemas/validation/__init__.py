@@ -193,6 +193,7 @@ from app.schemas.validation.templates import (
     AverageTickSchema,
     TemplateCreateSchema,
     TemplateLeftoverSchema,
+    TemplateSuggestedAmountSchema,
     TemplateUpdateSchema,
     UnplannedCreateSchema,
 )
@@ -308,6 +309,7 @@ __all__ = [
     "SavingsGoalUpdateSchema",
     "TemplateCreateSchema",
     "TemplateLeftoverSchema",
+    "TemplateSuggestedAmountSchema",
     "TemplateUpdateSchema",
     "TransactionCreateSchema",
     "TransactionDeleteSchema",

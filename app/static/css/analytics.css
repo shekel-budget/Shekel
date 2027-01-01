@@ -14,8 +14,10 @@
    idle indicator holds no layout space -- as an in-flow block its
    transparent-but-present state reserved ~80px between the pills and
    every tab (P-AN1).  Visibility still comes from the shared
-   .htmx-indicator opacity rules in base.css. */
+   .htmx-indicator opacity rules in base.css.  Transparent too, it lies
+   over the tab, so a press goes through it to what is under it. */
 .analytics-tab-spinner {
+  pointer-events: none;
   position: absolute;
   top: 0.5rem;
   left: 50%;

@@ -295,7 +295,7 @@ class TestPaidFromAccountsIsTheDoorsOwnTuple:
             bodies["admitted_purchase_account_id"]
         )
         for side in ("purchase_accounts", "purchase_row_accounts"):
-            assert "_purchase_accounts_of(" in bodies[side], side
+            assert "purchase_accounts_under(" in bodies[side], side
         assert "_admitted(txn, account_id, payment_accounts," in (
             bodies["admitted_payment_account_id"]
         )

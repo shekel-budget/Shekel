@@ -73,7 +73,7 @@ that produced this paragraph still stands and is stronger: the biweekly-to-
 monthly factor has one home, and it is no longer a number this module can
 state.
 """
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP
@@ -139,6 +139,24 @@ def round_money(value: Decimal) -> Decimal:
             f"round_money expects Decimal, got {type(value).__name__}: {value!r}"
         )
     return value.quantize(CENTS, rounding=ROUND_HALF_UP)
+
+
+def average_money(amounts: Collection[Decimal]) -> Decimal | None:
+    """Return the average of *amounts* to the cent: their sum over how many there are.
+
+    Every average that is shown as one is this (step#7650), so the figure a form shows and the
+    one a list shows for the same paychecks cannot part by a cent.  One that a further sum goes
+    on from keeps its full precision, and is rounded where that ends.
+
+    Args:
+        amounts: The figures, in full precision.
+
+    Returns:
+        The average, rounded once; ``None`` of none.
+    """
+    if not amounts:
+        return None
+    return round_money(sum(amounts, ZERO) / len(amounts))
 
 
 def round_money_ceiling(value: Decimal) -> Decimal:

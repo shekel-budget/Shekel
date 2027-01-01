@@ -8,12 +8,10 @@ chips beside it are two readings of one set.
 Boundary discipline: no Flask import, no query.  All money is ``Decimal``.
 """
 
-from decimal import Decimal
-
 from app.services import spending_analysis
 from app.services.cash_flow_set import CashFlowSet
 from app.services.transfer_legs import PlanItem
-from app.utils.money import ZERO, round_money
+from app.utils.money import average_money
 
 from ._breakdown import _share_base
 from ._types import HeroFigures, Comparison, SeriesPoint
@@ -68,15 +66,11 @@ def _build_hero(
         for point in series[-(_TRAILING_WINDOW_COUNT + 1):-1]
         if point.total is not None
     ]
-    avg_spent = (
-        round_money(sum(trailing, ZERO) / Decimal(len(trailing)))
-        if trailing else None
-    )
 
     return HeroFigures(
         spent_total=spent_total,
         moved_total=_share_base(current_by_cat),
         vs_prior=Comparison.of(spent_total, prior_total),
-        vs_average=Comparison.of(spent_total, avg_spent),
+        vs_average=Comparison.of(spent_total, average_money(trailing)),
         payment_timing=spending_analysis.payment_timeliness_from_txns(txns),
     )

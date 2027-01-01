@@ -275,7 +275,7 @@ def purchase_accounts(txn: Transaction, owner: OwnerAccounts) -> tuple[Account, 
         The row's own account, the owner's cash accounts, then their other cards;
         never empty.
     """
-    return _purchase_accounts_of(txn.account, owner)
+    return purchase_accounts_under(txn.account, owner)
 
 
 def purchase_row_accounts(account: Account, owner: OwnerAccounts) -> tuple[Account, ...]:
@@ -303,15 +303,16 @@ def purchase_row_accounts(account: Account, owner: OwnerAccounts) -> tuple[Accou
         *[
             one for one in owner.by_id.values()
             if one.is_active and one.id != account.id
-            and account.id in {listed.id for listed in _purchase_accounts_of(one, owner)}
+            and account.id in {listed.id for listed in purchase_accounts_under(one, owner)}
         ],
     )
 
 
-def _purchase_accounts_of(own: Account, owner: OwnerAccounts) -> tuple[Account, ...]:
+def purchase_accounts_under(own: Account, owner: OwnerAccounts) -> tuple[Account, ...]:
     """Return every account a NEW purchase under a row on *own* may be filed on.
 
-    The rule :func:`purchase_accounts` and :func:`purchase_row_accounts` both answer from.
+    The rule :func:`purchase_accounts` and :func:`purchase_row_accounts` both answer from,
+    and whose bank files show what was spent in a paycheck (:mod:`.finished_paychecks`).
     It turns on nothing of the row but the account it is on.
 
     Args:

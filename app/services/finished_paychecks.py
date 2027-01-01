@@ -8,14 +8,17 @@ of $600.00 in groceries that holds only $530.00 so far pulls the average down fo
 a paycheck is finished once it has ended **and** the files show everything spent in it
 (:func:`~app.services.bank_file_coverage.spending_shown`).
 
-**Every average asks this one function**: what one-time expenses come to
-(:mod:`app.services.one_time_average`, ruling#7922) and what each budget has come to.  Two
-meanings of "finished" would show two figures for one thing.
+**Every average asks here**: what one-time expenses come to
+(:mod:`app.services.one_time_average`, ruling#7922) and what each budget has come to
+(:mod:`app.services.budget_check`).  Two meanings of "finished" would show two figures for one
+thing.
 
 Boundary discipline (``CLAUDE.md`` Architecture): plain data out, no Flask import, no write.
 """
 
 from __future__ import annotations
+
+from dataclasses import dataclass
 
 from app.models.account import Account
 from app.services.balance_at import BalanceContext
@@ -29,10 +32,32 @@ from app.utils.dates import add_months
 _MONTHS_BACK = 12
 
 
-def finished_paychecks(
-    account: Account, ctx: BalanceContext,
-) -> tuple[DerivedPeriod, ...]:
-    """Return the finished paychecks of the last year that *account*'s books hold whole.
+@dataclass(frozen=True)
+class YearOfPaychecks:
+    """The paychecks an average on one account can look at, first to last.
+
+    Attributes:
+        held: Each that began in the last 12 months and that the account's books hold whole,
+            the running one and those to come among them: a bill counts once it is paid,
+            whatever else its paycheck still waits for.
+        finished: Those of them that are finished (module docstring), which is what anything
+            bought counts by.
+    """
+
+    held: tuple[DerivedPeriod, ...]
+    finished: tuple[DerivedPeriod, ...]
+
+
+def began_in_the_last_year(ctx: BalanceContext) -> tuple[DerivedPeriod, ...]:
+    """Return the saved paychecks that began in the 12 months to the pass's day, or after it."""
+    since = add_months(ctx.as_of, -_MONTHS_BACK)
+    return tuple(
+        paycheck for paycheck in ctx.calendar().saved() if paycheck.start_date >= since
+    )
+
+
+def paychecks_of_the_year(account: Account, ctx: BalanceContext) -> YearOfPaychecks:
+    """Return the paychecks of the last year an average on *account* can look at.
 
     The files asked are those of every account a purchase in a budget of *account*'s can be on
     (:func:`~app.services.movement_account.purchase_accounts_under`): groceries planned on
@@ -47,20 +72,21 @@ def finished_paychecks(
         ctx: The read pass, whose day is the owner's today.
 
     Returns:
-        The paychecks, first to last.
+        The :class:`YearOfPaychecks`.
     """
-    since = add_months(ctx.as_of, -_MONTHS_BACK)
     start = books_start(account.id)
     shown = spending_shown(
         one.id for one in purchase_accounts_under(account, owner_accounts(account.user_id))
     )
-    return tuple(
-        paycheck for paycheck in ctx.calendar().saved()
-        if paycheck.end_date < ctx.as_of
-        and paycheck.start_date >= since
-        and (start is None or paycheck.start_date > start.opened_on)
-        and shown.all_of(paycheck.start_date, paycheck.end_date)
+    held = tuple(
+        paycheck for paycheck in began_in_the_last_year(ctx)
+        if start is None or paycheck.start_date > start.opened_on
     )
+    return YearOfPaychecks(held, tuple(
+        paycheck for paycheck in held
+        if paycheck.end_date < ctx.as_of
+        and shown.all_of(paycheck.start_date, paycheck.end_date)
+    ))
 
 
-__all__ = ["finished_paychecks"]
+__all__ = ["YearOfPaychecks", "began_in_the_last_year", "paychecks_of_the_year"]

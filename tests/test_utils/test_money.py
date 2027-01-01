@@ -20,6 +20,7 @@ boundaries that matter:
   step#2682), half a dollar up and written at the cent.
 - ``TypeError`` on ``float`` so callers cannot bypass the Decimal
   contract by accident.
+- ``average_money`` (step#7650): the sum divided once and rounded once.
 - ``percent_complete`` at a whole percent (task#5764): the ratio rounded
   once, half up, never its two-place figure rounded again.
 
@@ -31,6 +32,7 @@ from decimal import Decimal
 import pytest
 
 from app.utils.money import (
+    average_money,
     percent_complete,
     round_money,
     round_money_ceiling,
@@ -194,6 +196,25 @@ class TestRoundMoneyToDollar:
         """round_money_to_dollar(94.5) raises TypeError, as each sibling helper does."""
         with pytest.raises(TypeError, match="round_money_to_dollar expects Decimal"):
             round_money_to_dollar(94.5)
+
+
+class TestAverageMoney:
+    """Hand-computed pins for the one average of what something came to (step#7650)."""
+
+    def test_half_a_cent_rounds_up(self):
+        """(10.10 + 0.00 + 0.00 + 0.00) / 4 = 2.525 -> 2.53."""
+        assert average_money([Decimal("10.10"), *[Decimal("0.00")] * 3]) == Decimal("2.53")
+
+    def test_is_rounded_once(self):
+        """Three of 0.005 and one of 0.001 average 0.004 -> 0.00.
+
+        Each rounded first they would be 0.03 / 4 = 0.0075 -> 0.01.
+        """
+        assert average_money([*[Decimal("0.005")] * 3, Decimal("0.001")]) == Decimal("0.00")
+
+    def test_there_is_none_of_nothing(self):
+        """No figure is no average, and never $0.00."""
+        assert average_money([]) is None
 
 
 class TestPercentCompleteWhole:

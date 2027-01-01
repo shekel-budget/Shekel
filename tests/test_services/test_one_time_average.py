@@ -168,6 +168,9 @@ class TestWhatItHolds:
             (expense.row.name, expense.is_counted) for expense in average.expenses
         ] == [("Roof", False), ("Fine", True)]
         assert average.left_out == 1
+        assert [total for _, total in average.by_paycheck] == [
+            Decimal("40.00"), Decimal("0.00"), Decimal("0.00"), Decimal("0.00"),
+        ]
 
     def test_one_filed_on_a_card(self, seed_user, seed_periods_today):
         """Checking pays the card for it later: (40.00 + 60.00) / 4 = 25.00."""
@@ -252,6 +255,14 @@ class TestWhatItHolds:
         assert average.figure == Decimal("25.00")
         assert _listed(average) == [
             ("Repair", Decimal("60.00")), ("Fine", Decimal("40.00")),
+        ]
+        assert [
+            (paycheck.period_id, total) for paycheck, total in average.by_paycheck
+        ] == [
+            (seed_periods_today[0].id, Decimal("40.00")),
+            (seed_periods_today[1].id, Decimal("0.00")),
+            (seed_periods_today[2].id, Decimal("0.00")),
+            (seed_periods_today[3].id, Decimal("60.00")),
         ]
 
 

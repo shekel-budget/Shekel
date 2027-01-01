@@ -35,16 +35,16 @@ from app.enums import OneTimeAnswerEnum
 from app.models.account import Account
 from app.models.transaction import Transaction
 from app.services.balance_at import BalanceContext
-from app.services.finished_paychecks import finished_paychecks
+from app.services.finished_paychecks import paychecks_of_the_year
 from app.services.money_moved import spent_on
-from app.services.one_time_answer import terms_of
+from app.services.one_time_answer import paycheck_of, terms_of
 from app.services.one_time_expenses import (
     days_shown,
     one_time_expenses_of,
     rows_set_aside_on,
 )
 from app.services.pay_calendar import DerivedPeriod
-from app.utils.money import ZERO, round_money
+from app.utils.money import ZERO, average_money
 
 
 @dataclass(frozen=True)
@@ -87,14 +87,22 @@ class OneTimeAverage:
     expenses: tuple[SpentOnce, ...]
 
     @property
+    def by_paycheck(self) -> tuple[tuple[DerivedPeriod, Decimal], ...]:
+        """Each finished paycheck with what its one-time expenses came to, what was left out aside.
+
+        ``$0.00`` for one with none.  An expense still unpaid when its paycheck ended is that
+        one's (:func:`~app.services.one_time_answer.paycheck_of`).
+        """
+        totals = {paycheck.period_id: ZERO for paycheck in self.paychecks}
+        for expense in self.expenses:
+            if expense.is_counted:
+                totals[paycheck_of(expense.row)] += expense.spent
+        return tuple((paycheck, totals[paycheck.period_id]) for paycheck in self.paychecks)
+
+    @property
     def figure(self) -> Decimal | None:
         """The average, to the cent; ``None`` before the first paycheck has finished."""
-        if not self.paychecks:
-            return None
-        counted = sum(
-            (expense.spent for expense in self.expenses if expense.is_counted), ZERO,
-        )
-        return round_money(counted / len(self.paychecks))
+        return average_money([total for _, total in self.by_paycheck])
 
     @property
     def left_out(self) -> int:
@@ -112,7 +120,22 @@ def one_time_average(account: Account, ctx: BalanceContext) -> OneTimeAverage:
     Returns:
         The :class:`OneTimeAverage`.
     """
-    paychecks = finished_paychecks(account, ctx)
+    return average_over(paychecks_of_the_year(account, ctx).finished, account, ctx)
+
+
+def average_over(
+    paychecks: tuple[DerivedPeriod, ...], account: Account, ctx: BalanceContext,
+) -> OneTimeAverage:
+    """Return :func:`one_time_average` for a caller that holds its finished paychecks already.
+
+    Args:
+        paychecks: *account*'s (:func:`~app.services.finished_paychecks.paychecks_of_the_year`).
+        account: The checking account the money is set aside on.
+        ctx: The read pass.
+
+    Returns:
+        The :class:`OneTimeAverage`.
+    """
     asked = {paycheck.period_id for paycheck in paychecks}, account, ctx.scenario_id
     rows = [*one_time_expenses_of(*asked), *rows_set_aside_on(*asked)]
     last_on = days_shown(rows)
@@ -124,4 +147,4 @@ def one_time_average(account: Account, ctx: BalanceContext) -> OneTimeAverage:
     return OneTimeAverage(paychecks, tuple(spent))
 
 
-__all__ = ["OneTimeAverage", "SpentOnce", "one_time_average"]
+__all__ = ["OneTimeAverage", "SpentOnce", "average_over", "one_time_average"]

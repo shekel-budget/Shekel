@@ -144,8 +144,9 @@ def round_money(value: Decimal) -> Decimal:
 def average_money(amounts: Collection[Decimal]) -> Decimal | None:
     """Return the average of *amounts* to the cent: their sum over how many there are.
 
-    Every average of what something really came to is this one (step#7650), so the figure a
-    form shows and the one a list shows for the same paychecks cannot part by a cent.
+    Every average that is shown as one is this (step#7650), so the figure a form shows and the
+    one a list shows for the same paychecks cannot part by a cent.  One that a further sum goes
+    on from keeps its full precision, and is rounded where that ends.
 
     Args:
         amounts: The figures, in full precision.

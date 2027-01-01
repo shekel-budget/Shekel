@@ -565,10 +565,7 @@ class TestThePreviewIsBoundedByTheLoansPayoff:
                 on=self._PAYOFF,
             ), "precondition: a dollar a month moves the payoff nowhere"
             spec = recurrence_spec(sweep.recurrence_rule)
-            placed = placed_periods(
-                read_definition(sweep, ctx).placements,
-                ending_on_or_after=spec.starts_on,
-            )
+            placed = placed_periods(read_definition(sweep, ctx).placements)
             assert len(placed) == 4 < PREVIEW_OCCURRENCE_LIMIT, (
                 "control: the door places fewer than the preview's limit, so "
                 "an un-narrowed preview cannot equal it"

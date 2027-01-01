@@ -15,6 +15,7 @@ Split out of that script when it passed 1,000 lines (task#2680).
 """
 from urllib.parse import parse_qs, urlsplit
 
+from _recurrence_form_closed_day import _check_closed_day
 from _recurrence_form_kit import (
     DEV_BASE_URL,
     _check,
@@ -593,6 +594,7 @@ def _drive_week_visibility(page, kind: str, units: dict[str, str]) -> None:
     _check(f"{kind} W: every other week posts its own interval",
            _one_interval(page, kind, "W") == ["2"], "the box lost the typed interval")
     _placement_help(page, kind, "W", fixed=False)
+    _check_closed_day(page, f"{kind} W", True)
     offered_placements = page.evaluate(
         """() => Array.from(document.getElementById('recurrence_placement').options)
                  .filter(o => !o.hidden && !o.disabled).length"""
@@ -669,6 +671,7 @@ def _drive_visibility(page, kind: str, url: str) -> None:
            page.evaluate("() => document.getElementById('interval_n').disabled"),
            "enabled beside no unit, so half a cadence can post")
     _one_interval(page, kind, "A")
+    _check_closed_day(page, f"{kind} A", False)
 
     # Paychecks: the placement is INERT here, so the row explains itself.
     unit.select_option(units["paychecks"])
@@ -678,6 +681,7 @@ def _drive_visibility(page, kind: str, url: str) -> None:
            "disabled")
     _placement_help(page, kind, "B", fixed=True)
     _one_interval(page, kind, "B")
+    _check_closed_day(page, f"{kind} B", False)
 
     _drive_week_visibility(page, kind, units)
 
@@ -687,10 +691,12 @@ def _drive_visibility(page, kind: str, url: str) -> None:
     _set_interval(page, 1)
     _placement_help(page, kind, "C", fixed=False)
     _one_interval(page, kind, "C")
+    _check_closed_day(page, f"{kind} C", True)
 
     # Months at 1, funded from the month's FIRST paycheck: anchors on a
-    # paycheck, so it reads no day of the month.
+    # paycheck, so it reads no day of the month, and no bank decides when it moves.
     _choose_placement(page, STARTING_AFTER)
+    _check_closed_day(page, f"{kind} D", False)
 
     # Months at 3, still funded from the month's first paycheck.  **This is
     # plan ledger row D32's defect ceasing to exist**: the closed set had no
@@ -723,6 +729,7 @@ def _drive_visibility(page, kind: str, url: str) -> None:
     _settle(page)
     _set_interval(page, 1)
     _placement_help(page, kind, "G", fixed=False)
+    _check_closed_day(page, f"{kind} G", True)
     _check(f"{kind} G: posts interval 1",
            _one_interval(page, kind, "G") == ["1"], "wrong interval")
 
@@ -736,6 +743,7 @@ def _drive_visibility(page, kind: str, url: str) -> None:
            _placement_drawn(page) == STARTING_AFTER,
            "the deferring placement is still not selectable on the YEAR unit")
     _placement_help(page, kind, "H", fixed=False)
+    _check_closed_day(page, f"{kind} H", False)
 
     preview = page.locator("#recurrence-preview").inner_text().strip()
     _check(f"{kind}: the live preview answered",

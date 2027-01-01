@@ -386,9 +386,11 @@ class TestTheTwoRemainderRows:
         assert b"reconciliation-row" not in resp.data
         assert self._TIMING.encode() not in resp.data
         assert self._BOOK.encode() not in resp.data
-        # The mobile Plan recap's abbreviated chips, on their own flag window.
-        assert b"Timing" not in resp.data
-        assert b"Bank" not in resp.data
+        # The mobile Plan recap's abbreviated chips, on their own flag window.  The head's
+        # own "Bank" button stands above it.
+        plan = resp.data.split(b'id="plan-accordion"', 1)[1]
+        assert b"Timing" not in plan
+        assert b"Bank" not in plan
 
 
 class TestTheContributionsRow:

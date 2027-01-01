@@ -103,7 +103,10 @@ class SaidOnItsForm(NamedTuple):
     """What the Transfers page's form asks of a one-time transfer, and no other door does.
 
     The Transfer button on a bank line and the card page's payment toward a statement have
-    neither question, so what they make holds the answers of a form nobody touched.
+    neither question, so what they make holds the answers of a form nobody touched.  **Which
+    way it goes when the bank is closed is not asked**: the form gives a transfer that does not
+    repeat a paycheck and no day, and money with no day of its own stays on its payday
+    (:mod:`app.utils.money_day`).
 
     Attributes:
         paid_by_hand: Whether the owner said that they send it themselves.

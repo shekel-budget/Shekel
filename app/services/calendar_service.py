@@ -197,8 +197,8 @@ def get_month_detail(  # pylint: disable=too-many-arguments
     """Compute calendar data for a single month.
 
     Queries the items that can be drawn in the given month, assigns each to
-    the day its own account counts it from (its due date clamped into its pay
-    period, or a card's own date, task#2959; see
+    the day its own account counts it from (the day its money moves, clamped into its
+    pay period, or a card's own date, task#2959; see
     :func:`~app.services.calendar_items._drawn_days`), and computes
     income/expense totals, projected
     month-end balance, large/infrequent flags, and -- when ``today`` is

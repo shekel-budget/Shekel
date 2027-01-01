@@ -1,11 +1,11 @@
 {# Mobile "This Period" partial -- single-period mobile panel.
 
    Renders ONE pay period (defaulting to today's period when
-   `start_offset == 0`) as a compact mobile panel: period-nav header
-   with prev/next arrow links, collapsible income and expense cards,
+   `start_offset == 0`) as a compact mobile panel: the list of
+   paychecks between its two arrows, collapsible income and expense cards,
    an optional net cash flow bar, and an optional projected balance
    card. The arrow links use the same `?periods=N&offset=M` URL
-   convention as the desktop selector at `grid/grid.html` and carry
+   convention as the desktop's (`grid/_head.html`) and carry
    a `#this-period` fragment so the page lands back on this tab after
    the full GET; the matching hash-routing handler lives in
    `app/static/js/mobile_grid.js`.
@@ -31,8 +31,7 @@
                             Anchors the offsets emitted by the
                             jump-to <select> (each option's `value`
                             is `p.period_index - current_period.period_index`,
-                            mirroring the desktop selector convention
-                            at `the desktop range selector in grid/grid.html`).
+                            as the desktop's arrows count, grid/_head.html).
      all_periods *       -- the owner's whole saved `PeriodWindow`, in payday
                             order; the option list for the jump-to <select>.
      start_offset *      -- int; offset of `periods[0]` relative to
@@ -69,65 +68,47 @@
                             `figure_notes.figure_notes_by_key`.
 #}
 {% from "grid/_grid_row_macros.html" import render_row_card, section_total %}
-{% from "pay_periods/_payday_macros.html" import payday_button %}
 {% set period = periods[0] %}
 
 <div data-period-id="{{ period.period_id }}">
 
-  {# --- Period Navigation Header --
-       URL-driven so the navigation survives full reloads and
-       deep links. `#this-period` keeps the active tab pinned
-       after the GET (the hash-routing handler in mobile_grid.js
-       reads this on DOMContentLoaded). The desktop selector at
-       grid.html uses the same `start_offset +/- 1` convention. #}
-  <div class="d-flex align-items-center justify-content-between mb-3">
-    <a class="btn btn-sm btn-outline-secondary"
+  {# --- Which paycheck this is, and the way to another one (ruling#7757) ---
+       The list says it, once, between an arrow to the paycheck either side.  Every way on is an
+       address, so it survives a reload, and an arrow's `#this-period` keeps this tab in front
+       (mobile_grid.js).  On a phone a payday is changed in Settings alone (ruling#7892). #}
+  <div class="d-flex align-items-center gap-2 mb-3">
+    <a class="btn btn-sm btn-outline-secondary grid-act"
        href="{{ url_for('grid.index', periods=1, offset=start_offset - 1) }}#this-period"
        aria-label="Previous period">
-      <i class="bi bi-chevron-left"></i>
+      <i class="bi bi-chevron-left" aria-hidden="true"></i>
     </a>
-    {# P-GR5 (ruled 2026-07-09): the label alone -- the old muted
-       date-range subtitle restated the label verbatim, the third of
-       three period statements in a row (heading, subtitle, jump
-       select).  The heading navigates, the select fast-travels; the
-       subtitle had no function. #}
-    <div class="text-center">
-      <div class="fw-bold">{{ payday_button(period.period_id, period.label) }}</div>
-    </div>
-    <a class="btn btn-sm btn-outline-secondary"
+    {# mobile_grid.js sends it when a paycheck is picked.  A pick leaves for that paycheck's
+       page, so the browser does not put it back after Back (`autocomplete="off"`): the list
+       would name a paycheck this page does not show (step#4991).  A line says its paycheck's
+       dates, with no year but where they cross one, so the open list is under a heading for
+       each year of paydays: headings take no room from the closed list. #}
+    <form action="{{ url_for('grid.index') }}" method="get" class="flex-1-min-0" autocomplete="off">
+      <input type="hidden" name="periods" value="1">
+      <select name="offset"
+              class="form-select form-select-sm btn-touch-44 text-center pe-4"
+              aria-label="Jump to pay period">
+        {% for year, paychecks in all_periods|groupby("start_date.year") %}
+        <optgroup label="{{ year }}">
+          {% for p in paychecks %}
+          {% set p_offset = p.period_index - current_period.period_index %}
+          <option value="{{ p_offset }}"
+                  {{ 'selected' if p.period_id == period.period_id else '' }}>{{ p.label }}</option>
+          {% endfor %}
+        </optgroup>
+        {% endfor %}
+      </select>
+    </form>
+    <a class="btn btn-sm btn-outline-secondary grid-act"
        href="{{ url_for('grid.index', periods=1, offset=start_offset + 1) }}#this-period"
        aria-label="Next period">
-      <i class="bi bi-chevron-right"></i>
+      <i class="bi bi-chevron-right" aria-hidden="true"></i>
     </a>
   </div>
-
-  {# --- Jump-to-period <select> --
-       Native picker lets the user reach any non-adjacent period in
-       one tap instead of N taps on `[<]` / `[>]`. Method=GET so the
-       hidden `periods=1` + `offset=<chosen>` land in the same URL
-       shape as the arrow links and the desktop selector at
-       `the desktop range selector in grid/grid.html`. CSRF is not required for GET per
-       CLAUDE.md "HTMX Patterns / State-changing actions must use
-       POST" (this is read-only navigation, no state change).
-       Submission is wired in `app/static/js/mobile_grid.js` via a
-       delegated `change` listener (CSP-friendly per CLAUDE.md
-       "No inline scripts").  A pick leaves for that period's page, so the
-       browser does not put it back after Back (`autocomplete="off"`): the
-       list would name a period this page does not show (step#4991). #}
-  <form action="{{ url_for('grid.index') }}" method="get" class="mb-3" autocomplete="off">
-    <input type="hidden" name="periods" value="1">
-    <select name="offset"
-            class="form-select form-select-sm"
-            aria-label="Jump to pay period">
-      {% for p in all_periods %}
-        {% set p_offset = p.period_index - current_period.period_index %}
-        <option value="{{ p_offset }}"
-                {{ 'selected' if p.period_id == period.period_id else '' }}>
-          {{ p.label }} ({{ p.start_date.strftime('%-m/%-d/%y') }})
-        </option>
-      {% endfor %}
-    </select>
-  </form>
 
   {# --- Income Section (collapsible) --- #}
   <div class="card mb-3">

@@ -322,7 +322,6 @@ from itertools import chain, islice, takewhile, zip_longest
 from typing import NamedTuple
 
 from app.enums import (
-    BusinessDayShiftEnum,
     RecurrenceUnitEnum,
 )
 from app.exceptions import ShekelError
@@ -350,16 +349,12 @@ class RecurrenceGenerationError(ShekelError):
     A broken invariant rather than bad user input, and deliberately NOT
     :class:`~app.services.recurrence.RecurrenceResolutionError`: nothing
     failed to resolve.  The value is well-formed and its cadence is
-    understood; what it asks for is a walk this step does not implement (a
-    business-day shift, whose first author is plan step R8) or one that cannot
-    terminate (a non-positive interval, which
-    ``ck_recurrence_stretches_positive_interval`` and the write door both refuse,
-    so only a hand-built value can carry it).
+    understood; what it asks for is a walk that cannot terminate (a
+    non-positive interval, which ``ck_recurrence_stretches_positive_interval``
+    and the write door both refuse, so only a hand-built value can carry it).
 
-    Raised rather than ignored because both alternatives are worse than an
-    error: silently dropping the shift would date a bill on a day the user
-    said it does not fall on, and a zero interval would spin forever emitting
-    the same date.
+    Raised rather than ignored because a zero interval would spin forever
+    emitting the same date.
     """
 
 
@@ -769,10 +764,10 @@ def _require_generable(resolved: ResolvedRecurrence) -> None:
     The refusals every entry point makes FIRST, in one place so the
     composition cannot answer where :func:`occurrences` would raise -- which
     it did until a neutral review measured it: an empty schedule short-circuits
-    to ``()`` before any occurrence is generated, so a business-day shift or a
-    zero interval was silently accepted there and refused everywhere else.
+    to ``()`` before any occurrence is generated, so a zero interval was silently
+    accepted there and refused everywhere else.
 
-    **A THIRD refusal left at plan step R7c-b, and it left by becoming
+    **A second refusal left at plan step R7c-b, and it left by becoming
     UNCONSTRUCTIBLE rather than by being dropped.**  It checked that
     ``nominal_day`` clamped to the day ``starts_on`` carries -- a pair that says
     one thing twice, which the schema could not fully express and so a guard
@@ -787,8 +782,7 @@ def _require_generable(resolved: ResolvedRecurrence) -> None:
         resolved: The recurrence's two-axis meaning.
 
     Raises:
-        RecurrenceGenerationError: When any of its terms ask for a business-day
-            shift (plan step R8 is its first author), or hold an interval that is
+        RecurrenceGenerationError: When any of its terms hold an interval that is
             not positive.
     """
     for terms in resolved.stretches:
@@ -804,14 +798,6 @@ def _require_walkable(terms: ResolvedStretch) -> None:
     Raises:
         RecurrenceGenerationError: See :func:`_require_generable`.
     """
-    if terms.shift is not BusinessDayShiftEnum.NONE:
-        raise RecurrenceGenerationError(
-            f"business-day shift {terms.shift!r} is not implemented: plan "
-            f"step R8 adds the weekend/holiday adjustment, and it needs a "
-            f"holiday source this step does not have.  Generating the "
-            f"unshifted dates instead would silently date every occurrence "
-            f"on a day the rule says it does not fall on."
-        )
     if terms.interval_n < 1:
         raise RecurrenceGenerationError(
             f"recurrence interval_n must be positive, got "

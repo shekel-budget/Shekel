@@ -14,7 +14,8 @@ Each case builds two of each kind of plan item a page draws, measures one GET,
 adds three more of each and measures again: the count must not move.  A kind
 is one recurring definition with an item in every paycheck: an envelope bill
 holding a purchase in each, a plain bill settled in two past paychecks, and a
-transfer to savings settled in the same two.  A spy on the loader counts the
+transfer to savings settled in the same two.  One more transfer is in those two alone, so
+nothing of its definition is left unpaid to bring it.  A spy on the loader counts the
 items each render loaded, so a page the added items never reached fails here
 rather than passing on an unchanged count that measured nothing.
 """
@@ -29,7 +30,6 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.models.transfer_template import TransferTemplate
 from app.routes.grid._items import load_grid_items
 from app.services import cash_flow_set, transfer_service
 from app.services.cash_flow_set import CashFlowSet, load_plan_items
@@ -40,10 +40,9 @@ from tests._test_helpers import (
     create_savings_account,
     generate_row_of,
     generate_transfer_of,
-    make_every_period_rule,
     make_expense_template,
+    make_transfer_template,
     read_pass,
-    state_template_price,
 )
 
 #: The two past paychecks (``seed_periods_today`` puts today in the fifth)
@@ -71,7 +70,6 @@ def _add_kinds(seed_user, periods, savings, first, count):
         first: The number the first added definitions are named with.
         count: How many of each kind to add.
     """
-    user_id = seed_user["user"].id
     today = display_today()
     for number in range(first, first + count):
         envelope = make_expense_template(
@@ -81,29 +79,36 @@ def _add_kinds(seed_user, periods, savings, first, count):
         bill = make_expense_template(
             db.session, seed_user, amount="80.00", name=f"Bill {number}",
         )
-        transfer_template = TransferTemplate(
-            user_id=user_id,
-            newest_from_account_id=seed_user["account"].id,
-            newest_to_account_id=savings.id,
-            name=f"To Savings {number}",
-        )
-        db.session.add(transfer_template)
-        db.session.flush()
-        state_template_price(transfer_template, Decimal("50.00"))
-        make_every_period_rule(transfer_template)
+        goes_on, all_paid = [
+            _transfer_template(seed_user, savings, f"{name} {number}")
+            for name in ("To Savings", "Once To Savings")
+        ]
         for index, period in enumerate(periods):
             bought(
                 generate_row_of(envelope, period), Decimal("10.00"), min(period.start_date, today),
             )
             row = generate_row_of(bill, period)
-            transfer = generate_transfer_of(transfer_template, period)
+            transfer = generate_transfer_of(goes_on, period)
             if index in _SETTLED_PERIODS:
                 paid(row, on=period.start_date)
-                transfer_service.update_transfer(
-                    transfer.id, user_id,
-                    status_id=ref_cache.status_id(StatusEnum.DONE),
-                )
+                _mark_paid(transfer)
+                _mark_paid(generate_transfer_of(all_paid, period))
     db.session.commit()
+
+
+def _mark_paid(transfer):
+    """Mark *transfer* paid, as its button does."""
+    transfer_service.update_transfer(
+        transfer.id, transfer.user_id, status_id=ref_cache.status_id(StatusEnum.DONE),
+    )
+
+
+def _transfer_template(seed_user, savings, name):
+    """A transfer of $50.00 from checking to *savings* every paycheck, no item made yet."""
+    template = make_transfer_template(db.session, seed_user, savings, amount="50.00")
+    template.name = name
+    db.session.flush()
+    return template
 
 
 @pytest.fixture(name="items_loaded")
@@ -151,13 +156,14 @@ def _measure(auth_client, path, headers, items_loaded):
 def _page(name, periods):
     """The path and headers of page *name*.
 
-    The calendar is this month's.  The Spending report is the month the last
-    settled paycheck opens in, whose settled items it prices (its surprises
+    The calendar is this month's, and the month's the last settled paycheck opens in, whose
+    paid items each say the day their money moved (step#1253).  The Spending report is that
+    month's too, whose settled items it prices (its surprises
     list); this month may hold none of them, and then the report prices
     nothing and the case would not measure the amount model's load at all.
 
     Args:
-        name: ``grid``, ``dashboard``, ``calendar`` or ``spending``.
+        name: ``grid``, ``dashboard``, ``calendar``, ``calendar once paid`` or ``spending``.
         periods: The ``seed_periods_today`` paychecks.
 
     Returns:
@@ -171,6 +177,10 @@ def _page(name, periods):
         "calendar": (
             f"/analytics/calendar?year={today.year}&month={today.month}", _HTMX,
         ),
+        "calendar once paid": (
+            f"/analytics/calendar?year={settled.year}&month={settled.month}",
+            _HTMX,
+        ),
         "spending": (
             f"/analytics/spending?year={settled.year}&month={settled.month}",
             _HTMX,
@@ -178,7 +188,9 @@ def _page(name, periods):
     }[name]
 
 
-@pytest.mark.parametrize("page", ["grid", "dashboard", "calendar", "spending"])
+@pytest.mark.parametrize("page", [
+    "grid", "dashboard", "calendar", "calendar once paid", "spending",
+])
 def test_the_page_runs_no_more_statements_for_more_items(
     app, auth_client, seed_user, seed_periods_today, items_loaded, page,
 ):

@@ -11,7 +11,7 @@
    the S12 zebra band rules must precede the hover / keyboard-cursor
    re-asserts that follow them (equal specificity; source order is
    what lets hover beat the bands), base rules must precede the
-   media blocks, and the three media blocks stay in descending
+   media blocks, and the two for a phone's width stay in descending
    breakpoint order.  See docs/design/css_architecture_audit.md. */
 
 /* =============================================
@@ -568,41 +568,70 @@ thead .sticky-col {
 }
 
 /* =============================================
-   ANCHOR BALANCE
+   THE HEAD OF THE PAGE (grid/_head.html, ruling#7757)
+   The balance first and largest; beside it, quiet, what the table
+   shows and the ways on from it.  One button is filled: Add.
    ============================================= */
+/* Asks for no width of its own, so the buttons stay beside it while its words
+   wrap, and go under it only when what cannot wrap leaves them no room: the
+   box he types the balance in, on a phone. */
+.grid-head__balance {
+  flex: 1 1 0;
+}
+
 .anchor-balance-display {
-  font-size: 28px;
-  font-weight: 700;
+  display: inline-block;
+  font-size: 2rem;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
   color: var(--shekel-accent);
-  cursor: pointer;
-  padding: 0.25rem 0.5rem;
-  border-radius: 0.375rem;
-  transition: background-color 0.15s;
+  border-bottom: 1px dashed transparent;
 }
 
-.anchor-balance-display:hover,
-.anchor-balance-display:active,
-.anchor-balance-display:focus-visible {
-  background-color: rgba(var(--shekel-accent-rgb), 0.12);
+/* The figure is a button, and says so when pointed at or reached. */
+.anchor-balance-display[role="button"]:hover,
+.anchor-balance-display[role="button"]:focus-visible {
+  border-color: currentcolor;
 }
 
-/* =============================================
-   BANK STATEMENT DOOR
-   ============================================= */
-/* Sits beside the anchor because the two answer the same question: the
-   anchor is this balance stated from memory, the statement is the bank's
-   own account of it.  Deliberately quieter than the anchor -- the anchor
-   is the hero figure of this header and a second accent-filled control
-   would compete with it -- so the door is an outline button and only the
-   badge carries chroma. */
-.grid-bank-door {
-  white-space: nowrap;
+.grid-head__under {
+  font-size: 0.85rem;
+  color: var(--shekel-text-muted);
 }
 
-/* Work outstanding, NOT a money state: accent rather than a money token
-   (design language D11).  --shekel-done / --shekel-danger here would say
-   these lines are settled or over budget, which is a claim about money
-   that nothing has measured yet. */
+/* What follows the words is one caption with them, but for a check that warns. */
+.grid-head__under small,
+.grid-head__under .check-line {
+  font-size: inherit;
+}
+
+.grid-head__under .check-line:not(.check-line--off) {
+  color: inherit;
+}
+
+/* The check goes to a line of its own whole before it wraps inside. */
+.grid-head__under .check-line {
+  display: inline-block;
+}
+
+.grid-head__under .bi-check-circle {
+  color: var(--shekel-done);
+}
+
+.grid-head__range .btn {
+  --bs-btn-active-border-color: transparent;
+  color: var(--shekel-text-secondary);
+}
+
+.grid-head__range .btn:hover,
+.grid-head__range .btn.show {
+  color: var(--shekel-text-primary);
+  background-color: var(--shekel-surface-raised);
+}
+
+/* Bank lines waiting: work, NOT a state of money, so the accent and never a
+   money token (design language D11). */
 .grid-bank-badge {
   background-color: var(--shekel-accent);
   color: var(--shekel-header-text);
@@ -637,13 +666,41 @@ thead .sticky-col {
   font-size: 0.7rem;
 }
 
-.txn-empty-cell {
-  cursor: cell;
+/* An empty cell is blank, and a press anywhere in it adds there
+   (ruling#7757).  With nothing drawn to aim at, its press area is the whole
+   cell: `::after` covers it.  The plus says so where the pointer or the
+   keyboard's cursor is; at rest it is clear and keeps its line, so showing it
+   moves nothing. */
+.grid-table td.cell:has(> .txn-empty-cell) {
+  position: relative;
 }
 
-.txn-empty-cell:hover,
-.txn-empty-cell:active,
-.txn-empty-cell:focus-visible {
+.txn-empty-cell {
+  cursor: cell;
+  padding: 0.15rem 0.25rem;
+}
+
+.txn-empty-cell::before {
+  content: "+";
+  color: var(--shekel-accent);
+  opacity: 0;
+}
+
+.txn-empty-cell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.txn-empty-cell:hover::before,
+.txn-empty-cell:focus-visible::before,
+.grid-table td.cell-focused .txn-empty-cell::before {
+  opacity: 1;
+}
+
+.txn-empty-cell:hover::after,
+.txn-empty-cell:active::after,
+.txn-empty-cell:focus-visible::after {
   background-color: rgba(var(--shekel-accent-rgb), 0.15);
 }
 
@@ -675,16 +732,6 @@ thead .sticky-col {
   .save-flash {
     animation: none;
   }
-}
-
-/* =============================================
-   QUICK-SELECT BUTTON GROUP
-   ============================================= */
-.period-btn-group .btn {
-  font-size: 0.75rem;
-  padding: 0.2rem 0.5rem;
-  font-weight: 600;
-  letter-spacing: 0.3px;
 }
 
 /* =============================================
@@ -784,16 +831,44 @@ thead .sticky-col {
 
 /* =============================================
    MOBILE GRID IMPROVEMENTS
-   (base rules above; three blocks in descending breakpoint order.
+   (base rules above; two blocks in descending breakpoint order.
    The desktop table and its chrome -- .grid-table, .sticky-col,
-   .row-label-col, .grid-wrapper, .txn-cell, .period-btn-group --
-   render inside grid.html's d-none d-md-block wrapper, so below md
-   they are display:none and need no rules here; these blocks style
-   only what actually renders on mobile: the anchor display, the
+   .row-label-col, .grid-wrapper, .txn-cell -- render inside
+   grid.html's d-none d-md-block wrapper, so below md they are
+   display:none and need no rules here; these blocks style only
+   what actually renders on mobile: the head of the page, the
    card view and the fullscreen modal; the item window's sheet is
    item_window.css's.)
    ============================================= */
 @media (max-width: 767.98px) {
+  .anchor-balance-display {
+    font-size: 1.7rem;
+  }
+
+  /* Touch target: the figure, a press on which types what the bank shows */
+  .anchor-balance-display[role="button"] {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  /* Touch target: the head's three buttons and the two arrows beside the list
+     of paychecks, icons alone here */
+  .grid-act {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* Touch target: Add's two lines */
+  #grid-add .dropdown-item {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
   /* Touch target: extra-small buttons */
   .btn-xs {
     padding: 0.4rem 0.6rem;
@@ -822,10 +897,6 @@ thead .sticky-col {
 }
 
 @media (max-width: 575.98px) {
-  .anchor-balance-display {
-    font-size: 22px;
-  }
-
   /* Sticky footer for any Bootstrap modal-fullscreen-sm-down modal
      (commit 14 of mobile-first v3).  Bootstrap's fullscreen variant
      stretches the dialog edge-to-edge at < 576 px but does not pin
@@ -840,12 +911,5 @@ thead .sticky-col {
     background: var(--bs-body-bg);
     padding-bottom: calc(0.75rem + env(safe-area-inset-bottom));
     border-top: 1px solid var(--bs-border-color);
-  }
-}
-
-@media (max-width: 359.98px) {
-  /* Reduce anchor balance display for narrow screens */
-  .anchor-balance-display {
-    font-size: 18px;
   }
 }

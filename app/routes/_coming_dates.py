@@ -121,6 +121,7 @@ def coming_dates_fragment(
     return render_template(
         "_coming_dates.html", listed=listed, shown=shown, folded=folded, after=after,
         noun=_noun(template),
+        moves="comes in" if _is_income(template) else "comes out",
     )
 
 
@@ -163,9 +164,14 @@ def _noun(template: TransactionTemplate | TransferTemplate) -> str:
     """Return what the list calls one of *template*'s: a bill, a transfer, or just one."""
     if isinstance(template, TransferTemplate):
         return "transfer"
-    if template.transaction_type_id == ref_cache.txn_type_id(TxnTypeEnum.EXPENSE):
-        return "bill"
-    return "one"
+    return "one" if _is_income(template) else "bill"
+
+
+def _is_income(template: TransactionTemplate | TransferTemplate) -> bool:
+    """Return whether *template*'s money arrives: a transfer's leaves an account first."""
+    return not isinstance(template, TransferTemplate) and (
+        template.transaction_type_id == ref_cache.txn_type_id(TxnTypeEnum.INCOME)
+    )
 
 
 __all__ = ["coming_dates_fragment"]

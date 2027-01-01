@@ -33,6 +33,7 @@ from app.services.pay_calendar import DerivedPeriod
 
 if TYPE_CHECKING:  # pragma: no cover -- typing only: _placement imports what imports this
     from app.services.recurrence._placement import OccurrencePlacement
+    from app.services.recurrence._resolution import ResolvedRecurrence
 
 
 @dataclass(frozen=True)
@@ -53,6 +54,10 @@ class RowsComeOn:
             that says where each belongs (step#5216, its task#6408); carried here as
             :attr:`typed_place` is.  ``None`` where there was no schedule to ask, or nobody
             asked it.
+        was: What the schedule meant before the save (step#1253), which says the paycheck it
+            had put a row in: the save can change the day the row's money leaves and not the
+            day it is due.  Carried here as :attr:`typed_place` is, and ``None`` where
+            :attr:`put_by_hand` is.
         is_a_month_back: Whether the pass is the act that brings one deleted month back
             (step#5217), which writes that month's row alone
             (:meth:`~app.services.recurrence_engine._plan.GenerationPlan.at`).  It comes on from
@@ -63,6 +68,7 @@ class RowsComeOn:
     named_before: frozenset[date] = frozenset()
     typed_place: int | None = None
     put_by_hand: frozenset[tuple[int, date]] | None = None
+    was: ResolvedRecurrence | None = None
     is_a_month_back: bool = False
 
     def of(self, occurrence: date, period: DerivedPeriod) -> date | None:

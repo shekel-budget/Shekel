@@ -464,9 +464,10 @@ class TestARowFiledOutsideThePassesCalendarIsRefused:
         Same append, same repopulated row, a pass built AFTER it -- which is
         what ``app/`` does today (a write path that records a payday and then
         re-renders builds a fresh context) and what every GET gets for free
-        under one snapshot.  It folds, and the row lands on its own due date:
-        2026-05-25 is inside the appended period's derived span, so nothing
-        clamps and ``$750.00`` is the close.
+        under one snapshot.  It folds, and the row lands the day after its due
+        date, 2026-05-25, which is Memorial Day: 2026-05-26 is inside the
+        appended period's derived span, so nothing clamps and ``$750.00`` is the
+        close.
 
         Without this the test above could pass for the wrong reason -- a
         repopulated row the fold refuses on some other ground would look
@@ -488,9 +489,9 @@ class TestARowFiledOutsideThePassesCalendarIsRefused:
 
         folded = _fold(
             account, scenario,
-            [date(2026, 5, 24), date(2026, 5, 25)],
+            [date(2026, 5, 25), date(2026, 5, 26)],
             as_of=date(2026, 1, 5),
         )
 
-        assert folded[date(2026, 5, 24)] == Decimal("1000.00")
-        assert folded[date(2026, 5, 25)] == Decimal("750.00")
+        assert folded[date(2026, 5, 25)] == Decimal("1000.00")
+        assert folded[date(2026, 5, 26)] == Decimal("750.00")

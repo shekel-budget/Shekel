@@ -12,9 +12,10 @@ copy of the payday, so a wrong payday made it wrong.  What was paid, from where,
 money moved are no copy and stand.  **It is known by its place in its schedule**, never by two
 dates being equal: a monthly bill due the 31st is due the 31st still.
 
-**A repeating row on a day of its own goes to the paycheck that holds the day now.**  Water due
-Dec 30, in Dec 17's paycheck until then, is in Dec 30's.  Two stay where they are: one its owner
-put in its paycheck by hand, and one paid already that waits for the next payday.
+**A repeating row on a day of its own goes to the paycheck that holds the day its money moves
+now** (:func:`~app.services.saved_money_day.scheduled_paycheck_of`).  Water due Dec 30, in Dec
+17's paycheck until then, is in Dec 30's.  Two stay where they are: one its owner put in its
+paycheck by hand, and one paid already that waits for the next payday.
 
 **A one-time row stays in the paycheck its owner put it in.**
 
@@ -56,8 +57,8 @@ from app.services.recurrence import (
     OccurrencePlacement,
     cadence_at,
     compute_due_date,
-    period_of_occurrence,
 )
+from app.services.saved_money_day import scheduled_day_of, scheduled_paycheck_of
 from app.services.typed_between import BalancesTyped, counts_by_its_day
 from app.utils.due_days import day_a_row_shows, day_on_a_card
 
@@ -200,24 +201,21 @@ class _Schedules:
             (:func:`~app.services.recurrence_engine.fill_the_line`).
         """
         rule, place = row.template.recurrence_rule, row.place_in_line
-        own = period_of_occurrence(
-            rule, row.occurs_on, self.move.before, place_in_line=place,
-        )
+        own = scheduled_paycheck_of(row, row.occurs_on, self.move.before)
         occurs_on = self._date_of(row)
         if own is None or occurs_on is None:
             return None
-        goes_to = period_of_occurrence(
-            rule, occurs_on, self.move.after, place_in_line=place,
-        )
+        goes_to = scheduled_paycheck_of(row, occurs_on, self.move.after)
         if goes_to is None:
             return None
         is_at_home = row.pay_period_id == own.period_id and not (
             put_by_hand(row, self.move.before)
         )
         follows = is_at_home and is_owed(row)
+        moves_on = scheduled_day_of(row, occurs_on, self.move.after)
         period = goes_to
         if not is_at_home or not (
-            follows or goes_to.start_date <= occurs_on <= goes_to.end_date
+            follows or goes_to.start_date <= moves_on <= goes_to.end_date
         ):
             period = self.move.after.period_by_id(row.pay_period_id)
         if period.is_projected:

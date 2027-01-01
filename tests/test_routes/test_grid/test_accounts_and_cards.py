@@ -184,7 +184,7 @@ class TestTheGridReadsCheckingAndItsCards:
             response = auth_client.get(f"/grid?periods=1&offset=2&account_id={card}")
         html = response.get_data(as_text=True)
         assert response.status_code == 200
-        assert "Rewards Card Balance" in html
+        assert "Rewards Card balance" in html
         assert f'id="{phone_cell}"' in html
         assert "Grocery" in html
         assert self._figures(html, "Total Income") == ["$165"]
@@ -210,7 +210,7 @@ class TestTheGridReadsCheckingAndItsCards:
             response = auth_client.get(f"/grid?periods=1&offset=2&account_id={savings_id}")
         html = response.get_data(as_text=True)
         assert response.status_code == 200
-        assert "Savings Balance" in html
+        assert 'aria-label="Savings: your bank should show $5,000.00 today.' in html
         assert f'id="txn-cell-{phone}-' not in html
         assert "Grocery" not in html
         assert self._ROW not in self._tfoot(html)

@@ -283,7 +283,7 @@ class CardEstimate:
             PricedOccurrence(payment.unwritten, payment.credit.amount)
             for payment in self._walked(through).payments
             if payment.template.id == template_id
-            and payment.unwritten.days.occurrence <= through
+            and payment.unwritten.is_reached(through)
         ]
 
     def payments_after(self, day: date) -> "list[_Credit]":

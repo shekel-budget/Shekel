@@ -19,8 +19,8 @@ shared ``monkeypatch`` before ``own_database``, so it is undone only after that 
 connection opened there would read the test's settings, and a drop sent to the wrong server
 leaves the database standing for every later clone on the worker to refuse.  A connection
 opened before any test reads none of them.  It is never reopened, since a reopen would read
-the environment of that moment: a connection that dies fails every later clone and drop on
-the worker, loudly.
+the environment of that moment: a worker whose connection dies stops at that test, and its run
+says so last (:mod:`tests._lost_database`).
 """
 
 import os
@@ -117,15 +117,11 @@ def bootstrap_worker_database():
     invocations cannot deadlock on the per-test ``TRUNCATE CASCADE``
     because each operates on its own DB.
 
-    Master-vs-worker detection:
-        Under pytest-xdist the master process imports conftest for
-        test collection but does not run tests.  It sets
-        ``PYTEST_XDIST_TESTRUNUID`` but NOT ``PYTEST_XDIST_WORKER``
-        (only the workers carry the latter).  The master must skip
-        the bootstrap -- otherwise it would leave a per-PID DB that
-        nothing uses and is never dropped.  Single-process pytest
-        (no ``-n`` flag) has neither variable set and runs the
-        bootstrap as ``worker_id="main"``.
+    The process that hands tests to workers:
+        It runs no test, and has a database and an admin connection
+        all the same, as ``worker_id="main"``.  By the connection it
+        names the server's processes (:func:`server_processes`) and
+        learns that the server has gone (:mod:`tests._lost_database`).
 
     Orphan cleanup:
         On startup the function drops any leftover database that
@@ -169,8 +165,7 @@ def bootstrap_worker_database():
         are read from it, so the first test's clone finds the name free.
 
     Returns:
-        ``None`` when bootstrap is skipped (xdist master).
-        ``(db_name, admin_url)`` otherwise: the ``own_database`` fixture
+        ``(db_name, admin_url)``: the ``own_database`` fixture
         clones and drops each test's database under ``db_name``, and
         ``pytest_sessionfinish`` drops it if a session ended with one
         standing.
@@ -181,12 +176,6 @@ def bootstrap_worker_database():
             that disagrees with the seed list size.  Both errors
             include the recovery command in the message.
     """
-    # xdist master: TESTRUNUID set, WORKER not set.  Skip entirely
-    # so the master process does not create a DB that nothing uses.
-    if (os.environ.get("PYTEST_XDIST_TESTRUNUID")
-            and not os.environ.get("PYTEST_XDIST_WORKER")):
-        return None
-
     worker_id = os.environ.get("PYTEST_XDIST_WORKER", "main")
     # Phase 3b: stable per-worker DB name (no PID suffix).  Every
     # test's clone takes the SAME name, so the Flask-SQLAlchemy
@@ -311,30 +300,14 @@ def bootstrap_worker_database():
     return (db_name, admin_url)
 
 
-# Execute the bootstrap at module load time.  ``None`` when the xdist
-# master skipped; ``pytest_sessionfinish`` keys off this to decide
-# whether to drop the per-session DB.
-BOOTSTRAP_RESULT = bootstrap_worker_database()
-
-
-# Pull the worker DB name and admin DSN into module-level constants so
-# the per-test ``own_database`` fixture (Phase 3b) can clone and drop without
-# unpacking ``BOOTSTRAP_RESULT`` on every call, and open the worker's
-# one admin connection (the module docstring says why it is one, and
-# why now).  ``WORKER_ADMIN_URL`` stays for a DSN a test builds to
-# reach another database.  All ``None`` when the bootstrap was skipped
-# (xdist master), in which case the per-test fixture will refuse to
-# run -- the master never executes tests so this branch should be
-# unreachable in practice; the defensive check inside the fixture
-# surfaces a clear error if it ever fires.  ``pytest_sessionfinish``
-# (``tests/conftest.py``) closes the connection.
-if BOOTSTRAP_RESULT is not None:
-    WORKER_DB_NAME, WORKER_ADMIN_URL = BOOTSTRAP_RESULT
-    ADMIN_CONNECTION = psycopg.connect(WORKER_ADMIN_URL, autocommit=True)
-else:
-    WORKER_DB_NAME = None
-    WORKER_ADMIN_URL = None
-    ADMIN_CONNECTION = None
+# Execute the bootstrap at module load time, and open the worker's one admin
+# connection (the module docstring says why it is one, and why now).  The
+# per-test ``own_database`` fixture (Phase 3b) clones and drops under
+# ``WORKER_DB_NAME``; ``WORKER_ADMIN_URL`` stays for a DSN a test builds to
+# reach another database.  ``pytest_sessionfinish`` (``tests/conftest.py``)
+# closes the connection.
+WORKER_DB_NAME, WORKER_ADMIN_URL = bootstrap_worker_database()
+ADMIN_CONNECTION = psycopg.connect(WORKER_ADMIN_URL, autocommit=True)
 
 
 def server_processes() -> Iterator[int]:

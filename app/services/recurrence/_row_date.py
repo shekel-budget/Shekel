@@ -44,7 +44,7 @@ from app.models.recurrence_rule import RecurrenceRule
 from app.services.pay_calendar import DerivedPeriod, PayCalendar
 from app.services.recurrence._frequency import placement_member, unit_member
 from app.services.recurrence._placement import place
-from app.services.recurrence._row_day import date_row
+from app.services.recurrence._row_day import date_row, is_dated_by_a_payday
 from app.services.recurrence._stored import terms_at
 
 
@@ -108,28 +108,49 @@ def compute_due_date(
     )
 
 
+def dated_by_a_payday(rule: RecurrenceRule, place_in_line: int | None) -> bool:
+    """Return whether *rule*'s row at *place_in_line* is dated by the paycheck it is in.
+
+    :func:`~app.services.recurrence._row_day.is_dated_by_a_payday` of the terms it was planned
+    under: rent made "every paycheck" from Mar 6 has Feb 25's still on a day of its own.
+
+    Args:
+        rule: The RecurrenceRule the row is of.
+        place_in_line: As :func:`compute_due_date` takes it.
+
+    Raises:
+        RecurrenceResolutionError: See :func:`compute_due_date`.
+    """
+    terms = terms_at(rule, place_in_line)
+    return is_dated_by_a_payday(
+        unit_member(terms.unit_id), placement_member(terms.placement_id),
+    )
+
+
 def period_of_occurrence(
-    rule: RecurrenceRule, occurrence: date, calendar: PayCalendar,
+    rule: RecurrenceRule, day: date, calendar: PayCalendar,
     *, place_in_line: int | None,
 ) -> DerivedPeriod | None:
-    """Return the pay period *rule* places *occurrence* in, read from a rule row.
+    """Return the pay period *rule* places an occurrence in, read from a rule row.
 
     :func:`~app.services.recurrence._placement.place` with the placement of its terms there,
     for a caller holding a row rather than a walk: which paycheck is a row's own, where
     the owner may have moved it (**ruling#2991**,
-    ``card_today.date_left_by_a_move``).
+    ``card_today.date_left_by_a_move``).  Asked through
+    :func:`~app.services.saved_money_day.scheduled_paycheck_of`, which reads the definition.
 
     Args:
         rule: The RecurrenceRule.
-        occurrence: The date its cadence named, a row's ``occurs_on``.
+        day: The day that carries it (:func:`~app.services.recurrence._row_day.placing_day`),
+            for the date its cadence named.
         calendar: The owner's pay calendar.
         place_in_line: The row's place in the line, as :func:`compute_due_date` takes it.
 
     Returns:
-        The pay period, or ``None`` when the saved schedule does not reach *occurrence*.
+        The pay period, or ``None`` when the saved schedule does not reach *day*.
     """
     terms = terms_at(rule, place_in_line)
-    return place(occurrence, calendar, placement_member(terms.placement_id))
+    return place(day, calendar, placement_member(terms.placement_id))
 
 
-__all__ = ["compute_due_date", "period_of_occurrence"]
+__all__ = ["compute_due_date", "dated_by_a_payday", "period_of_occurrence"]

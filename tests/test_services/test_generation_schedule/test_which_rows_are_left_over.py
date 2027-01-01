@@ -11,9 +11,13 @@ from datetime import date
 
 import pytest
 
+from app.extensions import db
 from app.models.transaction import Transaction
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from tests._recurring_items import monthly_bill, recurring_item, row_answering
+from tests._test_helpers import leftover_answer_for, rebuild_calendar
+from tests.oracles.recurrence_baseline import EVERY_PERIOD
 
 #: Inside the paycheck of Feb 13, so an edit from this day fills that one and every later
 #: one, and no earlier one.
@@ -48,7 +52,7 @@ class TestWhichRowsAreLeftOver:
         (None, date(2026, 1, 20), True),
         (None, date(2026, 2, 20), False),
         # Before the first payday no pass ever writes; past the last, an extension will.
-        (date(2026, 1, 1), date(2026, 2, 14), True),
+        (date(2025, 12, 31), date(2026, 2, 14), True),
         (date(2026, 5, 22), date(2026, 2, 14), False),
     ])
     def test_an_edit_from_feb_14(self, seed_user, first, due, answer):
@@ -67,8 +71,65 @@ class TestWhichRowsAreLeftOver:
 
     @pytest.mark.parametrize("first, answer", [
         (date(2026, 1, 2), False),
-        (date(2026, 1, 1), True),
+        # New Year's Day: the bank takes it on the first payday, so that paycheck pays it.
+        (date(2026, 1, 1), False),
+        (date(2025, 12, 31), True),
     ])
     def test_a_pass_with_no_bound(self, seed_user, first, answer):
         """It fills every saved paycheck, so nothing but a day before them all is left over."""
         assert _left_over(seed_user, first, first, None) is answer
+
+
+@pytest.mark.parametrize("due", [date(2026, 1, 18), date(2026, 1, 19)])
+@pytest.mark.parametrize("before, answer", [(True, True), (False, False)])
+def test_one_due_on_a_closed_day_is_asked_of_the_paycheck_that_pays_it(
+    seed_user, due, before, answer,
+):
+    """Paid each Monday, an edit from Jan 19, a payday and a bank holiday, fills its paycheck.
+
+    Due that day or the Sunday before it, a bill that goes before left Jan 12's on Friday, Jan
+    16: that one has ended, though the row is moved into Jan 19's here.  One that goes after
+    leaves Jan 19's on Tuesday, so the edit fills the paycheck it is in.
+    """
+    paychecks = rebuild_calendar(seed_user["user"].id, date(2025, 12, 29), 6, 7)
+    row = row_answering(
+        monthly_bill(seed_user, seed_user["account"], due, before=before), due,
+    )
+    row.pay_period_id = paychecks[3].id
+    schedule = GenerationSchedule.for_pass(BalanceContext.build(seed_user["user"].id))
+    assert paychecks[3].start_date == date(2026, 1, 19)
+    assert schedule.is_left_over(row, date(2026, 1, 19)) is answer
+
+
+@pytest.mark.parametrize("due, before, answer", [
+    (date(2026, 1, 18), False, True), (date(2026, 1, 19), True, False),
+])
+def test_an_envelope_due_on_a_closed_day_is_asked_of_the_paycheck_of_that_day(
+    seed_user, due, before, answer,
+):
+    """Money set aside is not taken on one day: the case above, its answers the other way round.
+
+    Due Sunday, Jan 18, it is Jan 12's, which has ended.  Due Monday, Jan 19, it is that day's.
+    """
+    paychecks = rebuild_calendar(seed_user["user"].id, date(2025, 12, 29), 6, 7)
+    groceries = monthly_bill(seed_user, seed_user["account"], due, before=before)
+    groceries.leftover_answer_id = leftover_answer_for(is_envelope=True)
+    db.session.commit()
+    row = row_answering(groceries, due)
+    row.pay_period_id = paychecks[3].id
+    schedule = GenerationSchedule.for_pass(BalanceContext.build(seed_user["user"].id))
+    assert schedule.is_left_over(row, date(2026, 1, 19)) is answer
+
+
+@pytest.mark.parametrize("kind", ["bill", "transfer"])
+def test_one_every_paycheck_is_asked_of_its_own(seed_user, kind):
+    """Due on Jan 19's payday, a bank holiday, and going before: it is that paycheck's still."""
+    rebuild_calendar(seed_user["user"].id, date(2025, 12, 29), 6, 7)
+    item = recurring_item(seed_user, kind, EVERY_PERIOD, date(2025, 12, 29), "100.00")
+    item.business_day_before = True
+    db.session.commit()
+    schedule = GenerationSchedule.for_pass(BalanceContext.build(seed_user["user"].id))
+    assert [
+        schedule.is_left_over(row_answering(item, due), date(2026, 1, 19))
+        for due in (date(2026, 1, 12), date(2026, 1, 19))
+    ] == [True, False]

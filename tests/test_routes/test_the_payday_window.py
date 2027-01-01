@@ -32,6 +32,7 @@ from tests._carried_envelopes import gas_turned_bill
 from tests._empty import EMPTY_DICT, EMPTY_LIST
 from tests._events import bought, paid
 from tests._recurring_items import (
+    every_row_of,
     monthly_bill,
     on_another_account,
     recurring_item,
@@ -290,9 +291,9 @@ class TestWhatItLists:
         )
 
     def test_a_day_later(self, seed_user, seed_periods, ask, save):
-        """Jan 30 put on Feb 2: a bill of Jan 31 is paid from the Jan 16 paycheck."""
-        streaming = monthly_bill(seed_user, seed_user["account"], _jan(31))
-        add_txn(db.session, seed_user, seed_periods[2], "Shoes", "60.00", due_date=_jan(31))
+        """Jan 30 put on Feb 2: a bill of Jan 30 is paid from the Jan 16 paycheck."""
+        streaming = monthly_bill(seed_user, seed_user["account"], _jan(30))
+        add_txn(db.session, seed_user, seed_periods[2], "Shoes", "60.00", due_date=_jan(30))
         groceries = add_txn(
             db.session, seed_user, seed_periods[2], "Groceries", "200.00", is_envelope=True,
         )
@@ -304,9 +305,9 @@ class TestWhatItLists:
 
         assert _lists(answer) == {
             "Moves to Mon, Feb 2": ["Groceries"],
-            "Goes to the Jan 16 paycheck": ["Streaming due Jan 31"],
+            "Goes to the Jan 16 paycheck": ["Streaming due Jan 30"],
             "Stays in this paycheck": [
-                "Shoes due Jan 31", "Socks, in Groceries Jan 30, -$12.34",
+                "Shoes due Jan 30", "Socks, in Groceries Jan 30, -$12.34",
             ],
         }
         assert _notes(answer) == [
@@ -314,7 +315,38 @@ class TestWhatItLists:
             "The Jan 16 paycheck will end Feb 1. Every other payday stays where it is.",
         ]
         save(seed_periods[2], _feb(2))
-        assert (seed_periods[1].id, _jan(31)) in _rows_due(streaming)
+        assert (seed_periods[1].id, _jan(30)) in _rows_due(streaming)
+
+    def test_a_bill_due_on_a_weekend_goes_by_the_day_the_bank_takes_it(
+        self, seed_user, seed_periods, ask, save,
+    ):
+        """Jan 30 put on Feb 2, the Monday that takes what is due on Saturday, Jan 31.
+
+        So Streaming and Shoes are where they belong, and in no list.  Rent leaves the business
+        day before, Jan 30, which the Jan 16 paycheck pays now.  Put back on Jan 30, that one
+        ends on Jan 29: Hat, due Feb 1 and put in it by hand, looks out of place, and Rent
+        comes back.
+        """
+        account = seed_user["account"]
+        streaming = monthly_bill(seed_user, account, _jan(31))
+        rent = monthly_bill(seed_user, account, _jan(31), before=True)
+        for one in (rent, *every_row_of(rent).values()):
+            one.name = "Rent"
+        add_txn(db.session, seed_user, seed_periods[2], "Shoes", "60.00", due_date=_jan(31))
+        add_txn(db.session, seed_user, seed_periods[1], "Hat", "25.00", due_date=_feb(1))
+        db.session.commit()
+
+        assert _lists(ask(seed_periods[2], _feb(2))) == {
+            "Goes to the Jan 16 paycheck": ["Rent due Jan 31"],
+        }
+        save(seed_periods[2], _feb(2))
+        assert (seed_periods[2].id, _jan(31)) in _rows_due(streaming)
+        assert (seed_periods[1].id, _jan(31)) in _rows_due(rent)
+
+        assert _lists(ask(seed_periods[2], _jan(30))) == {
+            "Comes into this paycheck": ["Rent due Jan 31"],
+            "Stays in the Jan 16 paycheck": ["Hat due Feb 1"],
+        }
 
     def test_one_already_paid_moves_with_its_paycheck(
         self, seed_user, seed_periods, ask, save,
@@ -548,14 +580,13 @@ class TestWhereItOpensFrom:
         ]
 
     def test_every_paycheck_on_the_budget_page(self, auth_client, seed_periods):
-        """Each column's date, and the date over the phone's one paycheck."""
+        """Each column's date, on a computer; a phone's page has no way to it (ruling#7892)."""
         openers = self._openers(auth_client.get("/grid?periods=3").text)
 
         assert openers == [
             ("1/30", _address(seed_periods[2])),
             ("2/13", _address(seed_periods[3])),
             ("2/27", _address(seed_periods[4])),
-            ("01/30 - 02/12", _address(seed_periods[2])),
         ]
 
     def test_every_paycheck_in_settings(self, auth_client, seed_periods, save):

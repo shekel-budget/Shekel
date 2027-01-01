@@ -574,8 +574,10 @@ def serialize_flow_strip(data, low_balance, today, year, month):
 def build_calendar_weeks(year, month, data, today):
     """Build a list of week rows for the calendar grid.
 
-    Each week is a list of 7 day dicts with keys: number, entries,
-    is_paycheck, is_today, is_modeled, daily_balance, overflow.  The day's
+    Each week is a list of 7 day dicts with keys: number, date, entries,
+    is_paycheck, is_today, is_modeled, daily_balance, overflow.  ``date`` is
+    what an item drawn on the day it comes out is compared with, to say the
+    day it is due where that is another (ruling#7744).  The day's
     (income, expense) fold is not one of them: no template draws it, and its
     ``income_total`` / ``expense_total`` copies went at task#3529,
     which made that fold the balance account's alone (ruling#3526).
@@ -602,6 +604,7 @@ def build_calendar_weeks(year, month, data, today):
             if day_num == 0:
                 row.append({
                     "number": 0,
+                    "date": None,
                     "entries": [],
                     "is_paycheck": False,
                     "is_today": False,
@@ -618,6 +621,7 @@ def build_calendar_weeks(year, month, data, today):
                 )
                 row.append({
                     "number": day_num,
+                    "date": date(year, month, day_num),
                     "entries": entries,
                     "is_paycheck": day_num in paycheck_set,
                     "is_today": is_today,

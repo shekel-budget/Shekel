@@ -440,6 +440,13 @@ class TestDashboardPulseRendering:
             # The next-period bill's ROW is NOT on the dashboard (grid only).
             assert "Next Period Bill" not in html
 
+
+# ── The street: its boxes, and what each bill in one says ───────────
+
+
+class TestTheStreetsBoxes:
+    """What each day's box of the street says, and which bills it calls out."""
+
     @pytest.mark.usefixtures("seed_periods_today")
     def test_a_bill_due_on_the_last_day_shares_its_box_with_the_periods_end(
         self, app, auth_client, seed_user,
@@ -493,6 +500,30 @@ class TestDashboardPulseRendering:
             )
             assert "Next Day $20.00" in boxes[1]
             assert "due " not in boxes[1].replace("overdue", "")
+
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_where_one_bill_is_due_another_day_each_date_is_said(
+        self, app, auth_client, seed_user,
+    ):
+        """Late, due twelve days before the paycheck, shares payday's box with one due that day.
+
+        Said over Late alone, its date read as the payday bill's too: they stand one under the
+        other (step#1253, whose closed bank puts Saturday's bill beside Monday's).
+        """
+        with app.app_context():
+            payday = current_pay_period(seed_user["user"].id).start_date
+            late = payday - timedelta(days=12)
+            for name, due_date in (("Late Bill", late), ("Payday Bill", payday)):
+                _add_txn(
+                    db.session, seed_user, current_pay_period(seed_user["user"].id), name,
+                    "80.00", due_date=due_date, is_envelope=True,
+                )
+            db.session.commit()
+
+            assert _street_boxes(auth_client)[0].endswith(
+                f"due {late.strftime('%b %-d')} Late Bill $80.00 "
+                f"due {payday.strftime('%b %-d')} Payday Bill $80.00"
+            )
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_one_box_is_today_and_it_says_so(self, app, auth_client, seed_user):

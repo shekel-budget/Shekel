@@ -30,6 +30,7 @@ from app.services.cash_flow_set import (
 from app.services.hand_paid_bills import HandPaidMark
 from app.services.money_moved import purchases_of, recorded_load
 from app.services.planned_and_spent import PlannedAndSpent
+from app.services.saved_money_day import money_day_of
 from app.services.transfer_legs import PlanItem, cell_key, parent_of
 
 
@@ -178,13 +179,16 @@ def txn_to_bill_dict(
 
     Returns:
         Dict matching the bills template contract, including the
-        entry progress fields from _entry_progress_fields.
+        entry progress fields from _entry_progress_fields.  ``money_day`` is the
+        day its money moves (:mod:`app.utils.money_day`), which is ``due_date``
+        but for a bill due on a day the bank is closed.
     """
     bill = {
         "id": cell_key(txn),
         "name": txn.name,
         "amount": _amount_listed(txn, money),
         "due_date": txn.due_date,
+        "money_day": money_day_of(parent_of(txn)),
         "category_group": txn.category.group_name if txn.category else None,
         "category_item": txn.category.item_name if txn.category else None,
         "mark": mark,

@@ -18,8 +18,8 @@ removed.  One stretch can stop sooner, and then alone it says so (:attr:`until_p
 card's Decision): its later occurrences were given up, and nothing else could say it.  Rent
 ended Feb 28 and started again May 25, with April's paid ahead, does not owe March.
 
-**The terms are eight columns, and no second statement of any of them.**  ``interval_n`` /
-``unit_id`` / ``placement_id`` / ``shift_id`` / ``starts_on`` / ``nominal_day`` /
+**The terms are seven columns, and no second statement of any of them.**  ``interval_n`` /
+``unit_id`` / ``placement_id`` / ``starts_on`` / ``nominal_day`` /
 ``weekday_reading`` / ``max_per_month`` are what a caller AUTHORS and what every reader
 takes.  They were ``budget.recurrence_rules``' own columns until this table took them, one
 set a rule, each edit writing over the last.
@@ -275,14 +275,6 @@ class RecurrenceStretch(db.Model):
         db.ForeignKey(
             "ref.period_placements.id", ondelete="RESTRICT",
             name="fk_recurrence_stretches_placement_id",
-        ),
-        nullable=False,
-    )
-    shift_id = db.Column(
-        db.Integer,
-        db.ForeignKey(
-            "ref.business_day_shifts.id", ondelete="RESTRICT",
-            name="fk_recurrence_stretches_shift_id",
         ),
         nullable=False,
     )

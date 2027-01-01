@@ -2,7 +2,6 @@
 derived from the owner's cadence.
 """
 
-import re
 from datetime import timedelta
 from decimal import Decimal
 
@@ -19,6 +18,7 @@ from app.services.pay_rhythm import FixedDays
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import calendar_for, PayCadence, PayCalendarError
 
+from tests._dropdowns import read_dropdowns
 from tests._grid_reads import table_read
 from tests._test_helpers import (
     APP_PACKAGE_DIR,
@@ -29,6 +29,7 @@ from tests._test_helpers import (
     strip_owner_schedule,
 )
 from tests._definition_price import newest_price
+from tests.test_routes.test_grid._helpers import _CHECKING_AT_THE_HEAD
 
 
 class TestGridInterestAccrual:
@@ -245,8 +246,8 @@ class TestGridKindGate:
             response = auth_client.get(f"/grid?account_id={loan.id}")
 
             assert response.status_code == 200
-            assert b"Checking Balance" in response.data
-            assert b"Gate Mortgage Balance" not in response.data
+            assert _CHECKING_AT_THE_HEAD in response.get_data(as_text=True)
+            assert b"Gate Mortgage balance" not in response.data
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_default_grid_setting_with_loan_falls_back_to_checking(
@@ -264,58 +265,59 @@ class TestGridKindGate:
             response = auth_client.get("/grid")
 
             assert response.status_code == 200
-            assert b"Checking Balance" in response.data
-            assert b"Gate Mortgage Balance" not in response.data
+            assert _CHECKING_AT_THE_HEAD in response.get_data(as_text=True)
+            assert b"Gate Mortgage balance" not in response.data
 
 
 class TestTheRangeSelectorIsDerivedFromTheOwnersCadence:
-    """The 6M / 1Y / 2Y buttons name a SPAN and resolve it per owner.
+    """The 6 months / 1 year / 2 years answers name a SPAN and resolve it per owner.
 
     Recurrence plan step **R-F17**, ledger row **F-17**, ruling **R-R31**.
-    ``grid/grid.html`` held the selector as a Jinja literal --
+    ``grid/grid.html`` held the selector, a row of buttons then, as a Jinja literal --
     ``("6M", 13, "6 months"), ("1Y", 26, "1 year"), ("2Y", 52, "2 years")`` --
     which is ``months x 26 / 12`` and so told the truth for an owner paid every
     fourteen days and for nobody else: a weekly owner pressing ``1Y`` got six
     months of columns, a monthly one got two years, each under a button naming
-    a year.  The ``3P`` / ``6P`` buttons name a COUNT of paychecks and are
-    correct for every owner, so they are untouched.
+    a year.  The ``3P`` / ``6P`` buttons named a COUNT of paychecks and were
+    correct for every owner, so they were untouched.  It is one list now, whose lines
+    say what each is in words (ruling#7757).
 
     The selector had NO test at all before this step, which is how the defect
     stayed on the highest-traffic screen in the application.
     """
 
     def test_biweekly_is_the_literal_the_template_held(self):
-        """The exact five-row table ``grid.html`` carried, in order.
+        """The exact five counts ``grid.html`` carried, in order, in ruling#7757's words.
 
         The regression pin behind the step's "no figure moved" claim on the
         developer's own cadence: the derived table and the deleted literal are
         the same list, so the cutover changed nothing they see.
         """
         assert _range_options(PayCadence(FixedDays(14))) == [
-            ("3P", 3, "3 pay periods"),
-            ("6P", 6, "6 pay periods"),
-            ("6M", 13, "6 months"),
-            ("1Y", 26, "1 year"),
-            ("2Y", 52, "2 years"),
+            ("3 paychecks", 3),
+            ("6 paychecks", 6),
+            ("6 months", 13),
+            ("1 year", 26),
+            ("2 years", 52),
         ]
 
     def test_a_weekly_owner_gets_twice_the_columns_for_the_same_span(self):
-        """``1Y`` is 52 columns weekly where the literal offered 26.
+        """``1 year`` is 52 columns weekly where the literal offered 26.
 
-        26 weekly paychecks is six months.  The paycheck-count buttons are
+        26 weekly paychecks is six months.  The counts of paychecks are
         unchanged, which is the contrast that shows the derivation applies to
-        the SPAN buttons alone.
+        the SPANS alone.
         """
         assert _range_options(PayCadence(FixedDays(7))) == [
-            ("3P", 3, "3 pay periods"),
-            ("6P", 6, "6 pay periods"),
-            ("6M", 26, "6 months"),
-            ("1Y", 52, "1 year"),
-            ("2Y", 104, "2 years"),
+            ("3 paychecks", 3),
+            ("6 paychecks", 6),
+            ("6 months", 26),
+            ("1 year", 52),
+            ("2 years", 104),
         ]
 
     def test_a_window_already_offered_is_not_offered_twice(self):
-        """At a monthly cadence "6 months" IS "6 pay periods", so it is offered once.
+        """At a monthly cadence "6 months" IS "6 paychecks", so it is offered once.
 
         **A defect this step CREATED, and its adversarial review caught.**  The
         deleted literal was ``3 / 6 / 13 / 26 / 52``, which can never collide;
@@ -330,10 +332,10 @@ class TestTheRangeSelectorIsDerivedFromTheOwnersCadence:
         already true.
         """
         assert _range_options(PayCadence(FixedDays(30))) == [
-            ("3P", 3, "3 pay periods"),
-            ("6P", 6, "6 pay periods"),
-            ("1Y", 12, "1 year"),
-            ("2Y", 24, "2 years"),
+            ("3 paychecks", 3),
+            ("6 paychecks", 6),
+            ("1 year", 12),
+            ("2 years", 24),
         ]
 
     def test_no_cadence_offers_one_window_under_two_labels(self):
@@ -345,7 +347,7 @@ class TestTheRangeSelectorIsDerivedFromTheOwnersCadence:
         """
         for cadence_days in range(1, 366):
             counts = [
-                count for _, count, _
+                count for _, count
                 in _range_options(PayCadence(FixedDays(cadence_days)))
             ]
 
@@ -354,19 +356,19 @@ class TestTheRangeSelectorIsDerivedFromTheOwnersCadence:
             )
 
     def test_a_span_no_paycheck_reaches_is_not_offered_at_all(self):
-        """An annually paid owner is offered no ``6M`` button.
+        """An annually paid owner is not offered ``6 months``.
 
         Ruling **R-R31**, and here it is also what keeps the control working
-        rather than merely honest: the derived count would be 0, and a ``6M``
-        button linking to ``?periods=0`` renders the empty-schedule page for a
+        rather than merely honest: the derived count would be 0, and an answer
+        linking to ``?periods=0`` renders the empty-schedule page for a
         user whose schedule is not empty.
         """
         labels = [
-            label for label, _, _
+            label for label, _
             in _range_options(PayCadence(FixedDays(365)))
         ]
 
-        assert labels == ["3P", "6P", "1Y", "2Y"]
+        assert labels == ["3 paychecks", "6 paychecks", "1 year", "2 years"]
 
     def test_the_template_no_longer_names_a_period_count_for_a_span(self):
         """STATIC guard: no hardcoded ``("6M", 13, ...)`` back in the template.
@@ -379,7 +381,7 @@ class TestTheRangeSelectorIsDerivedFromTheOwnersCadence:
         # Found from the app package's own location, never from this test's
         # place in the tree.
         source = (
-            APP_PACKAGE_DIR / "templates" / "grid" / "grid.html"
+            APP_PACKAGE_DIR / "templates" / "grid" / "_head.html"
         ).read_text(encoding="utf-8")
 
         # **The POSITIVE fact, not an enumeration of negative ones.**  The
@@ -393,8 +395,8 @@ class TestTheRangeSelectorIsDerivedFromTheOwnersCadence:
         # from useless.  There is exactly one way to iterate the route's
         # resolved options, and asserting it cannot be satisfied by any
         # re-inlined literal in any quote style, in a `set` or in a `for`.
-        assert "{% for label, count, tooltip in range_options %}" in source, (
-            "grid.html no longer iterates the route's resolved range_options; "
+        assert "{% for label, count in range_options %}" in source, (
+            "_head.html no longer iterates the route's resolved range_options; "
             "the counts are the OWNER's paychecks and only the route can "
             "derive them"
         )
@@ -402,41 +404,37 @@ class TestTheRangeSelectorIsDerivedFromTheOwnersCadence:
     def test_the_rendered_page_carries_the_derived_hrefs(
         self, app, auth_client, seed_schedule_at_cadence,
     ):
-        """End to end: a WEEKLY owner's ``1Y`` button links to ``periods=52``.
+        """End to end: a WEEKLY owner's ``1 year`` links to ``periods=52``.
 
-        The route resolves the buttons and the template renders them, so this
+        The route resolves the answers and the template renders them, so this
         is the one case that proves the context key actually reaches the page
         -- a Jinja loop over an undefined name renders nothing at all and
-        would drop the whole selector SILENTLY.
+        would drop the whole list SILENTLY.
         """
         with app.app_context():
             seed_schedule_at_cadence(cadence_days=7, num_periods=120)
 
             html = auth_client.get("/grid").data.decode()
 
-        # **Scoped to the button group, because the page-wide scrape was
-        # blind.**  The first draft matched `periods=(\d+)&offset=0` across the
-        # whole document, which also matches the show-all toggle -- and that
-        # link carries `periods=6`, the `grid_default_periods` default -- so
-        # deleting the `6P` button entirely left this assertion passing.  An
-        # adversarial review measured that.
-        group = html.split('class="btn-group period-btn-group"', 1)[1]
-        group = group.split("</div>", 1)[0]
+        # Read off the list itself: the arrows and "Show every row" carry a
+        # count of paychecks too.
+        (ranges,) = [
+            menu for menu in read_dropdowns(html).dropdowns
+            if menu.attributes.get("id") == "grid-range"
+        ]
         offered = {
-            int(count) for count in
-            re.findall(r"periods=(\d+)&(?:amp;)?offset=0", group)
+            line.text: line.attributes["href"] for line in ranges.lines
+            if line.text != "Show every row"
         }
 
-        # 3P / 6P are absolute; 6M / 1Y / 2Y are 26 / 52 / 104 weekly.  The
-        # biweekly 13 / 26 / 52 would be a passing SUBSET of nothing here: 26
-        # and 52 appear under different labels, so the set equality is what
-        # makes this case distinguish the derivation from the old literal.
-        assert offered == {3, 6, 26, 52, 104}, (
-            f"the weekly owner was offered {sorted(offered)} columns"
-        )
-        assert 'title="1 year"' in html
-        assert 'title="6 months"' in html
-        assert 'title="6 pay periods"' in html
+        # 3 and 6 are absolute; the spans are 26 / 52 / 104 weekly.
+        assert offered == {
+            "3 paychecks": "/grid?periods=3&offset=0",
+            "6 paychecks": "/grid?periods=6&offset=0",
+            "6 months": "/grid?periods=26&offset=0",
+            "1 year": "/grid?periods=52&offset=0",
+            "2 years": "/grid?periods=104&offset=0",
+        }
 
 
 class TestTheGridRefusesBeforeItReadsACadence:

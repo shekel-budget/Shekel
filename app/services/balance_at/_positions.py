@@ -220,9 +220,9 @@ def positions(
     pass's memoized TIMELINE (:func:`~._loan_stream.loan_timeline`) holds the
     loan's recorded facts and its forward plan in one walk, and
     :func:`~._fold.fold_from_walk` prefix-sums its dated deltas -- each fact from
-    its settled day, each projection from its effective day (``max(due, as_of +
-    1d)``, ruling D1) -- and reads every requested date off the one running
-    total.  **A date before the origination owes ``0.00``**
+    its settled day, each projection from its effective day (the day its money
+    moves, no earlier than ``as_of + 1d``, ruling D1) -- and reads every requested
+    date off the one running total.  **A date before the origination owes ``0.00``**
     (:func:`_owed_from_gated`): a loan owes nothing before it exists, and the
     gate is a RULE rather than the empty prefix, because a payment can settle
     before the loan opens -- an installment paid ahead of closing is a write
@@ -396,11 +396,11 @@ def loan_payoff_date(
     (:attr:`~app.services.loan_ledger.LoanLedgerWalk.payoff`), so the
     payoff is the date :func:`positions` shows the balance reaching ``0.00`` -- the
     chip, the equity chart, and the payoff cannot disagree about WHETHER the loan
-    clears.  (They can differ on the DATE only in one rare edge: an overdue-but-
-    projected installment that itself clears the loan folds at its past DUE date
-    here but its future EFFECTIVE date in :func:`positions`: the payoff month
-    is the installment's own, in contract time.)  DERIVED, never
-    stored: it replaces the persisted-from-a-blind-walk copies
+    clears.  (They can differ on the DATE where the payment that clears the loan is
+    due on one day and visible on another, one overdue or due on a day its bank is
+    closed: it folds at its DUE date here and its EFFECTIVE date in
+    :func:`positions`: the payoff month is the installment's own, in contract
+    time.)  DERIVED, never stored: it replaces the persisted-from-a-blind-walk copies
     (``LoanState.payoff_date``, ``RecurrenceRule.end_date``) the arc retires (plan
     step C8).
 
@@ -440,7 +440,8 @@ def loan_payoff_date(
             check).
         ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`
             -- its scenario scopes the resolution and plan, and its ``as_of`` is
-            the projection's now (the ``max(due, as_of + 1d)`` clamp floor).
+            the projection's now (a planned payment counts no earlier than the day
+            after it).
         extra_monthly: A HYPOTHETICAL extra a month on top of the plan, from
             the next bill not due yet
             (:func:`~._loan_stream.what_if_timeline`): the pay-off-sooner

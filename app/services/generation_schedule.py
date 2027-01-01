@@ -49,6 +49,7 @@ from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import DerivedPeriod, FiledRow, PayCalendar
 from app.services.recurrence import RowsComeOn, definition_recurs
+from app.services.saved_money_day import scheduled_day_of
 
 
 @dataclass(frozen=True)
@@ -318,15 +319,17 @@ class GenerationSchedule:
         paychecks answer, and either one ended is enough:
 
         * **the one its repeat funded it from**, a fact about the row's past: the one
-          holding the day its repeat gave it (``first_due_on``, **ruling#5109**), which only
-          its schedule moving it to another date changes (task#6412);
+          that pays what is due the day its repeat gave it (``first_due_on``,
+          **ruling#5109**), which only its schedule moving it to another date changes
+          (task#6412).  A closed bank can take it out of the next one
+          (:func:`~app.services.saved_money_day.scheduled_day_of`);
         * **the one it sits in** (:meth:`sits_out_of_reach`), where its owner put it by hand
           (task#6722).  Mar 10's bill moved into Feb 20's paycheck was never removed on
           Mar 7, since no save works that paycheck out again, and the edit page said the
           save would ask about it.
 
-        **It takes no rule, and that is the point.**  An edit overwrites the repeat that
-        placed the row, and the repeat it leaves never did.  Asked of that one until
+        **It reads no date off the rule, and that is the point.**  An edit overwrites the
+        repeat that placed the row, and the repeat it leaves never did.  Asked of that one until
         task#5092, checking read $800.00 and $1,000.00 where one $100.00 bill left
         $900.00: a bill funded on or after the 5th and re-dated in the same paycheck was
         kept beside its replacement, and one left over from Jan 30's paycheck was deleted
@@ -356,7 +359,10 @@ class GenerationSchedule:
         """
         if self.sits_out_of_reach(row, effective_from):
             return True
-        day = row.due_date if row.first_due_on is None else row.first_due_on
+        day = scheduled_day_of(
+            row, row.due_date if row.first_due_on is None else row.first_due_on,
+            self.calendar,
+        )
         own = self.calendar.period_containing(day)
         if own is None:
             return day < self.calendar.opening_bound()

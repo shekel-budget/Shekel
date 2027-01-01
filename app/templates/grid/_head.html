@@ -1,0 +1,120 @@
+{# The head of the grid page (step#7761, ruling#7757): the figure he came for, first and
+   largest, then what the table shows and the ways on from it.  On a phone the ways on are
+   three buttons, and the list of paychecks stands over the cards
+   (grid/_mobile_this_period.html).
+
+   Each thing here is one press, or two behind a list.
+
+   Expected context: account, check, anchor_balance and anchor_as_of (the balance);
+   waiting_payments; range_options, range_shown, num_periods, start_offset and show_all (the
+   list); bank_control. #}
+{% set all_rows = 1 if show_all else none %}
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
+  <div class="grid-head__balance">
+    {% if account %}
+    {% if check %}
+    {# Its records are its balance (ruling#5020), so the figure is what to hold against the bank,
+       and the line under it says how the last check came out. #}
+    {% include "grid/_checked_balance.html" %}
+    {% else %}
+    {# The balance typed for it is its balance, so it says whose and of which day: the day it was
+       TRUE, from the assertion itself (ruling R-EP). #}
+    {% include "grid/_anchor_edit.html" %}
+    <div class="grid-head__under">{{ account.name }} balance
+      {%- if anchor_as_of %} <small class="text-muted" id="anchor-as-of">as of {{ anchor_as_of.strftime('%b %-d, %Y') }}</small>{% endif -%}
+    </div>
+    {% endif %}
+    {# What may already have left this account for a card (ruling#7208, 3B).  It asks for itself
+       after a change and its answer goes inside it, so it is never replaced, and `this:replace`
+       drops a read a newer change has overtaken.  Outside the balance's cell, which the editor
+       takes the place of. #}
+    <div id="waiting-payments"
+         hx-get="{{ url_for('grid.waiting_payments', account_id=account.id) }}"
+         hx-trigger="balanceChanged from:body"
+         hx-swap="innerHTML"
+         hx-sync="this:replace">
+      {% include "grid/_waiting_payments.html" %}
+    </div>
+    {% else %}
+    <span class="text-muted">No account configured</span>
+    {% endif %}
+  </div>
+
+  <div class="d-flex align-items-center gap-2 text-nowrap">
+    {# How much the table shows.  A range starts again at today's paycheck; the arrows and the
+       ranges keep "Show every row" as it is.  The arrows' titles are what Ctrl and an arrow key
+       find them by (grid_keyboard.js). #}
+    <div class="grid-head__range d-none d-md-flex align-items-center me-2">
+      <a href="{{ url_for('grid.index', periods=num_periods, offset=start_offset - 1, show_all=all_rows) }}"
+         class="btn btn-sm" title="Earlier" aria-label="Show earlier paychecks">
+        <i class="bi bi-chevron-left" aria-hidden="true"></i>
+      </a>
+      <div class="dropdown">
+        <button type="button" class="btn btn-sm" data-bs-toggle="dropdown" aria-expanded="false"
+                title="How much to show">{{ range_shown }}</button>
+        <ul class="dropdown-menu" id="grid-range">
+          {% for label, count in range_options %}
+          <li>
+            <a href="{{ url_for('grid.index', periods=count, offset=0, show_all=all_rows) }}"
+               class="dropdown-item{{ ' active' if count == num_periods }}"
+               {%- if count == num_periods %} aria-current="true"{% endif %}>{{ label }}</a>
+          </li>
+          {% endfor %}
+          <li><hr class="dropdown-divider"></li>
+          <li>
+            <a href="{{ url_for('grid.index', periods=num_periods, offset=start_offset, show_all=none if show_all else 1) }}"
+               class="dropdown-item"
+               {%- if show_all %} aria-current="true"{% endif %}
+               title="{{ 'Hide the rows with nothing in the paychecks shown' if show_all else 'Show the rows with nothing in the paychecks shown too' }}">
+              {%- if show_all %}<i class="bi bi-check2" aria-hidden="true"></i> {% endif %}Show every row</a>
+          </li>
+        </ul>
+      </div>
+      <a href="{{ url_for('grid.index', periods=num_periods, offset=start_offset + 1, show_all=all_rows) }}"
+         class="btn btn-sm" title="Later" aria-label="Show later paychecks">
+        <i class="bi bi-chevron-right" aria-hidden="true"></i>
+      </a>
+    </div>
+
+    {# The way to what the bank said.  Drawn whenever the account can hold statements, lines
+       waiting or none, since one drawn only once there are lines is never found by someone who
+       has imported none.  With lines waiting it opens on them, so its number and the page it
+       opens say the same.  Both addresses are data too, for the command palette, which offers
+       each by name.  The number is in the accent, not a money color: it is work waiting, not a
+       state of money (design language D11). #}
+    {% if bank_control %}
+    {% set import_url = url_for('accounts.statements', account_id=bank_control.account_id) %}
+    {% set review_url = url_for('accounts.statement_reconcile', account_id=bank_control.account_id) %}
+    {% set lines_waiting = bank_control.awaiting ~ ' bank line' ~ ('' if bank_control.awaiting == 1 else 's') ~ ' to review' %}
+    <a class="btn btn-sm btn-outline-secondary grid-act grid-bank-door"
+       href="{{ review_url if bank_control.awaiting else import_url }}"
+       data-import-url="{{ import_url }}"
+       data-review-url="{{ review_url }}"
+       title="{{ lines_waiting if bank_control.awaiting else 'Import a bank statement, or review what is imported' }}"
+       aria-label="Bank{{ ': ' ~ lines_waiting if bank_control.awaiting }}">
+      <i class="bi bi-bank" aria-hidden="true"></i><span class="d-none d-md-inline"> Bank</span>
+      {% if bank_control.awaiting %}
+      <span class="badge rounded-pill grid-bank-badge">{{ bank_control.awaiting }}</span>
+      {% endif %}
+    </a>
+    {% endif %}
+    {# Before he adds it, whether he can afford it: a page of its own (ruling#7679). #}
+    <a href="{{ url_for('afford.page') }}" class="btn btn-sm btn-outline-secondary grid-act"
+       aria-label="Can I afford it?">
+      <i class="bi bi-bag-check" aria-hidden="true"></i><span class="d-none d-md-inline"> Can I afford it?</span>
+    </a>
+    <div class="dropdown">
+      <button type="button" class="btn btn-sm btn-primary grid-act" data-bs-toggle="dropdown"
+              aria-expanded="false" aria-label="Add">
+        <i class="bi bi-plus-lg" aria-hidden="true"></i><span class="d-none d-md-inline"> Add</span>
+      </button>
+      <ul class="dropdown-menu dropdown-menu-end" id="grid-add">
+        <li>
+          <button type="button" class="dropdown-item" data-bs-toggle="modal"
+                  data-bs-target="#addTransactionModal">Bill, envelope or income</button>
+        </li>
+        <li><a class="dropdown-item" href="{{ url_for('transfers.new_transfer_template') }}">Transfer</a></li>
+      </ul>
+    </div>
+  </div>
+</div>

@@ -2,8 +2,8 @@
 name: charter
 description: >
   Josh's standing work brief for executing a task or plan step: resume from
-  the card, trace before claiming, verify the plan against the code and its
-  fix against the root cause before any build task, file the pieces as the
+  the card, start from the problem it states, ask Josh what is his to say,
+  find the root cause and the fix before any build task, file the pieces as the
   card's tasks and build them in order, and run one neutral adversarial review
   before the pull request. Invoke at the start of any implementation work.
 ---
@@ -16,50 +16,75 @@ session has not. Then hold the work to this brief:
 0. **Resume from the card.** A session whose prompt is `Resume task#T` or `Resume step#N`, as `lane`
    starts it, starts here. `quill show task#T` prints T and the stop's newest note in full, and its
    card N is its `parent`. A prompt naming the card itself says that no session has filed a build
-   piece under it yet, or that none of its tasks is left: T is then N. When `pwd` is not the worktree holding
-   `card/N` (`git worktree list`), STOP and say so: `lane step#N`, typed in a terminal of its own,
-   starts the session where it belongs. Never move to another worktree, since which card a session
-   works on is read from the folder it was started in. Then `git rev-parse --abbrev-ref HEAD` prints
-   `card/N`, `git rev-parse HEAD` prints the sha `git ls-remote origin refs/heads/card/N` does, and
-   `git status --porcelain` prints only the paths the note names; a difference the note does not
-   explain is a STOP to report. What the prompt goes on to say is done now: rules of `dev` newer
-   than the branch's are merged in, `git fetch origin dev && git merge origin/dev`, unless the
-   card's pull request is in the queue (item 6), then CLAUDE.md and this skill read again from the
-   tree; work an earlier claim left on a branch it names is read before anything is built. Then
-   `quill show step#N`: its spec, its tasks in order (the plan, item 4), the record of its
-   root-cause check (item 2) and Josh's comments (item 8). Then T: a task is begun with `quill start
-   task#T` unless `show task#T` said it is in progress; at the card itself, items 1 to 4 while none
-   of its tasks is done and it holds no build piece but those Josh added, which are part of what
-   the card must do and no plan of it, else its pull request (item 6).
-1. **Trace before you build.** Read and trace every code path you will change. Do NOT guess and do
-   NOT assume: if you cannot cite the file and line, you cannot claim it.
+   piece under it yet, or that none of its tasks is left: T is then N. When `pwd` is not the
+   worktree holding `card/N` (`git worktree list`), STOP and say so: `lane step#N`, typed in a
+   terminal of its own, starts the session where it belongs. Never move to another worktree, since
+   which card a session works on is read from the folder it was started in. Then
+   `git rev-parse --abbrev-ref HEAD` prints `card/N`, `git rev-parse HEAD` prints the sha
+   `git ls-remote origin refs/heads/card/N` does, and `git status --porcelain` prints only the paths
+   the note names; a difference the note does not explain is a STOP to report. What the prompt goes
+   on to say is done now: rules of `dev` newer than the branch's are merged in,
+   `git fetch origin dev && git merge origin/dev`, unless the card's pull request is in the queue
+   (item 6), then CLAUDE.md and this skill read again from the tree; work an earlier claim left on a
+   branch it names is read before anything is built. Then find whether an earlier session of this
+   card traced it: `quill show step#N | grep -iE '^[#* ]*root-cause check'`. Where that prints
+   nothing, no session has, whatever tasks the card holds: T is N, and item 1 says how the card is
+   read. Where it prints a line, that session's work is this card's own and is gone on with: read
+   `quill show step#N`, the problem, its tasks in order (the plan, item 4), that record (item 2),
+   its decisions, and Josh's comments (item 8). Then T: a task is begun with `quill start task#T`
+   unless `show task#T` said it is in progress; at the card itself, items 1 to 4 while none of its
+   tasks is done and it holds no build piece but those Josh added, which are part of what the card
+   must do and no plan of it, else its pull request (item 6).
+1. **Start from the problem, and trace it.** Read and trace every code path you will change. Do NOT
+   guess and do NOT assume: if you cannot cite the file and line, you cannot claim it.
+   **An older card that no session of its own has traced (item 0) is cut before you read it**
+   (ruling#7931). Cards used to be filed with a design in them, and a design once read steers you.
+   `quill spec-history step#N | grep '^== version'` prints when each version was saved and nothing
+   of the text. A card whose last is later is read as it stands, `quill show step#N`. Where the last
+   is before 2027-01-04, save `quill show step#N` to a file unread, and hand that file to a fresh
+   subagent that only takes away. It writes the card's new text as CLAUDE.md says a step's is
+   written, every word of Josh's kept and each ruling of his named by its number, a fact or words of
+   his that only a comment holds brought in, and a title naming the trouble where the old one names
+   a fix. It names by number each plain comment of a session's that describes a design and each
+   build task a session planned, and hands you a file of what `show` printed with the new text in
+   place of the old, those comments, those tasks and every decision taken out. It tells you nothing
+   of what it left out but whether evidence had to go, and to which file. Save the text with
+   `quill edit`, withdraw those comments and drop those tasks unread
+   (`quill withdraw step#N --comment C`, `quill drop task#T --why REASON`), so that no session after
+   you works from them either, and start from its file: `quill show step#N` waits until your own fix
+   is written, since it prints the decisions. What a session that never traced the card wrote of how
+   to build it binds nothing, is never compared with your fix, and is never handed to a reader of
+   yours; its decisions are read once your own fix is written (item 2).
    **A card Josh added himself** says "asked for by Josh" in `quill show`, above his own words, and
-   they are what the card must do. While it says "its spec: none yet", write the spec before item 2:
-   trace what he means in the code and his records, then save with `quill edit` the problem, who
-   meets it, the fix you propose and when it is done, and size it with `quill effort`. What of his
-   meaning only he can say is asked (item 7). No edit changes his words, which stay above the spec,
-   so the spec never repeats them; where the two part, his words stand and the spec is mended. A
-   piece he added to a step, a task of it or a smaller step, says "asked for by Josh" too: it is
-   built as he means it before its step is done, and is dropped on his word alone.
-2. **Verify the plan, then its fix.** Check the step's specification against the code as committed
-   before building it; planning documents lag the code, and where the plan and the code disagree,
-   the check below settles what is built and its record names the disagreement. Then, before any
-   build task is filed (`quill claim` files only the finishing tasks), check the card's fix against
-   the root cause: a card's fix is a proposal, and the root cause decides (ruling#3643). State the
-   card's problem in one sentence without its fix, trace its root cause in the code, and write the
-   fix you would build if nothing existed. Hand a fresh subagent the problem statement and the
-   code, never the card's fix, and have it do the same. Settle each difference among your fix, the
-   subagent's and the card's, even when a different fix is bigger than the card or outside it: a
-   difference of fact by measuring it; a difference of design by a third fresh subagent, handed the
-   problem, the code and the differing fixes unlabeled, which decides by the root cause and rule
-   14, its verdict the decision. The session that read the card's fix never overrules the
-   independent read alone. Record the check on the card before you file a build task: a comment
-   (`quill comment step#N --body-file TEXT`) headed "Root-cause check", holding the problem
-   statement, the root cause, your fix, the subagent's fix and the verdict (the three agree, or
-   each difference and how it was settled, any dissent kept), so a session that resumes reads that
-   it ran (item 0). A difference that turns on one of CLAUDE.md rule 8's four kinds is a STOP:
-   ask it in the `/design-forks` shape before filing the build tasks it decides. Then file the
-   build tasks.
+   they are what the card must do. Trace what he means in the code and his records, and size it with
+   `quill effort`; what of his meaning only he can say is asked (item 7). Evidence you find may go
+   below his words with `quill edit`, which changes none of them. A piece he added to a step, a task
+   of it or a smaller step, says "asked for by Josh" too: it is built as he means it before its step
+   is done, and is dropped on his word alone.
+2. **Confirm the problem, ask Josh what is his, then find the fix.** First check that the problem
+   the card states is there today, in the code as committed and the records; one that is gone is a
+   drop, its reason the file and line or the commit. Where what comes of it changes a screen he or
+   his wife uses, or is new to them, ask him what he wants before you design or draw anything
+   (`/design-forks`, "Asking first"). Then, before any build task is filed (`quill claim` files only
+   the finishing tasks), find the fix twice. State the problem in one sentence with no fix in it,
+   trace its root cause in the code, and write the fix you would build if nothing existed. Hand a
+   fresh subagent the problem, Josh's words and rulings on it (of one that answered designs, his
+   Answer alone: `quill show ruling#R | sed -n '/^Answer:/,$p'`, which is all you read of it too)
+   and the code, never your fix, and have it do the same. Settle each difference, even when a fix is
+   bigger than the card or outside it: a difference of fact by measuring it; a difference of design
+   by a third fresh subagent, handed the problem, the code and the differing fixes unlabeled, which
+   decides by the root cause and rule 14, its verdict the decision. You never overrule the
+   independent read alone. A ruling of Josh's stands as CLAUDE.md rule 8 says. Then read the
+   decisions the card already holds: one of an earlier session's that yours goes against is named in
+   yours. The check is made for this card: one that ran on another card never stands in for it.
+   Record it before you file a build task: a comment (`quill comment step#N --body-file TEXT`)
+   headed "Root-cause check", short, holding the problem, the root cause, the fix, and each
+   difference with how it was settled, any dissent kept, so a session that resumes reads that it ran
+   (item 0). Each choice in the fix is a decision of its own (`/design-forks` item 6). A difference
+   that turns on one of CLAUDE.md rule 8's four kinds is a STOP: ask it in the `/design-forks` shape
+   before filing the build tasks it decides. Then send Josh the card's message, each choice in the
+   fix that he or his wife will see or use (`/design-forks`, "The message before building"), and
+   wait for the answers to its questions, never for its lines. Then file the build tasks.
 3. **Improve or surface.** Where the work exposes a chance to make the code more DRY, SOLID,
    normalized, robust, maintainable, future-proof, or financially correct: take it if in scope; if
    not, CLAUDE.md rule 4 settles it, and a tidier way that nobody would meet is let go. A fix that
@@ -97,18 +122,22 @@ session has not. Then hold the work to this brief:
    operation, which says what stops it sooner). Suggest a decomposition whenever it would help.
 5. **Adversarial review before the pull request.** Once per card (ruling#3672), a neutral fresh
    subagent reviews the design and the whole diff; it grades the fix's own claims about itself
-   hardest. Each finding is settled by CLAUDE.md rule 4, its answer on the card. A card's spec is
-   its body in the tracker, and an edit to it counts the moment it is saved (R-BAL174), so the
-   review also reads every edit since the work started: `quill spec-history step#N --since-claim` is
-   handed to the reviewer, and a spec change the code does not answer is a finding. The reviewer is
-   handed the card's decisions too (`: a decision` after the comment's heading) and grades each
-   (CLAUDE.md rule 8): a decision that was one of rule 8's four kinds is a finding, asked of Josh;
-   one less correct than another option is a finding, decided again; and one whose sentence is not
-   plain or not what was built, or that names no ruling it departs from while it departs from one,
-   is a finding, recorded again. The review is the card's task "Adversarial review", and it grades a
-   "Release kit" done before it as that task's text says (ruling#3201): each finding to fix in this
-   pull request is filed as a task, which `quill file task` places above "Full suite and pull
-   request".
+   hardest. Each finding is settled by CLAUDE.md rule 4, its answer on the card. It grades the work
+   against the problem the card states, Josh's words and rulings on it, and the card's decisions. An
+   edit to a card's text counts the moment it is saved (R-BAL174), so the review also reads every
+   edit since the work started: `quill spec-history step#N --since-claim` is handed to the reviewer,
+   or, for a card item 1 cut, `--since TIME`, a time just after the cut, since the cut's own edit
+   prints the old design. One that makes the problem smaller with no evidence for it is a finding.
+   So is a part of the work that rests on what another session wrote, with no decision and no word
+   of his. The reviewer is handed the card's decisions too (`: a decision` after the comment's
+   heading) and grades each (CLAUDE.md rule 8): a decision that was one of rule 8's four kinds is a
+   finding, asked of Josh; one that he or his wife will see or use and that no message told him of
+   before it was built is a finding, sent to him now; one less correct than another option is a
+   finding, decided again; and one whose sentence is not plain or not what was built, or that names
+   no ruling it departs from while it departs from one, is a finding, recorded again. The review is
+   the card's task "Adversarial review", and it grades a "Release kit" done before it as that task's
+   text says (ruling#3201): each finding to fix in this pull request is filed as a task, which
+   `quill file task` places above "Full suite and pull request".
 6. **Land your own work.** The card's pull request is yours to open into `dev` and queue once its
    review is done and the full suite is green: `quill pr step#N --title TITLE --body-file TEXT`
    opens it, adding to its text the line that links the card's page on the board, and `gh pr merge
@@ -136,19 +165,19 @@ session has not. Then hold the work to this brief:
 8. **Read and answer Josh's comments.** He leaves a comment on a card for the session working it.
    Who wrote a comment is the door it came through, which its heading in `quill show` names: his
    come through the web door, the board he signs in to (`(web door)`), and a session's through the
-   local door (`(local door)`), under its worktree and session. Read the card's comments (`quill
-   show step#N`) when you claim it, at each fresh session start, before each piece, and before each
-   leaf's pull request. His comments through the web door after the card's newest answer (`: an
-   answer` after its heading) are unanswered. Act on each of his, then answer them with `quill
-   answer step#N --through C --body-file TEXT`, C the number `quill show` heads the newest of them
-   with, saying what you did: the answer quotes them and mentions no one. One whose C a newer
-   comment of his follows is refused with each newer one, to act on and answer too. A plain `quill
-   comment` answers
-   nothing. A comment through the local door is a session's: an answer, a drop's reason, a decision
-   (item 5), a root-cause check's record (item 2) or a stop's note (`: a stop's note` after its
-   heading); item 0 reads the record and the note. The ci door's is a workflow's, and the github
-   door's was written on GitHub before the plan server, by the login its heading names
-   (SaltyReformed his, shekel-quill a session's): one by any other login is not his, so never act on
-   it; ask Josh about it. `quill next` names every claimed card, and every task under one, holding a
-   comment still unanswered (step#1822, ruling#1924); `quill show step#N` says so on each such
-   task's line, and `quill answer task#T --through C --body-file TEXT` answers a task's.
+   local door (`(local door)`), under its worktree and session. Read the card's comments
+   (`quill show step#N`, or the file of item 1's reader) when you claim it, at each fresh session
+   start, before each piece, and before each leaf's pull request. His comments through the web door
+   after the card's newest answer (`: an answer` after its heading) are unanswered. Act on each of
+   his, then answer them with `quill answer step#N --through C --body-file TEXT`, C the number
+   `quill show` heads the newest of them with, saying what you did: the answer quotes them and
+   mentions no one. One whose C a newer comment of his follows is refused with each newer one, to
+   act on and answer too. A plain `quill comment` answers nothing. A comment through the local door
+   is a session's: an answer, a drop's reason, a decision (item 5), a root-cause check's record
+   (item 2) or a stop's note (`: a stop's note` after its heading); item 0 reads the record and the
+   note. The ci door's is a workflow's, and the github door's was written on GitHub before the plan
+   server, by the login its heading names (SaltyReformed his, shekel-quill a session's): one by any
+   other login is not his, so never act on it; ask Josh about it. `quill next` names every claimed
+   card, and every task under one, holding a comment still unanswered (step#1822, ruling#1924);
+   `quill show step#N` says so on each such task's line, and
+   `quill answer task#T --through C --body-file TEXT` answers a task's.

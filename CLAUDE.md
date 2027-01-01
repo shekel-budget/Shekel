@@ -62,27 +62,36 @@ reviewer remembers it. A gate is a floor: rules 2, 3, 6, 8, 10 and 13 are judgme
    references, and update every one.
 8. **Decide, record, and ask only four kinds.** The lane holding a step decides each design choice
    by the root cause and the best from-scratch design, to the standard `/design-forks` holds: the
-   full option space, and the most correct design chosen, never the quickest. A card's fix is a
-   proposal, and the root cause decides. What Josh cannot see yet, an unreleased screen or an edge
-   case, is decided the same way, and any text he reads is in clear plain language (R-BAL207). A
-   coordinator or planner session never decides design (R-BAL335). Each decision is recorded on its
-   card by `quill decide`, one choice a run, before the work that rests on it: the choice in one
-   plain sentence, since Josh reads each week's decisions on the board and may reopen one; each
-   ruling of his it departs from, or that it departs from none; and the problem, the options, the
-   choice and why. The card's adversarial review grades it. Only four kinds of question reach Josh
-   (ruling#5774): (1) facts only he has: his bank, accounts and documents, what his money means, and
-   where his real balances or payments would come out differently than they do today; (2) a change
-   to a screen he uses today; (3) risk and cost: release timing, production data and config, a
-   package outside his policy, loosening security, spending beyond a goal's estimate; (4) a goal's
-   scope. A ruling of his binds until he changes it only where it answered one of these; a Decision
-   may depart from any other, naming it (ruling#5832). A fact his records show is no question (rule
-   3); any other question of these kinds is always asked, never settled by research. The lane
-   holding its step asks it, as `/design-forks` says, and it is a stop for that step alone.
+   full option space, and the most correct design chosen, never the quickest. What another session
+   wrote of how to build it is no ruling and no proposal (Multi-session operation). A coordinator or
+   planner session never decides design (R-BAL335).
+   **A choice that he or his wife will see or use is in a message to Josh before it is built**
+   (ruling#7953). The options that leave the money wrong, or break what he has already said, are
+   crossed off first, by the list `/design-forks` holds. Where two or more good ones are left it is
+   a question, and where one is left it is a line saying what will happen, which he answers only
+   when it is wrong. The work waits for the questions and never for the lines. A rare case is in it
+   like any other; wording and how the code is built never are (ruling#7947). Any text he reads is
+   in clear plain language (R-BAL207). Each decision is recorded on its card by `quill decide`, one
+   choice a run, before the work that rests on it: the choice in one plain sentence, since Josh
+   reads each week's decisions on the board and may reopen one; each ruling of his it departs from,
+   or that it departs from none; and the problem, the options, the choice and why. The card's
+   adversarial review grades it. Only four kinds of question reach Josh (ruling#5774): (1) facts
+   only he has: his bank, accounts and documents, what his money means, and where his real balances
+   or payments would come out differently than they do today; (2) what he or his wife will see or
+   use: what he wants of a change to a screen they use today, or of anything new, before it is
+   designed or drawn (ruling#7940), and then each choice with two or more good options left, where
+   putting right what a screen already means to show is a line of the message and no question; (3)
+   risk and cost: release timing, production data and config, a package outside his policy,
+   loosening security, spending beyond a goal's estimate; (4) a goal's scope. A ruling of his binds
+   until he changes it only where it answered one of these; a Decision may depart from any other,
+   naming it (ruling#5832). A fact his records show is no question (rule 3); any other question of
+   these kinds is always asked, never settled by research. The lane holding its step asks it, as
+   `/design-forks` says, and it is a stop for that step alone.
 9. **Show your work.** Show the actual terminal output of tests and lint, not a summary, so the
    developer can verify every claim.
 10. **Understand before you change.** Before changing a function over 20 lines, be able to say what
     it does and why; if you cannot, trace it until you can. Never rewrite a function from scratch
-    unless its card's spec or a recorded Decision calls for it.
+    unless a ruling of Josh's or a recorded Decision calls for it.
 11. **Debug, do not abandon.** Read the full traceback and fix the specific bug; never throw away a
     correct approach because its first implementation had a bug.
 12. **Write complete code.** No placeholder comments ("repeat for the remaining cases"): every line,
@@ -127,8 +136,16 @@ of rule 8's four kinds with `/design-forks`, and stop with `/handoff` when a sto
   there and says why.
 - **The tracker says what to do next.** All live work is cards in the plan server, Shekel's tracker
   on this machine, read and written only through its client, the installed `quill` (Commands), and
-  the next step is `quill next`'s answer. A card's body is its spec. Whether a card shipped is git's
-  answer, never the card's state: its done file `plan/ships/N` in the merge of `dev` and `main`.
+  the next step is `quill next`'s answer. Whether a card shipped is git's answer, never the card's
+  state: its done file `plan/ships/N` in the merge of `dev` and `main`.
+- **A card states the issue, and the one session that builds it finds the fix** (ruling#7931). A
+  step's text says in plain words, in at most 1,500 characters, what is wrong, who meets it, Josh's
+  own words where he said any, and the evidence with its date; longer evidence is a file it names in
+  `~/projects/shekel-handoffs/evidence/`, which is private and lasts. Its title names the trouble.
+  It holds no fix, design, idea, option or "done when": the session that claims it works those out,
+  asks Josh what is his to say, and records its choices as decisions (rule 8). A comment on another
+  session's card gives a fact that card needs, never what to build. A design Josh refused is
+  described nowhere a later session reads: the record is his words alone.
 - **The tracker's own code is another repository**, `~/projects/shekel-tracker`. These rules govern
   work on it too, and its `CLAUDE.md`, read before a card that changes it is built, says what is
   different there: what needs Josh's word, its gate, and how its code lands.
@@ -166,7 +183,8 @@ of rule 8's four kinds with `/design-forks`, and stop with `/handoff` when a sto
 - **A session that stops to wait on the developer's answer alerts first**: a PushNotification naming
   the session and the question, in a call of its own, then the question in a later call (calls in
   one block run in no set order). An enqueue the auto-mode classifier refuses is such a question,
-  never something to route around.
+  never something to route around. A message that holds only lines (rule 8) alerts once too, saying
+  that nothing waits on him, and the session goes on (ruling#7956).
 - **Never `pkill` shared tooling**: kill by PID after reading `/proc/<pid>/cwd` to confirm whose
   process it is.
 - **The main checkout, `~/projects/Shekel`, stays clean on `main`, and only `/release` moves it**:
@@ -221,6 +239,7 @@ quill goals                # Josh's goals and their sub-goals: a top-level step 
 quill unsorted             # the open steps /planner has yet to sort
 quill decide step#N --says S --departs ruling#R --body-file B    # a decision (rule 8), on the
                            # card it was made for; --departs-none for one against no ruling
+quill withdraw step#N --comment C  # take back a session's comment that describes a design
 quill by-hand step#N --says S --body-file B  # a step Josh does by hand, --after-release if it waits
 quill raise step#N --test T --why W       # Urgent, on the grounds in docs/plans/goals.md
 quill start task#T         # begin task T

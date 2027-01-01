@@ -57,7 +57,7 @@ waits. What came before is now a summary, so before building on it:
 1. The skill the session is following (/charter, /release, /planner) is invoked \
 again when its text is missing from the context or cut short.
 2. The work's record says where it stands. For a card, on its branch `card/N`: \
-`quill show step#N` (the spec, the tasks in order, the comments), then \
+`quill show step#N` (the problem, the tasks in order, the comments), then \
 `git status`, `git diff` and `git log origin/dev..HEAD`; code it changes in the \
 tracker's own repository is in the clone made for the card, on its branch \
 `card-N`, read there the same way against `origin/main`. For a release or a \

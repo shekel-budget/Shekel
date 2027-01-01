@@ -77,6 +77,28 @@ def day_given(side: EventSide) -> SettleDay | None:
     return day
 
 
+def days_typed(side_ids: Collection[int]) -> dict[int, date]:
+    """Return the day its owner gave for each of these sides itself, in one statement.
+
+    What a page asks before it says a day is his own word: :func:`day_given` answers with a
+    day he gave a whole balance as well, and says both are his.
+
+    Args:
+        side_ids: The sides (:attr:`~._share.Side.id`).
+
+    Returns:
+        ``{side id: the day}``, holding only the sides he gave one; empty, with no query,
+        when none is named.
+    """
+    if not side_ids:
+        return {}
+    return dict(
+        db.session.query(EventSide.id, EventSide.stated_bank_day).filter(
+            EventSide.id.in_(side_ids), EventSide.stated_bank_day.isnot(None),
+        ).all(),
+    )
+
+
 class TypedFor(NamedTuple):
     """What a balance was typed for.
 

@@ -17,10 +17,10 @@ the field names the review queue's and the workbench's forms emitted.  Plan
 step ``bank_import:X-gi-2`` deleted both pages and the three test modules that
 called them, leaving every one of those five with no caller, so they went in
 the same commit rather than being left as a shape a later author would copy.
-The Reconcile page is scraped rather than spelled
-(:class:`ReconcileFormReader`), which is the stronger form of the same rule;
-:func:`choosing` and :func:`pressing` then set a scraped control as its owner
-would, and name none of their own.
+A page is scraped rather than spelled (:class:`ReconcileFormReader`), which is
+the stronger form of the same rule; :func:`choosing` then sets a scraped control
+as its owner would, and names none of its own.  The Reconcile page, where every
+answer is a form of its own, has a reader of its own (:mod:`tests._bank_page`).
 
 **And a browser submits ONE form, the one pressed** (**ruling#4560**,
 task#4191): :func:`form_fields` reads exactly one, named by its whole
@@ -111,7 +111,7 @@ def rule_form_controls(page):
 
 
 class ReconcileFormReader(HTMLParser):
-    """Collect the RECONCILE page's controls, exactly as a browser would.
+    """Collect a page's controls, exactly as a browser would.
 
     Plan step ``bank_import:X-gj-1b``.  **A browser submits every control it
     renders, at the value it renders**, and that is the fact a hand-written
@@ -119,17 +119,12 @@ class ReconcileFormReader(HTMLParser):
     so the two agree about a mistake as readily as about the truth.  This arc
     has paid for that twice.
 
-    **It keeps REPEATED names**, unlike :class:`RuleFormReader`:
-    ``rows-<line>`` is rendered once per member row, and a group is exactly
-    where a multi-value defect hides.
+    **It keeps REPEATED names**, unlike :class:`RuleFormReader`: a list of
+    ticks shares one name, and that is exactly where a multi-value defect
+    hides.
 
-    **An unticked checkbox and an unchecked radio contribute NOTHING**, so what
-    this reads for a card's act is the one it was drawn on: none, for every
-    card, which is ruling **R-HS**'s *an untouched card is not submitted*.
-
-    **A ``disabled`` control is dropped too**, which the consent box depends
-    on: the MATCH pane renders it ``value=""`` and ``disabled`` in lockstep
-    until the server has a figure, so a browser cannot send an empty consent.
+    **An unticked checkbox and an unchecked radio contribute NOTHING**, and a
+    ``disabled`` control is dropped too.
 
     **So is every control inside a ``disabled`` fieldset**, which the balance
     question is until a script opens it (``static/js/balance_question.js``).
@@ -138,16 +133,14 @@ class ReconcileFormReader(HTMLParser):
     :attr:`offerable` holds every control the page rendered -- an unticked
     checkbox and an unchecked radio included -- as the ``(name, value)`` pair
     that control would send if the owner pressed it, or as ``(name, None)``
-    for a field whose value the owner supplies.  That set is what
-    :func:`~tests.test_routes._reconcile_page.press_apply` refuses
-    a payload against, and it exists because of a defect a green suite hid: 31
-    of the developer's 248 cards had a panel button pointing at an element not
-    in the document, and no test could see it because the tests posted a value
-    no browser could produce.
+    for a field whose value the owner supplies.  A case refuses its payload
+    against that set, because of a defect a green suite hid: 31 of the
+    developer's 248 cards had a button pointing at an element not in the
+    document, and no test could see it because the tests posted a value no
+    browser could produce.
 
-    **The pair and not the name**: a card with one verb shut still renders
-    ``act-<line>``, so a check that only asked for the name would pass an act
-    no browser could send.
+    **The pair and not the name**: a check that only asked for the name would
+    pass a value no browser could send under it.
     """
 
     def __init__(self):
@@ -294,7 +287,7 @@ def controls_inside_the_trigger(fragment):
 
 
 def reconcile_form_fields(page):
-    """Return what a browser would submit from the Reconcile page, verbatim.
+    """Return what every control of a page or fragment would submit, verbatim.
 
     Args:
         page: The rendered page or body, as text.
@@ -338,7 +331,7 @@ class _FormsReader(HTMLParser):
     all posting to the one door, so two of them read as one payload no
     browser can send (the door reads the first value of each repeated name,
     and a case's ``dict`` the last).  Plan step ``bank_import:X-gj-1b`` had
-    made it for the Reconcile page, whose two forms carry different actions.
+    made it for a page of two forms with different actions.
 
     **Containment is read off a stack of open elements**, as
     :class:`_TriggerSubtreeReader` reads its subtree, never off string
@@ -463,7 +456,7 @@ def form_fields(page, action, *, attribute="action", within=None):
 
 
 def reconcile_offerable(page):
-    """Return every control the Reconcile page rendered, pressed or not.
+    """Return every control a page rendered, pressed or not.
 
     The universe a browser's submission is drawn from, as
     :attr:`ReconcileFormReader.offerable` builds it: ``(name, value)`` for a
@@ -499,72 +492,3 @@ def choosing(fields, name, value):
     """
     replaced = [pair for pair in fields if pair[0] != name]
     return replaced + [(name, value)]
-
-
-def pressing(fields, line_id, verb=None):
-    """Return *fields* with the button of one card's panel pressed.
-
-    A tab shows its own button and no other, so a verb is pressed on its tab; the summary's OK
-    is the button of the tab the card was drawn on.
-
-    Args:
-        fields: What the page rendered.
-        line_id: The card's bank line.
-        verb: The tab gone to and pressed, or ``None`` for the one the page shows.
-
-    Returns:
-        The fields, with that card's tab and act as the press leaves them.
-    """
-    if verb is None:
-        verb = dict(fields)[f"tab-{line_id}"]
-    fields = choosing(fields, f"tab-{line_id}", verb)
-    return choosing(fields, f"act-{line_id}", verb)
-
-
-def consent_options(pane, line_id):
-    """Return every consent OPTION the pane rendered, live or disabled.
-
-    Plan step ``bank_import:X-gp``.  :func:`reconcile_offerable` keeps what a
-    browser could SUBMIT, which leaves out a disabled option -- and whether a
-    refused landing is still SHOWN is one of the things
-    ``test_where_a_difference_goes.py`` and ``test_the_scriptless_pane.py``
-    grade.  This reads the options' values in document order, hidden fields
-    excluded.
-
-    **The scriptless PLACEHOLDER is not an option and is not returned.**  The
-    pane renders it as a disabled box with ``value=""`` in lockstep, so an
-    empty value is that placeholder by the template's own contract -- and a
-    reader that returned it let the lone-row case pass against a pane that
-    offered NO act (adversarial review 2026-09-11).  A real option carries
-    the figure, so none can be empty.
-
-    Args:
-        pane: The rendered MATCH pane.
-        line_id: The bank line it is about.
-
-    Returns:
-        The consent values, in document order.
-    """
-    return [
-        value for kind, value in re.findall(
-            rf'type="(radio|checkbox)"[^>]*name="consent-{line_id}"'
-            rf'\s+value="([^"]*)"',
-            pane,
-        )
-        if value
-    ]
-
-
-def card_markup(page, line_id):
-    """Return one card's own markup, from its element to the next card's.
-
-    Args:
-        page: The rendered Reconcile page.
-        line_id: The bank line whose card to cut out.
-
-    Returns:
-        That card's markup, as text.
-    """
-    opened = page.index(f'id="rec-card-{line_id}"')
-    nxt = page.find('id="rec-card-', opened + 1)
-    return page[opened:] if nxt == -1 else page[opened:nxt]

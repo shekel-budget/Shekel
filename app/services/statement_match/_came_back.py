@@ -1,31 +1,21 @@
 """An act that was refused, drawn again as the owner left it.
 
-Card step#4856, under ruling **bank_import:R-BI3**: a form that answers a press
-gives back what was submitted wherever it is still on offer.  An ADD is refused
-where the books may already hold the line, and the owner then has rows to look
-at and the same envelope to file it in, so the card comes back open on ADD with
-that envelope picked and those rows listed (:func:`~._cards.creatable_card`).
+Card step#4856, under ruling **bank_import:R-BI3**: a line whose press was refused gives back
+what was submitted wherever it is still on offer, open, with the reason.
 
-**A TRANSFER comes back too** (task#5524 of step#5047): open on TRANSFER, the
-account its owner picked chosen, and what that account asks drawn under it,
-answered as they left it.  What it asks reads a loan's record, so the page
-asks it (:func:`~._transfer.transfers_came_back`) and the cards are handed
-the answer.
+* **An ADD** is refused where the books may already hold the line.  It comes back with those
+  items listed and the envelope it was pressed on picked (:func:`~._choices.choices_for`).
+* **A TRANSFER** (task#5524 of step#5047) comes back with the account its owner picked chosen
+  and what that account asks under it, answered as they left it.  What it asks reads a loan's
+  record (:func:`~._transfer.transfers_came_back`).
+* **A MATCH** comes back with its list open where it waits for something only its owner can
+  say: whether a card's balance already had a payment (ruling#6760), or what to do with a
+  difference (task#7669) (:mod:`._opened_panes`).
 
-**A MATCH comes back where it waits for something only its owner can say**: one
-press records many cards, so one that did not say whether a card's balance
-already had a payment (ruling#6760), or what to do with a difference
-(task#7669), is refused alone, and its card is drawn open on MATCH with its
-ticks, what was said, and what is still asked (:mod:`._opened_panes`).
-
-**What was submitted can have become something else by the time it is drawn.**
-Two lines filed under one new envelope reach one envelope: the first makes it
-and the second joins it.  Where the first lands and the second is refused, the
-second still says *a new envelope*, and pressed again as it stands it would make
-another beside the one its press just made.  So a refused ADD is aimed again at
-what its destination is now (:func:`aimed_again`), once, and everything the card
-draws for it reads the answer: the option its control opens on and the rows its
-list searches.
+**What was submitted can have become something else by the time it is drawn.**  Two lines put
+in one new envelope reach one envelope: the first makes it and the second joins it.  A second
+that is refused still says *a new envelope*, so its line is drawn from what that is now
+(:meth:`~._reads.ReviewSet.aimed`, which the ADD door asks too).
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in, plain
 data out, no Flask import, no query.
@@ -33,19 +23,20 @@ data out, no Flask import, no query.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
+from types import MappingProxyType
 from typing import TYPE_CHECKING, TypeVar
 
 from ._opened import MatchReach
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
-    from ._accounts import PassAccounts
+    from collections.abc import Mapping
+
     from ._batch import ReviewedBatch
     from ._creations import IncomeCreation, PurchaseCreation, TransferCreation
     from ._leftovers import CreatableLine, RecordableInflow
     from ._opened import OpenedAsk
     from ._outcome import BatchOutcome
-    from ._placement import Placement
     from ._submission import MatchSubmission
 
 #: One door's submitted act: each names the one bank line it is about.
@@ -54,10 +45,10 @@ _Act = TypeVar("_Act", "PurchaseCreation", "IncomeCreation", "TransferCreation")
 
 @dataclass(frozen=True)
 class FormEcho:
-    """What a request's form holds for the cards the page is about to draw.
+    """What a request's form holds for the lines the page is about to draw.
 
     Attributes:
-        opened: The one card whose MATCH pane is drawn in the document, and
+        opened: The one line whose items are drawn in the document, and
             what was submitted for it (:class:`~._opened.OpenedAsk`), or
             ``None``.
         refused_adds: Every ADD this request submitted that was refused
@@ -66,9 +57,11 @@ class FormEcho:
             (:func:`refused_transfers`), likewise.
         refused_matches: Every MATCH it submitted that was refused
             (:func:`refused_matches`), likewise.
-        reach: How far a MATCH pane drawn again looks for rows: every row where
+        reach: How far a list drawn again looks for his items: every one where
             the page runs no script, whose list nothing can widen, and otherwise
-            the line's pay period, which the pane's own search widens.
+            the line's pay period, which the list's own search widens.
+        reasons: Why each line the request pressed was refused, by its id
+            (:func:`refusal_reasons`), which its own line says.
     """
 
     opened: "OpenedAsk | None" = None
@@ -76,20 +69,25 @@ class FormEcho:
     refused_transfers: "tuple[TransferCreation, ...]" = ()
     refused_matches: "tuple[MatchSubmission, ...]" = ()
     reach: MatchReach = MatchReach.EVERY_ROW
+    reasons: "Mapping[int, str]" = MappingProxyType({})
+
+    def asked_to_open(self, line_id: int) -> bool:
+        """Return whether the page was asked to draw this line open."""
+        return self.opened is not None and self.opened.line_id == line_id
 
     def refused_for(
         self, kind: type, item: "CreatableLine | RecordableInflow",
     ) -> "PurchaseCreation | IncomeCreation | None":
-        """Return the refused ADD one line's card is drawn again from.
+        """Return the refused ADD one line is drawn again from.
 
         Only where the line still has that ADD to go back to.  A press can be
         refused because the line has since become something else: its paycheck
         is gone and nothing may add it, or its merchant was answered for and a
-        deposit is a refund now.  Its card is then drawn as a fresh page draws
-        it, and the receipt says why the press did nothing.
+        deposit is a refund now.  Its choices are then drawn as a fresh page
+        draws them, with the reason above.
 
         Args:
-            kind: What the card's own ADD submits, :class:`~._creations
+            kind: What the line's own ADD submits, :class:`~._creations
                 .PurchaseCreation` or :class:`~._creations.IncomeCreation`.
             item: The line as this pass offers it.
 
@@ -105,6 +103,20 @@ class FormEcho:
             ),
             None,
         )
+
+
+def refusal_reasons(outcome: "BatchOutcome") -> "dict[int, str]":
+    """Return why each line of one pass was refused, in the doors' own words.
+
+    Args:
+        outcome: What the pass did.
+
+    Returns:
+        ``{bank line id: the reason}``, one for each line of each act refused.
+    """
+    return {
+        line_id: item.reason for item in outcome.refused for line_id in item.line_ids
+    }
 
 
 def refused_adds(
@@ -173,75 +185,3 @@ def _refused_of(
         line_id for item in outcome.refused for line_id in item.line_ids
     }
     return tuple(act for act in acts if act.line_id in refused)
-
-
-def aimed_again(
-    refused: "PurchaseCreation", item: "CreatableLine",
-    accounts: "PassAccounts",
-) -> "PurchaseCreation":
-    """Return a refused ADD naming what its destination has since become.
-
-    Args:
-        refused: The ADD, as submitted.
-        item: The same line as this pass offers it, with the envelopes it could
-            go in and what the merchant's rule comes to for it.
-        accounts: The pass's accounts, for where a new envelope goes.
-
-    Returns:
-        The same ADD with one of these for a destination:
-
-        * the envelope of that name and category this paycheck now holds, on
-          the account a new one goes on, where a new one was asked for
-          (:meth:`~._creations.PurchaseDestination.is_the_envelope`, the test a
-          rule's own new envelope is put to);
-        * what the merchant's rule comes to now, where it names the definition
-          that was asked for, or, where the paycheck holds no row of it yet, the
-          definition a new envelope of that name and category has become there;
-        * otherwise what was submitted.  Where that is no longer on offer the
-          control has no such option and opens on none.
-    """
-    if refused.new_envelope is not None:
-        made = [
-            destination for destination in item.destinations
-            if destination.is_the_envelope(refused.new_envelope, accounts)
-        ]
-        if len(made) == 1:
-            return replace(
-                refused, new_envelope=None,
-                transaction_id=made[0].transaction_id,
-            )
-    placement = item.placement
-    if placement is None or not _is_what_was_asked_for(
-        refused, placement, accounts,
-    ):
-        return refused
-    now = placement.creation_for(refused.line_id)
-    return refused if now is None else replace(
-        now, reviewed_line=refused.reviewed_line,
-        separate_from=refused.separate_from,
-    )
-
-
-def _is_what_was_asked_for(
-    refused: "PurchaseCreation", placement: "Placement",
-    accounts: "PassAccounts",
-) -> bool:
-    """Return whether a rule now files where a refused ADD was aimed.
-
-    Args:
-        refused: The ADD, as submitted.
-        placement: What the merchant's rule comes to for its line.
-        accounts: The pass's accounts, for where a new envelope goes.
-
-    Returns:
-        Whether both name one definition, or the rule places the definition
-        that the ADD asked for as a new envelope, by its name, its category and
-        its account (:meth:`~._placement.NamedDefinition.is_the_envelope`).
-    """
-    if refused.template_id is not None:
-        return refused.template_id == placement.definition_id
-    return (
-        refused.new_envelope is not None
-        and placement.places
-        and placement.definition.is_the_envelope(refused.new_envelope, accounts)
-    )

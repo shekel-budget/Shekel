@@ -210,7 +210,7 @@ def _rows_on(
     movement is named by it (:attr:`app.services.money_moved.Side.id`; the
     fold reads movements and no row, ruling **R-BAL80**), and every app-side
     match member names a movement (rulings **R-CC43**, **R-CC45**), so the
-    match state is the line's own movement, asked where the review screen asks it
+    match state is the line's own movement, asked where the Reconcile page asks it
     (:func:`app.services.money_moved.explained`).
 
     **A card's unmarked row counted from this day is listed too**, since the day's

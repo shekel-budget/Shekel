@@ -108,7 +108,7 @@ class TestTheThreeFilters:
         """The totality control for the bar's own words.
 
         :attr:`MerchantWanted.label` reads a mapping, so a member added
-        without one raises here rather than rendering an empty tab.
+        without one raises here rather than drawing a filter with no words.
         """
         assert {member: member.label for member in MerchantWanted} == {
             MerchantWanted.ALL: "All",

@@ -43,8 +43,8 @@ from app.services.statement_match import (
     AddAct,
     LinePipeline,
 )
-from app.services.statement_match._card_sections import to_explain_sections
 from app.services.statement_match._directory import NOT_SAID
+from app.services.statement_match._done import done_on
 from tests._card_items import CASH_BACK_ITEM_NAME, held_cash_back_item
 from tests._empty import EMPTY_TUPLE
 from tests._events import BankDay, HowKnown, Kind, event, events_of, match_on
@@ -52,8 +52,9 @@ from tests._filed_lines import add_income, answered
 from tests._ledger_rows import a_transaction
 from tests._review_pass import a_scope, an_answers
 from tests._statement_rows import a_bank_line, a_rule, a_statement, an_import
-from tests._the_only import the_only
 from tests._test_helpers import create_account_of_type, is_an_envelope
+
+from ._the_page import only_line
 
 #: Capital One's two names for cash back, off the real files.
 _CASH_BACK = ("CASH BACK", "CREDIT-CASH BACK REWARD")
@@ -129,10 +130,9 @@ def _undo(seed_user, card, recorded):
     db.session.commit()
 
 
-def _one_card(seed_user, account):
-    """Return the inbox's only card, as the Reconcile page builds it."""
-    section = the_only(to_explain_sections(review_set(a_scope(seed_user, account))))
-    return the_only(section.cards)
+def _adding(seed_user, account):
+    """Return what the one line waiting on *account* may be recorded as."""
+    return only_line(seed_user, account).choices.adding.tab
 
 
 class TestTheImportRecordsARedemption:
@@ -292,9 +292,9 @@ class TestNoAnswerDivertsIt:
         assert an_answers(seed_user, card).pipeline_of(line) is (
             LinePipeline.INCOME
         )
-        only = _one_card(seed_user, card)
-        assert only.panel.add.act is AddAct.REDEMPTION
-        assert only.panel.add.income_category is None
+        adding = _adding(seed_user, card)
+        assert adding.act is AddAct.REDEMPTION
+        assert adding.income_category is None
         recorded = _recorded(seed_user, card, line)
 
         row = db.session.get(Transaction, recorded.transaction_id)
@@ -307,7 +307,7 @@ class TestNoAnswerDivertsIt:
         a_rule(seed_user, _STORE, account=card, income_category_id=category.id)
         line = _money_in(seed_user, card, _STORE, "35.00")
 
-        assert _one_card(seed_user, card).panel.add.act is AddAct.CARD_CREDIT
+        assert _adding(seed_user, card).act is AddAct.CARD_CREDIT
         recorded = _recorded(seed_user, card, line)
 
         row = db.session.get(Transaction, recorded.transaction_id)
@@ -321,7 +321,7 @@ class TestNoAnswerDivertsIt:
         checking = seed_user["account"]
         line = _money_in(seed_user, checking, _CASH_BACK[0], "15.00")
 
-        assert _one_card(seed_user, checking).panel.add.act is AddAct.INCOME
+        assert _adding(seed_user, checking).act is AddAct.INCOME
         recorded = _recorded(seed_user, checking, line)
 
         row = db.session.get(Transaction, recorded.transaction_id)
@@ -403,11 +403,11 @@ class TestTheRuleDoorTakesOnlyNever:
         }
 
 
-class TestTheReceiptNamesWhatItIsFiledUnder:
-    """The pass receipt names the item, and the category its row is filed under."""
+class TestAPressSaysWhatItIsFiledUnder:
+    """The pass names the item, and so does the line once it is in Done."""
 
-    def _receipt(self, seed_user, card, line):
-        """Tick *line* on the card's Reconcile page and return what the pass did."""
+    def _press(self, seed_user, card, line):
+        """Add *line* on the card's Reconcile page and return what the pass did."""
         scope = a_scope(seed_user, card)
         outcome = apply_reviewed(
             ReviewedBatch(
@@ -420,23 +420,18 @@ class TestTheReceiptNamesWhatItIsFiledUnder:
         db.session.commit()
         return outcome
 
-    def test_an_item_with_no_category_says_so(self, seed_user, card):
+    def test_an_item_with_no_category_is_no_deposit_to_file(self, seed_user, card):
         """The first redemption makes the item, filed under none."""
         line = _money_in(seed_user, card, _CASH_BACK[0], "15.00")
 
-        outcome = self._receipt(seed_user, card, line)
+        outcome = self._press(seed_user, card, line)
 
-        assert [item.summary for item in outcome.applied] == [
-            f"Recorded $15.00 your bank paid in on {line.posted_on} as this "
-            f"card's cash back, under its Cash back item, with no category "
-            f"yet.",
-        ]
-        # A redemption is no deposit, so it is not one the deposit line counts
-        # as still to file.
+        assert [item.cash_back_item for item in outcome.applied] == ["Cash back"]
+        # A redemption is no deposit, so it is not one counted as still to file.
         assert (outcome.redeemed_count, outcome.uncategorized_count) == (1, 0)
 
-    def test_an_item_the_owner_renamed_and_filed_names_both(self, seed_user, card):
-        """finding#5658: it said *no category yet* over an item that has one.
+    def test_an_item_the_owner_renamed_is_said_by_his_name(self, seed_user, card):
+        """finding#5658: the item's own name, not the one it was made with.
 
         The item and its row take the name and the category together, as the
         definition's own edit writes them.
@@ -452,34 +447,31 @@ class TestTheReceiptNamesWhatItIsFiledUnder:
         db.session.commit()
         line = _money_in(seed_user, card, _CASH_BACK[1], "25.00", offset=7)
 
-        outcome = self._receipt(seed_user, card, line)
+        outcome = self._press(seed_user, card, line)
 
-        assert [item.summary for item in outcome.applied] == [
-            f"Recorded $25.00 your bank paid in on {line.posted_on} as this "
-            f"card's cash back, under its Card rewards item, filed under "
-            f"{salary.display_name}.",
-        ]
+        assert [item.cash_back_item for item in outcome.applied] == ["Card rewards"]
+        (done,) = done_on(seed_user["user"].id, card.id, [line.id])
+        assert done.where == "Card rewards"
 
 
-class TestTheReconcileCardNamesTheItem:
-    """The ADD pane says what the row will be, under the item's own names."""
+class TestTheLineNamesTheItem:
+    """Its button says what the row will be, under the item's own names."""
 
     def test_before_the_first_redemption_it_names_the_item_to_be_made(self, seed_user, card):
         """No item yet: the name the first redemption gives it, no category."""
         _money_in(seed_user, card, _CASH_BACK[0], "15.00")
 
-        add = _one_card(seed_user, card).panel.add
+        add = _adding(seed_user, card)
 
         assert add.redeems_cash_back
         assert add.cash_back_item == CASH_BACK_ITEM_NAME
         assert add.income_category is None
-        assert add.separate_words == "This is a separate redemption"
         assert db.session.query(TransactionTemplate).filter(
             TransactionTemplate.newest_account_id == card.id,
         ).count() == 0
 
     def test_after_it_names_the_owners_name_and_category(self, seed_user, card):
-        """Renamed and filed under a category, the next line's pane says so."""
+        """Renamed and filed under a category, the next line says so."""
         _recorded(
             seed_user, card, _money_in(seed_user, card, _CASH_BACK[0], "15.00"),
         )
@@ -490,7 +482,7 @@ class TestTheReconcileCardNamesTheItem:
         db.session.commit()
         _money_in(seed_user, card, _CASH_BACK[1], "25.00", offset=7)
 
-        add = _one_card(seed_user, card).panel.add
+        add = _adding(seed_user, card)
 
         assert add.cash_back_item == "Card rewards"
         assert add.income_category == category.display_name

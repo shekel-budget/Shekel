@@ -5,7 +5,6 @@ from app.utils.dates import day_with_year_if_not_this
 from tests._events import undone_by
 from tests._plans import day_of
 from tests._undo_question import ask, press
-from tests.test_routes._reconcile_page import release_url
 
 BACK = "Back to what you entered"
 UNPAID = "Unpaid again"
@@ -14,6 +13,21 @@ STAYS = "Stays, and still counts"
 
 #: What the page says of an item that goes back as the bank's line already had it.
 THE_SAME = "The same amount and day as the bank's line."
+
+
+def reconcile_url(account_id):
+    """The address of *account_id*'s Reconcile page."""
+    return f"/accounts/{account_id}/statements/reconcile"
+
+
+def release_url(account_id, show_all=False):
+    """Where Undo is sent from *account_id*'s page.
+
+    Args:
+        account_id: The account.
+        show_all: Whether it was pressed on *Everything you've answered*.
+    """
+    return f"{reconcile_url(account_id)}/release{'?all=1' if show_all else ''}"
 
 
 def said_day(seed_user, after=0):

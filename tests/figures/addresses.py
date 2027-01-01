@@ -10,7 +10,7 @@ time is then asked for in each window of :data:`WINDOWS`.  Which window a page o
 code's choice, and no window asked for by name shows it, so the two are compared (:mod:`.pages`).
 
 An address is asked for once.  What a page draws open for one movement, one purchase's edit row
-or one bank line's Match pane, is asked for by that movement's id, so it is not read; nor is the
+or one bank line's match list, is asked for by that movement's id, so it is not read; nor is the
 same page drawn for another box or another corner of the screen.
 """
 
@@ -40,7 +40,6 @@ from app.services.account_resolver import list_grid_accounts, resolve_grid_accou
 from app.services.balance_at import BalanceContext
 from app.services.how_close_report import paychecks_that_open_it
 from app.services.statement_import import last_import_page
-from app.services.statement_match import Tab
 from app.utils.dates import days_in_range, display_today
 from tests.figures.names import NothingMeasured, plan_name
 from tests.figures.owners import accounts_of, grid_window, saved_paychecks
@@ -320,9 +319,10 @@ def _import_pages(_ctx: BalanceContext, ids_given: "dict[str, int]") -> "list[_W
     return [(f"page-{page}", {"page": page}) for page in range(1, last + 1)]
 
 
-def _tabs(_ctx: BalanceContext, _ids_given: "dict[str, int]") -> "list[_Window]":
-    """Each list of the statement's Reconcile page, whole."""
-    return [(tab.value, {"tab": tab.value, "all": 1}) for tab in Tab]
+def _answered(_ctx: BalanceContext, _ids_given: "dict[str, int]") -> "list[_Window]":
+    """The two views of Reconcile beside the one it opens on, which lists what was answered
+    since the last import: every answered line, and the skipped ones."""
+    return [("everything", {"all": 1}), ("skipped", {"skipped": 1})]
 
 
 def _a_typed_zero(ctx: BalanceContext, ids_given: "dict[str, int]") -> "list[_Window]":
@@ -354,7 +354,7 @@ WINDOWS: "Mapping[str, Callable[[BalanceContext, dict[str, int]], list[_Window]]
     "/accounts/<int:account_id>/statements": _import_pages,
     "/accounts/<int:account_id>/statements/agreement/day": _paydays_so_far("day"),
     "/accounts/<int:account_id>/statements/lines": _paydays_so_far("day"),
-    "/accounts/<int:account_id>/statements/reconcile": _tabs,
+    "/accounts/<int:account_id>/statements/reconcile": _answered,
     "/analytics/balance-sheet": _sheet_days,
     "/analytics/calendar": _calendar,
     "/analytics/how-close": _finished,

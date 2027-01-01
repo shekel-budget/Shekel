@@ -456,8 +456,8 @@ class TestAGroupsDifferenceLandsOnTheMemberTheOwnerNames:
                 attributed=(RowKind.TRANSACTION, salary),
             )
 
-        assert "reviewed against a difference of +0.04" in str(caught.value)
-        assert "now comes to +0.05" in str(caught.value)
+        assert "reviewed against a difference of +$0.04" in str(caught.value)
+        assert "now comes to +$0.05" in str(caught.value)
         assert status_seam.recorded_settlement(salary) is None
         assert not _minted(seed_user)
 
@@ -546,7 +546,7 @@ class TestAMemberCannotBeGivenAFigureItsOwnRowCannotHold:
             )
 
         assert "the other way" in str(caught.value)
-        assert "+10.00" in str(caught.value)
+        assert "at +$10.00, and this item is money moving" in str(caught.value)
         assert status_seam.recorded_settlement(salary) is None
         assert status_seam.recorded_settlement(deduction) is None
         assert not _minted(seed_user)

@@ -9,9 +9,9 @@ from app.extensions import db
 from app.services import bank_agreement, cash_ledger
 from app.services.balance_at import BalanceContext
 from app.services.scenario_resolver import get_baseline_scenario
-from app.services.statement_match._hero import hero as statement_hero
 from tests._dated_books import a_row_settled_on
 from tests._empty import EMPTY_LIST
+from tests._review_pass import the_page_over
 from tests._statement_rows import seed_import
 from tests._test_helpers import (
     append_balance_assertion,
@@ -293,10 +293,10 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
     def test_rows_settled_after_every_statement_are_drawn_unpriced(
         self, app, seed_user, seed_periods,
     ):
-        """The finding's shape: Feb 15 and Feb 23 are drawn, and the hero counts them.
+        """The finding's shape: Feb 15 and Feb 23 are drawn, and the Reconcile page counts them.
 
-        Before the fix the span ended on Feb 2, so the hero's ``unpriced_after``
-        was 0 and the page read Done.  Feb 3 through Feb 23 is 21 days, every
+        Before the fix the span ended on Feb 2, so the page counted no later day
+        and read Done.  Feb 3 through Feb 23 is 21 days, every
         one past the only import's window, so the bank neither moves nor
         prices any of them, and none is compared.
         """
@@ -330,11 +330,11 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
             assert agreement.unpriced_days == 21
             assert agreement.headline.day == self._LAST_LINE
 
-            hero = statement_hero(agreement, 0)
+            compared = the_page_over(seed_user, agreement).compared
 
-            assert hero.day == self._LAST_LINE
-            assert hero.unpriced_after == 21
-            assert hero.records_through == date(2026, 2, 23)
+            assert compared.day == self._LAST_LINE
+            assert compared.later_days == 21
+            assert compared.records_through == date(2026, 2, 23)
 
     @pytest.mark.parametrize(("sets_it", "declared", "moved"), [
         (True, "980.00", "-20.00"),
@@ -355,8 +355,8 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
         ``1000.00 - 1000.00 = 0.00`` for one agreeing with the records to the
         cent, which is a record all the same because a record is read by its
         day.  On checking, where it is a check (step#1226), it moves nothing
-        and is a record still.  The hero stays on the bank's last line, Feb 2,
-        and names Feb 20 as how far the records run.
+        and is a record still.  The Reconcile page compares the bank's last
+        line, Feb 2, and names Feb 20 as how far the records run.
         """
         with app.app_context():
             if sets_it:
@@ -373,10 +373,10 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
             assert agreement.last_record_on == date(2026, 2, 20)
             assert agreement.span.last_day == date(2026, 2, 20)
             assert _day(agreement, date(2026, 2, 20)).asserted == Decimal(moved)
-            hero = statement_hero(agreement, 0)
-            assert hero.day == self._LAST_LINE
-            assert hero.unpriced_after == 18
-            assert hero.records_through == date(2026, 2, 20)
+            compared = the_page_over(seed_user, agreement).compared
+            assert compared.day == self._LAST_LINE
+            assert compared.later_days == 18
+            assert compared.records_through == date(2026, 2, 20)
 
     def test_records_that_end_before_the_last_line_leave_the_end_on_the_line(
         self, app, seed_user, seed_periods,
@@ -385,7 +385,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
 
         The row on Feb 15 is the books' last record and the statement runs to
         Feb 25, so the drawn days end on Feb 25, the bank's last drawn day is
-        the same day, and the hero names no records running past it.
+        the same day, and the Reconcile page names no records running past it.
         """
         with app.app_context():
             self._statement(
@@ -400,10 +400,10 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
             assert agreement.last_record_on == date(2026, 2, 15)
             assert agreement.span.last_day == date(2026, 2, 25)
             assert agreement.span.bank_through == date(2026, 2, 25)
-            hero = statement_hero(agreement, 0)
-            assert hero.day == date(2026, 2, 25)
-            assert hero.unpriced_after == 0
-            assert hero.records_through is None
+            compared = the_page_over(seed_user, agreement).compared
+            assert compared.day == date(2026, 2, 25)
+            assert compared.later_days == 0
+            assert compared.records_through is None
 
     def test_a_record_dated_after_now_does_not_move_the_end(self, app, seed_user, seed_periods):
         """The NOW bound is load-bearing (ruling R-G), and it binds the records too.

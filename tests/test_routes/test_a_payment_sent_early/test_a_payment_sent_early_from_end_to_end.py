@@ -20,7 +20,7 @@ from app.extensions import db
 from tests._grid_reads import grid_page
 from tests._statement_rows import a_bank_line, an_import
 from tests.test_routes._grid_rows import row_figures
-from tests.test_routes._reconcile_page import ReconcilePage
+from tests._bank_page import BankPage
 from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import (
     _answered,
     _window,
@@ -62,10 +62,8 @@ def test_an_import_brings_it_up(  # pylint: disable=too-many-arguments
         for amount, day in (("-400.00", _JAN_21), ("-250.00", _JAN_28))
     ]
     db.session.commit()
-    page = ReconcilePage(client, card)
-    for line, amount in zip(lines, ("-400.00", "-250.00"), strict=True):
-        page.picks(line, amount)
-    assert "2 applied" in page.applies(*lines)
+    answered = BankPage.opened(client, card).press("Yes, all 2")
+    assert sorted(answered.ids("done")) == sorted(line.id for line in lines)
 
     # The $650.00 is in the $250.00, so 1,000 - 250 = $750.00, too high by the $600.00 sent.  The
     # grid says so, and the card's page asks.

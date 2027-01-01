@@ -13,7 +13,8 @@ which table answered.
 * :mod:`._days` -- the two days, each with one function: the day the bank took
   a side's money, and the day the event happened.
 * :mod:`._given` -- the day somebody gave: a bank line, its owner or a tick
-  (:func:`day_given`, :func:`days_given`).
+  (:func:`day_given`, :func:`days_given`), and the days its owner typed for a side itself
+  (:func:`days_typed`).
 * :mod:`._worked_out` -- the day of a transfer's side nobody gave one: as it is recorded,
   and as a save would leave it (:class:`WorkingOut`, asked of a :class:`SaidOfATransfer`).
 * :mod:`._figure` -- how much, and which way.
@@ -65,7 +66,7 @@ from ._explained import (
     other_sides_explained,
 )
 from ._figure import movement_cash_leg, movement_figure_for, signed_by_type
-from ._given import day_given, days_given, own_date_on_a_card
+from ._given import day_given, days_given, days_typed, own_date_on_a_card
 from ._matches import NamedLine, NamedMatch, matches_of
 from ._plan import (
     RECORDED_KEY,
@@ -121,6 +122,7 @@ __all__ = [
     "by_account",
     "day_given",
     "days_given",
+    "days_typed",
     "every_transfer_on",
     "explained",
     "first_day_worked_out_on",

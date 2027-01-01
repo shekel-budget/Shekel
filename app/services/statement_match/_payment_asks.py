@@ -7,9 +7,9 @@ answer must say, are :mod:`app.services.transfer_service._matched_line`'s; this 
 them of a match's rows, for the three that need to know:
 
 * the door, which hears every answer before it writes anything (:func:`heard_answers`);
-* the MATCH pane, which draws the questions of the rows ticked (:func:`drawn_asks`);
-* the page, whose one-click OK posts no answer, and so is not offered on a suggested match
-  that needs one (:func:`proposals_that_ask`).
+* the match list, which draws the questions of the rows ticked (:func:`drawn_asks`);
+* the page, whose *Yes* posts no answer, and so is not offered on a suggested match that
+  needs one (:func:`proposals_that_ask`).
 
 **And of the balance either account was opened with** (step#7251,
 :mod:`app.services.transfer_service._opening_question`).  The line says when this account's
@@ -132,7 +132,7 @@ class OpeningAsk:
 
 @dataclass(frozen=True)
 class DrawnAsks:
-    """The questions the MATCH pane draws for the rows ticked.
+    """The questions the match list draws for the rows ticked.
 
     Attributes:
         payments: Of the payments into a card.
@@ -145,7 +145,7 @@ class DrawnAsks:
 
 @dataclass(frozen=True)
 class PaymentAsk:
-    """One ticked payment's question, as the MATCH pane draws it.
+    """One ticked payment's question, as the match list draws it.
 
     Attributes:
         row: The payment, as the pane's list shows it.
@@ -357,7 +357,7 @@ def drawn_asks(
     scope: "ReviewScope", rows: "list[CandidateRow]", days: "MatchDays",
     options: "tuple[DifferenceOption, ...]", said: "MatchSubmission",
 ) -> DrawnAsks:
-    """Return the questions the MATCH pane draws for the rows ticked.
+    """Return the questions the match list draws for the rows ticked.
 
     Args:
         scope: The pass, on the account whose statement shows the line.

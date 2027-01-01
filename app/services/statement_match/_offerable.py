@@ -296,7 +296,7 @@ def active_category_names(owner_id: int) -> "dict[int, str]":
     **It returns the NAMES as well as the ids since plan step
     ``bank_import:X-gj-2a``**, and the reason is that a second reader appeared
     rather than that names are nice to have: ruling **R-HT(a)**'s income answer
-    is stated as a category, so the Reconcile card's sentence has to print what
+    is stated as a category, so the Reconcile page's button has to print what
     that category is CALLED -- and reading it back in a second query would be
     the redundant producer call this project treats as a DRY violation, with
     the sharper risk that the label a card prints could then come from a

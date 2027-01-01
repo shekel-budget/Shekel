@@ -38,15 +38,13 @@ from app.enums import StatementSourceEnum, StatusEnum
 from app.extensions import db
 from app.services import cash_ledger, transfer_service
 from app.services.balance_at import BalanceContext, records_balance_at
-from app.services.statement_match import release_match
 from tests._card_charges import plan_charge
 from tests._card_payments import checking_and_card, one_off_payment
 from tests._card_terms import a_visa
 from tests._events import entered_at, event_of, matched, matches, unmatched
 from tests._form_controls import press
 from tests._held_clock import held_at
-from tests._review_pass import accepted_acts
-from tests._statement_forms import card_markup, with_the_banks_boxes_open
+from tests._statement_forms import with_the_banks_boxes_open
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import left_unexplained, restate_opening_equity
 from tests._typed_balances import balance_it_is_not_in
@@ -132,11 +130,16 @@ class _Owner:
         return shown
 
     def matches(self, account, line, **said):
-        """Match *line* to the payment on *account*'s Reconcile page, answering *said*."""
-        page = ReconcilePage(self.client, account).picks(
-            line, "200.00" if account.id == self.card.id else "-200.00",
-        )
-        assert "1 applied" in page.applies(line, **said)
+        """Match *line* to the payment on *account*'s Reconcile page, answering *said*.
+
+        Asked nothing, the line has a Yes, and that is the press.
+        """
+        page = ReconcilePage(self.client, account)
+        if not said:
+            page.agrees_to(line)
+            return
+        page.picks(line, "200.00" if account.id == self.card.id else "-200.00")
+        page.matches(line, **said)
 
     def owes(self, *days):
         """What the card owes at the end of each of *days*, read on Jan 22."""
@@ -254,8 +257,8 @@ class TestTheCardsBalance:
         """His answer is not the line's, so undoing the match leaves it: $800.00."""
         _in_the_popup(owner, True)
         owner.matches(owner.card, owner.line(owner.card))
-        (act,) = accepted_acts(owner.seed, owner.card)
-        release_match(act.match_id, owner.seed["user"].id, owner.card.id)
+        (match,) = matches()
+        unmatched(match)
         db.session.commit()
 
         assert owner.owes(17, 18, 22) == ["800.00", "800.00", "800.00"]
@@ -417,8 +420,8 @@ class TestTheCardsFileAgainstANo:
             owner.presses(
                 "Save", notes="Ask the bank", balance_answer=_chosen(owner.client, owner.payment),
             )
-        (act,) = accepted_acts(owner.seed, owner.card)
-        release_match(act.match_id, owner.seed["user"].id, owner.card.id)
+        (match,) = matches()
+        unmatched(match)
         db.session.commit()
 
         matched(owner.line(owner.card, posted=19, sent=17), owner.payment)
@@ -527,10 +530,9 @@ class TestThePayingBalance:
                 )
             else:
                 line = owner.line(owner.card, posted=17)
-                owner.matches(
-                    owner.card, line, **card_answer(line, owner.payment, balance, True),
-                    **checking_answer(line, owner.payment, checking, already_out),
-                )
+                page = ReconcilePage(owner.client, owner.card).picks(line, "200.00")
+                page.redraws(line, **card_answer(line, owner.payment, balance, True))
+                page.matches(line, **checking_answer(line, owner.payment, checking, already_out))
         owner.matches(owner.checking, owner.line(owner.checking))
 
         assert owner.leaves() == leaves
@@ -604,12 +606,11 @@ class TestTheCardsOwnLineAsks:
     ])
     @pytest.mark.usefixtures("balance")
     def test_a_day_that_settles_it_asks_nothing(self, owner, sent, owes):
-        """Sent Jan 16 the $800.00 had it, and sent Jan 18 it did not; one press says OK."""
+        """Sent Jan 16 the $800.00 had it, and sent Jan 18 it did not; one press says Yes."""
         line = owner.line(owner.card, sent=sent)
         page = ReconcilePage(owner.client, owner.card)
-        assert "data-rec-one-click" in card_markup(page.page, line.id)
-        assert _ASKS not in page.picks(line, "200.00").pane(line)
-        assert "1 applied" in page.applies(line)
+        assert _ASKS not in page.says(line)
+        page.agrees_to(line)
 
         assert owner.owes(17, 18, 22) == owes
 
@@ -618,9 +619,9 @@ class TestTheCardsOwnLineAsks:
         """Sent Jan 17, the hour is not known, however late it posted: he says which."""
         line = owner.line(owner.card, sent=17)
         page = ReconcilePage(owner.client, owner.card)
-        assert "data-rec-one-click" not in card_markup(page.page, line.id)
-        assert _ASKS in page.picks(line, "200.00").pane(line)
-        assert "Nothing was changed." in page.applies(line)
+        assert "Yes" not in page.page.buttons(line.id)
+        assert _ASKS in page.picks(line, "200.00").says(line)
+        assert "Nothing was changed." in page.is_refused(line)
         assert owner.payment.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
 
         owner.matches(
@@ -636,7 +637,7 @@ class TestTheCardsOwnLineAsks:
         db.session.commit()
         line = owner.line(owner.card, sent=17)
         page = ReconcilePage(owner.client, owner.card)
-        assert _ASKS in page.picks(line, "200.00").pane(line)
+        assert _ASKS in page.picks(line, "200.00").says(line)
 
         owner.matches(
             owner.card, line, **card_answer(line, owner.payment, balance, already_in),

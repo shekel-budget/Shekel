@@ -91,7 +91,6 @@ from decimal import Decimal
 from app.extensions import db
 from app.models.statement_import import BankStatementLine, StatementLineSighting
 
-from ._accepted_view import AcceptedGroup, accepted_register
 from ._bars import CreationBars, MerchantAnswers
 from ._batch import Consent, ReviewedBatch, apply_reviewed
 from ._creations import IncomeCreation, PurchaseCreation
@@ -145,7 +144,7 @@ class ImportFiling:
     Attributes:
         outcome: What :func:`~._batch.apply_reviewed` did
             (:class:`~._outcome.BatchOutcome`) -- the applied items, the refused
-            ones and every count the review screen's own receipt carries.  A
+            ones and every count.  A
             pass with nothing to file still produces one, because *your rules
             filed nothing* and *your rules were not consulted* are different
             sentences and only the second is an absence.
@@ -218,9 +217,8 @@ class ImportFiling:
     def filed_total(self) -> Decimal:
         """Return what the bank moved on every line this pass filed, signed.
 
-        Derived from the acts that LANDED rather than tallied beside them,
-        which is the rule :attr:`~._outcome.BatchOutcome.moved_nothing` states
-        one type over: two fields that must agree are two fields that can come
+        Derived from the acts that LANDED rather than tallied beside them:
+        two fields that must agree are two fields that can come
         to disagree.  In the BANK's own direction, so the receipt states the
         figure without inventing a second convention for it.
 
@@ -296,25 +294,6 @@ class ImportFiling:
         )
 
 
-#: How many acts filed at import the receipt lists.
-#:
-#: **The receipt is a DERIVATION over stored facts and not a flash**, which is
-#: what makes it survive the reload that a flash cannot: ruling **R-GH** wants
-#: every filed line itemised with the one-click undo **R-GG** built, and an
-#: undo control is a form rather than a sentence -- flash messages ride in the
-#: signed session cookie, where the review screen has already measured nine
-#: batch sentences overflowing the 4 KB a browser stores.  So the list is a
-#: bound one, newest first.
-#:
-#: 20 because it is a page section, and an account whose rules file weekly for
-#: years would otherwise render thousands of rows.  The card SAYS the bound and
-#: names the Reconcile tab that lists every act, which is what keeps the
-#: truncation from hiding one: the imports table beside it said its bound too
-#: (finding **N-330**) and still hid every import past it until step#1241
-#: gave it pages.
-RECEIPT_LIMIT: int = 20
-
-
 def _fresh_line_ids(account_id: int, import_id: int) -> "frozenset[int]":
     """Return the ids of the lines *import_id* was the FIRST to sight.
 
@@ -345,42 +324,6 @@ def _fresh_line_ids(account_id: int, import_id: int) -> "frozenset[int]":
         .all()
     )
     return frozenset(row[0] for row in rows)
-
-
-def import_filed_acts(
-    owner_id: int, account_id: int, limit: int = RECEIPT_LIMIT,
-) -> "list[AcceptedGroup]":
-    """Return the acts an import performed with no press here, newest first.
-
-    A standing rule's, and a card's cash back, which no rule files
-    (step#1038, ruling#5675): both are stored ``filed_at_import``
-    (:class:`~._batch.Consent`).
-
-    **The receipt ruling R-GH asks for, derived rather than carried** (plan
-    step ``bank_import:X-ge``).  What an import filed is stored -- the row, the
-    match that names it, and ``filed_at_import`` saying no press performed it
-    (**R-GT**) -- so the receipt is a READ, which is why it is still there
-    after a reload, still there tomorrow, and identical whether the owner
-    arrived from the import they just performed or from the menu.
-
-    **It is the REGISTER's own list** (:func:`~._accepted_view.accepted_register`),
-    the half an import filed and a shorter bound.  That list already says everything a
-    receipt item needs: what the bank showed, and which act its Undo ends.  A receipt with
-    its own read would be a second description of one act.
-
-    Args:
-        owner_id: The user the route proved owns the account.
-        account_id: The account whose acts to read.
-        limit: How many to return, newest first.  Bounded because this feeds a
-            page section; the page states the bound.
-
-    Returns:
-        One :class:`~._accepted_view.AcceptedGroup` per act filed at an import,
-        newest first.  Empty for an account no import has filed anything on.
-    """
-    return list(
-        accepted_register(owner_id, account_id, limit, filed_at_import=True).shown
-    )
 
 
 #: The answers whose placement is an act this door performs: a container for a
@@ -577,8 +520,8 @@ def _held_back(
         return WithheldLine(
             line=inflow.line,
             reason=(
-                f"{says}, and this pass did not finish looking for a row you "
-                f"already hold that could be the same money: {gap}.  It is "
+                f"{says}, and this pass did not finish looking for one of "
+                f"your items that could be the same money: {gap}.  It is "
                 f"left for you to check."
             ),
         )

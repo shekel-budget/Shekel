@@ -2,8 +2,8 @@
 Shekel Budget App -- the day a card payment was sent is asked once for a page of them
 
 A payment into a card is in the card's balance from the day the card's own line says it was
-sent (step#6768), which one query reads off the lines.  The accepted list and the delete of an
-import read many matches, so they ask it for all of them at once
+sent (step#6768), which one query reads off the lines.  The Reconcile page's Done and the delete
+of an import read many matches, so they ask it for all of them at once
 (step#6233): a card with a year of payments costs what a card with one does.
 
 Every door to a payment also answers the same day, whichever way a caller reached it.
@@ -17,8 +17,8 @@ import pytest
 from app.enums import StatementSourceEnum
 from app.extensions import db
 from app.services.money_moved import moved_on, payment_of, share_of, shares_of
-from app.services.statement_match import accepted_register
-from app.services.statement_match._acts import newest_acts, shares_named
+from app.services.statement_match._acts import acts_where, shares_named
+from app.services.statement_match._done import Listed, done_lines
 from app.services.statement_match._undo_plan import undo_plan
 from tests._card_payments import one_off_payment, settle_payment
 from tests._card_terms import a_visa
@@ -90,21 +90,20 @@ def test_every_door_to_a_payment_says_the_day_it_was_sent(seed_user, seed_period
     )
 
 
-def test_the_accepted_list_asks_once_for_all_of_a_cards_payments(
-    seed_user, seed_periods, card,
-):
+def test_done_asks_once_for_all_of_a_cards_payments(seed_user, seed_periods, card):
     """The bank's lines are read as often for four payments on the list as for one."""
     owner_id, card_id = seed_user["user"].id, card.id
 
     def listed():
-        return accepted_register(owner_id, card_id)
+        return done_lines(owner_id, card_id, Listed.EVERYTHING).lines
 
     _a_matched_payment(seed_user, seed_periods, card, 17)
     with_one, _ = _lines_read(listed)
     for sent in (18, 19, 20):
         _a_matched_payment(seed_user, seed_periods, card, sent)
-    with_four, _ = _lines_read(listed)
+    with_four, done = _lines_read(listed)
 
+    assert len(done) == 4
     assert with_four == with_one
 
 
@@ -120,7 +119,7 @@ def test_what_an_imports_delete_undoes_asks_once_for_all_of_them(seed_user, card
         db.session.commit()
 
     def undone():
-        acts, _ = newest_acts(owner_id, card_id, None)
+        acts = acts_where(owner_id, card_id)
         return undo_plan(acts, shares_named(acts))
 
     made(17)

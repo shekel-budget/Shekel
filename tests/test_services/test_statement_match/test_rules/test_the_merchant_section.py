@@ -1,9 +1,8 @@
-"""What the screen reads: the section and directory, a line dated made after it posted, the
-merchant scope and read filters, and the control's stored answer.
+"""What a merchant's stored answer is read by: which merchants are listed, a line dated made
+after it posted, the merchant scope and read filters, and the control's stored answer.
 """
 
 from datetime import timedelta
-from decimal import Decimal
 
 from app.extensions import db
 from app.models.merchant_rule import MerchantRule
@@ -38,51 +37,18 @@ from tests._statement_rows import (
 from tests.test_services.test_statement_match._builders import no_bars, the_accounts
 
 
-class TestTheSectionTheScreenRenders:
-    """What each rule control lists, and what the inbox's rows count.
+def _listed(seed_user):
+    """Return every merchant of the seeded account, by name, in the order listed."""
+    return {
+        entry.summary.merchant: entry.summary
+        for entry in merchant_directory(
+            seed_user["user"].id, seed_user["account"].id, {},
+        ).entries
+    }
 
-    **The membership rule changed at plan step ``bank_import:X-gf-2``** (ruling
-    **bank_import:R-GX**): one control was every merchant with pending work
-    PLUS every merchant answered for, and it became two -- the inbox asked
-    about the merchants with no answer, and the register showed the answers.
 
-    **Plan step ``bank_import:X-gi-3`` deleted the register's half**, and with
-    it the PARTITION these cases graded: the MERCHANTS surface
-    (:func:`~app.services.statement_match.merchant_directory`, ruling
-    **bank_import:R-IC**) lists every merchant the account has seen, answered
-    or not, so *reaches exactly one of the two* is no longer a property anyone
-    holds.  What survives is the half that is still a rule -- the inbox asks
-    only where there is work AND no answer -- plus the reach that mattered: an
-    answer whose lines are all explained is still editable, which is the case
-    below.
-    """
-
-    def test_the_queue_lists_only_the_merchants_with_no_answer(self, seed_user):
-        """A decision already made is not a question the queue asks.
-
-        Measured on the developer's own data 2026-08-27: this control was 30
-        rows of which 29 were answers he had already given, and 225,472 bytes
-        of a 578,523-byte page.
-        """
-        envelope = a_transaction(
-            seed_user, name="Groceries", is_envelope=True,
-        )
-        statement = an_import(seed_user)
-        a_bank_line(seed_user, statement, amount="-25.00", merchant="Amazon")
-        a_bank_line(
-            seed_user, statement, amount="-30.00", merchant="Walmart",
-            sequence_in_group=1,
-        )
-        # Answered for, and its line is still waiting: the answer is a
-        # decision made, so the row is the register's whatever is pending.
-        a_rule(seed_user, "Amazon", template_id=envelope.template_id)
-        db.session.commit()
-
-        review = review_set(a_scope(seed_user))
-
-        assert [
-            row.summary.merchant for row in review.merchants.merchants
-        ] == ["Walmart"]
+class TestWhichMerchantsAreListed:
+    """Every merchant the account has seen, answered or not (ruling **bank_import:R-IC**)."""
 
     def test_the_directory_lists_an_answer_whose_lines_are_all_explained(self, seed_user):
         """This is what makes an answer changeable once its work is done.
@@ -90,14 +56,10 @@ class TestTheSectionTheScreenRenders:
         Without it a rule could only be changed while there was still an
         unexplained line for that merchant.
 
-        **It asked the REGISTER until plan step ``bank_import:X-gi-3``**, whose
-        membership was the answers themselves.  The register's model went with
-        the screen ``bank_import:X-gi-2`` deleted, and the reach survives
-        because :func:`~app.services.statement_match.account_merchants` IS that
-        union: an answered ``Merchant`` row outlives its lines, and deleting an
-        import sweeps only the merchants no line names AND no answer is about.
-        So a merchant with no line at all is in the directory exactly as one
-        with ten is, and this case is what says so.
+        :func:`~app.services.statement_match.account_merchants` is what keeps
+        it in reach: an answered ``Merchant`` row outlives its lines, and
+        deleting an import sweeps only the merchants no line names AND no
+        answer is about.
         """
         envelope = a_transaction(
             seed_user, name="Groceries", is_envelope=True,
@@ -107,59 +69,22 @@ class TestTheSectionTheScreenRenders:
         a_rule(seed_user, "Old Merchant", template_id=envelope.template_id)
         db.session.commit()
 
-        listed = {
-            entry.summary.merchant: entry.summary
-            for entry in merchant_directory(
-                seed_user["user"].id, seed_user["account"].id, {},
-            ).entries
-        }
+        listed = _listed(seed_user)
 
         assert "Old Merchant" in listed, (
             "an answer whose merchant has no line left is out of reach"
         )
         assert listed["Old Merchant"].rule is not None
 
-    def test_a_queue_row_carries_how_many_lines_and_how_much_money(self, seed_user):
-        """The queue decides several lines at once, so it says how much.
-
-        On the developer's own statement one row of it covers `-$7,412.94`.
-        **A surface with no pass carries no such figure and must not**: it has
-        not measured one -- see
-        ``TestASurfaceWithNoPassStatesNoFigureItHasNotMeasured``, which this
-        step renamed from ``TestTheRegisterStatesNoFigureItHasNotMeasured``
-        when the register went.
-        """
-        statement = an_import(seed_user)
-        a_bank_line(seed_user, statement, amount="-25.00", merchant="Amazon")
-        a_bank_line(
-            seed_user, statement, amount="-30.00", merchant="Amazon",
-            sequence_in_group=1,
-        )
-        db.session.commit()
-
-        review = review_set(a_scope(seed_user))
-
-        row = review.merchants.merchants[0]
-        assert row.summary.merchant == "Amazon"
-        assert row.line_count == 2
-        assert row.total == Decimal("-55.00")
-
     def test_a_never_line_leaves_the_creatable_list_entirely(self, seed_user):
         """Ruling **R-GJ**, end to end through the reader.
 
-        The caption cannot promise a number the control does not deliver -- and
-        since plan step ``bank_import:X-ga`` it cannot render a control either.
-        A merchant answered *never a purchase* is not one line of the create
-        card with its select disabled: it is not in that card at all, and it is
-        listed among the pass's ``add_shut`` lines instead -- which is
-        where ruling **bank_import:R-JH** put it at plan step
-        ``bank_import:X-gj-4c``, having been in ``parked`` before that.  Both
-        lists are out of ``creatable``, which is the fact this case grades:
-        what changed is where such a line RENDERS, never whether the create
-        door would take it.
+        A merchant answered *never a purchase* is not one of the lines ADD is
+        offered for: it is among the pass's ``add_shut`` lines instead (ruling
+        **bank_import:R-JH**), and still work.
 
-        The other half of the old sweep rule -- a rule that does not reach
-        this line's pay period places nothing either -- is graded by
+        The other half -- a rule that does not reach this line's pay period
+        places nothing either -- is graded by
         ``test_what_a_rule_places.py``'s ``TestWhatARuleResolvesTo``'s two
         UNRESOLVED cases, which is where that partition lives.
         """
@@ -182,79 +107,12 @@ class TestTheSectionTheScreenRenders:
         assert [
             item.line.merchant for item in review.add_shut
         ] == ["Capital One"]
-        # **And in NEITHER of the other two**, which is what makes the line
-        # above a partition claim rather than a membership one: a line counted
-        # twice would put it on a holding tab AND in the inbox.
+        # **And not among the payments to another account**, which is what makes
+        # the line above a partition claim rather than a membership one.
         assert review.parked == EMPTY_TUPLE
-        # ...and the ANSWER that parked it is still reachable, on the MERCHANTS
-        # surface: both of these merchants have been answered for, so the inbox
-        # asks about neither and the directory shows both (rulings
-        # **bank_import:R-GX**, **R-IC**).  A parked line whose answer had no
-        # row anywhere would be ruling R-GJ's own dead end -- an act refused
-        # with the door that permits it hidden.
-        #
-        # *The sweep-per-evidence-group assertions that stood here went with
-        # the queue at plan step ``bank_import:X-gi-3``; the live coupling they
-        # were about -- no SWEPT card carries a sentence -- is
-        # ``test_reconcile.test_the_tabs.TestOnlyTheInboxSweeps``, which stages a
-        # non-empty swept set and a non-empty withheld set so it can fire.*
-        assert review.merchants.merchants == EMPTY_TUPLE
-        assert {
-            entry.summary.merchant for entry in merchant_directory(
-                seed_user["user"].id, seed_user["account"].id, {},
-            ).entries
-        } == {"Amazon", "Capital One"}
-
-
-class TestASurfaceWithNoPassStatesNoFigureItHasNotMeasured:
-    """The directory runs no pass, so it carries no count of waiting lines.
-
-    Plan step ``bank_import:X-gf-2``.  ``line_count`` and ``total`` used to sit
-    on :class:`~app.services.statement_match.MerchantSummary`, which both
-    surfaces share -- so the register would have carried a ``0`` for a merchant
-    whose lines are waiting, and printed *none right now* over the developer's
-    own ``Capital One``, whose *never a purchase* answer parks 9 lines worth
-    `-$7,412.94`.  A figure that is FALSE rather than absent.
-
-    The remedy is the composition: the pass's share is
-    :class:`~app.services.statement_match.WaitingMerchant`'s and only the queue
-    builds one, so the surface with no pass cannot state one.
-    """
-
-    def test_the_register_row_has_no_waiting_figure_to_state(self, seed_user):
-        """FIRING CONTROL: the fields are not reachable, not merely unset.
-
-        An assertion that a count READ zero would pass against exactly the
-        defect this exists to prevent, so what is asserted is that the value
-        has no such attribute at all.
-        """
-        envelope = a_transaction(
-            seed_user, name="Groceries", is_envelope=True,
-        )
-        statement = an_import(seed_user)
-        a_bank_line(seed_user, statement, amount="-25.00", merchant="Amazon")
-        a_rule(seed_user, "Amazon", template_id=envelope.template_id)
-        db.session.commit()
-
-        row = merchant_directory(
-            seed_user["user"].id, seed_user["account"].id, {},
-        ).entries[0].summary
-
-        assert row.merchant == "Amazon"
-        assert not hasattr(row, "line_count")
-        assert not hasattr(row, "total")
-
-    def test_the_queue_row_states_it_because_the_queue_measured_it(self, seed_user):
-        """The other side, so the absence above is a boundary and not a hole."""
-        statement = an_import(seed_user)
-        a_bank_line(seed_user, statement, amount="-25.00", merchant="Amazon")
-        db.session.commit()
-
-        row = review_set(a_scope(seed_user)).merchants.merchants[0]
-
-        assert row.summary.merchant == "Amazon"
-        assert row.line_count == 1
-        assert row.total == Decimal("-25.00")
+        # ...and the ANSWER that shut it is still reachable: an act refused
+        # with the door that permits it hidden is ruling R-GJ's own dead end.
+        assert set(_listed(seed_user)) == {"Amazon", "Capital One"}
 
 
 class TestALineDatedMadeAfterItPosted:
@@ -263,8 +121,8 @@ class TestALineDatedMadeAfterItPosted:
     **The rule is unchanged and its PLACEMENT is what plan step
     ``bank_import:X-gm`` moved** (developer 2026-09-05).  The app still refuses
     to choose between the bank's two days; what it stopped doing is dropping
-    the line out of every list to say so, which left it on no tab of the
-    Reconcile page at all.
+    the line out of every list to say so, which left it nowhere on
+    the Reconcile page at all.
     """
 
     def test_it_is_offered_with_its_add_withheld(self, seed_user):
@@ -526,13 +384,11 @@ class TestAStoredAnswerThatStoppedBeingOfferable:
         assert db.session.query(MerchantRule).count() == 1
 
 
-class TestAMerchantSectionOverMixedLines:
-    """The NULL-merchant guard is reachable and was graded by nothing."""
+class TestTheMerchantsOfMixedLines:
+    """What the bank calls a merchant is what is listed, and a line may name none."""
 
     def test_a_null_merchant_line_contributes_no_row(self, seed_user):
-        """Remove the guard and ``sorted()`` raises on a set holding ``None``.
-
-        Both shapes in one account is the ordinary state of a second adapter:
+        """Both shapes in one account is the ordinary state of a second adapter:
         one source names merchants and the other does not.
         """
         a_transaction(seed_user, name="Groceries", is_envelope=True)
@@ -544,12 +400,8 @@ class TestAMerchantSectionOverMixedLines:
         )
         db.session.commit()
 
-        review = review_set(a_scope(seed_user))
-
-        assert len(review.creatable) == 2
-        assert [
-            row.summary.merchant for row in review.merchants.merchants
-        ] == ["Amazon"]
+        assert len(review_set(a_scope(seed_user)).creatable) == 2
+        assert list(_listed(seed_user)) == ["Amazon"]
 
     def test_two_spellings_of_one_merchant_are_two_rules(self, seed_user):
         """The model's own load-bearing claim, which nothing graded.
@@ -568,11 +420,7 @@ class TestAMerchantSectionOverMixedLines:
         )
         db.session.commit()
 
-        review = review_set(a_scope(seed_user))
-
-        assert [
-            row.summary.merchant for row in review.merchants.merchants
-        ] == ["Amazon", "amazon"]
+        assert list(_listed(seed_user)) == ["Amazon", "amazon"]
 
 
 class TestNamingAStoredTemplateIsScopedToTheOwner:
@@ -659,12 +507,6 @@ class TestTheControlAlwaysCarriesTheAnswerItHOLDS:
             item_choices={},
         )
 
-        # THE SHARED ROW, because an answered merchant is where a stored
-        # answer can be stale and the inbox asks about none (ruling
-        # **bank_import:R-GX**).  *It went through ``answered_merchants``, the
-        # register's control, until plan step ``bank_import:X-gi-3`` deleted
-        # it; ``merchant_summary`` is the producer that control and the
-        # MERCHANTS surface always shared, so the row graded is the same one.*
         row = merchant_summary(
             merchant.id, "Amazon", view,
             no_bars(),

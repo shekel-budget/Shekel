@@ -100,7 +100,7 @@ class TestARestatementLeadsToItsLine:
             filename="reworded.csv",
         )
 
-        assert again.request.path == f"/accounts/{account_id}/statements"
+        assert again.request.path == f"/accounts/{account_id}/statements/reconcile"
         assert _toasts(again)[0][1].startswith("Recorded 1 new line(s) from ")
         db.session.expire_all()
         assert _line_on(_MARCH_2).description == (

@@ -94,7 +94,7 @@ class TestTheBillAMatchPaidIsNoLongerAPlan:
 
         assert outcome.applied == EMPTY_TUPLE
         [refused] = outcome.refused
-        assert "already hold $50.00 leaving" in refused.reason
+        assert "it could be the $50.00 item you already have" in refused.reason
 
 
 class TestAnEnvelopeIsWorthWhatWasCarriedIntoItNow:

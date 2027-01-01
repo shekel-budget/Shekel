@@ -22,9 +22,10 @@ The owner answers one of two ways:
   (:attr:`~._creations.TransferCreation.separate_from`), and the transfer is
   made.
 
-**And as ADD does, it refuses a line the app suggests a row for**
-(:func:`~._adding.reject_suggested_line`): the books hold that money at the
-line's own figure, and MATCH is the answer (item 4 of the card).
+**And as ADD does, it refuses a line the app suggests a row for until its owner
+has turned that row down** (:func:`~._adding.reject_suggested_line`): the books
+hold that money at the line's own figure, and MATCH is the answer (item 4 of the
+card) unless they say it is not that one.
 
 **Asked again at the press, never carried from the page**
 (:func:`reject_unanswered`): the review the pass reads once its matches have
@@ -124,13 +125,15 @@ def reject_unanswered(
         other: The account at the other end, already proved the owner's.
 
     Raises:
-        ValidationError: When the app now suggests a row for this line, or a
-            row it could be was not answered for, or has changed since: its
-            figure or its revision is not the one the owner was shown.
+        ValidationError: When a row the app suggests for this line, or
+            another it could be, was not answered for, or has changed since:
+            its figure or its revision is not the one the owner was shown.
         RuntimeError: When the review holds no card for a line the door let
             through.
     """
-    subject = reject_suggested_line(review, line, TRANSFERRING)
+    subject = reject_suggested_line(
+        review, line, creation.separate_from, TRANSFERRING,
+    )
     reject_unanswered_rows(
         held_for_transfer(review, subject.line, other),
         creation.separate_from, line, TRANSFERRING,

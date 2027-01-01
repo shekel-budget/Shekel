@@ -95,7 +95,7 @@ ruling#2399 and ruling#2400): the last declared day, or the books' last RECORD -
 a settled row, a true-up, or on a card a bill counted from its date, marked or not
 (:func:`~app.services.balance_at.cash_last_record_on`) -- and never past the
 reader's NOW.  *They stopped at the bank's own record until then*, so a
-record made after every statement was never drawn, the Reconcile page's hero
+record made after every statement was never drawn, the Reconcile page
 counted none of those days unpriced, and the page read Done over days no
 statement had priced.  The days past the bank's record are shown with the
 bank's side unknown and are counted in :attr:`BankAgreement.unpriced_days`;
@@ -297,8 +297,8 @@ class AgreementDay:  # pylint: disable=too-many-instance-attributes
     def off_by(self) -> "Decimal | None":
         """Return :attr:`gap` less what waits to post by the day's end, or ``None``.
 
-        The level a VERDICT reads (ruling#5371): the Reconcile hero's off by and
-        its Done, :attr:`BankAgreement.standing_gap` and
+        The level a VERDICT reads (ruling#5371): what the Reconcile page says
+        the two are apart by, :attr:`BankAgreement.standing_gap` and
         :attr:`BankAgreement.constant_offset`.  The books' balance holds a card's
         purchases the bank has not posted and the bank's cannot, so a gap made of
         them alone is no disagreement: $305.00 owed in the books and $250.00 on
@@ -411,7 +411,7 @@ class BankAgreement:
             (:func:`~app.services.balance_at.cash_last_record_on`) -- or
             ``None`` where they hold none.  The drawn days run to it when it
             is later than the bank's record (finding **BAL-651**), and the
-            Reconcile page's hero says how far the records run from it
+            Reconcile page says how far the records run from it
             (ruling#2346).
         runs: The account's imported spans merged into contiguous runs, each
             with what prices it: a
@@ -609,7 +609,7 @@ class BankAgreement:
     def headline(self) -> "AgreementDay | None":
         """Return the latest day BOTH records state a balance for.
 
-        **The Reconcile screen's hero day** (plan step ``bank_import:X-gj-1a``,
+        **The day the Reconcile page compares** (plan step ``bank_import:X-gj-1a``,
         the direction locked in ``docs/design/bank_import_audit.md``): the
         three figures that answer *am I done* -- what the bank says the account
         held, what the books say, and the difference -- have to be about ONE
@@ -619,11 +619,11 @@ class BankAgreement:
         cosmetic.**  That property answers *how far apart are the two running
         totals at the END of the bank's record*, so it reads
         :attr:`ComparedSpan.bank_through` whether or not an anchor reaches it
-        and returns ``None`` when it does not.  A hero built on it would print a
-        dash for an account whose statements simply stop before the span does
+        and returns ``None`` when it does not.  A page built on it would compare
+        nothing for an account whose statements simply stop before the span does
         -- which is :attr:`unpriced_days`, a state this report already
         measures and already expects.  This walks BACK to the last day that
-        carries a figure, so the hero states a real comparison or says there is
+        carries a figure, so the page states a real comparison or says there is
         none at all.
 
         **A LEVEL reader, so it reads the balances and no movement**: the day
@@ -634,7 +634,7 @@ class BankAgreement:
         the books state no balance there.  *Until plan step
         balance:X-f3c-2b-2c this walked the days on and after the account's
         first cash fact, a row or an assertion (finding* **BAL-616** *), so
-        books restated back before that fact could not put the hero on their
+        books restated back before that fact could not put the page on their
         opening day or a quiet day after it.*
 
         Returns:

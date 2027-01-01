@@ -124,6 +124,7 @@ from app.utils.money import MONEY_COLUMN_MAX
 
 from ._landing import DifferenceLanding
 from ._offers import MatchDays, merchant_label
+from ._sign import bank_figure
 from ._subjects import CandidateRow, RowKind
 from ._sides import MatchSides
 from ._scope import ReviewScope
@@ -194,10 +195,10 @@ def _reject_opposed_movements(sides: MatchSides, rows: int) -> None:
     """
     if not sides.oppose:
         return
-    theirs = "this row is" if rows == 1 else f"the {rows} rows you picked are"
+    theirs = "this item is" if rows == 1 else f"the {rows} items you picked are"
     raise ValidationError(
-        f"Your bank shows {sides.bank:+,.2f} and {theirs} "
-        f"{sides.app:+,.2f}.  One is money leaving the account and the other "
+        f"Your bank has {bank_figure(sides.bank)} and {theirs} "
+        f"{bank_figure(sides.app)}.  One is money leaving the account and the other "
         f"is money coming in, so they are not the same movement." + _NOTHING
     )
 
@@ -233,8 +234,8 @@ def _reject_unstorable(sides: MatchSides) -> None:
     for figure in (sides.bank, sides.app, sides.difference):
         if abs(figure) > MONEY_COLUMN_MAX:
             raise ValidationError(
-                f"These figures come to {figure:+,.2f}, which is larger than "
-                f"this app can record.  Match fewer rows at a time."
+                f"These figures come to {bank_figure(figure)}, which is larger "
+                f"than this app can record.  Match fewer items at a time."
                 + _NOTHING
             )
 
@@ -293,10 +294,10 @@ def _reject_uncorrectable_row(
     """
     if not row.figure_is_correctable:
         raise ValidationError(
-            f"Your bank shows {sides.bank:+,.2f} and these do not match it.  "
+            f"Your bank has {bank_figure(sides.bank)} and these do not match it.  "
             f'"{row.label}" is one half of a transfer whose other half the '
             f"other account's statement already shows, which holds this half "
-            f"at {row.cash_amount:+,.2f}.  A transfer's two halves must stay "
+            f"at {bank_figure(row.cash_amount)}.  A transfer's two halves must stay "
             f"equal, so the two statements disagree about it: check both, and "
             f"undo the other account's match first if that one is wrong."
             + _NOTHING
@@ -340,7 +341,7 @@ def _reject_unaccepted_difference(
       whose figure or revision drifted is refused there, by name, with its own
       reload sentence.  What reaches here is a body that states a figure over
       rows that add up: a crafted one, or the race in which the owner ticks
-      the consent and then ticks a row and presses Apply before the re-price
+      the consent and then ticks a row and presses before the re-price
       returns.  The arm is kept because this function is total over its
       inputs, not because a stale page produces it.
 
@@ -458,7 +459,7 @@ def _reject_unaccepted_difference(
         if accepted is not None and accepted != difference:
             raise ValidationError(
                 f"This match was reviewed against a difference of "
-                f"{accepted:+,.2f} and now adds up exactly.  Press Match "
+                f"{bank_figure(accepted)} and now adds up exactly.  Press Match "
                 f"again to record it." + _NOTHING
             )
         return
@@ -471,24 +472,24 @@ def _reject_unaccepted_difference(
             # fewer answers than it has.  Since ``X-gp`` two of the three are
             # options of ONE control, and the sentence says so.
             "Either correct the one you know is wrong, or choose what to do "
-            "with the difference: write it to the row it belongs to, or record "
-            "it as a row with no category that you can categorise later"
+            "with the difference: change the item it belongs to, or record it "
+            "as an item of its own, with no category yet"
             if rows != 1
-            else "Tick the box to write your bank's figure to it"
+            else "Tick the box to change it to your bank's figure"
         )
         subject = (
-            f"the {rows} rows you picked come to" if rows != 1
-            else "the row you picked is"
+            f"the {rows} items you picked come to" if rows != 1
+            else "the item you picked is"
         )
         raise ValidationError(
-            f"These do not add up.  Your bank shows {sides.bank:+,.2f} and "
-            f"{subject} {sides.app:+,.2f}, a difference of "
-            f"{difference:+,.2f}.  {remedy}." + _NOTHING
+            f"These do not add up.  Your bank has {bank_figure(sides.bank)} and "
+            f"{subject} {bank_figure(sides.app)}, a difference of "
+            f"{bank_figure(difference)}.  {remedy}." + _NOTHING
         )
     if accepted != difference:
         raise ValidationError(
             f"This match was reviewed against a difference of "
-            f"{accepted:+,.2f} and now comes to {difference:+,.2f}.  Choose "
+            f"{bank_figure(accepted)} and now comes to {bank_figure(difference)}.  Choose "
             f"again what to do with the difference." + _NOTHING
         )
 
@@ -573,9 +574,9 @@ def _reject_unrepresentable_landing(
         return
     if landing.bank_cash == 0:
         raise ValidationError(
-            f"Your bank shows {sides.bank:+,.2f}, and the other rows you "
-            f"ticked already come to that -- so putting the difference on "
-            f'"{row.label}" would leave it worth nothing, which is not a row '
+            f"Your bank has {bank_figure(sides.bank)}, and the other items you "
+            f"ticked already come to that, so putting the difference on "
+            f'"{row.label}" would leave it worth nothing, which is not an item '
             f"this app can hold.  Put the difference somewhere else, or untick "
             f'"{row.label}".' + _NOTHING
         )
@@ -583,10 +584,10 @@ def _reject_unrepresentable_landing(
         return
     if (landing.bank_cash < 0) != (row.cash_amount < 0):
         raise ValidationError(
-            f'Your bank leaves "{row.label}" at {landing.bank_cash:+,.2f}, '
-            f"and this row records money moving the other way -- so it cannot "
-            f"carry this difference.  Put it on a row that moves the same way, "
-            f"or record it as a row with no category." + _NOTHING
+            f'Your bank leaves "{row.label}" at {bank_figure(landing.bank_cash)}, '
+            f"and this item is money moving the other way, so it cannot "
+            f"carry this difference.  Put it on an item that moves the same way, "
+            f"or record it as an item of its own, with no category." + _NOTHING
         )
 
 

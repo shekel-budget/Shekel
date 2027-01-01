@@ -472,7 +472,7 @@ class TestTheBOUNDCountsSkipsToo:
 
         errors = StatementBatchSchema().validate(payload)
 
-        assert "501 things to apply" in str(errors)
+        assert "501 answers at once" in str(errors)
 
     def test_skips_and_deposits_are_bounded_together(self):
         """The sum, across two act classes that reach different doors."""
@@ -490,7 +490,7 @@ class TestTheBOUNDCountsSkipsToo:
 
         assert len(payload["skips"]) == 300
         assert len(payload["incomes"]) == 300
-        assert "600 things to apply" in str(errors)
+        assert "600 answers at once" in str(errors)
 
     def test_a_pass_at_the_ceiling_still_loads(self):
         """The bound is a ceiling, not an off-by-one."""

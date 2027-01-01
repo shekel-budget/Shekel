@@ -93,11 +93,11 @@ class TestAStandingRuleFilesADepositByItself:
             )
 
     def test_the_act_records_that_a_rule_performed_it(self, app, seed_user):
-        """**R-GT**: the receipt and the Filed at import tab both read this.
+        """**R-GT**: the receipt and the Reconcile page both read this.
 
-        Without it the act lands on the Explained tab as though the owner had
-        ticked it, and ``import_filed_acts`` -- the receipt's own reader -- finds
-        nothing to show an undo for.
+        Without it the page says the owner made the act by hand, and
+        ``import_filed_acts`` -- the receipt's own reader -- finds nothing to
+        show an undo for.
         """
         with app.app_context():
             a_rule(

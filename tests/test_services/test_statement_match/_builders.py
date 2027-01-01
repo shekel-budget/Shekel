@@ -12,9 +12,12 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.services import account_service
-from app.services.statement_match import CreationBars, MerchantAnswers, RuleView
+from app.services.statement_match import (
+    CreationBars, MerchantAnswers, RuleView,
+)
 from app.services.statement_match._accounts import PassAccounts
 from app.services.statement_match._cash_back_lines import CashBackLines
+from app.services.statement_match._leftovers import Leftovers
 from app.services.statement_match._vocabulary import FiledMerchants
 from tests._test_helpers import open_books_before_the_first_assertion
 
@@ -122,6 +125,17 @@ def nothing_said():
             placeable={}, item_choices={},
         ),
         bars=no_bars(),
+    )
+
+
+def nothing_to_turn_down():
+    """Return what the suggested lines of a pass with no suggestion could be recorded as.
+
+    Returns:
+        A :class:`~app.services.statement_match._leftovers.Leftovers` of nothing (step#7759).
+    """
+    return Leftovers(
+        creatable=(), parked=(), add_shut=(), recordable_inflows=(),
     )
 
 

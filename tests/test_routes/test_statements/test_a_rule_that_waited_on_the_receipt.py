@@ -59,9 +59,9 @@ def test_what_to_do_about_another_account_is_said_once(seed_user):
         "could count the same money twice; your records already hold $30.00 "
         "leaving that you have matched to no bank line, on Checking, so "
         "recording it automatically could count the same money twice.  If a "
-        "line is money on another account, do not add it too.  Change that row "
+        "line is money on another account, do not add it too.  Change that item "
         "on the grid so it is on Everyday Card, and you can match it here.  If "
-        "the row gives you no way to change its account, delete it and record "
+        "the item gives you no way to change its account, delete it and record "
         "it once on Everyday Card.  If a line is separate, say so when you add "
         "it."
     )
@@ -82,6 +82,6 @@ def test_a_reason_that_is_a_whole_sentence_ends_in_one_full_stop(seed_user):
         "instead: Your rule says this is income, and your records already hold "
         "$300.00 arriving that no bank line explains, named for Acme or dated "
         "near it, so recording it automatically could count the same money "
-        "twice.  Match it against those rows before recording it as something "
+        "twice.  Match it against those items before recording it as something "
         "new."
     )

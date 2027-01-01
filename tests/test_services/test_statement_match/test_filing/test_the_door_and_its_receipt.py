@@ -22,7 +22,7 @@ from app.services.statement_match import (
 
 from tests._empty import EMPTY_LIST
 from tests._events import match_on, matches, unmatched
-from tests._review_pass import a_scope, accepted_acts, as_shown
+from tests._review_pass import a_scope, as_shown
 from tests._statement_rows import a_bank_line, a_rule, an_import, the_merchant_id
 
 from ._helpers import MERCHANT, _groceries, _swipe, _file, _balance_on, _purchases_in, _story
@@ -338,7 +338,6 @@ class TestTheReceiptCarriesTheUndo:
             assert len(matches()) == 2
             assert len(receipt) == 1
             assert receipt[0].amount == Decimal("-10.89")
-            assert receipt[0].filed_at_import is True
 
     def test_undoing_a_rule_filed_act_removes_the_purchase_it_created(self, app, seed_user):
         """R-GG's undo, reached from the receipt this step renders.
@@ -357,10 +356,8 @@ class TestTheReceiptCarriesTheUndo:
 
             _file(seed_user, statement)
             db.session.flush()
-            (act,) = accepted_acts(seed_user)
-            released = statement_match.release_match(
-                act.match_id, seed_user["user"].id, seed_user["account"].id,
-            )
+            (match,) = matches()
+            released = unmatched(match)
             db.session.flush()
 
             assert len(released.removed) == 1

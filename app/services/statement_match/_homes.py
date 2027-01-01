@@ -45,11 +45,6 @@ class EnvelopeHome:
 
     envelopes: "dict[int, str]"
 
-    #: What the glyph's title adds about where the rows were found.
-    glyph_where: ClassVar[str] = (
-        ", named for this merchant or inside its envelope"
-    )
-
     #: What the owner must not do where the line is money they have already
     #: written down on another account, after "If this line is that money".
     not_twice: ClassVar[str] = _DO_NOT_ADD
@@ -98,9 +93,6 @@ class IncomeHome:
     """
 
     category_id: "int | None"
-
-    #: See :attr:`EnvelopeHome.glyph_where`.  A deposit has no envelope.
-    glyph_where: ClassVar[str] = ""
 
     #: See :attr:`EnvelopeHome.where`.
     where: ClassVar[str] = "dated near it"
@@ -156,9 +148,6 @@ class RedemptionHome:
     """
 
     cash_back: "CashBackLines"
-
-    #: See :attr:`EnvelopeHome.glyph_where`.
-    glyph_where: ClassVar[str] = ""
 
     #: See :attr:`EnvelopeHome.where`.
     where: ClassVar[str] = "dated near it"
@@ -217,18 +206,6 @@ class TransferHome:
 
     #: See :attr:`EnvelopeHome.cash_back`.
     cash_back: ClassVar[None] = None
-
-    @property
-    def glyph_where(self) -> str:
-        """Return what the glyph's title adds about where the rows were found.
-
-        Returns:
-            The clause, naming the other account.
-        """
-        return (
-            f", named for this merchant or moving to or from "
-            f"{self.other_account_name}"
-        )
 
     @property
     def where(self) -> str:

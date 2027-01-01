@@ -7,30 +7,26 @@ not said*, edited one merchant at a time.
 
 **It exists because the question had three PARTIAL homes and no whole one.**
 Measured 2026-08-31 on a migrated clone of the developer's own database,
-account 1: **62 merchants, 30 answered and 32 not**.  The review queue asks
-about a merchant only while a line is waiting AND nobody has answered -- 0 rows
-that day; the register showed the 30 answered; the Reconcile receipt offers a
-rule only for a merchant the pass just filed spending for.  So **32 of 62 --
-every unanswered one -- were on no surface at all**, and ``X-gj-1c`` retired
-the register, which would have taken the other 30 down with it.  *The queue
-and the register are GONE as of plan step ``bank_import:X-gi-2``, so this page
-and the receipt are the two homes that remain -- which is why R-IC ruled that
-it ships BEFORE the retirement rather than after.*
+account 1: **62 merchants, 30 answered and 32 not**.  The review queue asked
+about a merchant only while a line was waiting AND nobody had answered -- 0
+rows that day; the register showed the 30 answered; and a press offered a
+rule only for a merchant it had just filed spending for.  So **32 of 62 --
+every unanswered one -- were on no surface at all**.  The queue and the
+register are gone, so this page and the Reconcile page's offer are the two
+homes that remain.
 
 **IT MOVES NO MONEY and can move none.**  A rule is read to SUGGEST a
 destination; the only thing that records a purchase is an explicit destination
 submitted for one specific line (the developer's ruling of 2026-08-19, ruling
-**R-FZ**).  So this page has no confirm, no undo and no receipt of acts -- only
+**R-FZ**).  So this page has no confirm and no undo -- only
 a sentence saying what it recorded.
 
 **It opens NO door of its own.**  The act is
 :func:`~._statement_rules.record_submitted_rules`, which the Reconcile
-receipt also posts to, reading the same
+page's offer also posts to, reading the same
 :class:`~app.schemas.validation.merchant_rules.MerchantRuleBatchSchema` off the
 same field names.  TWO surfaces, one grader, one writer -- so an answer stated
-here cannot be validated differently from the identical answer stated from the
-receipt.  *It said FOUR -- the review queue and the register were the other
-two -- until plan step ``bank_import:X-gi-2`` deleted them.*
+here cannot be validated differently from the identical answer stated there.
 
 **ONE MERCHANT IS ON THE WIRE PER PRESS, and that is the point of the page**
 (developer, 2026-08-31).  The retired register submitted every merchant it
@@ -46,7 +42,7 @@ class OUT OF REACH of the rendered page.
 **"Out of reach", not "unconstructible", and the difference was measured.**
 This paragraph claimed the stronger thing until an adversarial review built a
 body naming two merchants and watched one land while the other was refused
-(2026-08-31).  The door is shared with the Reconcile receipt, which
+(2026-08-31).  The door is shared with the Reconcile page's offer, which
 legitimately submits many merchants, so it reads every ``rule-<key>`` the body
 carries; what this page changes is what a BROWSER can send from it.  That is
 the honest claim, and
@@ -148,8 +144,8 @@ def _asked() -> DirectoryAsk:
             control that produces it can send
             (:data:`SEARCH_MAX_LENGTH`).  **A 404 rather than a rendered
             apology**, which is the answer
-            :func:`~._reconcile_query.requested_tab` already gives for the
-            same shape: nothing composes this URL by hand, so a value that does
+            :func:`~._reconcile_query.asked_view` gives for the same shape:
+            nothing composes this URL by hand, so a value that does
             not resolve is a tampered or stale request rather than a person
             mid-edit.  A well-formed id this account has never seen 404s one
             tier along, where the directory can say it opened nothing
@@ -244,12 +240,11 @@ def _merchants_context(
         "account": account,
         "directory": directory,
         "asked": asked,
-        # **EVERY URL ON THIS PAGE IS BUILT HERE**, which is the rule
-        # :func:`~.statement_reconcile._chip_href` states for the same shape:
-        # a service may not build a URL, and a template composing one would be
-        # a second statement of which arguments carry the view.  Each of these
-        # is the SAME page with one field of the ask changed, so the filter,
-        # the search and the ceiling survive every click.
+        # **EVERY URL ON THIS PAGE IS BUILT HERE**: a service may not build a
+        # URL, and a template composing one would be a second statement of
+        # which arguments carry the view.  Each of these is the SAME page with
+        # one field of the ask changed, so the filter, the search and the
+        # ceiling survive every click.
         "filters": tuple(
             (
                 count,

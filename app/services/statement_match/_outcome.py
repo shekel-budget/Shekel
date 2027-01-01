@@ -1,46 +1,14 @@
-"""What a reviewed pass DID, as the value it hands back.
+"""What a reviewed pass did, as the value it hands back.
 
-Plan step ``bank_import:X-gt``, finding **BI-491**: a PURE MOVE out of
-:mod:`._batch`, which stood at 998 of pylint's 1000-line ceiling after plan
-step ``bank_import:X-gi-5``, with ``balance:X-bn`` then expected to put an
-advisory lock into it.  *X-bn put none there: the lock is the request's
-(:mod:`app.db_transaction`).*  The cut was presented as a fork and ruled by
-the developer on 2026-09-12 (ruling **bank_import:R-BI7**, in **R-PC71**'s
-shape, the placement his as **R-PC60** and **R-PC69** were): the receipt
-WHOLE leaves, and the pass stays.
+:func:`~._batch.apply_reviewed` applies every act of one press or one import and answers with
+a :class:`BatchOutcome`: each act that landed (:class:`AppliedItem`), each that was refused with
+the service's own sentence (:class:`RefusedItem`), and how many of each kind.  An import's
+summary is written from it, and so is the log's record of every pass.  The Reconcile page
+prints none of it but a refusal: an answered line says what it became in Done (step#7759,
+ruling#7757).
 
-**The seam is the one** :mod:`._batch`'s **own first line draws** -- *apply
-everything the owner reviewed in ONE pass, and say what each item did* -- so
-this module is the second clause.  What it holds:
-
-* :class:`AppliedItem` and :class:`RefusedItem` -- one act each, as the
-  receipt names it, the first carrying the bank's own signed figure and,
-  where the act filed spending, the :class:`FiledMerchant` it filed it for;
-* :class:`BatchOutcome` -- the whole pass, fifteen fields: both lists and
-  every count, each count's docstring recording why it exists rather than
-  being folded into a neighbour whose caption would be false of it;
-* :class:`Tally` -- the running accumulator :mod:`._batch`'s four arms and
-  its :func:`~._batch._run` write, and :func:`~._batch.apply_reviewed`
-  freezes into the outcome, last.
-
-Nothing in the pass reads any of these back: the arms append and increment,
-``_run`` appends each refusal, and the door constructs the frozen value once
-every arm has run.  That is what makes the split a placement rather than a
-design change -- the four moved bodies compute exactly what they did in
-:mod:`._batch`, ``$0.00``.
-
-**``Tally`` is PUBLIC and was ``_Tally`` before the move**, for the reason
-:mod:`._receipt_sentences` gives for its three: a name a sibling module
-constructs is part of this module's surface.  Nothing else changed on the way
-across except the references that crossed the new boundary, which a
-byte-pure move cannot keep true (finding **BI-484**) and which the move's own
-commit lists.
-
-**The dependency runs ONE WAY**: the package's ``__init__``, :mod:`._batch`
-and :mod:`._filing` import this module, and since plan step
-``bank_import:X-gx`` so do :mod:`._creations` and :mod:`._create` (for
-:class:`FiledMerchant`) and :mod:`._offered_rules` (annotations only); it
-imports nothing from the package -- only ``dataclass`` and ``Decimal``.
+:class:`Tally` is the running count :mod:`._batch`'s arms write, which is frozen into the
+outcome once every arm has run.  Nothing in the pass reads either back.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): frozen dataclasses
 out, no Flask import, no query -- every figure on these values arrived on
@@ -57,16 +25,10 @@ from decimal import Decimal
 class FiledMerchant:
     """The merchant an act filed spending FOR, as the door read it under the lock.
 
-    Plan step ``bank_import:X-gx``, finding **BI-495**.  **One value and not
-    two fields**, which is ``CLAUDE.md`` rule 14 at its smallest grain: the id
-    keys a standing rule and the name is what the receipt's sentence prints,
-    and an id beside a name that could each be ``None`` on their own is a
-    representable state nothing means.  Both are the bank line's own
-    (:attr:`~app.models.statement_import.BankStatementLine.merchant_id` and
-    the joined merchant's name), read by the create door off the row it holds
-    LOCKED -- so the merchant the receipt offers a rule for is the merchant
-    the door filed under, and not the one the page's derivation hydrated
-    before the lock (plan step ``bank_import:X-gv``).
+    **One value and not two fields**: the id keys a standing rule and the name is what
+    *Always put La Cocina there?* prints, and either without the other means nothing.  Both are
+    the bank line's own, read by the create door off the row it holds LOCKED, so the merchant
+    the page offers a rule for is the one the door filed under (finding **BI-495**).
 
     Attributes:
         merchant_id: The ``budget.merchants`` row, which is what a standing
@@ -80,64 +42,31 @@ class FiledMerchant:
 
 @dataclass(frozen=True)
 class AppliedItem:
-    """One act that landed, as the receipt names it.
+    """One act that landed.
 
     Attributes:
-        line_ids: The bank lines the act explains.  **A CORRELATION key, not a
-            label**: a ``bank_statement_lines.id`` is opaque to the owner, who
-            never sees one anywhere on this screen, so rendering "Line 4711:"
-            beside a sentence pointed at nothing.  What identifies the act on
-            screen is :attr:`summary`, which names its figure and its day.
-            Carried because a caller -- and these tests -- must be able to say
-            WHICH submitted item an outcome belongs to.  Named by adversarial
-            design review 2026-08-19.
-        summary: One sentence saying what it did, written by the door that did
-            it.
-        amount: What the BANK moved on the lines this act explains, signed on
-            the bank's own convention -- negative for money leaving.  **ONE
-            convention across both item kinds, and stating it is the whole
-            point of the field**: a match's own figure is already the bank's
-            (:attr:`~._accept.AcceptedMatch.amount`) and a creation's is the
-            PURCHASE's, which is positive because a purchase is an expense, so
-            a field that took each door's native sign would total two
-            directions at once.  Added at plan step ``bank_import:X-ge``,
-            because a receipt for acts nobody pressed has to name money and
-            not only a count -- ruling **R-GD(a)**'s rule one door over: a
-            consent naming a count and no figure is a consent to an amount
-            nobody stated.
-        merchant: The :class:`FiledMerchant` this act filed SPENDING for, or
-            ``None`` where it states nothing about one (plan step
-            ``bank_import:X-gx``, finding **BI-495**).  **Carried on the
-            receipt because the receipt is what the standing-rule offer is
-            derived from** (ruling **R-IB**: once per merchant, about what
-            the door actually APPLIED), and the door is the one reader that
-            held the line under the lock.  The offer read each line's merchant
-            off the page's pre-lock derivation until this step, so a merchant
-            a re-import named between the derivation and the press was the
-            merchant the door filed under and not the one the offer asked
-            about.  Only the CREATE arm sets it: a match explains lines it does
-            not file for, an income states nothing (ruling **R-GW**), a skip
-            names nobody, and a purchase whose line names no merchant has
-            nobody to answer for -- ``None`` in every one of those, which is
-            what lets the offer be a filter over the items rather than a
-            second census of the batch.
-        cash_back_item: For an act that recorded a card's cash back, the name
-            of the card's Cash back item it was recorded under, as the income
-            door stated it (:attr:`~._creations.FiledUnder.cash_back_item`);
-            ``None`` for every other act (step#1038).  **Carried on the item
-            for the reason** :attr:`merchant` **is**: what a receipt says of
-            the cash back -- how many lines, what they came to, which item
-            holds them -- is a filter over the items
-            (:attr:`BatchOutcome.redemptions`), so the count and the figure
-            are read off one set and cannot disagree.
-        charge_item: For an act that recorded a card's own charge, or that
-            charge given back, the name of the item it is under, the card's
-            Interest or its Fees (step#1247, ruling#6720); ``None`` for every
-            other act.  Carried here for :attr:`cash_back_item`'s reason.
+        line_ids: The bank lines the act explains, which is how a caller says which
+            submitted item an outcome belongs to.
+        amount: What the BANK moved on the lines this act explains, signed on the bank's own
+            convention: negative for money leaving.  Stated because a creation's own figure is
+            the PURCHASE's, which is signed the other way, so a field that took each door's
+            sign would total two directions at once.
+        merchant: The :class:`FiledMerchant` this act filed SPENDING for, or ``None``.  Only
+            the create arm sets it: a match explains lines it does not file for, income and a
+            transfer state nothing about a store, a skip names nobody, and a purchase whose
+            line names no merchant has nobody to answer for.  The offer of a standing rule is
+            a filter over it (:func:`~._offered_rules.always_offers`).
+        cash_back_item: For an act that recorded a card's cash back, the name of the card's
+            Cash back item it was recorded under, as the income door stated it
+            (:attr:`~._creations.FiledUnder.cash_back_item`); ``None`` for every other act
+            (step#1038).  How many redemptions there were and what they came to are a filter
+            over it (:attr:`BatchOutcome.redemptions`), so the two cannot disagree.
+        charge_item: For an act that recorded a card's own charge, or that charge given back,
+            the name of the item it is under, the card's Interest or its Fees (step#1247,
+            ruling#6720); ``None`` for every other act.
     """
 
     line_ids: "tuple[int, ...]"
-    summary: str
     amount: Decimal
     merchant: "FiledMerchant | None" = None
     cash_back_item: "str | None" = None
@@ -146,7 +75,7 @@ class AppliedItem:
 
 @dataclass(frozen=True)
 class RefusedItem:
-    """One act that was refused, as the receipt names it.
+    """One act that was refused, and why.
 
     **The sentence is the SERVICE's, verbatim.**  Every refusal in this package
     is written for the person who submitted the form and ends by saying nothing
@@ -170,147 +99,43 @@ class RefusedItem:
 class BatchOutcome:  # pylint: disable=too-many-instance-attributes
     """What a whole reviewed pass did.
 
-    Pylint: too-many-instance-attributes (16/7) -- **sixteen because a pass
-    receipt has sixteen things to say.**  ``transferred_count`` is the newest
-    (step#5047): a transfer made from a line is neither a purchase, a deposit
-    nor a residual, so each of those captions is false of it.  ``skipped_count`` and
-    ``already_skipped_count`` are the newest
-    (ruling **bank_import:R-JG**, plan step ``bank_import:X-gj-4b``) and it is
-    here for the reason every count below it is: a skip records a decision and
-    no figure, so folding it into any existing count would put it under a
-    caption that is false of it -- and leaving it out altogether would render
-    *"Nothing moved."* over a pass that emptied four cards out of the inbox.
-    ``refunded_count`` (ruling
-    **bank_import:R-II**, plan step ``bank_import:X-gj-2b-3``) was the newest
-    until then, and it is here for exactly ``deposited_count``'s reason one
-    sentence down: a
-    merchant credit a rule files as a NEGATIVE purchase reported through
-    ``recorded_count``, whose caption says *as a purchase your records did not
-    have, dated the day your bank took it* -- which the bank did not do.
-    ``deposited_count`` (ruling **bank_import:R-GW**) is here for
-    ``repriced_count``'s reason: without
-    it a pass that recorded a deposit reports through ``recorded_count``,
-    whose caption says *as a purchase*, or through nothing at all.
-    ``repriced_count`` is what stopped this
-    panel rendering *"Nothing moved."* over a rewritten figure (2026-08-22),
-    and dropping a count to satisfy a limit is how that sentence came to be
-    false.  ``residual_count`` and ``residual_total`` are the residual pair,
-    which names money this pass RECORDED that the app did not hold at all.
-    :class:`~._accept.AcceptedMatch` carries the same disable for the same
-    reason.  *(This paragraph called ``repriced_count`` "the eighth" until
-    2026-08-23; it is declared in the field block below, where an ordinal can
-    be READ OFF rather than asserted.  An ordinal nobody can check against the
-    list beside it is exactly the kind of claim this codebase keeps measuring
-    wrong, so it is gone rather than corrected.)*
+    Pylint: too-many-instance-attributes (16/7) -- one count for each kind of act, because the
+    log's record of a pass and an import's summary say each kind in words that are false of
+    the others.
 
     Attributes:
         applied: The acts that landed, in the order they were applied.
-        refused: The acts that were refused, in the same order.  **A refusal is
-            an ordinary outcome here, not an error**: the ruled policy is that
-            one bad item cannot cost the others, so a batch reporting refusals
-            has still done everything it could.
+        refused: The acts that were refused, in the same order.  **A refusal is an ordinary
+            outcome here, not an error**: one bad item cannot cost the others, so a batch
+            reporting refusals has still done everything it could.
         settled_count: How many rows the pass marked as having happened.
         corrected_count: How many settled rows had a day moved onto the bank's.
-        redated_count: How many purchases had their PURCHASE day corrected
-            (ruling **R-FW**).
+        redated_count: How many purchases had their PURCHASE day corrected (ruling **R-FW**).
         repriced_count: How many rows had their FIGURE moved onto the bank's
-            (:attr:`~._accept.AcceptedMatch.repriced_count`).  **Without it
-            :attr:`moved_nothing` was FALSE rather than merely quiet**: a
-            repricing whose row already carried the bank's day reports
-            ``unchanged`` on every day count, so a pass that rewrote what a
-            payment cost rendered *"Nothing moved."*  Found by adversarial
-            design review 2026-08-22.
-        recorded_count: How many bank lines became a CHARGE the app did not
-            have -- a purchase the bank took money for.  **Charges only since
-            plan step ``bank_import:X-gj-2b-3``**; see :attr:`refunded_count`.
-        refunded_count: How many bank lines became a REFUND against a budget
-            line, lowering what that line has cost (ruling
-            **bank_import:R-II**).  Its own count for the reason
-            :attr:`deposited_count` is its own: both arms go through the same
-            door as a charge does, and one caption cannot be true of all
-            three.
-        envelopes_created: How many budget lines the pass created to hold one,
-            across BOTH directions.  **It has its own receipt line rather than
-            a clause on the charge one** (plan step ``bank_import:X-gj-2b-3``):
-            a refund can mint an envelope too -- a rule naming *a new envelope*
-            for the merchant does it, budgeting `$0.00` and recording the
-            refund -- so hanging the number off the charge sentence would
-            report an envelope this pass created under a count that does not
-            contain the line it holds.
-        deposited_count: How many bank lines of money COMING IN became an
-            income row that is no redemption (ruling **bank_import:R-GW**).
-            **Its own count and
-            not folded into** :attr:`recorded_count`, whose sentence on the
-            receipt is *recorded as a purchase your records did not have* --
-            false of a deposit.  **A count whose caption is false of half its
-            members** is this arc's recurring defect, and the instances are
-            NAMED rather than counted (plan step ``bank_import:X-gj-2b-3``):
-            ``repriced_count`` split out 2026-08-22, ``deposited_count`` at
-            ruling **R-GW**, ``residual_count`` at **R-FN**,
-            :attr:`refunded_count` at **R-II**, and :attr:`redeemed_count`
-            at step#1038: a card's cash back reaches the same door as a
-            deposit, and this count's captions (*as income*; *money that
-            arrived and your records did not hold*) are false of an entry
-            under the card's Cash back item.
-            Three separate docstrings
-            carried a running tally of these, all reading *three times* or
-            *twice*, and none was incremented when the fourth landed -- which
-            is what a counter written as prose does.  **No
-            TOTAL beside it, unlike the residual pair**, and the asymmetry is
-            the netting: a residual is signed either way, so seven at
-            `+$0.05` against one at `-$0.35` net to a figure that says
-            nothing, while every deposit is POSITIVE by the door's own refusal
-            and the itemisation names each one's figure.
-        uncategorized_count: How many of :attr:`deposited_count` are filed
-            under no category, which is what the owner still has to act on
-            (task#5678).  Its own count because the deposit line said *they
-            have no category yet* of every deposit, which is false of one a
-            standing rule names a category for.
-        residual_count: How many matched GROUPS had their difference recorded
-            as an ordinary uncategorized row (plan step
-            ``bank_import:X-f6d-4``, ruling **R-FN**).
-        residual_total: What those differences come to, signed and netted.
-            **A figure beside the count rather than instead of it**, because
-            the two answer different questions and the netting is why: seven
-            payroll deposits at `+$0.05` and one refund at `-$0.35` net to
-            `$0.00`, and a receipt saying "8 differences recorded" over a
-            total of nothing would be true and useless.  The count says how
-            many rows the owner now has to categorise; the total says how much
-            money reached the Uncategorized bucket.
-        skipped_count: How many bank lines the owner recorded as explained by
-            NOTHING (ruling **bank_import:R-JG**).  **It counts what was
-            WRITTEN and not what was pressed**: a repeat press finds the
-            decision already standing and writes nothing
-            (:attr:`~._skipping.SkippedLine.was_already_skipped`), so it is an
-            applied item with its own sentence and it does NOT increment this
-            -- a count that included it would claim a record changed when none
-            did, and the reader that would then state it falsely is the
-            RECEIPT's own caption (*recorded as explained by nothing*) and
-            the audit field beside it.  **Not** :attr:`moved_nothing`, which
-            ORs both counts and would answer identically either way; that
-            predicate's reason to exist lives on
-            :attr:`already_skipped_count`, where it is true.
-        already_skipped_count: How many skips this pass found ALREADY
-            standing and wrote nothing for
-            (:attr:`~._skipping.SkippedLine.was_already_skipped`).  **Its own
-            count beside :attr:`skipped_count` rather than folded into it**,
-            because the two answer different questions and one integer cannot
-            answer both: that count says how many decisions were RECORDED, so
-            counting a repeat would claim a record changed when none did,
-            while :attr:`moved_nothing` has to know the pass has something to
-            report or it renders *"Nothing moved"* over an act that confirmed
-            no day.  Reachable from a stale or duplicated tab, and from
-            two submits of one page.  *An earlier draft said a stale tab was
-            the ONLY place a repeat comes from*, which is the
-            one-writer-from-wrong shape.  What IS exclusive is that no single
-            PRESS can produce one: ``reconcile_payload`` reads one act
-            a line, so one body yields one item a line.  Named by
-            adversarial review 2026-09-04.
-        transferred_count: How many bank lines became a TRANSFER the app did
-            not have, made and settled on the bank's day (step#5047).  Its
-            own count for :attr:`deposited_count`'s reason: the money moved
-            between two of the owner's accounts, so a caption about spending
-            or income is false of it.
+            (:attr:`~._accept.AcceptedMatch.repriced_count`).
+        recorded_count: How many bank lines became a CHARGE the app did not have: a purchase
+            the bank took money for.
+        refunded_count: How many became a REFUND against a budget line, lowering what that
+            line has cost (ruling **bank_import:R-II**).
+        envelopes_created: How many budget lines the pass created to hold a charge or a
+            refund.
+        deposited_count: How many lines of money COMING IN became an income row that is no
+            redemption (ruling **bank_import:R-GW**).
+        uncategorized_count: How many of :attr:`deposited_count` are filed under no category,
+            which the owner still has to act on (task#5678).
+        residual_count: How many matched GROUPS had their difference recorded as an ordinary
+            uncategorized row (ruling **R-FN**).
+        residual_total: What those differences come to, signed and netted.  Beside the count
+            and not instead of it: seven payroll deposits at `+$0.05` and one refund at
+            `-$0.35` net to `$0.00`.
+        skipped_count: How many bank lines the owner recorded as explained by NOTHING (ruling
+            **bank_import:R-JG**).  It counts what was WRITTEN: a repeat press finds the
+            decision standing and writes nothing.
+        already_skipped_count: How many skips this pass found standing, and wrote nothing for
+            (:attr:`~._skipping.SkippedLine.was_already_skipped`): a stale or duplicated tab,
+            or two submits of one page.
+        transferred_count: How many bank lines became a TRANSFER the app did not have, made
+            and settled on the bank's day (step#5047).
     """
 
     applied: "tuple[AppliedItem, ...]"
@@ -444,87 +269,10 @@ class BatchOutcome:  # pylint: disable=too-many-instance-attributes
         """
         return sum(count for _, count in self.charged_under)
 
-    @property
-    def moved_nothing(self) -> bool:
-        """Return whether every act that LANDED did nothing but confirm.
-
-        **It is NOT "changed no record at all", and that sentence stood here
-        until plan step ``bank_import:X-gj-4b``** (adversarial review
-        2026-09-04).  A repeat press changes no record -- that is exactly why
-        it increments ``already_skipped_count`` and not ``skipped_count`` --
-        and this answers ``False`` for it, because the receipt still owes the
-        owner a sentence about the press they made.  The question this asks is
-        whether the alternative arm's wording (*everything that was applied
-        confirmed a day you already had*) would be TRUE of the pass.
-
-        The screen's own question.  An applied item can still move nothing --
-        a match that only confirms the day the app already held changes no
-        column -- so counting applied items would claim work that did not
-        happen, which is the distinction
-        :class:`~._accept.AcceptedMatch` draws for a single act.
-        """
-        return not (
-            self.settled_count
-            or self.corrected_count
-            or self.redated_count
-            or self.repriced_count
-            or self.residual_count
-            or self.recorded_count
-            # **Recording a REFUND moves money too** (ruling
-            # **bank_import:R-II**, plan step ``bank_import:X-gj-2b-3``), and
-            # it is named here for the reason the sentence below names
-            # ``deposited_count``: this test has to name EVERY effect, and a
-            # pass whose only act was recording a merchant credit would
-            # otherwise render *"Nothing moved."* over a purchase it had just
-            # created and an envelope it may have minted to hold it.
-            or self.refunded_count
-            # **Recording a deposit MOVES MONEY** (ruling **bank_import:R-GW**), so it
-            # belongs here for the reason ``repriced_count`` was added: a pass
-            # whose only act was one would otherwise render *"Nothing moved."*
-            # over a row it had just created and settled.  Every arm of this
-            # test has to name every effect, which is why the class is stated
-            # rather than left to whoever adds the next count.
-            or self.deposited_count
-            # **Recording a card's CASH BACK moves money too** (step#1038):
-            # it is a credit on the card, lowering what it owes, and it is
-            # its own count beside ``deposited_count``, so this test names it
-            # for that one's reason.
-            or self.redeemed_count
-            # **So does recording what the card CHARGED** (step#1247): it is
-            # owed on the card, and it is counted in no other arm here.
-            or self.charged_count
-            # **Making a transfer MOVES MONEY on two accounts** (step#5047),
-            # for the deposit's reason above: a pass whose only act was one
-            # would otherwise render *"Nothing moved."* over a transfer it
-            # had just made and settled.
-            or self.transferred_count
-            # **A skip changes a RECORD, which is what this predicate asks**
-            # -- and it is not a money effect (plan step
-            # ``bank_import:X-gj-4b``).  ``budget.statement_line_skips`` holds
-            # no figure and a skip closes no difference between the books and
-            # the bank, so nothing MOVED; what changed is that the skipped
-            # lines left the inbox and the Skipped tab now holds them.  Without this arm
-            # a skip-only pass rendered *"Nothing moved.  Everything that was
-            # applied confirmed a day you already had"*, whose second sentence
-            # is false of an act that confirms no day at all.
-            or self.skipped_count
-            # **A REPEAT wrote nothing and still has something to report**,
-            # which is why it is a second counter rather than a second reason
-            # to increment the first (adversarial review 2026-09-04).
-            # ``skipped_count`` answers *how many decisions were recorded* and
-            # must not count a press that recorded none; this predicate asks
-            # *has the pass anything to say beyond confirming days*, and a
-            # repeat-only pass does -- without this arm it rendered *"Nothing
-            # moved.  Everything that was applied confirmed a day you already
-            # had"* over an act that confirms no day at all, which is the very
-            # sentence the arm above was added to stop printing.
-            or self.already_skipped_count
-        )
-
 
 @dataclass
 class Tally:  # pylint: disable=too-many-instance-attributes
-    """The running receipt one pass builds.
+    """The running count one pass builds.
 
     Pylint: too-many-instance-attributes (15/7) -- it accumulates exactly
     the counters :class:`BatchOutcome` publishes, so it carries that

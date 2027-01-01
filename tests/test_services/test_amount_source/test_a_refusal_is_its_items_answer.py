@@ -10,6 +10,8 @@ an item after it is never priced, so a different refusal a later item would
 raise cannot overtake it.
 """
 
+from decimal import Decimal
+
 import pytest
 
 from app.exceptions import AmountUnresolvable, UnsupportedStateError
@@ -18,9 +20,13 @@ from app.services import transaction_service
 from app.services.cash_ledger import (
     amounts_by_key,
     amounts_by_key_or_none,
+    money_by_key,
+    money_by_key_or_none,
     remaining_by_key,
     remaining_by_key_or_none,
 )
+
+from app.services.planned_and_spent import PlannedAndSpent
 
 from ._helpers import (
     _NEW_PRICE,
@@ -88,6 +94,20 @@ class TestARefusedItemAnswersAlone:
         }
         with pytest.raises(AmountUnresolvable, match="holds NO FIRST PRICE"):
             own([first, refused, third], basis)
+
+    def test_so_is_one_whose_three_figures_are_asked_for(self, seed_user, seed_periods):
+        """``$178.00`` and ``$165.30`` planned with nothing spent, and ``None`` between them."""
+        first, refused, third = _a_refusal_between_two_prices(seed_user, seed_periods)
+        basis = _basis_for(seed_user)
+        nothing = Decimal("0.00")
+
+        assert money_by_key_or_none([first, refused, third], basis) == {
+            first.id: PlannedAndSpent(planned=_OLD_PRICE, spent=nothing, taken=nothing),
+            refused.id: None,
+            third.id: PlannedAndSpent(planned=_NEW_PRICE, spent=nothing, taken=nothing),
+        }
+        with pytest.raises(AmountUnresolvable, match="holds NO FIRST PRICE"):
+            money_by_key([first, refused, third], basis)
 
 
 class TestTheOwnFormStopsAtItsFirstRefusal:

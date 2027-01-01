@@ -43,6 +43,7 @@ from app.services.statement_match import (
     ReviewedDifference,
     as_reviewed,
     as_reviewed_line,
+    bank_figure,
     rows_token,
 )
 from app.services.transfer_legs import TransferLeg, cell_key
@@ -309,6 +310,8 @@ def register_template_filters(app: Flask) -> None:
     app.add_template_filter(weekday_name, "weekday_name")
     app.add_template_filter(reviewed_token, "reviewed_token")
     app.add_template_filter(reviewed_line_token, "reviewed_line_token")
+    # A bank line's own figure, whose sign rule is the service's.
+    app.add_template_filter(bank_figure, "bank_figure")
     # Registered as itself: it already returns the form value.
     app.add_template_filter(rows_token, "reviewed_rows_token")
     app.add_template_filter(stated_difference, "stated_difference")

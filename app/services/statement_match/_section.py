@@ -1,41 +1,8 @@
-"""The rule CONTROLS: where this account's merchants go, as the screens ask it.
+"""One merchant and what the owner has said about it, and the answers they may give.
 
-Plan step ``bank_import:X-f6a-3d`` built this; plan step ``bank_import:X-ga``
-moved it out of :mod:`._reads`.  **The split is a line cap made useful rather
-than worked around**, which is the argument :mod:`._creations` already makes
-one tier down: adding ruling **R-GJ**'s bars took that module past this
-project's 1,000-line bound, and the two honest answers are to cut prose or to
-cut the module.  The seam is the SUBJECT: :mod:`._reads` answers *what does the
-review screen show about this pass's LINES*, and this answers *what does it ask
-about this account's MERCHANTS*, which is a question with its own grain -- one
-row per merchant, not one per line -- and its own door
-(:func:`~._stating.state_rules`, which moves no money).
-
-**There were TWO controls from plan step ``bank_import:X-gf-2`` to
-``bank_import:X-gi-3``, and the difference between them was a difference in
-KIND** (ruling **bank_import:R-GX**).  :class:`MerchantSection` is the inbox's:
-the merchants this pass has an unexplained outflow for and the owner has never
-answered about, which is a decision they OWE.  ``MerchantRegister`` was the
-REGISTER's: every answer they had already GIVEN, shown so it could be
-restated.  **Only the first survives.**  ``bank_import:X-gi-2`` deleted the
-register screen and ``X-gi-3`` its model, and the answer's durable home is
-:func:`~._directory.merchant_directory` (ruling **bank_import:R-IC**) -- which
-reads :class:`MerchantSummary` and :func:`offered_answers`, the row and the
-option list the two controls used to share, because *which merchant, and what
-did they say* is one question wherever it is asked.  What the inbox does not
-share with it is this pass's waiting lines, which only a pass can measure
-(:class:`WaitingMerchant`).
-
-**A THIRD control reads both of those since plan step ``bank_import:X-gk``**
-and it lives in :mod:`._directory`, not here: the DIRECTORY lists every
-merchant this account has ever seen -- answered or not, waiting or not -- and
-it needs a QUERY to do it (the merchant list and the statement record), which
-this module is disciplined not to make.  So the two shared names became public
-and the surface that reads a database stayed on the other side of that line.
-
-Nothing changed on the way across from :mod:`._reads` except what R-GJ added: a
-row says whether a SOURCE files this merchant as a payment to a credit card,
-because that is why the owner is being asked (:class:`~._bars.CreationBars`).
+Read by the merchants page (:mod:`._directory`, ruling **bank_import:R-IC**): each merchant's
+row, and the option list its chooser offers.  It moves no money, and the door an answer is
+given through is :func:`~._stating.state_rules`.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): reads only, plain
 data in, frozen dataclasses out, no Flask import, no query -- every fact it
@@ -46,11 +13,9 @@ needs arrives on a :class:`~._rules.RuleView` or a
 from __future__ import annotations
 
 from dataclasses import dataclass
-from decimal import Decimal
 
 from ._bars import CreationBars
 from ._item_lines import ITEM_LABELS
-from ._offers import BankLine
 from ._rules import StandingRule, RuleView
 
 
@@ -165,133 +130,6 @@ class MerchantSummary:
         )
 
 
-@dataclass(frozen=True)
-class WaitingMerchant:
-    """One merchant on the QUEUE, with its share of the pass beside it.
-
-    **The pass's share is a fact about the PASS and not about the merchant**,
-    which is why it composes a :class:`MerchantSummary` rather than adding two
-    fields to it (plan step ``bank_import:X-gf-2``).  Those two fields used to
-    live on the summary, and the register that now renders answered merchants
-    has no pass to measure them against: it would have carried ``0`` for
-    ``Capital One`` while nine of its lines worth `-$7,412.94` were waiting --
-    a figure that is false rather than absent.  Composed, the surface with no
-    pass cannot state one.
-
-    Attributes:
-        summary: The merchant and what the owner has said about it.
-        line_count: How many of THIS pass's unexplained outflows it names --
-            always at least one, because a merchant with no waiting line and
-            no answer is not a question anybody is asking.
-        total: What those lines come to, signed.  **The control decides about
-            several lines at once, so it says how much money it is a decision
-            about.**
-    """
-
-    summary: MerchantSummary
-    line_count: int
-    total: Decimal
-
-
-@dataclass(frozen=True)
-class MerchantSection:
-    """The QUEUE's rule control: the merchants with no answer yet.
-
-    Plan step ``bank_import:X-f6a-3d``; narrowed to the unanswered at
-    ``bank_import:X-gf-2`` (ruling **bank_import:R-GX**).  **It is the
-    screen's shape matching the model's.**  The leftover list asks 91
-    questions on the developer's own statement and the real question is asked
-    21 times, so a screen with 91 selects and no per-merchant control is
-    rendering a decision the owner does not actually make one line at a time.
-
-    **An ANSWERED merchant is not here, and that is the ruling rather than a
-    filter.**  The review screen shows what is still being decided; a merchant
-    the owner has answered for is a decision already made, and it is rendered
-    -- and RESTATED -- on the merchants list (ruling **bank_import:R-IC**).
-    Measured
-    on the developer's own data 2026-08-27: this control was 30 rows and
-    225,472 bytes, of which 29 rows were answers he had already given, on a
-    review body of 578,523 bytes.  *That home was the REGISTER until plan step
-    ``bank_import:X-gi-2`` deleted it, which is why R-IC ruled the merchants
-    list ships first.*
-
-    **Stating a rule here MOVES NO MONEY**, which is why it is a separate
-    control posting to a separate door: the placements it produces are
-    suggestions, and the destination select on each line still opens on *leave
-    this line alone* (ruling **R-FZ**).  A default that arrives pointing at
-    money is exactly what R-FZ removed.
-
-    **What ruling R-GJ still requires, and why the split cannot hide a door.**
-    A parked line's only way out is an ANSWER, so a merchant whose lines are
-    parked must have a row somewhere -- otherwise the app refuses an act and
-    hides the only door that permits it.  Take the two bars in turn.
-    :attr:`~._bars.CreationBar.NEVER_A_PURCHASE` IS an answer, so a merchant
-    carrying it has by construction been answered for and its row is on the
-    register.  :attr:`~._bars.CreationBar.PAYS_AN_ACCOUNT_YOU_HOLD` is lifted
-    by NOTHING (:mod:`._bars`) -- there is no answer that would make such a
-    line spending -- so no door exists for this control to hide, and its
-    merchant appears here only while it is also unanswered.  What the parked
-    outflows are counted for is narrower than either: a merchant with no answer
-    at all, whose lines are parked by the second bar, still needs the row where
-    an answer is GIVEN.
-
-    **A first draft of this paragraph said the second bar is lifted by an
-    answer, and that inference is the one this arc paid `$7,412.94` to learn
-    was false** (:mod:`._bars`, adversarial review 2026-08-24: the answer that
-    lifted it was *a new envelope*, and it booked exactly that).  It was
-    restated here as a justification for a filter, one reader away from
-    rebuilding the permissive arm; measured false again by adversarial review
-    2026-08-27.
-
-    **A parked LINE names the register only where a different answer would
-    open the create door**, which plan step ``bank_import:X-gf-3a`` measured to
-    be NONE of them: this sentence was written expecting that step to put the
-    register beside every per-line reason, and the measurement overturned the
-    unconditional half.  ``Capital One Credit Card`` carries the *never a
-    purchase* answer AND the account-payment bar, which no answer lifts, and it
-    is 9 of the developer's 9 parked lines -- so a link on every parked line
-    would have pointed at a control refusing every change made on it.
-    :attr:`~._bars.BarredLine.answer_door` is that condition, and the reason
-    says why no answer would open the rest.
-
-    Attributes:
-        merchants: One :class:`WaitingMerchant` per merchant this pass has an
-            unexplained outflow for AND the owner has not answered for,
-            ascending BY NAME.
-        templates: The recurring definitions a rule on this account may name
-            (:func:`~._offerable.offerable_templates`), as ``(id, name)``.
-            The option list, which sorts it, and the same set
-            :func:`~._stating.state_rules` checks a submission against.
-    """
-
-    merchants: "tuple[WaitingMerchant, ...]"
-    templates: "tuple[tuple[int, str], ...]"
-
-
-@dataclass(frozen=True)
-class _Waiting:
-    """How much of THIS pass one merchant's unexplained outflows come to.
-
-    Two facts about one merchant's share of one pass, and they are only ever
-    read together -- the row prints "N line(s)" over a figure.  Carried as one
-    value so a caller cannot pair a count with another merchant's total.
-
-    Attributes:
-        count: How many of this pass's unexplained outflows the merchant
-            names.  **The zero is the ACCUMULATOR's seed and is never
-            emitted**: since plan step ``bank_import:X-gf-2`` this map is keyed
-            only by merchants a line of this pass named, so every row built
-            from it counts at least one.  It described a row the old
-            ``waiting.get(merchant_id, _Waiting())`` fallback produced, for a
-            merchant answered for and no longer waiting -- which is the
-            register's row now, and carries no count at all.
-        total: What those lines come to, signed.
-    """
-
-    count: int = 0
-    total: Decimal = Decimal("0.00")
-
-
 def merchant_summary(
     merchant_id: int,
     merchant: str,
@@ -300,21 +138,8 @@ def merchant_summary(
 ) -> MerchantSummary:
     """Return one merchant and what the owner has said about it.
 
-    **Shared by BOTH surviving controls** (plan step ``bank_import:X-gf-2``;
-    the second arrived at ``bank_import:X-gk``): the inbox asks about a
-    merchant with no answer, and the DIRECTORY lists every merchant this
-    account has seen whether or not that is true.  *Which merchant, and what
-    did they say* is the same question on both.  *It said THREE until plan step
-    ``bank_import:X-gi-3`` deleted the register's control; the module docstring
-    above carries the same count and the two must not drift.*
-    What differs is only what surrounds it -- this pass's waiting lines on one
-    side (:class:`WaitingMerchant`), this account's whole statement record on
-    another (:class:`~._directory.MerchantEntry`), nothing on the third.
-
-    **PUBLIC because a second module reads it** -- :mod:`._directory` -- which
-    is this project's rule for a name reached from another module rather than
-    borrowed through an underscore (finding **N-33**'s shape).  It was
-    ``_merchant_summary`` while both readers lived here.
+    What surrounds it, this account's whole statement record, is its reader's
+    (:class:`~._directory.MerchantEntry`).
 
     Args:
         merchant_id: The merchant row this asks about.
@@ -386,86 +211,8 @@ def merchant_summary(
     )
 
 
-def merchant_section(
-    lines: "list[BankLine]", view: RuleView, bars: CreationBars,
-) -> MerchantSection:
-    """Return the QUEUE's rule control: the merchants with no answer yet.
-
-    Args:
-        lines: This pass's offerable unexplained spending -- the lines with a
-            create arm AND the ones ruling **R-GJ** parks -- which is what each
-            row counts and totals.  On a card that includes a refund nobody has
-            answered for, which is asked about like the charge it gives back.
-            **The parked half is load-bearing**: a
-            merchant a source files as an account payment is parked precisely
-            because it has no answer, and dropping its lines would remove the
-            row where the answer is given.
-        view: What the owner has said and what it can resolve against.
-        bars: Which merchants may not become purchases, and why.
-
-    Returns:
-        The :class:`MerchantSection` -- every merchant this pass has an
-        unexplained outflow for and the owner has NOT answered for, ascending
-        by name.  An answered merchant is on the merchants list instead
-        (rulings **bank_import:R-GX** and **R-IC**), where its answer is shown
-        and restated whether or not any of its lines are still waiting.
-    """
-    waiting: "dict[int, _Waiting]" = {}
-    names: "dict[int, str]" = {}
-    for line in lines:
-        merchant_id = line.merchant_id
-        if merchant_id is None:
-            # A source naming no merchant keys no rule, so there is nothing
-            # to ask about it -- the same NULL that makes a placement
-            # impossible makes a row here meaningless.
-            continue
-        so_far = waiting.get(merchant_id, _Waiting())
-        waiting[merchant_id] = _Waiting(
-            count=so_far.count + 1, total=so_far.total + line.amount,
-        )
-        names[merchant_id] = line.merchant
-    # **The names come off the LINES alone now**, and that is the whole of what
-    # narrowing to the unanswered changed here: the second source was the
-    # stored answers, which named the merchants whose lines are all explained
-    # -- and every one of those rows has moved to the register.  A merchant in
-    # this dict was named by a line of this pass, so there is no key without a
-    # name.
-    return MerchantSection(
-        merchants=tuple(
-            WaitingMerchant(
-                summary=merchant_summary(
-                    merchant_id, names[merchant_id], view, bars,
-                ),
-                line_count=share.count,
-                total=share.total,
-            )
-            # **Ordered by NAME and not by key** (plan step
-            # ``bank_import:X-gd-1``).  The merchant was the key and sorting it
-            # WAS alphabetical order; a surrogate id sorts by when the bank
-            # first showed each merchant, which is not an order anyone reading
-            # a list of merchants is looking for.
-            for merchant_id, share in sorted(
-                (
-                    (row_id, share) for row_id, share in waiting.items()
-                    if row_id not in view.rules
-                ),
-                key=lambda pair: names[pair[0]],
-            )
-        ),
-        templates=offered_answers(view),
-    )
-
-
 def offered_answers(view: RuleView) -> "tuple[tuple[int, str], ...]":
-    """Return the option list every merchant control renders, which sorts it.
-
-    One spelling, because the controls offer the same answers: what differs
-    between them is which merchants are asked about, never what may be said.
-
-    **PUBLIC because a third module reads it** -- :mod:`._directory`, which is
-    the DIRECTORY's assembly (plan step ``bank_import:X-gk``) -- which is this
-    project's rule for a name reached from another module rather than borrowed
-    through an underscore (finding **N-33**'s shape).
+    """Return the option list a merchant's chooser renders, which sorts it.
 
     Args:
         view: What the owner has said and what it can resolve against.

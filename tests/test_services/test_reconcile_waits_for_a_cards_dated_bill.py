@@ -1,17 +1,17 @@
 """
-Shekel Budget App -- Reconcile is not Done over a card's bill dated after its last statement
+Shekel Budget App -- Reconcile is not caught up over a card's bill dated after its last statement
 
 Step#4601's task#7052 (task#3315): a dated bill on a card is owed from its date, marked
 paid or not (ruling#2926), so it is a record of the card's books on that day.  The
-Reconcile page may not say Done while the books hold a record no statement has reached
-(ruling#2346), and it said so over a bill nobody had marked, because the last record was
-read off settled rows and typed balances alone
+Reconcile page may not say *All caught up*, or Done as it said before step#7759, while the
+books hold a record no statement has reached (ruling#2346), and it said so over a bill
+nobody had marked, because the last record was read off settled rows and typed balances alone
 (:func:`app.services.balance_at.cash_last_record_on`).
 
 **The example.**  The Visa's books open owing $0.00.  A $50.00 bill dated Jan 3 is
 matched to the one line of a statement running Jan 2 to 5 and ending on -$50.00, so with
-nothing else on the card the page says Done.  Read Jan 22.  An $800.00 bill dated Jan 8 is
-then owed from Jan 8, three days past the statement.  **The failing control** is the
+nothing else on the card the page says it is caught up.  Read Jan 22.  An $800.00 bill dated
+Jan 8 is then owed from Jan 8, three days past the statement.  **The failing control** is the
 unmarked one: until this task its last record was Jan 3 and the page said Done.
 """
 
@@ -24,13 +24,12 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import bank_agreement
 from app.services.balance_at import BalanceContext, cash_last_record_on
-from app.services.statement_match import Tab, reconcile_page
 from tests._books_and_bank import bank_line_on
 from tests._card_charges import groceries_envelope, plan_charge, post_charge, swipe_card
 from tests._card_payments import one_off_payment
 from tests._card_terms import a_visa, at_29_percent
 from tests._events import matched
-from tests._review_pass import a_scope
+from tests._review_pass import the_page_over
 from tests._statement_rows import seed_import
 
 _JAN_2 = date(2026, 1, 2)
@@ -60,32 +59,33 @@ def _agreed_through_jan_5(seed_user, seed_periods):
 
 
 def _page(seed_user, card):
-    """The Reconcile page's figures for *card*, read Jan 22."""
+    """The Reconcile page of *card*, its two records compared as of Jan 22."""
     agreement = bank_agreement.bank_agreement(
         card, BalanceContext.build(seed_user["user"].id, as_of=_JAN_22),
     )
-    return reconcile_page(a_scope(seed_user, card), agreement, Tab.TO_EXPLAIN)
+    return the_page_over(seed_user, agreement, card)
 
 
 @pytest.mark.parametrize("record", [plan_charge, post_charge], ids=["unmarked", "marked"])
-def test_a_bill_dated_after_the_statement_holds_done(
+def test_a_bill_dated_after_the_statement_is_not_caught_up(
     seed_user, seed_periods, card, record,
 ):
-    """$800.00 dated Jan 8: Jan 6, 7 and 8 unpriced, the records through Jan 8, not Done.
+    """$800.00 dated Jan 8: no statement reaches Jan 6, 7 and 8, and the records do.
 
-    The figures stay the statement's own day's: -$50.00 on both sides on Jan 5, off by
-    $0.00, nothing to explain.
+    The figures stay the statement's own day's: $50.00 owed on both sides on Jan 5, nothing
+    apart and no line waiting.
     """
     record(seed_user, card, seed_periods[0], "800.00", _JAN_8)
 
     page = _page(seed_user, card)
 
-    assert (page.hero.day, page.hero.bank, page.hero.books, page.hero.off_by) == (
-        _JAN_5, Decimal("-50.00"), Decimal("-50.00"), _ZERO,
+    said = page.compared
+    assert (said.day, said.bank.text, said.shekel.text, said.apart) == (
+        _JAN_5, "$50.00 owed", "$50.00 owed", _ZERO,
     )
-    assert (page.hero.records_through, page.hero.unpriced_after) == (_JAN_8, 3)
-    assert page.hero.to_explain == 0
-    assert page.is_done is False
+    assert (said.records_through, said.later_days) == (_JAN_8, 3)
+    assert page.waiting.count == 0
+    assert page.is_caught_up is False
 
 
 def _nothing_more(_seed_user, _seed_periods, _card_):
@@ -118,15 +118,15 @@ def _an_unpaid_payment(seed_user, seed_periods, card):
     _nothing_more, _a_purchase_waiting_to_post, _a_bill_still_to_come,
     _a_bill_of_nothing, _an_unpaid_payment,
 ])
-def test_what_does_not_hold_done(seed_user, seed_periods, card, beside):
-    """None of these is a record past the statement: the last is Jan 3, and the page says Done."""
+def test_what_does_not_hold_it_back(seed_user, seed_periods, card, beside):
+    """None of these is a record past the statement: the last is Jan 3, and it is caught up."""
     beside(seed_user, seed_periods, card)
     db.session.commit()
 
     page = _page(seed_user, card)
 
-    assert (page.hero.records_through, page.hero.unpriced_after) == (None, 0)
-    assert page.is_done is True
+    assert (page.compared.records_through, page.compared.later_days) == (None, 0)
+    assert page.is_caught_up is True
 
 
 def test_worked_out_interest_is_a_record_on_its_closing_day(seed_user, seed_periods):

@@ -14,7 +14,6 @@ from dataclasses import dataclass
 
 from app.enums import StatementBalanceEvidenceEnum
 from app.services.statement_import import DayFinding
-from app.services.statement_match import Tab
 
 
 @dataclass(frozen=True)
@@ -564,29 +563,13 @@ def filing_sentence(filing) -> str:
         # card's cash back is filed by the same pass with no rule, so the
         # sentence is true of a card holding none.
         return f"  Filing at import did not run: {filing.unavailable}."
-    listed = Tab.FILED_AT_IMPORT.label
     parts = []
     if filing.outcome.applied:
         parts.append(_rules_sentence(filing))
         parts.append(_cash_back_sentence(filing))
-        # **The card below is BOUNDED and this sentence may not promise it is
-        # not.**  A first version read "each one is listed under 'Filed by your
-        # rules' below and can be undone there", which the step's own
-        # measurement makes false by 60 on the developer's first real import:
-        # 80 lines file and ``RECEIPT_LIMIT`` shows 20.  The place every act is
-        # listed without a bound is the Reconcile screen's tab (ruling
-        # **bank_import:R-GX** bounds the tab itself at its newest 50, behind
-        # its own *show everything* link), so the TAB is where the sentence
-        # sends an owner who wants all of them.  Twice the destination moved
-        # and the sentence had to move with it (``bank_import:X-gf-2``,
-        # ``X-gj-1c``), which is why it names a place rather than describing
-        # one -- and since step#1038 it reads the place's name from the tab
-        # itself, the one name the list has on both pages (ruling#5726).
-        parts.append(
-            f"  The most recent are under '{listed}' below, each with an "
-            f"undo; every one of them is on the {listed} tab of the Reconcile "
-            f"screen."
-        )
+        # The import lands on Reconcile (step#7759), whose Done lists every line answered since
+        # the newest import, with no bound.
+        parts.append("  Each is under Done on this page, with an Undo.")
     if filing.withheld:
         parts.append(
             f"  {len(filing.withheld)} line(s) this import would have filed "

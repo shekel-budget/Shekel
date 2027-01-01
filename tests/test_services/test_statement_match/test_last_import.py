@@ -1,73 +1,41 @@
-"""What the account's most recent import did, beside the Reconcile hero.
+"""When an account's newest import ran, and what imports filed with no press.
 
-Plan step ``bank_import:X-gj-1b``.  The locked direction prints one
-provenance line right of the hero's four figures -- *Last import <day> - N
-lines recorded - N filed at import - receipt* -- and this grades the two
-numbers in it and the choice of WHICH import they are about.
+The Reconcile page's Done lists what was answered since the first, and the
+statements page lists the second with an Undo each (ruling **R-GH**).
 
-**The subject is the three narrowings**, because each one is a way the line
-could report a true-looking number about the wrong thing: the newest import
-rather than any import, what an import WROTE rather than what its file held,
-and the lines THIS import's own rules filed rather than the account's whole
-history.
+**The subject is the narrowings**, because each is a way either could be true
+of the wrong thing: the newest import rather than any, this account's rather
+than another's, and what an import filed rather than what a person pressed.
 """
 
 from datetime import datetime, timezone
 
 from app.extensions import db
-from app.services.statement_match._last_import import last_import
+from app.services.statement_match import import_filed_acts
+from app.services.statement_match._last_import import newest_import_at
+from tests._empty import EMPTY_LIST
 from tests._filed_lines import an_envelope, filed_by
-from tests._statement_rows import a_bank_line, a_sighting, an_import
+from tests._statement_rows import a_bank_line, an_import
 
 
-def _an_import_that_sighted(
-    seed_user, *, fresh, again=(), created_at=None, ordinal_from=0,
-):
-    """Stage an import with *fresh* new lines and re-sightings of *again*.
-
-    What the two stored counts meant, stated as the rows they are derived
-    from since plan step ``bank_import:X-f6b-1``: the lines this import was
-    the FIRST to sight are its *recorded* count; every line it sighted, first
-    or again, is what the file held.
-
-    Args:
-        seed_user: The seeded user bundle.
-        fresh: How many lines this import is the first to sight.
-        again: Lines an earlier import recorded, which this one sights too.
-        created_at: The instant the import ran, or ``None``.
-        ordinal_from: The first ordinal the fresh lines take -- every fresh
-            line here posts on the seeded day for the builder's default
-            amount, so the ordinal is what keeps their identity keys apart.
-
-    Returns:
-        ``(statement, lines)`` -- the import and its fresh lines.
-    """
-    statement = an_import(seed_user, created_at=created_at)
-    lines = [
-        a_bank_line(
-            seed_user, statement, sequence_in_group=ordinal_from + offset,
-        )
-        for offset in range(fresh)
-    ]
-    for line in again:
-        a_sighting(seed_user, statement, line)
-    return statement, lines
+def _ran(day, hour=12):
+    """Return *hour* o'clock UTC on *day* of August 2026."""
+    return datetime(2026, 8, day, hour, 0, tzinfo=timezone.utc)
 
 
-def _a_filed_line(seed_user, statement, envelope, *, merchant, sequence, by_rule):
-    """Record one of *statement*'s lines as a purchase, by rule or by hand.
+def _filed(seed_user, statement, envelope, *, merchant, sequence, by_rule):
+    """Record one of *statement*'s lines as a purchase, by a rule or by a press.
 
     Args:
         seed_user: The seeded user bundle.
         statement: The import that recorded the line.
-        envelope: The budget line to file it into.
+        envelope: The envelope it is put in.
         merchant: What the bank names the merchant.
         sequence: The ordinal completing the line's identity.
-        by_rule: Whether a STANDING RULE performed the act (**R-GT**) -- the
-            one fact that decides whether this line is counted.
+        by_rule: Whether a STANDING RULE did it as the import ran (**R-GT**).
 
     Returns:
-        The line.
+        What was created, which says its match.
     """
     line = a_bank_line(
         seed_user, statement, amount="-57.96",
@@ -76,230 +44,63 @@ def _a_filed_line(seed_user, statement, envelope, *, merchant, sequence, by_rule
         merchant=merchant, sequence_in_group=sequence,
     )
     db.session.commit()
-    filed_by(seed_user, line, envelope, by_rule=by_rule)
+    created = filed_by(seed_user, line, envelope, by_rule=by_rule)
     db.session.commit()
-    return line
+    return created
 
 
-def _reported(seed_user):
-    """Return the provenance line for the seeded owner's checking account.
+class TestWhenTheNewestImportRan:
+    """An account is imported into repeatedly, so *the newest* is an order first."""
 
-    Args:
-        seed_user: The seeded user bundle.
-
-    Returns:
-        The :class:`~app.services.statement_match._last_import.LastImport`, or
-        ``None``.
-    """
-    return last_import(seed_user["user"].id, seed_user["account"].id)
-
-
-class TestWhichImportItIsAbout:
-    """The NEWEST one, and the two keys that decide which that is.
-
-    An account is imported into repeatedly -- the developer's own has three
-    -- so "the last import" is an ordering claim before it is a counting one,
-    and an ordering that reached for the oldest would print a true figure
-    about a file from three weeks ago.
-    """
-
-    def test_the_later_instant_is_the_one_reported(self, seed_user):
-        """Ordered by when the import RAN, newest first."""
-        _an_import_that_sighted(
-            seed_user, fresh=9,
-            created_at=datetime(2026, 8, 1, 12, 0, tzinfo=timezone.utc),
-        )
-        _an_import_that_sighted(
-            seed_user, fresh=4, ordinal_from=9,
-            created_at=datetime(2026, 8, 24, 12, 0, tzinfo=timezone.utc),
-        )
+    def test_the_later_instant_is_the_one_and_is_carried_whole(self, seed_user):
+        """9 PM on Aug 30 here is Aug 31 in UTC, so a day alone would be the wrong one."""
+        an_import(seed_user, created_at=_ran(31, hour=1))
+        an_import(seed_user, created_at=_ran(24))
         db.session.commit()
 
-        assert _reported(seed_user).recorded_count == 4
+        assert newest_import_at(seed_user["account"].id) == _ran(31, hour=1)
 
-    def test_the_id_breaks_a_tie_the_clock_cannot(self, seed_user):
-        """Two imports in ONE transaction carry the identical instant.
-
-        ``created_at`` defaults to ``now()``, which in PostgreSQL is the
-        TRANSACTION's start time rather than the statement's -- so a second
-        key is not decoration, it is the only thing that orders two imports
-        written together.  Staged with the instant stated EQUAL rather than
-        left to the default, so the case says what it is about.
-        """
-        together = datetime(2026, 8, 24, 12, 0, tzinfo=timezone.utc)
-        first, _lines = _an_import_that_sighted(
-            seed_user, fresh=9, created_at=together,
-        )
-        second, _lines = _an_import_that_sighted(
-            seed_user, fresh=4, ordinal_from=9, created_at=together,
-        )
-        db.session.commit()
-        assert second.id > first.id
-
-        assert _reported(seed_user).recorded_count == 4
-
-    def test_an_account_nobody_has_imported_into_reports_nothing(self, seed_user):
-        """``None`` rather than a row of zeroes.
-
-        A hero reading *Last import -- 0 lines recorded* over an account that
-        has never been imported into would state an act that did not happen.
-        The template renders the whole line or none of it.
-        """
-        assert _reported(seed_user) is None
-
-    def test_it_reads_no_other_account_s_import(self, seed_user, seed_second_user):
-        """Bounded by the account, which is what the route proved."""
-        _an_import_that_sighted(
-            seed_user, fresh=9,
-            created_at=datetime(2026, 8, 24, 12, 0, tzinfo=timezone.utc),
-        )
+    def test_it_reads_no_other_accounts_import(self, seed_user, seed_second_user):
+        """And an account nobody has imported into has none."""
+        an_import(seed_user, created_at=_ran(24))
         db.session.commit()
 
-        assert last_import(
-            seed_second_user["user"].id, seed_second_user["account"].id,
-        ) is None
+        assert newest_import_at(seed_second_user["account"].id) is None
 
 
-class TestWhatItSaysWasRecorded:
-    """*N lines recorded* is what the import WROTE, not what the file held."""
+class TestWhatImportsFiledWithNoPress:
+    """An act a person pressed is not what a rule did by itself (**R-GT**)."""
 
-    def test_a_re_import_reports_what_it_added_and_not_the_file_s_size(self, seed_user):
-        """The two counts differ, and the line prints the smaller one.
-
-        Measured on a restored production clone 2026-08-30: the developer's
-        newest import recorded **2** of the **42** lines its file contained,
-        because the rest were already known.  Printing what the file held
-        would tell him 42 lines had just landed when 40 of them were months
-        old -- which is the fact the *recorded* count exists to make visible.
-        Both are DERIVED from the sightings since plan step
-        ``bank_import:X-f6b-1``: the newest import sighted 42 lines and was
-        the first to sight 2 of them.
-        """
-        _older, held = _an_import_that_sighted(
-            seed_user, fresh=40,
-            created_at=datetime(2026, 8, 1, 12, 0, tzinfo=timezone.utc),
-        )
-        _an_import_that_sighted(
-            seed_user, fresh=2, again=held, ordinal_from=40,
-            created_at=datetime(2026, 8, 24, 12, 0, tzinfo=timezone.utc),
-        )
-        db.session.commit()
-
-        assert _reported(seed_user).recorded_count == 2
-
-    def test_an_import_that_added_nothing_says_so(self, seed_user):
-        """Zero is a real answer and the honest one for a repeat upload."""
-        _older, held = _an_import_that_sighted(
-            seed_user, fresh=3,
-            created_at=datetime(2026, 8, 1, 12, 0, tzinfo=timezone.utc),
-        )
-        _an_import_that_sighted(
-            seed_user, fresh=0, again=held,
-            created_at=datetime(2026, 8, 22, 12, 0, tzinfo=timezone.utc),
-        )
-        db.session.commit()
-
-        reported = _reported(seed_user)
-        assert (reported.recorded_count, reported.filed_at_import) == (0, 0)
-
-
-class TestWhatItSaysWasFiledByRules:
-    """*N filed at import* is about THIS import's lines and a rule's acts.
-
-    Both narrowings are ways the number could be true of something else: the
-    account's whole rule history is not what an import just did, and an act a
-    person ticked is not what a rule did by itself (**R-GT**).
-    """
-
-    def test_only_the_acts_a_rule_performed_are_counted(self, seed_user):
-        """One import, two lines filed, one of them by hand."""
-        statement = an_import(
-            seed_user,
-            created_at=datetime(2026, 8, 24, 12, 0, tzinfo=timezone.utc),
-        )
+    def test_only_the_acts_an_import_performed_newest_first(self, seed_user):
+        """One line filed on Aug 1, and on Aug 24 one filed and one pressed."""
         envelope = an_envelope(seed_user)
-        _a_filed_line(
-            seed_user, statement, envelope,
-            merchant="Amazon", sequence=0, by_rule=True,
+        older = an_import(seed_user, created_at=_ran(1))
+        newer = an_import(seed_user, created_at=_ran(24))
+        first = _filed(
+            seed_user, older, envelope, merchant="Amazon", sequence=0, by_rule=True,
         )
-        _a_filed_line(
-            seed_user, statement, envelope,
-            merchant="Walmart", sequence=1, by_rule=False,
+        second = _filed(
+            seed_user, newer, envelope, merchant="Lowe's", sequence=1, by_rule=True,
+        )
+        _filed(
+            seed_user, newer, envelope, merchant="Walmart", sequence=2, by_rule=False,
         )
 
-        reported = _reported(seed_user)
-        assert reported.filed_at_import == 1
-        # The sentence's two halves are comparable only if this holds.
-        assert reported.filed_at_import <= reported.recorded_count
+        owner_id, account_id = seed_user["user"].id, seed_user["account"].id
+        assert [act.match_id for act in import_filed_acts(owner_id, account_id)] == [
+            second.match_id, first.match_id,
+        ]
+        assert [act.match_id for act in import_filed_acts(owner_id, account_id, 1)] == [
+            second.match_id,
+        ]
 
-    def test_an_earlier_import_s_filed_line_is_not_counted(self, seed_user):
-        """The count is about the newest import and not the account.
-
-        Ruling **bank_import:R-GI** reaches new swipe lines only, so a
-        rule-filed act naming an older import's line was performed by THAT
-        import's run.  Attributing it to the newest one would report a rule
-        firing on a pass where no rule fired.
-        """
-        older = an_import(
-            seed_user,
-            created_at=datetime(2026, 8, 1, 12, 0, tzinfo=timezone.utc),
-        )
-        envelope = an_envelope(seed_user)
-        _a_filed_line(
-            seed_user, older, envelope,
-            merchant="Amazon", sequence=0, by_rule=True,
-        )
-        _an_import_that_sighted(
-            seed_user, fresh=1, ordinal_from=1,
-            created_at=datetime(2026, 8, 24, 12, 0, tzinfo=timezone.utc),
-        )
-        db.session.commit()
-
-        assert _reported(seed_user).filed_at_import == 0
-
-    def test_it_counts_no_other_owner_s_acts(self, seed_user, seed_second_user):
-        """Scoped by owner AND account, as every reader beside it is.
-
-        The import itself is found -- an import belongs to one account and
-        the route has proved that account is the caller's -- and the acts are
-        narrowed by both columns the write door narrows by, which is the rule
-        :func:`~app.services.statement_match._accepted_view.accepted_counts`
-        already states.
-        """
-        statement = an_import(
-            seed_user,
-            created_at=datetime(2026, 8, 24, 12, 0, tzinfo=timezone.utc),
-        )
-        envelope = an_envelope(seed_user)
-        _a_filed_line(
-            seed_user, statement, envelope,
+    def test_another_owner_reads_none_of_them(self, seed_user, seed_second_user):
+        """Narrowed by owner AND account, as every reader beside it is."""
+        _filed(
+            seed_user, an_import(seed_user), an_envelope(seed_user),
             merchant="Amazon", sequence=0, by_rule=True,
         )
 
-        theirs = last_import(
+        assert import_filed_acts(
             seed_second_user["user"].id, seed_user["account"].id,
-        )
-
-        assert theirs is not None
-        assert theirs.filed_at_import == 0
-
-
-class TestTheInstantIsCarriedWhole:
-    """The service hands over the stored instant and truncates nothing.
-
-    Truncating here would truncate in UTC, and the display timezone is four
-    or five hours behind it: an import performed on a summer evening would be
-    reported under the NEXT day.  The conversion is the presentation layer's
-    (``local_datetime``), which is this project's standing rule for every
-    ``timestamptz`` it renders; the route test asserts the rendered day.
-    """
-
-    def test_it_is_the_stored_utc_instant(self, seed_user):
-        """Not a date, and not shifted."""
-        ran_at = datetime(2026, 8, 31, 1, 0, tzinfo=timezone.utc)
-        an_import(
-            seed_user, created_at=ran_at,
-        )
-        db.session.commit()
-
-        assert _reported(seed_user).at == ran_at
+        ) == EMPTY_LIST

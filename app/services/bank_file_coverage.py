@@ -15,7 +15,8 @@ readers of the one window merge (:func:`merged_runs`): the runs the bank's
 balance is walked over (:func:`covered_runs`), and the stretch each placed
 balance was worked out over (:func:`~app.services.statement_import._balance
 .placements_of`); and for whether a file has covered a day since a balance was typed
-for it (:func:`answered_through`).  A reader taking the declared window instead would be a
+for it (:func:`answered_through`), and whether everything spent in a stretch of days has been
+shown (:func:`spending_shown`).  A reader taking the declared window instead would be a
 second spelling of coverage, and would walk across a removed line's day.
 
 **A module of its own, outside** :mod:`app.services.statement_import` (step#1247):
@@ -46,6 +47,11 @@ from app.services.money_moved import lines_explaining_money_on
 from app.utils.money import ZERO
 
 _ONE_DAY = timedelta(days=1)
+
+#: The most days from the day money was spent to the day the bank posted it, over every line
+#: that states both (``docs/design/envelopes.md`` section 6, measured 2026-12-31: three bought
+#: on Dec 23 posted on Dec 28).
+_LONGEST_TO_POST = timedelta(days=5)
 
 
 @dataclass(frozen=True)
@@ -356,13 +362,70 @@ def charges_shown(account_id: int) -> ChargesShown:
     )
 
 
+@dataclass(frozen=True)
+class SpendingShown:
+    """What the files of several accounts show together of the days money was spent on.
+
+    Attributes:
+        covered: The days each account's files cover (:func:`covered_runs`), for the accounts
+            that have one at all.
+    """
+
+    covered: "tuple[tuple[tuple[date, date], ...], ...]"
+
+    def all_of(self, first: date, last: date) -> bool:
+        """Return whether the files hold everything spent from *first* to *last*.
+
+        Each account's cover every one of those days **and the 5 after**, since money spent on
+        the last day can post that much later.  A day before an account's first covered one is
+        not waited for: its files began later, and nothing will ever show it.
+
+        Worked, for files of checking from Mar 1 on and a paycheck of Mar 5 to Mar 18: files
+        through Mar 18 answer no, and through Mar 23 yes.
+
+        Args:
+            first: The first day.
+            last: The last, on or after it.
+
+        Returns:
+            Whether nothing spent on them is still to be shown.  ``True`` where no account has
+            a file: nothing is waited for.
+        """
+        through = last + _LONGEST_TO_POST
+        return all(
+            runs[0][0] > through or any(
+                start <= max(first, runs[0][0]) and through <= end for start, end in runs
+            )
+            for runs in self.covered
+        )
+
+
+def spending_shown(account_ids: "Iterable[int]") -> SpendingShown:
+    """Return what the files of *account_ids* show of the days money was spent on.
+
+    **THE one answer to "has the bank shown all of this paycheck's spending"** (step#7650): what
+    an average counts a paycheck by, and what step#6535 lets a hold go by.
+
+    Args:
+        account_ids: The accounts the spending can be on.  One with no file is not waited for.
+
+    Returns:
+        The :class:`SpendingShown`.  One statement for each account.
+    """
+    return SpendingShown(tuple(
+        tuple(runs) for account_id in account_ids if (runs := covered_runs(account_id))
+    ))
+
+
 __all__ = [
     "ChargesShown",
     "ImportCoverage",
+    "SpendingShown",
     "answered_through",
     "charges_shown",
     "coverage_by_import",
     "covered_runs",
     "merged_runs",
+    "spending_shown",
     "withdraw_coverage",
 ]

@@ -184,11 +184,11 @@ Dec 30, the last day of the second paycheck.
 | Dec 3 | start | 2,000.00 | Gas 80, Allowance 100, Electric 120 | Gas 80, Allowance 100 | 1,520.00 |
 | Dec 8 | Gas $50.00, Allowance $60.00, Electric $70.00 as part of it | 1,820.00 | Gas 30, Allowance 40, Electric 50 | Gas 80, Allowance 100 | 1,520.00 |
 | Dec 17 | payday; statements reach Dec 14 | 1,820.00 | Gas 30 | Gas 80, Allowance 140, Electric 50 | 1,520.00 |
-| Dec 20 | statements reach Dec 20 and show $28.00 of gas made Dec 15 | 1,792.00 | none: Gas had $2.00 left, let go | Gas 80, Allowance 140, Electric 50 | 1,522.00 |
+| Dec 21 | statements reach Dec 21 and show $28.00 of gas made Dec 15 | 1,792.00 | none: Gas had $2.00 left, let go | Gas 80, Allowance 140, Electric 50 | 1,522.00 |
 | Dec 22 | the rest of Electric is paid | 1,742.00 | none | Gas 80, Allowance 140 | 1,522.00 |
 | Dec 23 | Allowance $150.00: over by $10.00 | 1,592.00 | none | Gas 80 | 1,512.00 |
 
-Removing the Dec 20 import puts the $28.00 back in checking and holds Gas's $30.00 again. Allowance
+Removing the Dec 21 import puts the $28.00 back in checking and holds Gas's $30.00 again. Allowance
 in Dec 31's paycheck is $100.00, not $90.00.
 
 ## 5. Which paycheck money that moved counts in
@@ -232,21 +232,25 @@ it may already be inside a balance typed since.
 
 ## 6. What ends a hold
 
-**Money going back to checking** is let go when checking, and each of its cards that is not
-archived, has statements covering each day of the paycheck **and the 4 days after**.
+**Money going back to checking** is let go when every account a purchase in the item can be on
+(`movement_account.purchase_accounts_under`: checking, and each other cash account and card that is
+not archived) has statements covering each day of the paycheck **and the 5 days after**.
 
-- It is asked of the days actually covered (`app/services/statement_import/_balance.py`,
-  `covered_runs`), so removing an import, or one line, brings the hold back by itself.
+- It is asked of the days actually covered (`spending_shown` in
+  `app/services/bank_file_coverage.py`), so removing an import, or one line, brings the hold back by
+  itself. What a budget really comes to counts a paycheck by the same answer
+  (`app/services/finished_paychecks.py`).
 - An account with no statements is not waited for, nor is a day before an account's first covered
   one. With no statements at all, the paycheck's last day decides.
-- The 4 is one named constant: the most days from the day a line says the money was spent to the day
-  it posted, over the 316 checking lines that say one (3 over the card's 162), measured 2026-12-23.
-  A slower one still corrects every figure when it arrives.
+- The 5 is one named constant: the most days from the day a line says the money was spent to the day
+  it posted, over the 323 checking lines that say one (3 over the card's 166), measured 2026-12-31.
+  Three bought on Dec 23 posted on Dec 28; until then the most was 4. A slower one still corrects
+  every figure when it arrives.
 - The item says what it waits for, and on which account: "held until a statement of the card covers
   Dec 8". A card that is still used and no longer imported is waited for, since a charge on it could
   not be known. Finish ends that wait for one paycheck, and archiving the card ends it for all.
 
-The last day alone would let $30.00 of Gas go on Dec 17 and take $28.00 of it back on Dec 20.
+The last day alone would let $30.00 of Gas go on Dec 17 and take $28.00 of it back on Dec 21.
 
 **Money that carries over needs no such wait.** Nothing is let go: a late purchase makes the amount
 passed on smaller. Waiting would be wrong whenever the next paycheck runs over: with

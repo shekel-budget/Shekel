@@ -501,7 +501,7 @@ def create_purchase_from_line(
     # owner has not answered for it as it now stands.  It comes before
     # ``resolve_destination``, which refuses a destination the pass does not
     # offer and otherwise may write the envelope.
-    adds.reject_unreviewed(creation, line, minted)
+    adds.reject_unreviewed(creation, line)
     envelope, created = resolve_destination(
         creation, period,
         ActReads(
@@ -534,6 +534,13 @@ def create_purchase_from_line(
         # of being read off anything here.
         filed_at_import=adds.filed_at_import,
     )
+    # The merchant's NEW-ENVELOPE answer coming to NAME the definition filed
+    # into (leaf 7b-3 of balance:X-bi-7b): a rule write in this act's own
+    # transaction, which nothing here reads.  Never asked of one of the card's
+    # items: an answer asking for a new envelope called "Interest" must not
+    # come to name the item the owner filed this one line under.
+    if creation.card_item is None:
+        name_the_filed_definition(line, envelope, answers)
 
     recorded = CreatedPurchase(
         entry_id=entry.side.id,
@@ -547,17 +554,6 @@ def create_purchase_from_line(
         ),
         envelope_created=created,
         template_id=envelope.template_id,
-        # The merchant's NEW-ENVELOPE answer coming to NAME the definition
-        # filed into (leaf 7b-3 of balance:X-bi-7b): a rule write in this
-        # act's own transaction, ordered after the match only because the
-        # purchase and the match are what the rest of this constructor
-        # reads; nothing above reads the rule.  Never asked of one of the
-        # card's items: an answer asking for a new envelope called "Interest"
-        # must not come to name the item the owner filed this one line under.
-        answer_named=(
-            None if creation.card_item is not None
-            else name_the_filed_definition(line, envelope, answers)
-        ),
         card_item=creation.card_item,
         # **From the ROW, not from a second copy of the arithmetic.**
         # :func:`_born_purchase` computed the figure from the line and

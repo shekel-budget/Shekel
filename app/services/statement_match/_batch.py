@@ -562,10 +562,6 @@ def _apply_creations(tally, batch: ReviewedBatch, adds: AddPass) -> None:
         # a registry written one line above that refusal hands the NEXT line an
         # id the rollback has already taken.  Measured -- the sweep died on
         # ``NoneType`` -- which is why the remembering lives out here.
-        # EVERY recorded purchase, not only one that created its envelope:
-        # a first firing that converged on a placed envelope of its name has
-        # a definition the rest of the press must learn (``remember``'s
-        # docstring carries what the ``envelope_created`` gate cost).
         minted.remember(creation, recorded)
         # **Counted by DIRECTION, off the field the door stated** (ruling
         # **bank_import:R-II**, plan step ``bank_import:X-gj-2b-3``), which an

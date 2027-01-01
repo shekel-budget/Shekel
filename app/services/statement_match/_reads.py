@@ -45,7 +45,6 @@ from ._already_held import (
 )
 from ._bars import BarredLine, CreationBar, MerchantAnswers
 from ._cash_back_lines import PageMatches, propose_for_the_page
-from ._container import MintedEnvelopes
 from ._creations import IncomeCreation, PurchaseCreation
 from ._gaps import ReviewBounds, search_gap
 from ._homes import EnvelopeHome, IncomeHome, RedemptionHome
@@ -416,7 +415,7 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
         item = self.creatable_line(creation.line_id)
         if item is None:
             return creation
-        return aimed(creation, item, self.answers.accounts)
+        return aimed(creation, item, self.answers)
 
     def held_on_add(
         self, line_id: int, creation: "PurchaseCreation | None",
@@ -465,7 +464,6 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
 
     def held_if_added(
         self, creation: "PurchaseCreation | IncomeCreation",
-        minted: "MintedEnvelopes | None" = None,
     ) -> "AlreadyHeld | None":
         """Return what the books may already hold a line as, filed where it says.
 
@@ -475,15 +473,14 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
         (ruling#5151), so it is searched beside the rule's.  A deposit is filed
         in no envelope, so what its card was drawn with is the whole answer.
 
-        **A new envelope can be an old one by the time this line is added.**  An
-        earlier line of the same press filed under that name and category has
-        settled which envelope it is, one the owner made themselves included,
-        and this line will join it (:class:`~._container.MintedEnvelopes`).
+        **A new envelope of a name he already has is the one he has**
+        (:meth:`aimed`, step#7759), so that one is searched.  One that an
+        earlier line of the same press made holds nothing to ask about: every
+        purchase in it is a line that press recorded, and a matched purchase is
+        no other line.
 
         Args:
             creation: The line, and what the owner would add it as.
-            minted: What the press adding this line has settled so far, or
-                ``None`` where nothing is being pressed.
 
         Returns:
             The :class:`~._already_held.AlreadyHeld`, or ``None`` where no row
@@ -501,42 +498,8 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             self.held_rows, item.line,
             EnvelopeHome(envelopes={
                 **_rule_envelope(item), **self._picked_envelope(item, creation),
-                **({} if minted is None else self._settled_envelopes(
-                    item, creation, minted,
-                )),
             }),
         )
-
-    def _settled_envelopes(
-        self, item: CreatableLine, creation: PurchaseCreation,
-        minted: "MintedEnvelopes",
-    ) -> "dict[int, str]":
-        """Return the envelopes a press has settled that one line asks for as new.
-
-        Two answers can ask for one: the owner's, for this line, and the
-        merchant's rule, which names the envelope from the first line filed
-        under it on (:func:`~._naming.name_the_filed_definition`).
-
-        Args:
-            item: The line.
-            creation: Where the owner would put it.
-            minted: What the press has settled so far.
-
-        Returns:
-            ``{definition id: its name}``.
-        """
-        rule = self.answers.view.rules.get(item.line.merchant_id)
-        asked_for = (
-            creation.new_envelope, None if rule is None else rule.new_envelope,
-        )
-        settled = {}
-        for wanted in asked_for:
-            definition = (
-                None if wanted is None else minted.definition_for(wanted)
-            )
-            if definition is not None:
-                settled[definition] = wanted.name
-        return settled
 
     def _picked_envelope(
         self, item: CreatableLine, creation: PurchaseCreation,

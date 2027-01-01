@@ -114,6 +114,8 @@ if TYPE_CHECKING:  # pragma: no cover -- the edge back would be a cycle
     # right: a line is built before the pass that rules on it exists.  The
     # safeguard value is an annotation for the same reason: it is set by
     # that pass, after the line exists.
+    from app.services.pay_calendar import DerivedPeriod
+
     from ._already_held import AlreadyHeld
     from ._verdict import RuleVerdict
 
@@ -144,8 +146,8 @@ class CreatableLine:  # pylint: disable=too-many-instance-attributes
 
     Attributes:
         line: The bank's own record of the movement.
-        pay_period_id: The period covering the day the bank says it was MADE,
-            or ``None`` when no saved period does -- which is what a line
+        period: The paycheck covering the day the bank says it was MADE, or
+            ``None`` when no saved one does -- which is what a line
             older than the owner's first payday looks like.  The MADE day and
             not the posting day, because a purchase's budget clock is
             ``purchased_on`` and a swipe made on a period's last day and posted
@@ -197,7 +199,7 @@ class CreatableLine:  # pylint: disable=too-many-instance-attributes
     """
 
     line: BankLine
-    pay_period_id: "int | None"
+    period: "DerivedPeriod | None"
     destinations: "tuple[PurchaseDestination, ...]"
     placement: Placement | None = None
     verdict: "RuleVerdict | None" = None
@@ -643,7 +645,7 @@ def _one_creatable(
     withheld = _add_refusal(line, period_id, scope)
     return CreatableLine(
         line=line,
-        pay_period_id=period_id,
+        period=period,
         destinations=tuple(offered),
         # **No placement where the door would refuse**, which is the pairing
         # the ``Returns`` above argues for: a placement is what the line's

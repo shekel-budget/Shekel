@@ -94,23 +94,23 @@ class MintedEnvelopes:
     own purchases -- and what fragmented was the budget.
 
     **Keyed on the DEFINITION since leaf 7b-3 of ``balance:X-bi-7b``**
-    (ruling **R-BAL24**, finding **N-328**).  A new-envelope answer mints ONE
-    rule-less definition the first time it fires in a press -- ``by_answer``
-    remembers which, per ``(name, category_id)`` -- and every later line of
-    that answer, or of a TEMPLATE answer naming a rule-less definition, is a
-    ROW of that definition in the line's own paycheck: ``by_row`` remembers
-    the row placed per ``(template_id, pay_period_id)``, so two lines in one
-    paycheck share a row and two paychecks get one row each.  It was keyed on
+    (ruling **R-BAL24**, finding **N-328**).  A new envelope he has none like
+    mints ONE rule-less definition the first time a press asks for it --
+    ``by_answer`` remembers which, per ``(name, category_id)`` -- and every
+    later line that asks for it, or for a definition by name, is a ROW of that
+    definition in the line's own paycheck: ``by_row`` remembers the row placed
+    per ``(template_id, pay_period_id)``, so two lines in one paycheck share a
+    row and two paychecks get one row each.  It was keyed on
     ``(name, category_id, pay_period_id)`` -> row, which converged within a
     press by a string compare and across statements by nothing.
 
     **Scoped to ONE REQUEST, and that scope is the design rather than a
-    limitation.**  The cross-STATEMENT half is the definition itself: the
-    merchant's answer NAMES it after the first mint, and
-    :func:`~._placement._template_placement` finds or places its row in any
-    later paycheck.  Only the within-one-press half needs a write-side
-    registry at all, because at render time the definition this press is
-    about to mint does not yet exist for any rule to name.
+    limitation.**  Between requests the books are the memory: an envelope of
+    that name and category he has by then is found in them
+    (:mod:`._aiming`), whether or not a merchant's answer names it yet.  Only
+    the within-one-press half needs a write-side registry at all, because a
+    press reads the books once, before the definition it is about to mint is
+    in them.
 
     **A refused item leaves nothing here, and the CALLER is what makes that
     true.**  :func:`~._batch.apply_reviewed` remembers after the act that made
@@ -124,7 +124,7 @@ class MintedEnvelopes:
 
     Attributes:
         by_answer: ``{(name, category_id): template_id}`` -- the definition
-            each new-envelope answer minted in this request.
+            each new envelope this request asked for was filed under.
         by_row: ``{(template_id, pay_period_id): transaction_id}`` -- the row
             this request minted or placed for each definition per paycheck.
     """
@@ -138,13 +138,14 @@ class MintedEnvelopes:
         return cls(by_answer={}, by_row={})
 
     def definition_for(self, new_envelope: NewEnvelope) -> "int | None":
-        """Return the definition this request already minted for that answer.
+        """Return the definition this request already filed that answer in.
 
         Args:
             new_envelope: The answer the owner stated.
 
         Returns:
-            The ``template_id``, or ``None`` when this request has minted none.
+            The ``template_id``, or ``None`` when this request has asked for
+            none like it.
         """
         return self.by_answer.get(envelope_answer_key(new_envelope))
 
@@ -168,14 +169,10 @@ class MintedEnvelopes:
         **Called by the BATCH after the act RETURNED**, never by the door that
         creates -- see the class docstring for what a first version cost.
 
-        **Called for EVERY recorded purchase, not only one that created its
-        envelope** (found by both of 7b-3's adversarial reviews): a
-        new-envelope answer's first firing that CONVERGED on a placed
-        envelope of its name created nothing, and a batch that remembered
-        only creations then let the next line of that answer, in another
-        paycheck of the same press, mint a second definition and re-flip the
-        rule onto it.  The answer such a line made true rides out on
-        :attr:`~._creations.CreatedPurchase.answer_named`.
+        **An envelope he had before the request is remembered by no name**
+        (step#7759): a later line that asks for one of its name and category
+        finds it in the books, as it would in a request of its own
+        (:func:`~._aiming.aimed`).
 
         Args:
             creation: The act the caller submitted, which it still holds --
@@ -183,12 +180,13 @@ class MintedEnvelopes:
                 argument rather than carried out through *created*, because a
                 value threaded through a return only so its own caller can
                 read it back is a round trip.
-            created: What the act did: the envelope, its definition, its
-                period, and the stored answer it made TEMPLATE.
+            created: What the act did: the envelope, its definition and its
+                period.
         """
-        answered = creation.new_envelope or created.answer_named
-        if answered is not None:
-            self.by_answer[envelope_answer_key(answered)] = created.template_id
+        if creation.new_envelope is not None:
+            self.by_answer[
+                envelope_answer_key(creation.new_envelope)
+            ] = created.template_id
         self.by_row[
             (created.template_id, created.pay_period_id)
         ] = created.transaction_id
@@ -520,9 +518,9 @@ def _placed_or_held(
     **N-327**'s rule, re-keyed on the definition at leaf 7b-3): a second line
     reaching the same definition in the same period records into the row the
     first line placed.  A row the definition ALREADY held here is not this
-    function's to find -- :func:`~._placement._template_placement` offers it
-    as ``RECORD_IN`` and the creation then names it by id -- so what arrives
-    here is a definition with no offerable row in this paycheck.
+    function's to find -- :func:`~._aiming.aimed` names that row by its id
+    before the door resolves anything -- so what arrives here is a definition
+    with no offerable row in this paycheck.
 
     **Placed only where the paycheck holds NO row of the definition and no
     row of it is due on the paycheck's start** (``one_off.holds_a_row_in``,
@@ -614,8 +612,8 @@ def _minted_or_new(
     """
     template_id = act.minted.definition_for(creation.new_envelope)
     if template_id is not None:
-        # The definition this press already minted or converged on for the
-        # answer: its row here, or one placed here -- the PLACE arm's own
+        # The definition this press already minted for the answer: its row
+        # here, or one placed here -- the PLACE arm's own
         # path, which is why a second line of one answer in another paycheck
         # never mints a second definition.
         return _placed_or_held(

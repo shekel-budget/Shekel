@@ -168,7 +168,7 @@ def waiting_lines(
     lines = [
         _waiting_line(
             item, matches.get(item.line.line_id),
-            choices_for(scope, review, item, left, Refused(
+            choices_for(review, item, left, Refused(
                 add=_refused_add(echo, item), transfer=transfers.get(item.line.line_id),
             )),
             echo,

@@ -86,10 +86,11 @@ def _destination(transaction_id=ENVELOPE_ID):
 
 def _creatable(placement, line_id=7, day=DAY):
     """Return one creatable line carrying *placement*."""
+    envelope = _destination()
     return CreatableLine(
         line=_line(line_id, day),
-        pay_period_id=31,
-        destinations=(_destination(),),
+        period=envelope.period,
+        destinations=(envelope,),
         placement=placement,
     )
 

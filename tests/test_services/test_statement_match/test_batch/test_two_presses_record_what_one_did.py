@@ -4,10 +4,11 @@
 in, each answered *a new envelope called Home Improvement*.  One Apply put both in one envelope,
 closed on the fifth day.  That memory lasts one request, so two presses would make two
 envelopes, and one filled by two presses would say it closed before the bank took its second
-purchase.  So the door asks the records: which envelope the paycheck has of that name, and what
-day the one a bank line made has come to.
+purchase.  So the door asks the records: which envelope he has of that name, in this paycheck or
+another, and what day the one a bank line made has come to.
 """
 
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -18,6 +19,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services import transaction_service
 from app.services.money_writer import HandEdit
+from app.services.pay_calendar import no_period_refusal
 from app.services.statement_match import NewEnvelope, PurchaseCreation
 from tests._events import bought, events_of, match_on, reopened, unmatched
 from tests._filed_lines import a_one_off_envelope, add_purchase
@@ -71,6 +73,31 @@ def _held_by(envelope):
     return sorted(one.amount for one in events_of(envelope))
 
 
+def _recorded():
+    """The envelopes there are, how many they are in all, and every event."""
+    return (
+        [
+            (one.pay_period_id, one.status_id, one.closed_on, _held_by(one))
+            for one in _named()
+        ],
+        db.session.query(TransactionTemplate).filter_by(name=NAME).count(),
+        _what_moved(),
+    )
+
+
+def _by_one_apply(seed_user, lines):
+    """What one Apply of a new envelope for each of *lines* records, taken back again."""
+    together = db.session.begin_nested()
+    _batch(seed_user, creations=[
+        _creation(line, new_envelope=_answer(seed_user)) for line in lines
+    ])
+    db.session.flush()
+    recorded = _recorded()
+    together.rollback()
+    db.session.expire_all()
+    return recorded
+
+
 class TestOneEnvelope:
     """The second press goes in the envelope the first one made."""
 
@@ -82,25 +109,7 @@ class TestOneEnvelope:
             _line(seed_user, statement, "45.00", days[1], ordinal=1),
         ]
         db.session.flush()
-
-        def _recorded():
-            """The envelopes there are, and every event."""
-            return (
-                [
-                    (one.pay_period_id, one.status_id, one.closed_on, _held_by(one))
-                    for one in _named()
-                ],
-                _what_moved(),
-            )
-
-        together = db.session.begin_nested()
-        _batch(seed_user, creations=[
-            _creation(line, new_envelope=_answer(seed_user)) for line in lines
-        ])
-        db.session.flush()
-        one_apply = _recorded()
-        together.rollback()
-        db.session.expire_all()
+        one_apply = _by_one_apply(seed_user, lines)
 
         for line in lines:
             _press(seed_user, line)
@@ -109,6 +118,77 @@ class TestOneEnvelope:
         (envelope,) = _named()
         assert _held_by(envelope) == [Decimal("30.00"), Decimal("45.00")]
         assert envelope.closed_on == day_of(seed_user, max(days))
+
+    def test_of_two_paychecks_it_is_one_envelope_in_each(self, seed_user, statement):
+        """No rule names it.  $30.00 of this paycheck and $45.00 of a later one: each holds its
+        own, and they are one Home Improvement, which *Another envelope* then lists once."""
+        later = a_later_period(seed_user)
+        lines = [
+            _line(seed_user, statement, "30.00", 2),
+            a_bank_line(
+                seed_user, statement, amount="-45.00", posted_on=later.start_date, merchant=STORE,
+            ),
+        ]
+        db.session.flush()
+        one_apply = _by_one_apply(seed_user, lines)
+
+        first, second = (_press(seed_user, line) for line in lines)
+
+        assert _recorded() == one_apply
+        assert (first.envelope_created, second.envelope_created) == (True, True)
+        assert second.template_id == first.template_id
+        assert [(one.pay_period_id, _held_by(one)) for one in _named()] == [
+            (seed_user["bootstrap_period"].id, [Decimal("30.00")]),
+            (later.id, [Decimal("45.00")]),
+        ]
+
+    @pytest.mark.parametrize("ruled, which", [(False, 1), (True, 0)])
+    def test_of_several_alike_it_is_the_rules_else_the_newest(
+        self, seed_user, statement, ruled, which,
+    ):
+        """He has made Home Improvement twice, both in this paycheck; the line is of a later one.
+
+        *Another envelope* lists the same one.
+        """
+        made = [a_one_off_envelope(seed_user, name=NAME) for _ in range(2)]
+        if ruled:
+            a_rule(seed_user, STORE, template_id=made[0].template_id)
+        later = a_later_period(seed_user)
+
+        recorded = _press(seed_user, a_bank_line(
+            seed_user, statement, amount="-45.00", posted_on=later.start_date, merchant=STORE,
+        ))
+
+        assert recorded.template_id == made[which].template_id
+        assert db.session.get(Transaction, recorded.transaction_id).pay_period_id == later.id
+
+    def test_one_of_another_category_in_another_paycheck_is_not_it(self, seed_user, statement):
+        """Home Improvement under Rent is another envelope, so a new one is made."""
+        his = a_one_off_envelope(
+            seed_user, name=NAME, category=seed_user["categories"]["Rent"],
+        )
+        later = a_later_period(seed_user)
+
+        recorded = _press(seed_user, a_bank_line(
+            seed_user, statement, amount="-45.00", posted_on=later.start_date, merchant=STORE,
+        ))
+
+        assert recorded.template_id != his.template_id
+
+    def test_a_line_made_before_his_first_paycheck_is_refused_as_ever(self, seed_user, statement):
+        """Posted on that paycheck's first day and made three days before: no paycheck holds it,
+        so neither an envelope he has nor a new one can be put in one."""
+        a_one_off_envelope(seed_user, name=NAME)
+        posted = day_of(seed_user, 0)
+        made = posted - timedelta(days=3)
+
+        with pytest.raises(ValidationError) as refused:
+            _press(seed_user, a_bank_line(
+                seed_user, statement, amount="-45.00", posted_on=posted, transaction_on=made,
+                merchant=STORE,
+            ))
+
+        assert str(refused.value).startswith(no_period_refusal(made, "this purchase"))
 
     def test_one_he_made_at_the_grid_is_the_one(self, seed_user, statement):
         """He has an open Home Improvement in this paycheck: it goes in that, which stays open."""
@@ -172,12 +252,18 @@ class TestOneEnvelope:
         ]
         assert db.session.query(TransactionTemplate).filter_by(name=NAME).count() == 1
 
-    def test_a_page_that_says_the_stores_envelope_is_put_down_finds_it_there(
-        self, seed_user, statement,
+    @pytest.mark.parametrize("ruled", [True, False])
+    def test_an_envelope_put_in_the_paycheck_is_found_there_by_the_next_line(
+        self, seed_user, statement, ruled,
     ):
-        """*Put a row of Home Improvement down here*, drawn before the line above did."""
+        """Two lines of one page, each given Home Improvement, which the paycheck has none of.
+
+        By the store's rule, or picked under *Another envelope*: the second was drawn before the
+        first put it there.
+        """
         made = a_one_off_envelope(seed_user, name=NAME)
-        a_rule(seed_user, STORE, template_id=made.template_id)
+        if ruled:
+            a_rule(seed_user, STORE, template_id=made.template_id)
         later = a_later_period(seed_user)
         lines = [
             a_bank_line(

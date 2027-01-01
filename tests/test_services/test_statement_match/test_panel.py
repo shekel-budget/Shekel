@@ -17,6 +17,7 @@ from app.services.statement_match import (
     AddTab,
     MatchCandidates,
     NewEnvelope,
+    PlacementKind,
     review_set,
     rule_creating,
     rule_naming,
@@ -332,7 +333,7 @@ class TestARuleNamesTheEnvelopeTheLineIsPutIn:
             accounts=the_accounts(seed_user),
         )
 
-        assert placement.records_in
+        assert placement.kind is PlacementKind.RECORD_IN
         assert placement.destination.transaction_id == envelope.id
 
     def test_the_new_envelope_arm_states_what_the_owner_typed(self):

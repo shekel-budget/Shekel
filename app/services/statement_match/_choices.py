@@ -9,8 +9,8 @@ sentence under the choices (:attr:`Choices.reasons`).
 * **The envelopes of the line's own paycheck are buttons**, the open ones first with what is
   left in each, then the closed ones, each by name.  One a store's rule names comes first.
 * **Another envelope lists the ones he has made before that the paycheck has none of**
-  (:attr:`Adding.elsewhere`).  Picking one puts it in this paycheck, by the act a store's rule
-  has used since it could name one (:func:`~._container.resolve_destination`).
+  (:attr:`Adding.elsewhere`).  Picking one puts it in this paycheck
+  (:func:`~._aiming.envelopes_to_place`), and so does a new envelope of that name.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): reads only, plain data in, frozen
 values out, no Flask import.
@@ -25,6 +25,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.services.cash_ledger import money_by_key_or_none
 
+from ._aiming import envelopes_to_place
 from ._bars import BarredLine
 from ._creations import place_token
 from ._gaps import search_gap
@@ -40,6 +41,7 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from typing import TypeAlias
 
     from ._already_held import AlreadyHeld
+    from ._bars import MerchantAnswers
     from ._creations import IncomeCreation, NewEnvelope, PurchaseCreation
     from ._item_lines import ItemChoice
     from ._leftovers import RecordableInflow
@@ -176,14 +178,13 @@ def left_in(
 
 
 def choices_for(
-    scope: "ReviewScope", review: "ReviewSet", item: "Leftover",
+    review: "ReviewSet", item: "Leftover",
     left: "Mapping[int, Decimal | None]", refused: Refused = Refused(),
 ) -> Choices:
     """Return what one line may be answered with.
 
     Args:
-        scope: The pass.
-        review: Its review.
+        review: The pass's review.
         item: The line, as the review holds one no item explains.  A line with a suggested
             match is held so too, for once its owner says No
             (:attr:`~._reads.ReviewSet.if_turned_down`).
@@ -197,7 +198,7 @@ def choices_for(
     return Choices(
         adding=(
             None if is_barred or item.withheld is not None
-            else _adding(scope, review, item, left, refused)
+            else _adding(review, item, left, refused)
         ),
         transfer=transfer_tab(review, item.line, refused.transfer),
         on_the_grid=review.held_rows.offers_any_to(item.line),
@@ -212,8 +213,7 @@ def choices_for(
 
 
 def _adding(
-    scope: "ReviewScope", review: "ReviewSet",
-    item: "CreatableLine | RecordableInflow",
+    review: "ReviewSet", item: "CreatableLine | RecordableInflow",
     left: "Mapping[int, Decimal | None]", refused: Refused,
 ) -> Adding:
     """Return what one line may be recorded as.
@@ -234,7 +234,7 @@ def _adding(
     return Adding(
         tab=AddTab.for_purchase(item, add),
         envelopes=_envelopes(item, left),
-        elsewhere=_elsewhere(scope, review, item),
+        elsewhere=_elsewhere(item, review.answers),
         items=tuple(
             choice for choice in review.answers.view.item_choices.values()
             if item.placement is None or choice.select_value != item.placement.select_value
@@ -280,45 +280,31 @@ def _envelopes(
 
 
 def _elsewhere(
-    scope: "ReviewScope", review: "ReviewSet", item: CreatableLine,
+    item: CreatableLine, answers: "MerchantAnswers",
 ) -> "tuple[EnvelopeChoice, ...]":
     """Return the envelopes he has made before that one line's paycheck has none of.
 
     Args:
-        scope: The pass, for the paycheck the line is in.
-        review: Its review, for the envelopes a line may have placed
-            (:attr:`~._rules.RuleView.placeable`).
         item: The line.
+        answers: What he has said of his stores, and the envelopes a line may have placed.
 
     Returns:
-        By name, each with its category.  Of several with one name, category and account the
-        newest alone, and none that the paycheck already has one like: those are what a new
-        envelope of that name would be (:meth:`~._creations.PurchaseDestination
-        .is_the_envelope`), so a second button for it would say nothing different.
+        By name, each with its category: what the door would put there
+        (:func:`~._aiming.envelopes_to_place`), less the one his store's rule names, which has a
+        button of its own.
     """
-    view, accounts = review.answers.view, review.answers.accounts
-    period = scope.calendar.period_containing(item.line.happened_on)
-    seen = {(one.name, one.category_id, one.placed_on) for one in item.destinations}
+    view = answers.view
     ruled = None if item.placement is None else item.placement.definition_id
-    choices = []
-    for template_id in sorted(view.placeable, reverse=True):
-        envelope = view.placeable[template_id]
-        if template_id == ruled or not envelope.takes_a_new_row_in(period):
-            continue
-        account_id = envelope.account_in(period)
-        like = (view.label_for(template_id), envelope.category_id, account_id)
-        if like in seen or accounts.envelope_refusal(account_id, item.line.posted_on):
-            continue
-        seen.add(like)
-        choices.append(EnvelopeChoice(
-            value=place_token(template_id), name=like[0], is_new=True,
-            category=(
-                None if envelope.category_id is None
-                else view.category_label_for(envelope.category_id)
-            ),
-        ))
     return tuple(sorted(
-        choices, key=lambda one: (one.name.casefold(), one.category or ""),
+        (
+            EnvelopeChoice(
+                value=place_token(template_id), name=like[0], is_new=True,
+                category=None if like[1] is None else view.category_label_for(like[1]),
+            )
+            for like, template_id in envelopes_to_place(item, answers).items()
+            if template_id != ruled
+        ),
+        key=lambda one: (one.name.casefold(), one.category or ""),
     ))
 
 

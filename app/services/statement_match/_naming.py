@@ -1,8 +1,9 @@
 """A merchant's NEW-ENVELOPE answer coming to NAME a definition, and going back.
 
 Leaf 7b-3 of plan step ``balance:X-bi-7b`` (``bank_import:X-f6c``'s shape,
-ruling **R-BAL24**, finding **N-328**): a new-envelope answer mints ONE
-rule-less definition the first time it fires and names it thereafter.  The
+ruling **R-BAL24**, finding **N-328**): a new-envelope answer comes to ONE
+rule-less definition the first time it fires, one of that name he has already
+or one it mints (step#7759), and names it thereafter.  The
 two halves of that sentence are the two functions here -- the flip the
 create door performs (:func:`name_the_filed_definition`) and its inverse the
 undo performs before it disposes of the definition
@@ -33,11 +34,11 @@ def name_the_filed_definition(
     line: BankStatementLine,
     envelope: Transaction,
     answers: MerchantAnswers,
-) -> NewEnvelope | None:
+) -> None:
     """Make the merchant's NEW-ENVELOPE answer NAME the definition it just filed into.
 
-    **A new-envelope answer mints a rule-less definition the first time it
-    fires and names it thereafter** (finding **N-328**, developer ruling
+    **A new-envelope answer comes to one rule-less definition the first time
+    it fires and names it thereafter** (finding **N-328**, developer ruling
     2026-08-20; ruling **R-BAL24**).  The container a merchant's spending
     files into carries an identity ACROSS paychecks now -- the definition --
     where it carried a NAME, so the stored answer's two columns
@@ -50,8 +51,8 @@ def name_the_filed_definition(
     **Only where the answer IS what was filed into, and only onto a PLACED
     envelope where a new one would go.**  The stored answer is rewritten when
     it is NEW-ENVELOPE with exactly the name and category of the envelope this
-    act filed into -- minted here, or a placed one of that name the answer's
-    first firing converged on (:func:`~._placement._new_envelope_placement`)
+    act filed into -- minted here, or the one of that name the answer's first
+    firing went in (:func:`~._placement._new_envelope_placement`)
     -- and that envelope is a rule-less definition's row
     (``Transaction.is_placed``) on the account a new one goes on
     (:attr:`~._accounts.PassAccounts.new_envelope_id`), which are the
@@ -71,9 +72,9 @@ def name_the_filed_definition(
     the pass: ``answers.view.rules`` is the read model the pass derived once
     (:class:`~._rules.StandingRule`), and a write wants the row.  Within
     this same press the read model still says NEW-ENVELOPE, which is fine:
-    the answer this act made true is RETURNED, the batch hands it to
-    :class:`~._container.MintedEnvelopes`, and later lines of that answer
-    converge on the definition whether this act minted it or found it.
+    a later line of that answer finds the definition in the books where this
+    act found it there (:meth:`~._rules.RuleView.placeable_in`), and in
+    :class:`~._container.MintedEnvelopes` where this act minted it.
 
     Args:
         line: The bank line, for its merchant.
@@ -81,10 +82,6 @@ def name_the_filed_definition(
             the stored answer is compared against and whose ``template_id``
             is the definition.
         answers: What the owner has said about this account's merchants.
-
-    Returns:
-        The NEW-ENVELOPE answer this act made TEMPLATE, or ``None`` when no
-        stored answer was rewritten.
     """
     stated = answers.view.rules.get(line.merchant_id)
     if (
@@ -96,7 +93,7 @@ def name_the_filed_definition(
         )
         or envelope.account_id != answers.accounts.new_envelope_id
     ):
-        return None
+        return
     row = (
         db.session.query(MerchantRule)
         .filter(
@@ -108,7 +105,6 @@ def name_the_filed_definition(
     row.template_id = envelope.template_id
     row.envelope_name = None
     row.category_id = None
-    return stated.new_envelope
 
 
 def unname_the_disposed_definition(container: Transaction) -> None:

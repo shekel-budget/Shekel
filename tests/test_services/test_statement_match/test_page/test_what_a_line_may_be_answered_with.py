@@ -10,6 +10,7 @@ from decimal import Decimal
 
 import pytest
 
+from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
 from app.services import transaction_service
@@ -19,7 +20,7 @@ from app.services.statement_match._came_back import FormEcho
 from app.services.statement_match._choices import EnvelopeChoice
 from app.services.statement_match._creations import NewEnvelope
 from tests._empty import EMPTY_TUPLE
-from tests._filed_lines import a_one_off_envelope, an_envelope
+from tests._filed_lines import a_one_off_envelope, add_purchase, an_envelope
 from tests._ledger_rows import a_purchase, a_transaction
 from tests._made_transfers import a_card
 from tests._plans import a_plan, day_of
@@ -123,6 +124,50 @@ class TestAnotherEnvelope:
         adding = _adding(seed_user)
 
         assert [one.name for one in adding.envelopes] == ["Kobo", "Kobo"]
+        assert adding.elsewhere == EMPTY_TUPLE
+
+    def test_leaves_out_one_like_it_that_only_another_paycheck_has(
+        self, seed_user, next_paycheck,
+    ):
+        """He made Kobo twice and the second paycheck has one of them, which is a button there."""
+        older, _newer = (a_one_off_envelope(seed_user, name="Kobo") for _ in range(2))
+        add_purchase(seed_user, PurchaseCreation(
+            line_id=_line(seed_user, posted_on=next_paycheck.start_date).id,
+            template_id=older.template_id,
+        ))
+        _line(seed_user, posted_on=next_paycheck.start_date, amount="-12.00")
+
+        adding = _adding(seed_user)
+
+        assert [(one.name, one.is_new) for one in adding.envelopes] == [("Kobo", False)]
+        assert adding.elsewhere == EMPTY_TUPLE
+
+    def test_leaves_out_one_the_paycheck_has_cancelled(self, seed_user):
+        """An envelope is in a paycheck once, and this one's Kobo takes nothing more."""
+        kobo = a_one_off_envelope(seed_user, name="Kobo")
+        transaction_service.apply_requested_status(kobo, ref_cache.status_id(StatusEnum.CANCELLED))
+        _line(seed_user)
+
+        adding = _adding(seed_user)
+
+        assert (adding.envelopes, adding.elsewhere) == (EMPTY_TUPLE, EMPTY_TUPLE)
+
+    @pytest.mark.parametrize("names_it", [True, False])
+    def test_leaves_out_one_like_the_stores_rules(self, seed_user, next_paycheck, names_it):
+        """He made Kobo twice, and the rule's button puts one of them here.
+
+        The rule names the older, or says *a new envelope called Kobo*, which is one he has.
+        """
+        older, _newer = (a_one_off_envelope(seed_user, name="Kobo") for _ in range(2))
+        says = {"template_id": older.template_id} if names_it else {
+            "envelope_name": "Kobo", "category_id": seed_user["categories"]["Groceries"].id,
+        }
+        a_rule(seed_user, "La Cocina", **says)
+        _line(seed_user, posted_on=next_paycheck.start_date)
+
+        adding = _adding(seed_user)
+
+        assert [(one.name, one.is_new) for one in adding.envelopes] == [("Kobo", True)]
         assert adding.elsewhere == EMPTY_TUPLE
 
 

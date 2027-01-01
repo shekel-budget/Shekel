@@ -60,7 +60,12 @@ from ._offerable import (
 from ._sign import is_inflow
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
+    from collections.abc import Iterable
+
     from app.enums import CardItemKindEnum
+    from app.services.pay_calendar import DerivedPeriod
+
+    from ._creations import PurchaseDestination
 
 
 class RuleAnswer(enum.Enum):
@@ -576,6 +581,42 @@ class RuleView:
             placeable=placeable_among(offerable_rows),
             item_choices=item_choices_on(accounts.statement_id),
         )
+
+    def placeable_in(
+        self, period: "DerivedPeriod | None",
+        offered: "Iterable[PurchaseDestination]", ruled: "int | None" = None,
+    ) -> "dict[tuple[str, int | None, int], int]":
+        """Return the envelopes he has made before that could be put in one paycheck.
+
+        One name, category and account is one envelope, whoever made it and
+        whichever paycheck holds it (step#7759, a recorded Decision), so this is
+        keyed by the three.
+
+        Args:
+            period: The paycheck, or ``None`` for a line that has none.
+            offered: The envelopes it holds that a line may go in.
+            ruled: The definition a store's rule names, or ``None``.
+
+        Returns:
+            ``{(name, category, account): template}``.  Of several alike
+            *ruled*, else the newest.  None the paycheck holds already or holds
+            one like, and nothing where there is no paycheck.
+        """
+        if period is None:
+            return {}
+        here = {(one.name, one.category_id, one.placed_on) for one in offered}
+        found = {}
+        for template_id in sorted(
+            self.placeable, key=lambda one: (one == ruled, one), reverse=True,
+        ):
+            envelope = self.placeable[template_id]
+            like = (
+                self.label_for(template_id), envelope.category_id,
+                envelope.account_in(period),
+            )
+            if envelope.takes_a_new_row_in(period) and like not in here:
+                found.setdefault(like, template_id)
+        return found
 
     def label_for(self, template_id: int) -> str:
         """Return what to call *template_id*, offerable or not.

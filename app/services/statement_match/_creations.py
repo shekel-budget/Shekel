@@ -235,8 +235,8 @@ def envelope_answer_key(new_envelope: NewEnvelope) -> "tuple[str, int]":
     modules: :class:`~._container.MintedEnvelopes` writes it as a press mints
     definitions, and a row or a definition already on the
     books is compared with it (:meth:`PurchaseDestination.is_the_envelope`,
-    :meth:`~._placement.NamedDefinition.is_the_envelope`).  A key spelled twice
-    can drift, and a mismatch converges nothing and raises nothing.
+    :func:`envelope_like`).  A key spelled twice can drift, and a mismatch
+    converges nothing and raises nothing.
 
     Both terms are load-bearing: the NAME and the CATEGORY are what the
     owner's answer states, and two answers spelling one word under two
@@ -255,6 +255,22 @@ def envelope_answer_key(new_envelope: NewEnvelope) -> "tuple[str, int]":
         ``(name, category_id)``.
     """
     return (new_envelope.name, new_envelope.category_id)
+
+
+def envelope_like(
+    wanted: NewEnvelope, accounts: "PassAccounts",
+) -> "tuple[str, int, int]":
+    """Return what *wanted* would be, as the envelopes he has made are keyed.
+
+    One name, category and account is one envelope in every paycheck
+    (:meth:`~._rules.RuleView.placeable_in`), so one he has of these three is
+    the one a new envelope would be a second of.
+
+    Args:
+        wanted: The envelope asked for.
+        accounts: The pass's accounts, for where a new one goes.
+    """
+    return (*envelope_answer_key(wanted), accounts.new_envelope_id)
 
 
 #: What the destination select submits for the create-a-new-envelope arm, and
@@ -542,15 +558,6 @@ class CreatedPurchase:  # pylint: disable=too-many-instance-attributes
     #: registry on the definition the act minted or placed under (leaf 7b-3
     #: of ``balance:X-bi-7b``, ruling **R-BAL24**).
     template_id: int
-    #: The NEW-ENVELOPE answer this act made TEMPLATE -- the merchant's
-    #: stored answer, when it named exactly the envelope filed into
-    #: (:func:`~._naming.name_the_filed_definition`) -- or ``None``.
-    #: Carried out so the registry learns a definition the first firing
-    #: CONVERGED on as well as one it minted: without it a second line of
-    #: that answer in another paycheck of the same press minted a second
-    #: definition and re-flipped the rule onto it (found by both of 7b-3's
-    #: adversarial reviews).
-    answer_named: "NewEnvelope | None" = None
     #: Which of the card's items the line was recorded under (step#1247), or
     #: ``None`` for one in an envelope.  The receipt says so and counts these
     #: apart: *a purchase your records did not have* is false of a charge.

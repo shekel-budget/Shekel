@@ -490,6 +490,25 @@ class TestCheckingOpensItsBooksAfterTheCharge:
 
         assert "would go on Checking, whose books open on" in told
 
+    @pytest.mark.parametrize(("opens_after", "listed"), [
+        (-1, ["Weekly Shop"]), (0, EMPTY_LIST),
+    ])
+    def test_another_envelope_lists_it_only_where_it_could_be_put(
+        self, seed_user, card, opens_after, listed,
+    ):
+        """One he could not put there is not offered: no press of it would be taken."""
+        a_one_off_envelope(seed_user, name="Weekly Shop")
+        later = a_later_period(seed_user).start_date + timedelta(days=2)
+        _charge(seed_user, card, posted_on=later)
+        restate_account_opening(
+            db.session, seed_user["account"], later + timedelta(days=opens_after),
+        )
+        db.session.commit()
+
+        adding = only_line(seed_user, card).choices.adding
+
+        assert [one.name for one in adding.elsewhere] == listed
+
     def _drawn(self, seed_user, card):
         """The one line on the card's Reconcile page, and what its answer comes to."""
         drawn = only_line(seed_user, card)
@@ -662,7 +681,7 @@ class TestANewEnvelopeAnswerJoinsOneWhereANewOneWouldGo:
         line = _charge(seed_user, card)
 
         placement = self._placed(seed_user, card, line)
-        assert placement.records_in
+        assert placement.kind is PlacementKind.RECORD_IN
         assert placement.destination.transaction_id == on_checking.id
         _file(seed_user, card, line, transaction_id=on_checking.id)
 
@@ -680,20 +699,23 @@ class TestANewEnvelopeAnswerJoinsOneWhereANewOneWouldGo:
         assert self._placed(seed_user, card, following).creates
 
     def test_the_next_paychecks_charge_goes_where_this_one_did(self, seed_user, card):
-        """The first joins Checking's Vacation, which settles where the answer goes."""
+        """Both go in Checking's Vacation: the first here, the next put in its paycheck."""
         vacation = a_one_off_envelope(seed_user, name="Vacation")
         first = _charge(seed_user, card)
         following = _charge(
             seed_user, card, posted_on=a_later_period(seed_user).start_date,
         )
 
-        assert self._placed(seed_user, card, first).records_in
-        assert self._placed(seed_user, card, following).creates
+        def _next_goes_in():
+            placement = self._placed(seed_user, card, following)
+            assert placement.kind is PlacementKind.PLACE
+            return placement.definition_id
+
+        assert self._placed(seed_user, card, first).kind is PlacementKind.RECORD_IN
+        assert _next_goes_in() == vacation.template_id
         _file(seed_user, card, first, transaction_id=vacation.id)
 
-        placement = self._placed(seed_user, card, following)
-        assert placement.kind is PlacementKind.PLACE
-        assert placement.definition_id == vacation.template_id
+        assert _next_goes_in() == vacation.template_id
 
     def test_another_merchants_charge_in_savings_own_is_none_to_join(
         self, seed_user, card, savings,
@@ -709,7 +731,7 @@ class TestANewEnvelopeAnswerJoinsOneWhereANewOneWouldGo:
         )
         following = _charge(seed_user, card, posted_on=_day(seed_user, 6))
 
-        assert self._placed(seed_user, card, other).records_in
+        assert self._placed(seed_user, card, other).kind is PlacementKind.RECORD_IN
         _file(seed_user, card, other, transaction_id=on_savings.id)
 
         assert self._placed(seed_user, card, following).creates

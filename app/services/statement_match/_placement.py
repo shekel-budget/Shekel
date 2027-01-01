@@ -37,7 +37,7 @@ from ._creations import (
     NewEnvelope,
     PurchaseCreation,
     PurchaseDestination,
-    envelope_answer_key,
+    envelope_like,
     place_token,
 )
 from ._item_lines import ITEM_LABELS, ItemChoice
@@ -62,13 +62,16 @@ class PlacementKind(enum.Enum):
       ``balance:X-bi-7b`` leaf 7b-3, ruling **R-BAL24**): a TEMPLATE answer
       naming a definition that generates nothing -- a grid one-off's, or the
       one a NEW-ENVELOPE answer minted the first time it fired -- reaches
-      every later paycheck this way, one placed row per paycheck through
+      every later paycheck this way, and so does a NEW-ENVELOPE answer he has
+      such a definition for already (step#7759), one placed row per paycheck
+      through
       ``one_off.place_row_of``.  Before this kind existed such an answer
       resolved UNRESOLVED everywhere but the one paycheck holding a row
       (``from_scratch_architecture.md`` 10.6-D's regression);
     * ``CREATE_NEW`` -- an envelope this line's recording would create, and
-      only where this period holds NO placed envelope of that name and
-      category (finding **N-327**, developer ruling 2026-08-20): a rule-less
+      only where he has NO placed envelope of that name and category, in this
+      paycheck (finding **N-327**, developer ruling 2026-08-20) or to put in
+      it: a rule-less
       definition minted through ``one_off.place_one_off`` with its first
       row, after which the merchant's answer NAMES that definition and every
       later line takes ``PLACE`` (finding **N-328**).  Within one press the
@@ -76,9 +79,8 @@ class PlacementKind(enum.Enum):
       minted (:class:`~._container.MintedEnvelopes`: a ``Lowe's -> a new
       "Home Improvement"`` answer applied to the developer's own statement
       once made **4 envelopes across 3 pay periods** in one press).  **It is
-      still a SUGGESTION and never a substitution**: the placement is
-      PRINTED beside the line's own destination select, which still opens on
-      *leave this line alone*, so the owner may pick another;
+      still a SUGGESTION and never a substitution**: the page asks it with a
+      Yes and a No, and a No opens every other choice;
     * ``CARD_ITEM`` -- the card's own Interest or Fees item (step#1247,
       ruling#6720): the money is the card's charge, or that charge given back,
       so it goes in no envelope of the owner's.  Which row holds it is the
@@ -119,39 +121,15 @@ class NamedDefinition:
     Attributes:
         template_id: The definition (``transaction_templates.id``).
         name: What to call it on the card.
-        category_id: What a row placed of it would file under
-            (:attr:`~._rules.RuleView.placeable`).  ``None`` where
-            it states no category, and where no row of it may be placed: it
-            has a rule of its own, or is not offered any more.
         account_id: The account a row of it placed in the line's paycheck
             would go on (:meth:`~._offerable.Placeable.account_in`), or
-            ``None`` where none may be placed or the line has no paycheck.
+            ``None`` where none may be placed (it has a rule of its own, or is
+            not offered any more) or the line has no paycheck.
     """
 
     template_id: int
     name: str
-    category_id: "int | None"
     account_id: "int | None"
-
-    def is_the_envelope(
-        self, wanted: NewEnvelope, accounts: PassAccounts,
-    ) -> bool:
-        """Return whether a row of this is the envelope *wanted* would create.
-
-        :meth:`~._creations.PurchaseDestination.is_the_envelope`'s question,
-        asked of a definition this paycheck holds no row of yet.
-
-        Args:
-            wanted: The envelope asked for.
-            accounts: The pass's accounts, for where a new one goes.
-
-        Returns:
-            Whether both are one name under one category on one account.
-        """
-        return (
-            (self.name, self.category_id) == envelope_answer_key(wanted)
-            and self.account_id == accounts.new_envelope_id
-        )
 
 
 @dataclass(frozen=True)
@@ -193,11 +171,6 @@ class Placement:
     unresolved_reason: "str | None" = None
 
     @property
-    def records_in(self) -> bool:
-        """Return whether this places the line in a budget line that exists."""
-        return self.kind is PlacementKind.RECORD_IN
-
-    @property
     def creates(self) -> bool:
         """Return whether this places the line in an envelope it would make."""
         return self.kind is PlacementKind.CREATE_NEW
@@ -217,9 +190,8 @@ class Placement:
         """Return whether this names somewhere to file the line at all.
 
         Every kind but the one that says a rule does not reach the line, asked
-        in ONE place: its readers each used to spell
-        ``records_in or creates`` for themselves, and a kind added since is
-        exactly the edit that spelling would miss.
+        in ONE place: a reader that named the kinds for itself would miss the
+        next one added.
         """
         return self.kind is not PlacementKind.UNRESOLVED
 
@@ -242,10 +214,9 @@ class Placement:
         ``CARD_ITEM`` placement names the item's, once a charge has made it: a
         charge the owner wrote down by hand is under it.  ``None`` for
         ``CREATE_NEW`` and for an ``UNRESOLVED`` answer that makes one, because
-        neither NAMES a definition: a ``CREATE_NEW`` answer's convergence on a
-        same-named placed envelope in the line's own period yields
-        ``RECORD_IN`` (finding **N-327**), and a same-named definition in
-        ANOTHER period is one the rule never named.
+        neither NAMES a definition: an answer he has an envelope for already
+        yields ``RECORD_IN`` where the line's own paycheck holds it (finding
+        **N-327**) and ``PLACE`` where another does (step#7759).
         """
         if self.kind is PlacementKind.RECORD_IN:
             return self.destination.template_id
@@ -406,7 +377,6 @@ def _template_placement(
     named = NamedDefinition(
         template_id=rule.template_id,
         name=view.label_for(rule.template_id),
-        category_id=None if placeable is None else placeable.category_id,
         account_id=(
             None if placeable is None or period is None
             else placeable.account_in(period)
@@ -455,32 +425,39 @@ def _new_envelope_placement(
     offered: "list[PurchaseDestination]",
     view: RuleView,
     accounts: PassAccounts,
+    period: "DerivedPeriod | None",
 ) -> Placement:
     """Resolve the NEW-ENVELOPE answer against one line's own period.
 
     **A NEW-ENVELOPE answer fires ONCE across statements**: its first line
-    either converges on a same-named placed envelope already in the line's
-    period or mints a rule-less definition through
-    ``one_off.place_one_off``, and either way the answer becomes TEMPLATE
-    naming that definition (finding **N-328**, ruling **R-BAL24**, leaf 7b-3
-    of ``balance:X-bi-7b``; :func:`~._naming.name_the_filed_definition`),
+    goes in the placed envelope of that name already in the line's period, or
+    in a row of the one he has in another paycheck, or else mints a rule-less
+    definition through ``one_off.place_one_off``, and any way the answer
+    becomes TEMPLATE naming that definition (finding **N-328**, ruling
+    **R-BAL24**, leaf 7b-3 of ``balance:X-bi-7b``;
+    :func:`~._naming.name_the_filed_definition`),
     so from the NEXT request every line of that merchant resolves through
     :func:`_template_placement` and PLACES a row of the definition where its
     paycheck holds none.  Within the press that fired it the read model
-    still says NEW-ENVELOPE, and the later lines of the same answer are
-    converged on that definition by :class:`~._container.MintedEnvelopes`
-    instead.  What this arm decides is the first firing.
+    still says NEW-ENVELOPE, and the later lines of an answer that minted one
+    are converged on it by :class:`~._container.MintedEnvelopes` instead.
+    What this arm decides is the first firing.
 
     **An answer naming an envelope by name is answered by a PLACED envelope
     of that name and category where one is already here** (finding
     **N-327**, developer ruling 2026-08-20): an envelope the owner made at
     the grid under that name carries a rule-less definition, and minting a
     second beside it would be the fragmentation N-327 measured -- a ``Lowe's``
-    answer once made 4 envelopes across 3 pay periods in one press.  It is
-    still only a suggestion: the placement prints beside the line's own
-    select, which opens on *leave this line alone*.  **Two of them is a
-    guess, so it is reported instead**, the rule `_template_placement`
-    applies to a template that generated two rows in one period.
+    answer once made 4 envelopes across 3 pay periods in one press.
+    **Two of them is a guess, so it is reported instead**, the rule
+    `_template_placement` applies to a template that generated two rows in
+    one period.
+
+    **Where this paycheck has none, one he has in another is put in it**
+    (step#7759, a recorded Decision;
+    :meth:`~._rules.RuleView.placeable_in`): one name and category is one
+    envelope, wherever it is asked for, so the line says which envelope its
+    press uses and never that it makes a new one.
 
     **A RECURRING definition's row is NOT converged on**: naming a template
     is a DIFFERENT answer with its own resolution beside this one, and an
@@ -499,6 +476,7 @@ def _new_envelope_placement(
             own pay period and to what no match has claimed.
         view: What the owner has said and what it can resolve against.
         accounts: The pass's accounts, for where a new envelope goes.
+        period: The line's own paycheck, or ``None`` where it has none.
 
     Returns:
         The :class:`Placement`.
@@ -531,6 +509,15 @@ def _new_envelope_placement(
                 f"You give {merchant} an envelope called "
                 f"{wanted.name}, and this pay period already holds "
                 f"{len(named)} of them -- pick the one you mean."
+            ),
+        )
+    like = envelope_like(wanted, accounts)
+    his = view.placeable_in(period, offered).get(like)
+    if his is not None:
+        return Placement(
+            merchant=merchant, kind=PlacementKind.PLACE,
+            definition=NamedDefinition(
+                template_id=his, name=wanted.name, account_id=like[2],
             ),
         )
     return Placement(
@@ -629,7 +616,7 @@ def placements_for(
     if rule.answer is RuleAnswer.TEMPLATE:
         return _template_placement(rule, offered, view, period)
     if rule.answer is RuleAnswer.NEW_ENVELOPE:
-        return _new_envelope_placement(rule, offered, view, accounts)
+        return _new_envelope_placement(rule, offered, view, accounts, period)
     if rule.answer is RuleAnswer.CARD_ITEM:
         return _card_item_placement(rule, view)
     return None

@@ -33,10 +33,8 @@ it still records no line the app suggests a row for.
 first ADD** (:func:`~._batch.apply_reviewed`).  A row this press matched to
 another line can no longer be this one, and a row whose match was refused still
 can.  What the pass's own ADDs write is matched to its line as it is written, so
-no ADD can be the row the next one is asked about.  An ADD does settle which
-envelope a NEW one is, and with it whose purchases the next line filed there is
-asked about, so the door is handed that beside the review
-(:class:`~._container.MintedEnvelopes`).
+no ADD can be the row the next one is asked about.  Nor does the envelope one ADD
+makes hold anything else to ask the next about.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in, no
 Flask import.  It READS and never writes.
@@ -60,7 +58,6 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from app.models.statement_import import BankStatementLine
 
     from ._already_held import AlreadyHeld
-    from ._container import MintedEnvelopes
     from ._creations import IncomeCreation, PurchaseCreation
     from ._reads import CardSubject
     from ._submission import ReviewedRow
@@ -131,7 +128,6 @@ class AddPass:
         self,
         creation: "PurchaseCreation | IncomeCreation",
         line: "BankStatementLine",
-        minted: "MintedEnvelopes | None" = None,
     ) -> None:
         """Refuse to add a line the owner has not answered for as it now stands.
 
@@ -145,9 +141,6 @@ class AddPass:
             creation: What was submitted: the line, the day the page showed for
                 it, and the rows the owner said it is not.
             line: The same line as it stands now, under the door's lock.
-            minted: What this press has settled about the new envelopes its
-                lines ask for, or ``None`` from the income door, whose rows go
-                in none.
 
         Raises:
             ValidationError: When the page's day is not the bank's day now, or
@@ -162,7 +155,7 @@ class AddPass:
             _reject_another_day(creation, line)
         reject_suggested_line(self.review, line, creation.separate_from, ADDING)
         reject_unanswered_rows(
-            self.review.held_if_added(creation, minted),
+            self.review.held_if_added(creation),
             creation.separate_from, line, ADDING,
         )
 

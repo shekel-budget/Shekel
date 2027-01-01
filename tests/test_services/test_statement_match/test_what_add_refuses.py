@@ -549,13 +549,14 @@ class TestOnePress:
         assert [item.line_ids for item in outcome.refused] == [(first.id,)]
 
 
-class TestAnEnvelopeThisPressSettled:
-    """One press asks what two would, once it knows which envelope a new one is.
+class TestANewEnvelopeHeHasAlready:
+    """A new envelope of a name he has is that envelope, and is asked about as it.
 
     Food Lion's rule asks for a new envelope Shop, and the owner has made a
-    one-off of that name.  The first charge of a press goes into it and the rule
-    names it from then on, so a second charge drawn as a new envelope, in the
-    next paycheck, goes into the same Shop.
+    one-off of that name.  A charge in the next paycheck goes into the same
+    Shop, so what Shop holds is asked about before it does: on the page, and at
+    the door of a press that leaves it unanswered, whatever the same press put
+    in Shop before it.
     """
 
     @pytest.fixture(name="later")
@@ -590,45 +591,46 @@ class TestAnEnvelopeThisPressSettled:
             _a_charge(seed_user, statement, days_in=days + 1),
         )
 
-    def _second_of(self, seed_user, *adds):
-        """Press *adds* as the page sends them; return the refused one's reason."""
-        outcome = _press(seed_user, *answered(a_scope(seed_user), *adds))
-        assert [item.line_ids for item in outcome.applied] == [
-            (adds[0].line_id,),
-        ]
+    def _asked_about_the_weekly_shop(self, seed_user, first, second):
+        """Press both, the second unanswered, then the second with its answer.
+
+        The page names the $50.00 for the second before either is pressed.  The
+        first is recorded whatever becomes of the second.
+        """
+        sent, drawn = answered(a_scope(seed_user), first, second)
+        assert len(drawn.separate_from) == 1
+
+        outcome = _press(
+            seed_user, sent, replace(drawn, separate_from=frozenset()),
+        )
+
+        assert [item.line_ids for item in outcome.applied] == [(first.line_id,)]
         [refusal] = outcome.refused
-        assert refusal.line_ids == (adds[1].line_id,)
-        return refusal.reason
+        assert refusal.line_ids == (second.line_id,)
+        assert "it could be the $50.00 item you already have" in refusal.reason
+        assert _press(seed_user, drawn).recorded_count == 1
 
     def test_the_second_charge_is_asked_about_what_is_in_it(self, seed_user, shop, charges):
-        """`$50.00` and `$54.12` for one shop, and the page had nothing to ask."""
+        """`$50.00` and `$54.12` for one shop."""
         first, second = charges
-        joining = PurchaseCreation(line_id=second.id, new_envelope=NewEnvelope(
-            name=shop.name, category_id=shop.category_id,
-        ))
-        [drawn] = answered(a_scope(seed_user), joining)
-        assert not drawn.separate_from
 
-        reason = self._second_of(seed_user, _into(shop, first), joining)
-
-        assert "it could be the $50.00 item you already have" in reason
-        [separate] = answered(a_scope(seed_user), PurchaseCreation(
-            line_id=second.id, template_id=shop.template_id,
-        ))
-        assert _press(seed_user, separate).recorded_count == 1
+        self._asked_about_the_weekly_shop(
+            seed_user, _into(shop, first),
+            PurchaseCreation(line_id=second.id, new_envelope=NewEnvelope(
+                name=shop.name, category_id=shop.category_id,
+            )),
+        )
 
     def test_and_wherever_else_the_owner_files_it(self, seed_user, shop, charges, later):
-        """Its rule names Shop now, so Shop is searched beside the one picked."""
+        """Its rule means Shop, so Shop is searched beside the one picked."""
         first, second = charges
         pets = a_transaction(
             seed_user, name="Pets", is_envelope=True, period=later,
         )
 
-        reason = self._second_of(
+        self._asked_about_the_weekly_shop(
             seed_user, _into(shop, first), _into(pets, second),
         )
-
-        assert "it could be the $50.00 item you already have" in reason
 
     @staticmethod
     def _another_store_wanting(seed_user, statement, charges, wanted):
@@ -654,9 +656,9 @@ class TestAnEnvelopeThisPressSettled:
             ),
         )
 
-        reason = self._second_of(seed_user, _into(shop, charges[0]), elsewhere)
-
-        assert "it could be the $50.00 item you already have" in reason
+        self._asked_about_the_weekly_shop(
+            seed_user, _into(shop, charges[0]), elsewhere,
+        )
 
     def test_a_new_envelope_of_another_category_is_another_envelope(
         self, seed_user, statement, shop, charges,
@@ -679,7 +681,11 @@ class TestAnEnvelopeThisPressSettled:
     def test_an_import_files_the_first_and_leaves_the_second(
         self, seed_user, statement, shop, later,
     ):
-        """The weekly shop is near the second charge and not near the first."""
+        """The weekly shop is near the second charge and not near the first.
+
+        The second is left for the owner with the $50.00 named, as a line is
+        whose rule names Shop outright: it is never tried and refused.
+        """
         a_purchase(
             seed_user, shop, amount="50.00", description="weekly shop",
             purchased_on=later.start_date + timedelta(days=1),
@@ -696,9 +702,10 @@ class TestAnEnvelopeThisPressSettled:
         assert [item.line_ids for item in filing.outcome.applied] == [
             (first.id,),
         ]
-        [refusal] = filing.outcome.refused
-        assert refusal.line_ids == (second.id,)
-        assert "it could be the $50.00 item you already have" in refusal.reason
+        assert filing.outcome.refused == EMPTY_TUPLE
+        [left] = filing.withheld
+        assert left.line.line_id == second.id
+        assert "$50.00" in left.reason
 
 
 class TestARulesOwnFiling:

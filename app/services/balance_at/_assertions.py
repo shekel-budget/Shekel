@@ -65,6 +65,8 @@ from app.services.cash_ledger import (
 from app.services.money_moved import Share
 from app.utils.kinds_of_day import ObservedOn
 
+from ._balance_steps import StepOf
+
 _ZERO_MONEY = Decimal("0.00")
 
 
@@ -88,6 +90,8 @@ class CardLine(NamedTuple):
         movement_id: The side (``budget.financial_event_sides``) it is, for a purchase
             in flight; ``None`` for one with no movement yet.
         name: What it is called.
+        of: What the running total's step is of (:data:`~._balance_steps.StepOf`): the plan
+            item, or the kind of money for a redemption or interest, which no item holds.
     """
 
     day: date
@@ -95,6 +99,7 @@ class CardLine(NamedTuple):
     counts_on_top: bool
     movement_id: int | None
     name: str | None
+    of: StepOf
 
 
 @dataclass(frozen=True)
@@ -159,7 +164,7 @@ class CashAnchorCorrection:
         movement is recorded needs no correction).
 
         **Stated here so it is stated ONCE.**  Three readers need this pair --
-        the fold's step list (``_cash_steps._actual_steps``), its R-I seed, and
+        the fold's step list (``_cash_steps.running_steps``), its R-I seed, and
         the period view's assertion component
         (``_cash_periods.period_view_of``, plan step X-c1) -- and until X-c1 the
         fold RE-DERIVED it, which its own docstring had to pin with a test.  A
@@ -510,7 +515,7 @@ def dated_lines(
     (ruling#5371).  :attr:`~DatedLines.recorded` and :attr:`~DatedLines.waiting` together
     hold every line once: the walk's movements and the :class:`CardLine` values,
     the same two lists the running total steps on
-    (:func:`~._cash_steps.recorded_steps`).  That total steps a line on the day it counts
+    (:func:`~._cash_steps.running_steps`).  That total steps a line on the day it counts
     from, so it is those two, plus :attr:`~DatedLines.early`, less
     :attr:`~DatedLines.caught_up`.
 

@@ -39,6 +39,18 @@
       <i class="bi bi-graph-up"></i> Dashboard &amp; Analytics
     </div>
 
+    {{ render_input_group("close_within_amount", "Close Means Within",
+                           value=settings.close_within_amount, prefix="$", step="0.01",
+                           input_attrs={"min": 0},
+                           help_text="A finished paycheck that came this near to what Shekel showed is marked close.",
+                           errors=errors) }}
+
+    {{ render_input_group("early_late_days", "Early or Late Is Fine Up To",
+                           value=settings.early_late_days, suffix="days",
+                           input_attrs={"min": 0},
+                           help_text="Money that came within this many days of its day doesn't count against a paycheck being close.",
+                           errors=errors) }}
+
     {{ render_input_group("large_transaction_threshold", "Large Transaction Threshold",
                            value=settings.large_transaction_threshold if settings.large_transaction_threshold is not none else 500, prefix="$",
                            input_attrs={"min": 0},

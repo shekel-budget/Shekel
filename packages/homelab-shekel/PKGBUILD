@@ -64,6 +64,13 @@
 #                                            its timer, enabled by this
 #                                            package's own link, as
 #                                            homelab-apply's convention says
+#   /usr/lib/systemd/system/shekel-keep-forecasts.service
+#   /usr/lib/systemd/system/shekel-keep-forecasts.timer
+#                                            the nightly writing down of what
+#                                            the app shows for the paychecks
+#                                            ahead (ruling#7899), and
+#   /usr/lib/systemd/system/timers.target.wants/shekel-keep-forecasts.timer
+#                                            its timer, enabled the same way
 #   /usr/lib/homelab-shekel/*.py             the build of production's image
 #                                            from main (step#4380): the program
 #                                            the unit below runs, the removal of
@@ -156,8 +163,11 @@ package() {
     install -m 0644 -t "${units}" \
         "${startdir}/shekel-audit-cleanup.service" \
         "${startdir}/shekel-audit-cleanup.timer" \
+        "${startdir}/shekel-keep-forecasts.service" \
+        "${startdir}/shekel-keep-forecasts.timer" \
         "${tree}/forge/app-image/shekel-build.service"
     ln -s ../shekel-audit-cleanup.timer "${units}/timers.target.wants/shekel-audit-cleanup.timer"
+    ln -s ../shekel-keep-forecasts.timer "${units}/timers.target.wants/shekel-keep-forecasts.timer"
 
     local lib="${pkgdir}/usr/lib/${pkgname}"
     install -d -m 0755 "${lib}"

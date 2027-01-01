@@ -70,8 +70,7 @@ from ._fence_rulings_typed_balances import TYPED_BALANCES_NON_PRODUCERS
 # The non-producer rulings are keyed BY MODULE, not pooled into one flat set.
 # A pooled set would let a name ruled harmless in one module silently exempt a
 # same-named function later added to another (``dated_deltas``,
-# ``income_amount``, ``resolve_anchor`` are all generic enough to collide -- the
-# first is in fact ruled TWICE below, once per ledger leaf) -- which is the same
+# ``income_amount``, ``resolve_anchor`` are all generic enough to collide) -- which is the same
 # fail-open shape, one level down.  Each module owns its own ruling.
 # The five SEAM-PRIVATE ENGINE rulings are GONE (plan step D3).  They existed
 # only as N-31's "travel": a name-keyed fence could not see a producer born

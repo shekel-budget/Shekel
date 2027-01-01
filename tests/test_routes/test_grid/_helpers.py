@@ -170,6 +170,7 @@ def _render_grid_footer(app, periods, columns, flags, accrual_label="Interest"):
             row_flags=flags,
             accrual_label=accrual_label,
             low_balance_threshold=500,
+            opens_how_close=frozenset(),
         )
 
 
@@ -182,6 +183,7 @@ def _render_mobile_card(app, period, columns, flags, accrual_label="Interest"):
             columns=columns,
             period_row_flags=flags,
             accrual_label=accrual_label,
+            opens_how_close=frozenset(),
             account=None,
             oob=False,
         )

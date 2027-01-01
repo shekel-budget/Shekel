@@ -1,0 +1,28 @@
+# packages/homelab-shekel/shekel-keep-forecasts.service -- writes down, each
+# night, the balances Shekel shows for the paychecks ahead, where a payday has
+# passed since the last time (step#7101, ruling#7899).  Installed by
+# production's package as /usr/lib/systemd/system/shekel-keep-forecasts.service
+# and started by shekel-keep-forecasts.timer beside it.
+#
+# It runs scripts/keep_forecasts.py in a one-shot container of the app
+# service, from production's stack, /etc/shekel, so it logs in to the database
+# as the web server does and can do no more than it.  The container takes no
+# port and none of the service's names on the network, so no request reaches
+# it.  `--pull never` keeps the nightly job from reaching any registry: the
+# pinned image is on this host, since production runs it.
+#
+# What a payday showed cannot be worked out again later, so a failed run sends
+# an alert (notify-failure@.service, the host's own, as each backup's does).
+# The next night makes up a night that failed, up to the next payday.
+[Unit]
+Description=Shekel: write down what is shown for the paychecks ahead
+Wants=docker.service
+After=docker.service
+OnFailure=notify-failure@%n.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/etc/shekel
+ExecStart=/usr/bin/docker compose run --rm --no-deps --pull never app python scripts/keep_forecasts.py
+Nice=19
+IOSchedulingClass=idle

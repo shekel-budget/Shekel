@@ -16,7 +16,9 @@ committed and found the password right (ruling#3110), and a passkey
 sign-in once the passkey has named its account, before the passkey is read
 (step#2538); and this module's
 :func:`lock_every_user_writes`, at the start of the two-factor reset script
-(ruling#3823).  *That form also took every owner's at the start of each
+(ruling#3823) and of the nightly job that writes down what the app shows for
+the paychecks ahead (``scripts/keep_forecasts.py``, step#7101).
+*That form also took every owner's at the start of each
 of the deploy's three ledger reconciles, until task#3077 deleted
 them with the stored ledger's writes (step#2914).*  No service
 takes it for itself, and
@@ -207,8 +209,8 @@ def take_owner_write_lock(connection: Connection, owner_id: int) -> None:
     The one statement of the lock, taken by exactly two callers:
     :mod:`app.db_transaction` at the start of every command transaction a
     signed-in request opens and at a sign-in, and
-    :func:`lock_every_user_writes` for the two-factor reset script (the
-    module docstring; that form served the deploy's three ledger reconciles
+    :func:`lock_every_user_writes` for the two scripts that take every owner's
+    (the module docstring; that form served the deploy's three ledger reconciles
     too, until task#3077 deleted them).  Blocks until any other
     transaction holding the same key commits or rolls back; PostgreSQL
     releases it automatically at this transaction's end.
@@ -246,8 +248,9 @@ def lock_every_user_writes() -> None:
     The all-owners form, for ``scripts/reset_mfa.py``, which resets one
     account's two-factor but takes every account's lock before it reads that
     account (ruling#3823), so no key is read unlocked to find the one: a
-    companion's is her owner's.  It waits for any save in flight, and no save
-    starts until the caller's transaction ends.
+    companion's is her owner's.  And for ``scripts/keep_forecasts.py``, which
+    reads each owner's plan whole and writes it down (step#7101).  It waits for
+    any save in flight, and no save starts until the caller's transaction ends.
 
     *It was written for the THREE deploy-time reconciles that between them
     touched every owner (the cash anchor and loan backfills and
@@ -261,7 +264,7 @@ def lock_every_user_writes() -> None:
     in PYTHON, one statement per user, is deliberate: ``SELECT
     pg_advisory_xact_lock(ns, id) FROM users ORDER BY id`` would order the
     RESULT, not the evaluation, so the locks could still be taken in scan
-    order.  The user count is small and this runs once per reset.
+    order.  The user count is small and this runs once per reset or night.
     """
     user_ids = [
         user_id

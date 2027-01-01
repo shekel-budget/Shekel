@@ -48,6 +48,7 @@ from app.routes.grid._rows import _build_grid_row_data
 from app.routes.grid._shared import (
     _accrual_row_label,
     _build_grid_view,
+    _opens_how_close,
     _resolve_visible_window,
     _waiting_payments,
 )
@@ -177,6 +178,7 @@ def table_figures():
         row_flags=view.row_flags(periods),
         accrual_label=_accrual_row_label(base.account),
         low_balance_threshold=low_balance_threshold(),
+        opens_how_close=_opens_how_close(base.account, base.balance_ctx),
     )
 
 

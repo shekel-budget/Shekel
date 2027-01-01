@@ -10,8 +10,8 @@ walk order -- and NOTHING else.
 than nearly true.**  Its output is a :class:`CashLedgerWalk`: the account's
 data, re-keyed onto the civil day each event counts from and valued in
 ledger-native sign.  Turning those facts into "what is the balance on date D" is
-the FOLD -- collect each event's dated delta (:func:`dated_deltas`), prefix-sum,
-sample -- and the prefix-sum lives in the balance seam, not here.  A consumer
+the FOLD -- put each amount on the day it counts from (:meth:`CashLedgerWalk.counted_from`),
+prefix-sum, sample -- and the prefix-sum lives in the balance seam, not here.  A consumer
 holding a walk therefore cannot reach a balance from a public leaf name, which
 is why the walk needs no call fence (plan step D-fold's ruling, restated for
 cash).
@@ -473,86 +473,3 @@ def owner_cash_records(
             for account in accounts
         },
     )
-
-
-def dated_deltas(walk: CashLedgerWalk) -> list[tuple[date, Decimal]]:
-    """Return the walk's ``(day, delta)`` steps, ascending by date.
-
-    The bridge from the walk (the account's facts) to the civil day each fact
-    COUNTS FROM -- the cash twin of
-    :func:`app.services.loan_ledger.dated_deltas`.  It RE-KEYS rather than
-    re-values: each :class:`~app.services.money_moved.Share` already carries its
-    own signed amount, and the walk says the day it counts from
-    (:meth:`CashLedgerWalk.counted_from`), its side's bank day but for money an
-    earlier typed balance holds where one sets the account's balance (step#6768).
-
-    **It carries the money that moved alone since plan step X-f3c-1.**  It also
-    emitted one step per assertion, the jump that assertion's RESET booked over the
-    records.  Those are
-    :func:`app.services.balance_at._assertions.assertion_corrections`' now, which the
-    fold merges onto these; on an account a typed balance only checks there are none,
-    and this list is the whole recorded tier.
-
-    **These are the amounts the ledger books on the account's own LINKED
-    line, in the same sign -- NOT their negatives.**  The loan twin says
-    "negated" and is right to, because a loan walk tracks OWED against a
-    credit-normal liability ledger; cash does not.
-    :attr:`app.services.money_moved.Share.amount` is debit-positive, so
-    these steps ARE the linked ledger's movements in one convention, for assets
-    and liabilities alike: ``ledger_lines.purchase_target`` books that same
-    amount onto the linked ledger.
-    The NEGATIVES are the counter legs (the category ledger, the anchor-equity
-    account).  Getting this backwards is not a cosmetic error: a consumer that
-    books these (the posting writer did from plan step X-d until
-    task#3133) still balances every entry under a sign flip -- so the trial
-    balance closes and only the balance sheet is upside down.
-
-    That equality is why the re-key lives on the LEAF: it had two consumers,
-    the fold and the posting writer (until task#3133), and one
-    derivation.  A third statement of
-    "which day does this event count from, and for how much" is precisely how
-    the fold and the posted ledger drift apart
-    (plan step E1a's finding, on the loan side).
-
-    **This list carries no source dated at or before the account's opening, and
-    since plan step X-f3c-2b that is a property of the DATA rather than a claim
-    about it** (ruling **R-HG**).  An opening equity is the CLOSING balance for
-    ``opened_on``, so such a source is already inside the level this fold seeds
-    at and emitting it here would count the money twice -- finding **N-378**,
-    twelve production rows over five accounts.  The state is now unstorable:
-    :func:`app.services.cash_ledger.reject_movement_before_books_open` refuses
-    it at the one settle-day writer, and a deferrable constraint trigger over
-    both movement tables AND ``budget.account_openings`` refuses it from any
-    client, in both directions.  **So there is no filter here, and its absence
-    is the point**: a fold that screened its own inputs would be a second
-    statement of a rule the database already holds, and the two would drift.
-    The fold seeds at the stored opening (plan step **X-f3c-2a**), so a date
-    before it reads that level flat rather than a partial sum from zero;
-    finding **N-37** asked what a reader should answer there and was RULED
-    (**R-I**, 2026-07-25) and archived.
-
-    **The clearing question and this re-key are on ONE granularity, and that is
-    ruling R-DH.**  They were not: the replay partitioned on the INSTANT while
-    this list keyed the resulting deltas by civil DAY, so a day's total depended
-    on sub-day click ordering even though the fold above reads only day
-    boundaries.  This function's own prior text stated the split as a design --
-    "which settles an assertion already covers turns on order within a day" --
-    and that sentence is what cost production ``$4,001.42`` on 2026-07-31 (see
-    :class:`app.services.cash_ledger.ReconciledThrough`).  Both halves key on
-    the day now, so the collapse below is not merely safe, it is the same rule
-    the clearing question applies.
-
-    **Dated FACTS, not a balance-at-T** (the W9909 ruling): each pair says what
-    ONE share contributed and when it counts, both readable off the walk.
-    Turning them into a balance is the prefix-sum, which is seam-private.
-
-    Args:
-        walk: The account's :class:`CashLedgerWalk` (:func:`walk_cash_ledger`).
-
-    Returns:
-        ``[(day, delta), ...]`` ascending by day.  Empty for a walk no money
-        moved in.
-    """
-    steps = [(walk.counted_from(share.side), share.amount) for share in walk.moved]
-    steps.sort(key=lambda step: step[0])
-    return steps

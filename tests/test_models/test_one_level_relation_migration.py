@@ -80,6 +80,9 @@ _NOT_STORED = load_migration_module(
 _READINGS = load_migration_module(
     "3da1e00ab010_a_cards_cash_back_is_read_off_its_site.py",
 )
+#: The revision that attaches it to a kept forecast's three tables (step#7101).  Stepped down
+#: FIRST and up LAST, for ``_R23``'s reason.
+_FORECASTS = load_migration_module("490b55ccd3b5_what_shekel_showed_is_written_down.py")
 
 
 def _sql(statement, **params):
@@ -196,6 +199,7 @@ class TestTheRoundTrip:
             "WHERE statement_import_id IS NULL ORDER BY id"
         )
 
+        _run(_FORECASTS.downgrade, db.session)
         _run(_READINGS.downgrade, db.session)
         _run(_NOT_STORED.downgrade, db.session)
         file_chain = _rung("file_chain")
@@ -306,6 +310,7 @@ class TestTheRoundTrip:
         _run(_ID_KEY.upgrade, db.session)
         _run(_NOT_STORED.upgrade, db.session)
         _run(_READINGS.upgrade, db.session)
+        _run(_FORECASTS.upgrade, db.session)
 
     def test_the_upgrade_refuses_a_database_without_the_evidence_ladder(self):
         """The one precondition, named rather than assumed.
@@ -314,6 +319,7 @@ class TestTheRoundTrip:
         ``uncorroborated`` row has no id to default the owner's rows to, and
         the revision says so instead of writing a wrong literal.
         """
+        _run(_FORECASTS.downgrade, db.session)
         _run(_READINGS.downgrade, db.session)
         _run(_NOT_STORED.downgrade, db.session)
         _run(_ID_KEY.downgrade, db.session)

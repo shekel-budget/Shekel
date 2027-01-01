@@ -25,6 +25,10 @@ about a moment that a correction ANSWERS rather than rewrites:
   card's cash back to be on a day (step#1038, **ruling#5570**), the check the
   card page sets beside the walk's figure.  Editing one would rewrite what was
   read, so a correction is a newer reading.
+* ``budget.kept_forecasts``, ``budget.kept_forecast_items`` and
+  ``budget.kept_forecast_moves`` -- what Shekel showed an account to hold for
+  each paycheck ahead, written down on a payday (step#7101) and set beside what
+  it came to.  Editing one would let a forecast grade itself.
 
 **This module is what makes "append-only" TRUE rather than customary** (plan
 step X-f3c-2c, ruling **R-HY**).  The three tables carried SQLAlchemy
@@ -92,6 +96,13 @@ ask:
   the account, and the arm names each by table rather than reading a column
   the sibling tables lack.
 
+  **Two of the tables hold no account, and are asked about the row they are
+  part of instead** (step#7101): a kept forecast's item goes with its forecast
+  and an amount planned under one with that item, so each asks whether that row
+  is gone at COMMIT.  The forecast itself asks the account test, so nothing of
+  one goes while its account stands.  An ``account_id`` on them would be a
+  second copy of the forecast's.
+
 * **UPDATE admits exactly ONE transition, on ONE table.**  A release names the
   import whose lines undercut the level through a key declared
   ``ON DELETE SET NULL (released_by_import_id)``, and a referential action is
@@ -142,7 +153,8 @@ Three callers must produce identical infrastructure, exactly as
 1. The Alembic migration that installs it (``f4a7c2d9e51b``, amended by
    ``b8e3d5a06c94``, by ``balance:X-bj-1``'s revision, which added the fourth
    table and the two owner arms, and by ``recurrence:R23``'s ``cddb15ffba5f``,
-   which added the withdrawal table and its owner arm).
+   which added the withdrawal table and its owner arm, and by step#7101's
+   ``490b55ccd3b5``, which added a kept forecast's three tables).
 2. ``scripts/init_database.py``, whose fresh-database path builds the schema
    with ``db.create_all()`` + an Alembic ``stamp`` and so never runs the
    migration chain.
@@ -171,8 +183,10 @@ from typing import Callable
 
 
 #: The one trigger function, serving every table and all three arms.  The
-#: column every arm reads is ``account_id``, which each carries from
-#: :data:`app.models.columns.AccountId`; the three tables with a second
+#: column the delete arm reads is ``account_id``, which each carries from
+#: :data:`app.models.columns.AccountId` but the two parts of a kept forecast
+#: (``forecast_id`` on an item, ``item_id`` on an amount); those, and the three
+#: tables with a second
 #: owner (``statement_import_id`` on a level, ``anchor_id`` and
 #: ``released_by_import_id`` on a release, ``anchor_event_id`` on a loan
 #: statement's withdrawal) are read only inside a branch guarded by
@@ -204,12 +218,17 @@ APPEND_ONLY_TABLES: tuple[str, ...] = (
     "budget.loan_anchor_events",
     "budget.loan_anchor_withdrawals",
     "budget.card_cash_back_readings",
+    "budget.kept_forecasts",
+    "budget.kept_forecast_items",
+    "budget.kept_forecast_moves",
 )
 
 
 _CREATE_FUNCTION_SQL = f"""
 CREATE OR REPLACE FUNCTION {_APPEND_ONLY_FUNCTION}()
 RETURNS TRIGGER AS $$
+DECLARE
+    its_owner_stands boolean;
 BEGIN
     -- TRUNCATE first, because it is the only arm with no OLD row to name.
     -- It is refused outright rather than conditionally: a TRUNCATE cannot
@@ -285,7 +304,22 @@ BEGIN
             RETURN NULL;
         END IF;
     END IF;
-    IF EXISTS (SELECT 1 FROM budget.accounts WHERE id = OLD.account_id) THEN
+    -- What each row goes with: its account, but for the two parts of a kept
+    -- forecast, which hold no account and go with the row they are part of.
+    IF TG_TABLE_NAME = 'kept_forecast_items' THEN
+        its_owner_stands := EXISTS (
+            SELECT 1 FROM budget.kept_forecasts WHERE id = OLD.forecast_id
+        );
+    ELSIF TG_TABLE_NAME = 'kept_forecast_moves' THEN
+        its_owner_stands := EXISTS (
+            SELECT 1 FROM budget.kept_forecast_items WHERE id = OLD.item_id
+        );
+    ELSE
+        its_owner_stands := EXISTS (
+            SELECT 1 FROM budget.accounts WHERE id = OLD.account_id
+        );
+    END IF;
+    IF its_owner_stands THEN
         RAISE EXCEPTION
             '%.% is append-only; DELETE rejected for id=%. History goes only '
             'with its account.',

@@ -31,6 +31,7 @@ __all__ = [
     "GoalMode",
     "IncomeUnit",
     "InterestAccrualConvention",
+    "ItemlessMoneyKind",
     "LeftoverAnswer",
     "LeftoverAnswerByType",
     "LoanAnchorSource",
@@ -823,3 +824,24 @@ class TaxReturnKind(db.Model):
 
     def __repr__(self):
         return f"<TaxReturnKind {self.name}>"
+
+
+class ItemlessMoneyKind(db.Model):
+    """Money in an account's balance that no bill, income or transfer holds (step#7101).
+
+    The catalogue behind ``budget.kept_forecast_items.money_kind_id``.
+    :class:`app.enums.ItemlessMoneyEnum` says what each of the four is.
+
+    Application code resolves these via ``ref_cache.itemless_money_kind_id`` and
+    compares members or integer IDs, never the string ``name``, which no screen
+    shows.
+    """
+
+    __tablename__ = "itemless_money_kinds"
+    __table_args__ = {"schema": "ref"}
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(20), unique=True, nullable=False)
+
+    def __repr__(self):
+        return f"<ItemlessMoneyKind {self.name}>"

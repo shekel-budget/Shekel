@@ -603,6 +603,14 @@ EVT_CASH_BACK_READ = _register(
     "reading is only ever a check of it.",
 )
 
+EVT_FORECAST_KEPT = _register(
+    "forecast_kept", BUSINESS,
+    "What the app shows for the paychecks ahead was written down after a "
+    "payday, for one account (step#7101, app/services/forecast_keeping.py). "
+    "It MOVES NO MONEY and changes no figure: a later balance is compared "
+    "with it.",
+)
+
 EVT_STATEMENT_TRANSFER_MADE = _register(
     "statement_transfer_made", BUSINESS,
     "A bank line of money moving between two of the owner's own accounts, "

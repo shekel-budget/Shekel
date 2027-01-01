@@ -1,18 +1,19 @@
 """
 Shekel Budget App -- Analytics Routes
 
-Analytics dashboard whose four nav pills lazy-load one HTMX partial each:
-Calendar, Spending, Statements, and Taxes (the Slice-4 shell collapse).  The
-Statements pill groups the two confirmed-ledger reports (Income Statement and
-Balance Sheet, Build-Order Step 5, via ``ledger_report_service``) behind one
-internal toggle.  The Spending pill (Slice 3) replaced the Variance and Trends
-pills and the Taxes pill (Slice 2) replaced Year-End; the retired
-``/analytics/variance``, ``/analytics/trends``, and ``/analytics/year-end``
-URLs now redirect to the main page (``retired_tab``) so old bookmarks do not
-404.  Each tab pill pushes its own URL and a direct (non-HTMX) GET renders the
-shell with that tab active rather than redirecting to Calendar (D13).  No
-analytics export remains -- the last one, the calendar month/year CSV, was
-removed with P-AN4.
+Analytics dashboard whose five nav pills lazy-load one HTMX partial each:
+Calendar, Spending, Statements, Taxes (the Slice-4 shell collapse) and How
+close (step#7101, ruling#7896), which a finished paycheck's end balance on
+Budget opens too.  The Statements pill groups the two confirmed-ledger reports
+(Income Statement and Balance Sheet, Build-Order Step 5, via
+``ledger_report_service``) behind one internal toggle.  The Spending pill
+(Slice 3) replaced the Variance and Trends pills and the Taxes pill (Slice 2)
+replaced Year-End; the retired ``/analytics/variance``, ``/analytics/trends``,
+and ``/analytics/year-end`` URLs now redirect to the main page
+(``retired_tab``) so old bookmarks do not 404.  Each tab pill pushes its own URL
+and a direct (non-HTMX) GET renders the shell with that tab active rather than
+redirecting to Calendar (D13).  No analytics export remains -- the last one, the
+calendar month/year CSV, was removed with P-AN4.
 """
 
 import calendar as cal_mod
@@ -24,7 +25,7 @@ from flask import (
 from flask_login import current_user
 from marshmallow import ValidationError
 
-from app.routes import _tax_returns_view, analytics_view
+from app.routes import _how_close_view, _tax_returns_view, analytics_view
 from app.routes._low_balance import low_balance_threshold
 from app.utils.auth_helpers import full_page_redirect, get_or_404, require_owner
 from app.utils.dates import display_today, to_display_date
@@ -48,6 +49,7 @@ from app.services import (
 from app.services.account_resolver import resolve_grid_account
 from app.services.balance_at import BalanceContext
 from app.services.calendar_service import CalendarAccountNotResolvableError
+from app.services.how_close_report import how_close_report, still_to_come
 
 analytics_bp = Blueprint("analytics", __name__)
 
@@ -110,7 +112,7 @@ def _validate_owned_or_abort(model, pk):
     return record
 
 
-def _tab_shell_if_not_htmx(active_tab: str):
+def _tab_shell_if_not_htmx(active_tab: str, **asked: int | None):
     """Return the analytics shell for a direct (non-HTMX) tab GET, else None.
 
     D13 (analytics tabs as navigation): a tab endpoint is a real URL.  A
@@ -127,9 +129,13 @@ def _tab_shell_if_not_htmx(active_tab: str):
 
     Args:
         active_tab: The shell's active-tab discriminator -- one of
-            ``"calendar"``, ``"spending"``, ``"statements"``, ``"taxes"``.
+            ``"calendar"``, ``"spending"``, ``"statements"``, ``"taxes"``,
+            ``"how_close"``.
             A display-only string (no business logic keys off it), matching
             the ``active_statement`` idiom the Statements toggle already uses.
+        **asked: What the address asked of the tab, by query parameter, which
+            the shell's own load asks again: a link from another page opens
+            the tab on what it names.  One that is ``None`` is not asked.
 
     Returns:
         A rendered-shell response for a non-HTMX request, or ``None`` when
@@ -137,7 +143,7 @@ def _tab_shell_if_not_htmx(active_tab: str):
     """
     if request.headers.get("HX-Request"):
         return None
-    return render_template("analytics/analytics.html", active_tab=active_tab)
+    return render_template("analytics/analytics.html", active_tab=active_tab, asked=asked)
 
 
 @analytics_bp.route("/analytics")
@@ -145,8 +151,9 @@ def _tab_shell_if_not_htmx(active_tab: str):
 def page():
     """Render the main analytics page with its lazy-loaded tab pills.
 
-    The page contains a nav-pills bar with four pills: Calendar, Spending,
-    Statements, and Taxes (the Slice-4 shell collapse).  The Statements pill
+    The page contains a nav-pills bar with five pills: Calendar, Spending,
+    Statements, Taxes (the Slice-4 shell collapse) and How close
+    (step#7101).  The Statements pill
     groups the Income Statement and Balance Sheet behind an internal toggle;
     the Spending pill replaced the retired Variance and Trends pills (Slice
     3) and the Taxes pill replaced Year-End (Slice 2).  The Calendar tab
@@ -154,7 +161,7 @@ def page():
     load on click.  Each pill pushes its own URL, and a direct GET to a tab
     endpoint renders this shell with that tab active (D13).
     """
-    return render_template("analytics/analytics.html", active_tab="calendar")
+    return render_template("analytics/analytics.html", active_tab="calendar", asked={})
 
 
 @analytics_bp.route("/analytics/calendar")
@@ -387,6 +394,55 @@ def spending_tab():
     )
 
 
+@analytics_bp.route("/analytics/how-close")
+@require_owner
+def how_close_tab():
+    """HTMX partial: how close a finished paycheck came to what Shekel had shown (step#7101).
+
+    How far what checking came to is from what a forecast written before showed for that day,
+    whether that is close by the owner's two settings, what every other forecast of it showed,
+    the finished paychecks around it, and what made the difference
+    (:func:`app.services.how_close_report.how_close_report`).  Before any finished paycheck has
+    an answer, it says when the first one will.
+
+    Query parameters:
+        period_id: The paycheck, one that has an answer; the last that does where none is named.
+        at: Which forecast to compare with, counted from the newest: 0, -1 for the one before
+            it, and so on; the one three months before where it is absent.  The slider's own
+            value, and the same for every paycheck the tab shows.
+
+    A direct (non-HTMX) request renders the shell with this tab active, which then loads this
+    partial with the same parameters.  A paycheck with no answer is a 404, as one of another
+    owner's is.
+    """
+    period_id = request.args.get("period_id", type=integer_arg)
+    at = request.args.get("at", type=integer_arg)
+    _validate_owned_or_abort(PayPeriod, period_id)
+    shell = _tab_shell_if_not_htmx("how_close", period_id=period_id, at=at)
+    if shell is not None:
+        return shell
+    ctx = BalanceContext.build(current_user.id, as_of=display_today())
+    report = how_close_report(
+        ctx, current_user.settings, period_id, None if at is None else max(-at, 0),
+    )
+    if report is None:
+        if period_id is not None:
+            abort(404)
+        return render_template(
+            "analytics/_how_close_not_yet.html",
+            to_come=still_to_come(ctx, current_user.settings),
+        )
+    return render_template(
+        "analytics/_how_close.html",
+        shown=_how_close_view.how_close_shown(report),
+        period_id=report.chosen.paycheck.period_id,
+        before=report.before,
+        after=report.after,
+        at=at,
+        **_how_close_view.settings_said(current_user.settings),
+    )
+
+
 @analytics_bp.route("/analytics/variance")
 @analytics_bp.route("/analytics/trends")
 @analytics_bp.route("/analytics/year-end")
@@ -399,7 +455,7 @@ def retired_tab():
     removes their nav pills entirely.  These three URLs (and their former
     ``?format=csv`` exports) now 302 to ``/analytics`` so an old bookmark or
     external link lands on the current page instead of 404ing.  All the
-    surviving analytics data lives on the four current pills (Calendar,
+    surviving analytics data lives on the current pills (Calendar,
     Spending, Statements, Taxes).
     """
     return redirect(url_for("analytics.page"))

@@ -57,6 +57,12 @@ from app.models.card_cash_back_reading import (
     CardCashBackReading,
     CardCashBackReadingImmutableError,
 )
+from app.models.kept_forecast import (
+    KeptForecast,
+    KeptForecastImmutableError,
+    KeptForecastItem,
+    KeptForecastMove,
+)
 from app.models.goal_split import GoalSplit, GoalSplitPart
 from app.models.savings_goal import SavingsGoal
 from app.models.interest_params import InterestParams
@@ -147,6 +153,10 @@ __all__ = [
     "CardItem",
     "CardCashBackReading",
     "CardCashBackReadingImmutableError",
+    "KeptForecast",
+    "KeptForecastImmutableError",
+    "KeptForecastItem",
+    "KeptForecastMove",
     "GoalSplit",
     "GoalSplitPart",
     "SavingsGoal",

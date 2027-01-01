@@ -53,6 +53,7 @@ from tests._reconcile_ticks import panel_of, sides_of, tick_and_save
 from tests._recurring_items import price_read_at, row_answering
 from tests._test_helpers import an_entered_day, create_account_via_service
 from tests._typed_balances import balance_it_is_not_in, true_up_card
+from tests._walked_money import moved_by_day
 from tests.test_routes.test_card_repeating_row_moved import _save
 
 _JAN_3 = date(2026, 1, 3)
@@ -221,7 +222,7 @@ class TestThePayoffStaysPaid:
 
         steps = [
             *((item.day, item.net) for item in books.on_their_dates),
-            *cash_ledger.dated_deltas(walk),
+            *moved_by_day(walk),
             *((c.observed_on.civil, c.delta) for c in books.corrections),
         ]
         for day, owed in ((_JAN_16, "800.00"), (_JAN_17, "0.00")):

@@ -33,6 +33,7 @@ from app.routes.grid._rows import _build_plan_view
 from app.routes.grid._shared import (
     _accrual_row_label,
     _build_grid_view,
+    _opens_how_close,
 )
 
 
@@ -138,7 +139,8 @@ def _phone_figures(
     Returns:
         The template context: the price map, what a cell says of its figure, the mark of
         each bill the owner pays by hand, each envelope's spending against its budget, the
-        columns with the flags and label of their conditional rows, and the ``plan_*`` names of
+        columns with the flags and label of their conditional rows, the paychecks whose end
+        balance opens How close, and the ``plan_*`` names of
         :func:`~app.routes.grid._rows._build_plan_view`.
     """
     return {
@@ -165,6 +167,7 @@ def _phone_figures(
         # ONE label for the table's footer, This Period and the Plan recap (rulings R-AI, R-P).
         "accrual_label": _accrual_row_label(figures.account),
         "low_balance_threshold": low_balance_threshold(),
+        "opens_how_close": _opens_how_close(figures.account, figures.balance_ctx),
         **_build_plan_view(
             figures.balance_ctx, current_period, figures.parts, figures.view,
             figures.categories,

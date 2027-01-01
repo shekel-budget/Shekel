@@ -66,6 +66,9 @@ _MIGRATION = load_migration_module(
 _READINGS = load_migration_module(
     "3da1e00ab010_a_cards_cash_back_is_read_off_its_site.py",
 )
+#: The revision that attaches it to a kept forecast's three tables (step#7101).  Stepped down
+#: FIRST and up LAST, for ``_READINGS``' reason.
+_FORECASTS = load_migration_module("490b55ccd3b5_what_shekel_showed_is_written_down.py")
 
 _SETUP_DAY = date(2026, 3, 10)
 _RUN_DAY = date(2026, 4, 20)
@@ -257,6 +260,7 @@ def test_down_up_down_up_re_dates_the_copy_and_undoes_it_exactly(seed_user):
     ids = _world(seed_user)
     owner_first_before = _statements(ids["owner_first"])
 
+    _run(_FORECASTS.downgrade, db.session)
     _run(_READINGS.downgrade, db.session)
     _run(_MIGRATION.downgrade, db.session)
     assert _sql("SELECT to_regclass('budget.loan_anchor_withdrawals')") == [
@@ -326,6 +330,7 @@ def test_down_up_down_up_re_dates_the_copy_and_undoes_it_exactly(seed_user):
     ) == [(ids["copy"],)]
     assert _trigger_count("ck\\_append\\_only%") == 15
     _run(_READINGS.upgrade, db.session)
+    _run(_FORECASTS.upgrade, db.session)
 
 
 def test_the_setup_day_is_the_owners_civil_day(seed_user):
@@ -365,6 +370,7 @@ def test_the_downgrade_deletes_only_the_statement_it_recorded(seed_user):
     """
     ids = _world(seed_user)
     copied = SimpleNamespace(id=ids["copied"])
+    _run(_FORECASTS.downgrade, db.session)
     _run(_READINGS.downgrade, db.session)
     _run(_MIGRATION.downgrade, db.session)
     before = set(_statement_ids(copied.id))

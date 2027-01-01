@@ -122,7 +122,7 @@ def records_balance_at(
 
     **The distinction exists there because the fold applies an assertion as a RESET**
     (``balance_at._assertions``: ``running = anchor.anchor_balance``, merged
-    into the step list by ``_cash_steps._actual_steps``).
+    into the step list by ``_cash_steps.running_steps``).
     So :func:`~._cash_flow.cash_balance_at` on a day that already carries an
     assertion answers with that assertion, and a difference measured against it
     is zero by construction -- or worse, on a CORRECTION it is the gap between

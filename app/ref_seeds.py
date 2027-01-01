@@ -300,6 +300,11 @@ _REF_TABLE_SEEDS = (
     # ``ref.tax_return_kinds`` inline-seeds the identical rows, the dual-seed
     # pattern every ref above uses.
     ("TaxReturnKind", ["federal", "state"]),
+    # Money in a balance that no item holds (step#7101): see
+    # :class:`app.enums.ItemlessMoneyEnum`.  The migration that creates
+    # ``ref.itemless_money_kinds`` inline-seeds the identical rows, the dual-seed
+    # pattern every ref above uses.
+    ("ItemlessMoneyKind", ["opening", "typed_balance", "card_interest", "cash_back"]),
 )
 
 

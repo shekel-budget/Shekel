@@ -40,8 +40,10 @@ NAME = HERE.name
 #: Production's stack, below the root folder (ruling#5292).
 STACK = "etc/shekel"
 
-#: The audit log's nightly cleanup, a service and the timer that starts it (ruling#5827).
-CLEANUP = "shekel-audit-cleanup"
+#: The nightly jobs, each a service and the timer that starts it: the audit log's cleanup
+#: (ruling#5827), and the writing down of what the app shows for the paychecks ahead
+#: (ruling#7899).
+NIGHTLY = ("shekel-audit-cleanup", "shekel-keep-forecasts")
 
 #: The sudo rule (ruling#5828), installed 0440 in a folder 0750, the modes Arch's sudo package
 #: gives the two: pacman -Qkk finds a package's folder of another mode altered (measured
@@ -92,11 +94,12 @@ FROM_THE_TREE = {
     f"{STACK}/scripts/generate_pg_cert.sh": "scripts/generate_pg_cert.sh",
     f"usr/lib/sysusers.d/{NAME}.conf": f"packages/{NAME}/{NAME}.sysusers",
     f"usr/lib/tmpfiles.d/{NAME}.conf": f"packages/{NAME}/{NAME}.tmpfiles",
-    f"{UNITS}/{CLEANUP}.service": f"packages/{NAME}/{CLEANUP}.service",
-    f"{UNITS}/{CLEANUP}.timer": f"packages/{NAME}/{CLEANUP}.timer",
     BUILD: "forge/app-image/shekel-build.sh",
     BUILD_UNIT: "forge/app-image/shekel-build.service",
-} | BUILD_MODULES
+} | BUILD_MODULES | {
+    f"{UNITS}/{job}.{kind}": f"packages/{NAME}/{job}.{kind}"
+    for job in NIGHTLY for kind in ("service", "timer")
+}
 
 #: valkey's folder, which compose mounts whole, so the package installs every file it holds, at
 #: the same place below the stack.
@@ -114,7 +117,7 @@ COMMANDS = {
 
 #: The units the package enables, each by its own link in a target's folder, as homelab-apply's
 #: convention says, by what the link points to.
-ENABLED = {f"{UNITS}/timers.target.wants/{CLEANUP}.timer": f"../{CLEANUP}.timer"}
+ENABLED = {f"{UNITS}/timers.target.wants/{job}.timer": f"../{job}.timer" for job in NIGHTLY}
 
 
 def _under(umask: int) -> Sandbox:
@@ -215,17 +218,25 @@ def test_the_sudo_rule_parses_and_lets_its_group_run_what_a_release_needs_alone(
     assert {f"/{path}" for path in COMMANDS} & named == {"/usr/local/bin/shekel-deploy"}
 
 
-def test_the_audit_cleanup_runs_from_the_stack_the_deploy_runs(built: Built) -> None:
-    """The cleanup's service runs compose in the stack's folder, the one the package installs the
-    stack in and the deploy runs compose in by default; its timer, which the package enables
-    itself, has no [Install] that ``systemctl enable`` could add a second link by (ruling#5827)."""
-    service = built.entries[f"{UNITS}/{CLEANUP}.service"].content.decode("utf-8")
+@pytest.mark.parametrize("job", NIGHTLY)
+def test_a_nightly_job_runs_from_the_stack_the_deploy_runs(built: Built, job: str) -> None:
+    """Its service runs compose in the stack's folder, the one the package installs the stack in
+    and the deploy runs compose in by default; its timer, which the package enables itself, has
+    no [Install] that ``systemctl enable`` could add a second link by (ruling#5827)."""
+    service = built.entries[f"{UNITS}/{job}.service"].content.decode("utf-8")
     script = (ROOT / "deploy" / "shekel-deploy.sh").read_text(encoding="utf-8")
     deploys_in = re.findall(r'^SHEKEL_DIR="\$\{SHEKEL_DIR:-([^}]*)\}"$', script, re.MULTILINE)
     assert re.findall(r"^WorkingDirectory=(.*)$", service, re.MULTILINE) == [f"/{STACK}"] \
         == deploys_in
-    timer = built.entries[f"{UNITS}/{CLEANUP}.timer"].content.decode("utf-8")
+    timer = built.entries[f"{UNITS}/{job}.timer"].content.decode("utf-8")
     assert "[Install]" not in [line.strip() for line in timer.splitlines()]
+
+
+def test_a_night_whose_forecasts_are_not_written_alerts(built: Built) -> None:
+    """What a payday showed cannot be worked out again later, so the job that writes it down
+    alerts by the host's own unit when it fails."""
+    service = built.entries[f"{UNITS}/shekel-keep-forecasts.service"].content.decode("utf-8")
+    assert "OnFailure=notify-failure@%n.service" in service.splitlines()
 
 
 def test_the_builds_programs_import_what_the_package_installs_and_no_other(

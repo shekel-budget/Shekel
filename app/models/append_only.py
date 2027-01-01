@@ -17,7 +17,10 @@ saying it again rather than rewriting what was said.
   withdrawal of one loan statement (plan step ``recurrence:R23``).
 * :class:`~app.models.card_cash_back_reading.CardCashBackReading` -- what
   the card company's site showed a card's cash back to be on a day
-  (step#1038, ruling#5570).
+  (step#1038, ruling#5570);
+* :class:`~app.models.kept_forecast.KeptForecast`, its items and their moves
+  -- what Shekel showed an account to hold for each paycheck ahead, on the
+  payday it was written down (step#7101).
 
 **This module is the half that gives a programmer error a NAME; it is not the
 half that makes the rule true.**  That is
@@ -70,9 +73,10 @@ def install_append_only_guards(model, error: type[AppendOnlyViolation]) -> None:
     process's lifetime, so no caller can forget to switch the guard on.
 
     **The DELETE guard does not interfere with disposing of an ACCOUNT, an
-    IMPORT, a LEVEL or a STATEMENT.**  Every guarded table carries
+    IMPORT, a LEVEL or a STATEMENT.**  Every guarded table but two carries
     :data:`~app.models.columns.AccountId`'s ``ON DELETE CASCADE``
-    foreign key, a bank level cascades with its import, a release with its
+    foreign key, and the two cascade with the kept forecast they are part of; a
+    bank level cascades with its import, a release with its
     level and a loan statement's withdrawal with the statement, and a cascade
     is executed by PostgreSQL without loading a row into
     the session, so no listener fires.  What the

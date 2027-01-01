@@ -34,10 +34,11 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.models.user import User
+from app.models.user import User, UserSettings
 from app.services import liability_sign
-from app.services.account_resolver import list_grid_accounts
+from app.services.account_resolver import list_grid_accounts, resolve_grid_account
 from app.services.balance_at import BalanceContext
+from app.services.how_close_report import paychecks_that_open_it
 from app.services.statement_import import last_import_page
 from app.services.statement_match import Tab
 from app.utils.dates import days_in_range, display_today
@@ -275,6 +276,18 @@ def _grid(ctx: BalanceContext, _ids_given: "dict[str, int]") -> "list[_Window]":
     ]
 
 
+def _finished(ctx: BalanceContext, _ids_given: "dict[str, int]") -> "list[_Window]":
+    """Each finished paycheck a forecast was written for, as the balance on ``/grid`` opens it."""
+    settings = db.session.query(UserSettings).filter_by(user_id=ctx.user_id).one()
+    answered = paychecks_that_open_it(
+        ctx, settings, resolve_grid_account(ctx.user_id, settings),
+    )
+    return [
+        (f"paycheck-{period.start_date}", {"period_id": period.period_id})
+        for period in saved_paychecks(ctx) if period.period_id in answered
+    ]
+
+
 def _paydays_so_far(field: str) -> "Callable[[BalanceContext, dict[str, int]], list[_Window]]":
     """Return the windows of a page of one day, asked by *field*: each payday up to today."""
     def windows(ctx: BalanceContext, _ids_given: "dict[str, int]") -> "list[_Window]":
@@ -343,6 +356,7 @@ WINDOWS: "Mapping[str, Callable[[BalanceContext, dict[str, int]], list[_Window]]
     "/accounts/<int:account_id>/statements/reconcile": _tabs,
     "/analytics/balance-sheet": _sheet_days,
     "/analytics/calendar": _calendar,
+    "/analytics/how-close": _finished,
     "/analytics/income-statement": _income,
     "/analytics/spending": _months,
     "/analytics/taxes": _years,

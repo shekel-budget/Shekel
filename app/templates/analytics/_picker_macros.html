@@ -10,18 +10,27 @@
      prev_url:  hx-get target for the previous-period chevron.
      next_url:  hx-get target for the next-period chevron.
      label:     the shown period ("July 2026", or 2026 for a year view).
-     unit:      "month" or "year" -- aria-label wording only.
+     unit:      "month", "year" or "paycheck" -- aria-label wording only.
      can_next:  render the next chevron disabled when false (the spending
                 tab caps forward navigation at the current month).
+     can_prev:  the same for the previous one (the How close tab begins at
+                the first paycheck a forecast was written for).
 #}
-{% macro period_picker(prev_url, next_url, label, unit="month", can_next=true) %}
+{% macro period_picker(prev_url, next_url, label, unit="month", can_next=true, can_prev=true) %}
 <div class="d-flex align-items-center gap-2">
+  {% if can_prev %}
   <button type="button" class="btn btn-sm btn-outline-secondary"
           hx-get="{{ prev_url }}"
           hx-target="#tab-content" hx-swap="innerHTML" hx-indicator="#tab-spinner"
           aria-label="Previous {{ unit }}">
     <i class="bi bi-chevron-left"></i>
   </button>
+  {% else %}
+  <button type="button" class="btn btn-sm btn-outline-secondary" disabled
+          aria-label="Previous {{ unit }} (none)">
+    <i class="bi bi-chevron-left"></i>
+  </button>
+  {% endif %}
   <span class="fw-semibold analytics-picker-label">{{ label }}</span>
   {% if can_next %}
   <button type="button" class="btn btn-sm btn-outline-secondary"

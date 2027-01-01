@@ -98,6 +98,7 @@ from app.enums import (
     CardItemKindEnum,
     CardPaymentModeEnum,
     InterestAccrualConventionEnum,
+    ItemlessMoneyEnum,
     LeftoverAnswerEnum,
     OneTimeAnswerEnum,
     PeriodPlacementEnum,
@@ -133,6 +134,7 @@ _INLINE_SEEDED_REF_ENUMS: tuple[tuple[type[Enum], str], ...] = (
     (LeftoverAnswerEnum, "ref.leftover_answers"),
     (OneTimeAnswerEnum, "ref.one_time_answers"),
     (TaxReturnKindEnum, "ref.tax_return_kinds"),
+    (ItemlessMoneyEnum, "ref.itemless_money_kinds"),
 )
 
 
@@ -154,6 +156,7 @@ _SEED_LIST_REF_ENUMS: tuple[tuple[type[Enum], str], ...] = (
     (LeftoverAnswerEnum, "LeftoverAnswer"),
     (OneTimeAnswerEnum, "OneTimeAnswer"),
     (TaxReturnKindEnum, "TaxReturnKind"),
+    (ItemlessMoneyEnum, "ItemlessMoneyKind"),
 )
 
 

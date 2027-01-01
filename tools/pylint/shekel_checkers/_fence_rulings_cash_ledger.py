@@ -387,19 +387,16 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     "earliest_assertion_day",
     "earliest_recorded_movement_day",
     "earliest_stated_movement_day",
-    # ``_walk`` (plan step X-a) -- the account's FACT stream and the
-    # visible-day re-key of its source events.  Ruled NON-producers on
-    # exactly the grounds ``loan_ledger``'s twins below are, and since plan
+    # ``_walk`` (plan step X-a) -- the account's FACT stream.  Ruled a
+    # NON-producer on exactly the grounds ``loan_ledger``'s twins below are, and since plan
     # step X-f3c-1 the ruling rests on less: the walk holds no running
     # balance at all, returning settled sources ascending by settle day and
-    # assertions ascending by BUSINESS date, while ``dated_deltas`` returns
-    # what each source contributed and when.  Applying an assertion to a
+    # assertions ascending by BUSINESS date.  Applying an assertion to a
     # running total, and the PREFIX-SUM that turns either into "what is held
     # at time T", are both seam-private.  If either moved into this package
-    # these two would become producers -- which is the same thing as saying
-    # they belong inside ``balance_at``, since this package's producer set
+    # it would become a producer -- which is the same thing as saying
+    # it belongs inside ``balance_at``, since this package's producer set
     # is empty and stays empty.
-    "dated_deltas",
     "walk_cash_ledger",
     # ``_loan_pricing`` / ``_loan_installment`` (plan step X-au-g-2a) --
     # amount rule 4's producer, moved DOWN into this package from

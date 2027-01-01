@@ -10,14 +10,17 @@ than a claim two modules keep: :func:`_resolve_visible_window` is the ONE
 answer to "which paycheck is the owner in, and which columns from there",
 :func:`_build_grid_view` is the ONE seam call every surface reads its columns
 from (ruling R-K), :func:`_accrual_row_label` is the ONE word all three
-surfaces name the modelled-return row with (ruling R-AI / R-P), and
-:func:`_waiting_payments` is what the note under the balance says.  The cut-off the
+surfaces name the modelled-return row with (ruling R-AI / R-P),
+:func:`_waiting_payments` is what the note under the balance says, and
+:func:`_opens_how_close` is which end balances open Analytics' How close.  The cut-off the
 yellow balance cells test against is :func:`app.routes._low_balance.low_balance_threshold`,
 the calendar's too.
 
 A helper used by exactly one half lives in that half instead; this module is
 the intersection, not a junk drawer.
 """
+
+from flask_login import current_user
 
 from app.models.account import Account
 from app.services import balance_at, cash_ledger
@@ -27,6 +30,7 @@ from app.services.account_projection import (
 )
 from app.services.balance_at import BalanceContext
 from app.services.cash_flow_set import CashFlowSet
+from app.services.how_close_report import paychecks_that_open_it
 from app.services.pay_calendar import DerivedPeriod, PeriodWindow
 from app.services.transfer_service import MayBeSent, may_be_sent_from
 
@@ -237,3 +241,16 @@ def _waiting_payments(
         One for each card whose page is asking about a payment from *account*.
     """
     return () if account is None else may_be_sent_from(account, ctx)
+
+
+def _opens_how_close(account: Account | None, ctx: BalanceContext) -> frozenset[int]:
+    """Return the paychecks whose end balance opens Analytics' How close (**ruling#7896**).
+
+    Args:
+        account: The balance line's account, or ``None`` for an owner with none.
+        ctx: The read pass.
+
+    Returns:
+        Their ids: each finished one Shekel wrote a forecast for.
+    """
+    return paychecks_that_open_it(ctx, current_user.settings, account)

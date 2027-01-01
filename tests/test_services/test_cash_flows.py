@@ -250,7 +250,7 @@ class TestEachItemIsPricedByItsOwnRule:
     """Each item is priced by its own rule, once, and the figures sum.
 
     The property the fold depends on structurally: the door answers ONE
-    figure per item, so ``_cash_plan._planned_day_nets`` adds them up per
+    figure per item, so ``_cash_fold.AssembledCashFold.day_nets`` adds them up per
     DAY and ``_budget_legs`` adds the SAME figures up per pay period and the
     two reconcile to the cent by construction (ruling#4568; until
     task#4541 ``sum_projected`` priced each group apart, and its being

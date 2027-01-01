@@ -49,6 +49,7 @@ from tests._events import BankDay, HowKnown, bought, event
 from tests._reconcile_ticks import panel_of, tick_and_save
 from tests._test_helpers import an_entered_day, create_account_via_service
 from tests._typed_balances import true_up_card
+from tests._walked_money import moved_by_day
 
 _JAN_5 = date(2026, 1, 5)
 _JAN_17 = date(2026, 1, 17)
@@ -274,7 +275,7 @@ class TestATickPutsItInsideThatBalance:
             walk = cash_ledger.walk_cash_ledger(card, seed_user["scenario"].id)
             steps = [
                 *((item.day, item.net) for item in books.on_their_dates),
-                *cash_ledger.dated_deltas(walk),
+                *moved_by_day(walk),
                 *((c.observed_on.civil, c.delta) for c in books.corrections),
             ]
             return [

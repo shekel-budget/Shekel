@@ -6,7 +6,7 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.services.balance_at import assertion_corrections
-from app.services.cash_ledger import dated_deltas, walk_cash_ledger
+from app.services.cash_ledger import walk_cash_ledger
 from app.services.balance_at._cash_fold import assembled_fold, balances_at
 from tests._test_helpers import (
     append_balance_assertion,
@@ -15,6 +15,7 @@ from tests._test_helpers import (
     reassert_balance_on,
     restate_account_opening,
 )
+from tests._walked_money import moved_by_day
 
 
 def _opened_at(account, at, books_open_on=None):
@@ -83,7 +84,7 @@ def _money_facts(facts):
 
 def _money_steps(walk):
     """The walk's ``(day, delta)`` steps that carry money -- see :func:`_money_facts`."""
-    return [(day, delta) for day, delta in dated_deltas(walk) if delta]
+    return [(day, delta) for day, delta in moved_by_day(walk) if delta]
 
 
 def _corrections(account, scenario):
@@ -109,11 +110,11 @@ def _corrections(account, scenario):
 def _running_balance(account, scenario):
     """Return the replay's final running balance from the fold's own three tiers.
 
-    The account's stored OPENING EQUITY, plus ``dated_deltas`` (the SOURCE
+    The account's stored OPENING EQUITY, plus ``moved_by_day`` (the SOURCE
     facts), plus the assertion corrections -- which is exactly what
-    ``_cash_steps._actual_steps`` merges.  It was ``dated_deltas`` alone until
-    plan step X-f3c-1, when the assertion steps left the leaf because applying
-    them is a policy an account's KIND decides (see :func:`_corrections`).
+    ``_cash_steps.running_steps`` merges.  The walk's own list was the whole
+    of it until plan step X-f3c-1, when the assertion steps left the leaf because
+    applying them is a policy an account's KIND decides (see :func:`_corrections`).
 
     **The SEED term arrived at plan step X-f3c-2a and its absence before then
     was not an omission**: the fold seeded at the opening's own correction and
@@ -142,7 +143,7 @@ def _running_balance(account, scenario):
     """
     walk = walk_cash_ledger(account, scenario.id)
     return walk.opening.opening_equity + sum(
-        (delta for _day, delta in dated_deltas(walk)),
+        (delta for _day, delta in moved_by_day(walk)),
         Decimal("0.00"),
     ) + sum(
         (correction.delta for correction in assertion_corrections(walk, None)),
@@ -161,7 +162,7 @@ def _fold_at(account, scenario, day):
 
     **This module's other helpers read the WALK, and that difference is what an
     adversarial review caught.**  ``balance_before`` is an INPUT to a
-    correction; the fold prefix-sums ``dated_deltas``, which emits each source
+    correction; the fold prefix-sums the movements themselves, each
     at its OWN settle day.  A first version of the clearing-link tests graded
     the corrections alone, and was green while the rendered balance on an
     assertion's own day was ``$500.00`` short of what the user had asserted.
@@ -181,7 +182,7 @@ def _fold_at(account, scenario, day):
 
 
 def _replay_terminal_balance(account, scenario):
-    """Reconstruct the walk's end balance WITHOUT :func:`dated_deltas`.
+    """Reconstruct the walk's end balance WITHOUT :func:`moved_by_day`.
 
     The independent reference: take the LAST assertion's asserted balance and
     add every source dated strictly AFTER the day that assertion closes.  That

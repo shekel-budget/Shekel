@@ -306,7 +306,6 @@ from ._flows import planned_deltas
 from ._walk import (
     CashLedgerWalk,
     OwnerCashRecords,
-    dated_deltas,
     owner_cash_records,
     walk_cash_ledger,
 )
@@ -351,7 +350,6 @@ __all__ = [
     "cash_anchor_facts",
     "comes_out_of_set_aside",
     "coverage_for",
-    "dated_deltas",
     "earliest_assertion_day",
     "earliest_matched_line_day",
     "earliest_recorded_movement_day",

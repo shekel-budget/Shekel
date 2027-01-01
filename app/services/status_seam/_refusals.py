@@ -563,7 +563,7 @@ def reject_future_settle_day(settle_day: Optional[SettleDay]) -> None:
     **What it costs to omit, MEASURED end to end through the live routes** (two
     independent derivations, one number -- the step's own trace and a neutral
     adversarial review).  Money that moved counts from its own day
-    (``cash_ledger.dated_deltas``), and
+    (``cash_ledger.CashLedgerWalk.counted_from``), and
     :func:`app.services.balance_at._assertions.assertion_corrections` absorbs one into an
     assertion only when the assertion is dated ON OR AFTER it -- so a
     future-dated settle rides on top of every assertion until that day arrives.

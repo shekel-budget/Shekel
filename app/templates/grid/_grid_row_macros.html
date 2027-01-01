@@ -147,6 +147,20 @@
 {%- if value > 0 %}+{% endif %}{{ money(value, cents=cents) }}
 {%- endmacro %}
 
+{% macro end_balance(balance, period_id, opens_how_close, cents=true) -%}
+{#- A paycheck's end balance, on the desktop <tfoot> and the mobile This Period
+    card.  A finished one Shekel had written a balance down for is a link to
+    how close it came (step#7101, ruling#7896); every other is the figure alone.
+
+    `opens_how_close` is the ids of those paychecks
+    (`routes/grid/_shared._opens_how_close`). -#}
+{%- if period_id in opens_how_close -%}
+<a class="balance-link" href="{{ url_for('analytics.how_close_tab', period_id=period_id) }}" title="See how close this came">{{ money(balance, cents=cents) }}</a>
+{%- else -%}
+{{ money(balance, cents=cents) }}
+{%- endif -%}
+{%- endmacro %}
+
 {% macro figure_note_icon(note) -%}
 {#- A note's icon: on a card's payment, interest's percent sign (ruling#6786) or the
     piggy bank of the Cash back card; on a tax return's row, a question mark, since its

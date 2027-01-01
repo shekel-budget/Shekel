@@ -72,6 +72,8 @@ _SIMPLE_SETTINGS_FIELDS = (
     "low_balance_threshold",
     "large_transaction_threshold",
     "anchor_staleness_days",
+    "close_within_amount",
+    "early_late_days",
 )
 
 # Bootstrap icon classes offered when creating/editing a custom account type.

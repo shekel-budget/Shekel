@@ -30,7 +30,7 @@
    purchase the bank has not posted yet is in the books and in no record the
    bank keeps, so a day carries it as `waiting` beside `recorded`, out of the
    difference, and the balances' gap says how much of it waits.  The level the
-   summary reads, like the Reconcile hero's off by, is the gap less what waits.
+   summary reads, like the Reconcile page's, is the gap less what waits.
 
    MONEY A TYPED BALANCE HELD BEFORE THE BANK POSTED IT IS NAMED ON BOTH DAYS
    (step#6768).  He typed the card's balance after paying, and the bank posted
@@ -371,7 +371,7 @@
                the books' waiting lines (ruling#5371), and a payment a typed
                balance already had, which the day's row says the bank posted
                later (step#6768).  The gap less this is what the summary and
-               the Reconcile hero read. #}
+               the Reconcile page read. #}
             {% if row.gap is not none and row.waiting_through != 0 %}
             <div class="text-muted">{{ money(row.waiting_through) }} waiting
               to post</div>

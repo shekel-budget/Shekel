@@ -194,12 +194,12 @@ def day_facts(
 
     **The components sum to the day's change in the running total**, ``caught_up``
     taken off and the rest added:
-    ``running_steps`` assembles exactly :func:`~._cash_steps.recorded_steps`
-    plus this fold's assertion corrections plus the planned nets, and
+    :func:`~._cash_steps.running_steps` assembles exactly the recorded movements and a
+    card's lines, this fold's assertion corrections and the planned steps, and
     :meth:`~._cash_fold.AssembledCashFold.through` adds the estimated nets it
     returns beside the steps.  ``recorded`` and ``waiting`` split the lines
     :func:`~._assertions.dated_lines` lists, which are the two lists
-    ``recorded_steps`` steps on: the walk's movements and what a card counts
+    ``running_steps`` steps on: the walk's movements and what a card counts
     beside them (:attr:`~._cash_fold.AssembledCashFold.card_lines`).  ``early`` less
     ``caught_up`` moves those a typed balance held before the bank took them onto the
     day the total steps them.  That the

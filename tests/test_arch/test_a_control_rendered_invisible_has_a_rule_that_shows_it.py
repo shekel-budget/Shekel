@@ -5,21 +5,16 @@ Plan step **bank_import:X-gj-1b**.
 What the property is
 --------------------
 
-The Reconcile page renders controls that a browser cannot see until something
-else acts:
+Two pages render controls that a browser cannot see until something else acts:
 
-* **scripted-only controls** -- the page footer's keyboard hints and the
-  panel's Close.  Both are emitted with ``hidden``, because the affordance
-  that works with nothing running is the card's own summary, and a Close that
-  could not close would be the control-that-cannot-succeed shape ruling
-  **bank_import:R-HW** bounds.  ``static/js/statement_reconcile.js`` reveals
-  them by one selector;
-* **the panel's primary button** -- one per OPEN verb, all `display: none`
-  until the verb radio its tab belongs to is checked.
-  ``static/css/reconcile.css`` reveals the right one;
-* **what says a card's ACT** -- the pressed control on its summary and the
-  panel's sentence, one per OPEN verb, all `display: none` until the card's
-  act is that verb (step#1928);
+* **what a line of the Reconcile page folds away** (step#7759) -- its choices
+  and the words *Never mind*, until its No is pressed; the envelopes, until he
+  says a line is none of the items it could be; and the list to match it to,
+  until he says it is one of them.  No script decides any of it:
+  ``static/css/reconcile.css`` reads the control he pressed;
+* **what only the script can show there** -- a list that is empty, the one Yes
+  over a list of fewer than two, and the hint of what the keys do, each drawn
+  with ``hidden``.  ``static/js/statement_reconcile.js`` takes it off;
 * **the merchant-rule control's new-envelope fields** (plan step
   ``bank_import:X-gj-1c``, finding **N-403**) -- the name and category boxes
   that belong to ONE option of the answer select, `display: none` until that
@@ -29,24 +24,17 @@ else acts:
 Why this test exists, and what it caught
 ----------------------------------------
 
-**The reveal rule is measured by nothing else.**  Adversarial review of this
-step deleted the panel footer's marker from the JavaScript selector and ran
-both changed test modules: **49 passed, 0 failed.**  Nothing in ``tests/``
-reads that asset.  A rename or a typo in the selector alone therefore ships
-every scripted-only control on the page permanently invisible, with the whole
-suite green -- the same defect the ``hidden`` attribute exists to prevent,
-arrived at from the other side.
+**A reveal rule is measured by nothing else.**  The markup is correct either
+way, so a rename or a typo in a selector alone ships the control permanently
+invisible with every route test green.  Adversarial review measured both
+halves of it on 2026-08-30 and 2026-08-31: a marker deleted from the script's
+selector left 49 tests passing, and so did deleting the whole ``@supports``
+block.
 
 **The third family is here because its predecessor was the defect.**  Those
 fields were hidden by a CLASS the server emitted and revealed by a script --
 so with nothing running the answer could not be completed and the door refused
-it every time, on three surfaces, for as long as the control had existed.  The
-remedy moves the dependency into the stylesheet, which is the same shape as the
-second family above and fails the same way: if the REVEAL selector stops
-matching while the HIDE selector still does, the fields are invisible in every
-modern browser and no route test can tell -- the markup is correct either way.
-Two adversarial reviews on 2026-08-31 measured that the whole ``@supports``
-block could be DELETED with the suite green.
+it every time, on three surfaces, for as long as the control had existed.
 
 **It grades the RENDERED page against the shipped assets**, which is the shape
 :mod:`.test_the_confirm_guard_binds_first` already keeps for the same reason:
@@ -62,12 +50,12 @@ import pytest
 
 from app.extensions import db
 from tests._filed_lines import an_envelope, an_unexplained_outflow
-from tests._statement_rows import a_merchant, a_rule
+from tests._ledger_rows import a_purchase, a_transaction
+from tests._statement_rows import a_merchant
 
 #: The assets whose rules this grades.
 _JS = pathlib.Path("app/static/js/statement_reconcile.js")
 _CSS = pathlib.Path("app/static/css/accounts.css")
-#: The Reconcile page's rules, cut from accounts.css's tail at step#1035.
 _RECONCILE_CSS = pathlib.Path("app/static/css/reconcile.css")
 
 #: Every opening tag in a rendered page, with its attributes.
@@ -75,11 +63,10 @@ _TAG = re.compile(r"<[a-z][a-z0-9]*\b[^>]*>", re.I)
 
 
 def _reconcile_page(auth_client, seed_user):
-    """Return the Reconcile page rendered over a card that has an act.
+    """Return the Reconcile page over a line with a suggestion and one that could be his.
 
-    A card with a WORKING verb is what puts a primary button in the footer,
-    and the page's own footer carries the keyboard hints whatever the cards
-    hold -- so one page exercises both families.
+    A $35.72 bill and its line, whose No opens its choices; and $60.00 he wrote
+    down at Kroger beside the bank's $41.10 there, which asks if it is that one.
 
     Args:
         auth_client: The logged-in client.
@@ -88,10 +75,10 @@ def _reconcile_page(auth_client, seed_user):
     Returns:
         The rendered page.
     """
-    envelope = an_envelope(seed_user, name="Home Improvement")
-    an_unexplained_outflow(seed_user, merchant="Lowe's", amount="-35.72")
-    db.session.commit()
-    a_rule(seed_user, "Lowe's", template_id=envelope.template_id)
+    a_purchase(seed_user, an_envelope(seed_user), amount="60.00", description="Kroger")
+    a_transaction(seed_user, name="Water", amount="35.72")
+    an_unexplained_outflow(seed_user, merchant="Town of Clayton", amount="-35.72")
+    an_unexplained_outflow(seed_user, merchant="Kroger", amount="-41.10", sequence=1)
     db.session.commit()
 
     response = auth_client.get(
@@ -101,191 +88,100 @@ def _reconcile_page(auth_client, seed_user):
     return response.get_data(as_text=True)
 
 
-def _hidden_marked_tags(page):
-    """Return every tag the page renders ``hidden`` carrying a rec marker.
-
-    Args:
-        page: The rendered page.
-
-    Returns:
-        The opening tags, verbatim.
-    """
+def _of_class(page, name):
+    """Return the opening tags of *page* that carry the class *name*."""
     return [
         tag for tag in _TAG.findall(page)
-        if re.search(r"\bhidden\b", tag) and "data-rec-" in tag
+        if name in (re.search(r'class="([^"]*)"', tag) or ["", ""])[1].split()
     ]
 
 
-class TestAScriptedOnlyControlIsReachedByTheScript:
-    """Marker implies ``hidden``, and the script's selector implies both."""
+def _hiding(css, name):
+    """Return each selector of *css* that gives an element of class *name* no box."""
+    bare = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    return [
+        " ".join(one.split())
+        for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", bare)
+        if re.search(r"display:\s*none", body)
+        for one in selectors.split(",") if one.split()[-1] == f".{name}"
+    ]
 
-    def test_the_page_renders_some_scripted_only_control(self, auth_client, seed_user):
-        """The negative arms below are satisfied by zero without this.
 
-        Every other case here quantifies over a set the page produces, and an
-        empty set makes all of them vacuously true -- which is how a gate
-        stops measuring without failing.
-        """
+class TestWhatALineFoldsAwayIsShownByWhatHePresses:
+    """The stylesheet reads the control itself, so each pairing is a control and a part."""
+
+    @pytest.mark.parametrize(("part", "control", "hidden_by"), [
+        ("bank-choices", "bank-tick", ".bank-line:has(.bank-tick:checked) .bank-choices"),
+        ("bank-never-mind", "bank-tick", ".bank-tick:checked + .bank-quiet .bank-never-mind"),
+        ("bank-no", "bank-tick", ".bank-tick:not(:checked) + .bank-quiet .bank-no"),
+        (
+            "bank-adds", "bank-held-none",
+            ".bank-choices:has(.bank-held-none:not(:checked)) .bank-adds",
+        ),
+    ])
+    def test_a_part_is_hidden_only_by_its_own_control(
+        self, auth_client, seed_user, part, control, hidden_by,
+    ):
+        """One rule hides it, in one state of a control the page draws and he can press."""
         page = _reconcile_page(auth_client, seed_user)
 
-        assert _hidden_marked_tags(page), (
-            "the Reconcile page rendered no hidden rec control at all, so "
-            "every arm in this file is grading an empty set"
-        )
+        assert _of_class(page, part), f"no line drew {part}, so nothing here is graded"
+        assert _hiding(_RECONCILE_CSS.read_text(encoding="utf-8"), part) == [hidden_by]
+        pressed = _of_class(page, control)
+        assert pressed
+        for tag in pressed:
+            assert re.search(r'type="(checkbox|radio)"', tag), tag
+            assert " disabled" not in tag
 
-    def test_every_marked_control_is_also_hidden(self, auth_client, seed_user):
-        """A marker with no ``hidden`` ships the control visible and dead.
-
-        The pair is the whole design: the server states *this needs the
-        script* and states it by withholding the control.
-        """
+    def test_no_and_never_mind_stand_directly_after_the_tick_they_read(
+        self, auth_client, seed_user,
+    ):
+        """The rule reads the tick beside them, so anything between would show both words."""
         page = _reconcile_page(auth_client, seed_user)
 
-        marked = [tag for tag in _TAG.findall(page)
-                  if "data-rec-scripted" in tag]
-        assert marked
-        unhidden = [tag for tag in marked if not re.search(r"\bhidden\b", tag)]
-        assert not unhidden, (
-            f"a scripted-only control is rendered visible: {unhidden[:2]}"
+        assert re.search(
+            r'<input[^>]*class="bank-tick[^>]*>\s*<label class="bank-quiet"[^>]*>'
+            r'<span class="bank-no">No</span><span class="bank-never-mind">', page,
         )
 
-    def test_the_script_s_selector_reaches_every_one_of_them(self, auth_client, seed_user):
-        """The half nothing else measures.
+    def test_it_is_this_one_shows_what_to_match_it_to(self, auth_client, seed_user):
+        """Hidden from the first, so the rule that shows it is all that ever does."""
+        page = _reconcile_page(auth_client, seed_user)
+        css = _RECONCILE_CSS.read_text(encoding="utf-8")
 
-        ``statement_reconcile.js`` reveals what it selects, so a control the
-        selector misses stays hidden forever -- and no route test can see
-        that, because the markup is correct either way.
-        """
+        assert _hiding(css, "bank-held-match") == [".bank-held-match"]
+        assert re.search(
+            r"\.bank-held:has\(\.bank-held-is:checked\) \.bank-held-match[^{}]*"
+            r"\{\s*display:\s*(?!none)", css,
+        ), "nothing shows the list once he says the line is one of his items"
+        held = page[page.index('class="bank-held"'):]
+        assert _of_class(held, "bank-held-is") and _of_class(held, "bank-held-match")
+
+
+class TestWhatOnlyTheScriptCanShow:
+    """Drawn with ``hidden``: the script takes it off, and nothing else does."""
+
+    def test_the_script_names_everything_the_page_draws_hidden(self, auth_client, seed_user):
+        """A class the script does not name stays hidden for good."""
         page = _reconcile_page(auth_client, seed_user)
         source = _JS.read_text(encoding="utf-8")
 
-        stated = re.search(r'SCRIPTED_ONLY\s*=\s*"([^"]+)"', source)
-        assert stated is not None, (
-            "statement_reconcile.js states no SCRIPTED_ONLY selector; the "
-            "reveal has moved and this gate must move with it"
+        own = page[page.index('class="bank-page'):page.index("</main>")]
+        drawn = [
+            re.search(r'class="([^"]*)"', tag)[1].split()[-1]
+            for tag in _TAG.findall(own)
+            if re.search(r"\shidden(?=[\s>])", tag)
+        ]
+        assert {"bank-keys", "bank-section", "bank-yes-all"} == set(drawn)
+        for name in drawn:
+            assert f'(".{name}")' in source, f"the script never shows .{name}"
+
+    @pytest.mark.usefixtures("auth_client")
+    def test_the_hint_of_the_keys_is_shown_as_the_script_starts(self):
+        """The keys are the script's, so where it does not run they are not promised."""
+        assert 'page.querySelector(".bank-keys").hidden = false;' in _JS.read_text(
+            encoding="utf-8",
         )
-        attributes = re.findall(r"\[([A-Za-z0-9_-]+)\]", stated.group(1))
-        assert attributes, (
-            f"SCRIPTED_ONLY is no longer a list of attribute selectors "
-            f"({stated.group(1)!r}); this gate reads it as one, so widen it "
-            f"deliberately rather than leaving the reveal ungraded"
-        )
-
-        for tag in _hidden_marked_tags(page):
-            assert any(f" {name}" in tag for name in attributes), (
-                f"this control is hidden and the script's selector "
-                f"{stated.group(1)!r} does not reach it, so it can never be "
-                f"shown: {tag}"
-            )
-
-    def test_the_selector_names_no_attribute_the_page_never_emits(self, auth_client, seed_user):
-        """The other direction, which membership alone cannot see.
-
-        A selector token left behind by a rename reads as coverage and
-        reaches nothing -- the set-defined-by-subtraction shape this project
-        has already paid for.
-        """
-        page = _reconcile_page(auth_client, seed_user)
-        stated = re.search(
-            r'SCRIPTED_ONLY\s*=\s*"([^"]+)"', _JS.read_text(encoding="utf-8"),
-        )
-        assert stated is not None
-        for name in re.findall(r"\[([A-Za-z0-9_-]+)\]", stated.group(1)):
-            assert f" {name}" in page, (
-                f"the script reveals {name!r} and no page emits it; the "
-                f"selector is carrying a name a rename left behind"
-            )
-
-
-class TestThePanelsPrimaryButtonHasARuleThatShowsIt:
-    """One button per OPEN verb, revealed by the verb radio its tab belongs to.
-
-    The pairing is keyed by the verb's own value rather than by position,
-    because only open verbs get a button -- so a button whose verb has no rule
-    is `display: none` with nothing that can ever undo it.
-    """
-
-    def test_every_rendered_button_carries_a_verb(self, auth_client, seed_user):
-        """The key the CSS pairs on, present on every one."""
-        page = _reconcile_page(auth_client, seed_user)
-
-        buttons = [tag for tag in _TAG.findall(page) if "rec-cta" in tag]
-        assert buttons, "no card offered the panel's primary button"
-        for tag in buttons:
-            assert re.search(r'data-verb="[a-z]+"', tag), (
-                f"a primary button carries no verb, so no rule can pair with "
-                f"it: {tag}"
-            )
-
-    def test_the_stylesheet_reveals_every_verb_the_page_renders(self, auth_client, seed_user):
-        """A button with no reveal rule is invisible on the tab it belongs to.
-
-        `display: none` is the default for the whole class, so the rule is
-        the only thing that shows any of them.
-        """
-        page = _reconcile_page(auth_client, seed_user)
-        css = _RECONCILE_CSS.read_text(encoding="utf-8")
-
-        verbs = set(re.findall(
-            r'rec-cta"?[^>]*data-verb="([a-z]+)"',
-            " ".join(tag for tag in _TAG.findall(page) if "rec-cta" in tag),
-        ))
-        assert verbs, "no verb was rendered, so this arm grades nothing"
-        for verb in sorted(verbs):
-            assert re.search(
-                r'\.rec-verb\[value="' + verb + r'"\]:checked\s*~\s*'
-                r'\.rec-panel-foot\s+\.rec-cta\[data-verb="' + verb + r'"\]',
-                css,
-            ), (
-                f"the page renders a {verb!r} button and reconcile.css carries "
-                f"no rule that shows it, so that verb's tab offers nothing"
-            )
-
-
-class TestWhatSaysACardsActHasARuleThatShowsIt:
-    """ruling#7666: a card says what Apply will do with it, by CSS over its own act.
-
-    With no rule for a verb, a card edited into it shows neither its OK nor what
-    stands in the OK's place, and Apply still does it.
-    """
-
-    @staticmethod
-    def _verbs(page, marker, attribute):
-        """Return the verb of every tag of *page* carrying *marker*, off *attribute*."""
-        found = (
-            re.search(rf'{attribute}="([a-z]+)"', tag)
-            for tag in _TAG.findall(page) if marker in tag
-        )
-        return {one.group(1) for one in found if one}
-
-    @pytest.mark.parametrize("name", ("rec-told", "rec-will"))
-    def test_the_page_draws_one_for_every_act(self, auth_client, seed_user, name):
-        """The pairing is by the verb's value, so each act has a sign of its own."""
-        page = _reconcile_page(auth_client, seed_user)
-
-        acts = self._verbs(page, "data-rec-act", "value")
-        assert len(acts) > 1, "the page draws no card with two acts to choose from"
-        assert self._verbs(page, name, "data-verb") == acts
-
-    @pytest.mark.parametrize(("name", "scope"), [
-        ("rec-told", r'\[data-rec-act\]\[value="{verb}"\]:checked\s*~\s*'),
-        ("rec-will", r'\.rec-card:has\(\[data-rec-act\]\[value="{verb}"\]:checked\)\s+'),
-    ])
-    def test_the_stylesheet_hides_them_all_and_shows_the_acts_own(
-        self, auth_client, seed_user, name, scope,
-    ):
-        """`display: none` for the class, and a rule for every verb the page draws."""
-        page = _reconcile_page(auth_client, seed_user)
-        css = _RECONCILE_CSS.read_text(encoding="utf-8")
-
-        verbs = self._verbs(page, name, "data-verb")
-        assert verbs, "no verb was rendered, so this arm grades nothing"
-        assert re.search(rf"\.{name}\b[^{{}}]*\{{\s*display:\s*none", css)
-        for verb in sorted(verbs):
-            assert re.search(
-                scope.format(verb=verb) + rf'\.{name}\[data-verb="{verb}"\]'
-                r'[^{}]*\{\s*display:\s*(?!none)', css,
-            ), f"no rule of reconcile.css shows {name} on a card whose act is {verb!r}"
 
 
 def _merchants_page(auth_client, seed_user):

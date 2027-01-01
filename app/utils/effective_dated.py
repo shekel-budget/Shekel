@@ -13,14 +13,14 @@ own and one with this leaf's ``None`` -- two in
 :mod:`app.services.loan_ledger._periods` (``_rate_at_date``,
 ``_recorded_pi_at_date``), one in :mod:`app.services.rate_period_engine`
 (``period_for_date``) and one in
-:mod:`app.services.template_amount_service` (``_version_in_effect``) -- and
+:mod:`app.services.template_amount_service` (``version_in_effect``) -- and
 folding them onto this leaf is ledger row
 **BAL-524**'s, owned by plan step ``balance:X-ct`` (filed 2026-09-18; the row
 lists each with its fallback).  *Two more are gone: the
 amortization engine's ``_governing_terms``, which plan step recurrence:R16-f
 deleted with the contract's forward projection it served, and
 ``template_amount_service.build_amount_history``'s own copy, which reads
-``_version_in_effect`` since step#5313.*
+``version_in_effect`` since step#5313.*
 
 **A row may carry NO date**: what the series held before any change of it was
 stated, such as a card's starting terms (step#6149).  :func:`starts_on` puts it

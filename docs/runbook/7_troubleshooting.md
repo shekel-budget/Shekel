@@ -44,6 +44,7 @@ production that is `/etc/shekel`, whose `.env` only root reads, so it takes `sud
 | Flask app (JSON) | `docker logs shekel-prod-app` | Request logs, auth events, business events, errors |
 | The deploy | `docker logs shekel-prod-migrate --tail 100` | The deploy's steps, in the migrate service: the schemas, the grants, the migrations and the seeds, and the step that failed. An `up` that changes nothing in the service starts the same container again, so its log holds every deploy since compose last made it, the newest last |
 | Audit cleanup | `journalctl -u shekel-audit-cleanup.service` | The nightly cleanup's count of deleted rows, or its error |
+| Forecasts written down | `journalctl -u shekel-keep-forecasts.service` | How many the night wrote, none on most, or its error |
 | Nginx (JSON) | `docker logs shekel-prod-nginx` | HTTP access logs, upstream errors |
 | PostgreSQL | `docker logs shekel-prod-db` | Database server logs, connection errors |
 | Cloudflared | `journalctl -u cloudflared` | Tunnel connection logs, reconnects |

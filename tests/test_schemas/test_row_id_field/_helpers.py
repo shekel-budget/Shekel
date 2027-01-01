@@ -317,6 +317,9 @@ _NON_ROW_ID_INTEGERS = frozenset({
     # ``effective_month`` and ``effective_year`` LEFT this set at plan step
     # salary step#3048 with the raise schema's fields: a raise states the date
     # it starts (ruling#3090), a ``fields.Date``.
+    # ``early_late_days`` is a COUNT of days, what early or late money may be off by and not
+    # count against a paycheck being close (step#7101).
+    "early_late_days",
     "first_day_of_month",
     "grid_default_periods",
     "inflation_effective_month",

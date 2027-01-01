@@ -47,11 +47,10 @@ from tests._events import event_of, events_of
 from tests._match_submission import a_submission
 from tests._reconcile_ticks import panel_typed_for
 from tests._review_pass import a_scope
-from tests._statement_forms import pressing, reconcile_form_fields
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import outstanding_set_of, priced_alone
 from tests.test_routes._not_in_the_balance import not_in_it
-from tests.test_routes._reconcile_page import opened_page, press_apply, row_tokens
+from tests.test_routes._reconcile_page import ReconcilePage
 
 _JAN_10 = datetime(2026, 1, 10, 17, 0, tzinfo=timezone.utc)
 _JAN_16 = date(2026, 1, 16)
@@ -429,13 +428,13 @@ class TestTheScreensThatReadThePass:
     """The statement screen, drawn with a worked-out row on it."""
 
     @pytest.mark.usefixtures("read_on_feb_2")
-    def test_the_statement_screen_applies_the_match_it_draws(
+    def test_the_statement_screen_books_the_match_it_draws(
         self, auth_client, seed_user, template,
     ):
-        """A -$500.00 line, its card opened, the leg ticked, Apply: it books $500.00.
+        """A -$500.00 line, suggested the leg, and Yes: it books $500.00.
 
-        The page's own bytes, so a scope that could not price the leg offers no
-        row to tick.
+        What the page itself sends, so a scope that could not price the leg
+        suggests nothing to say Yes to.
         """
         row_id = payment_due(template, _JAN_16).id
         line = a_bank_line(
@@ -443,21 +442,9 @@ class TestTheScreensThatReadThePass:
             posted_on=date(2026, 1, 20),
         )
         db.session.commit()
-        page = opened_page(auth_client, seed_user, line.id)
-        fields = reconcile_form_fields(page)
-        tokens = row_tokens(page, line.id)
-        assert len(tokens) == 1, tokens
-        ticked = (
-            [] if any(name == f"rows-{line.id}" for name, _ in fields)
-            else [(f"rows-{line.id}", tokens[0])]
-        )
 
-        applied = press_apply(
-            auth_client, seed_user, pressing(fields + ticked, line.id), page,
-        )
+        ReconcilePage(auth_client, seed_user["account"]).agrees_to(line)
 
-        assert applied.status_code == 200, applied.get_data(as_text=True)
-        db.session.expire_all()
         assert event_of(db.session.get(Transfer, row_id)).amount == Decimal("500.00")
 
 

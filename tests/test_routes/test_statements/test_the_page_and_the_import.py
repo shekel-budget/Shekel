@@ -15,15 +15,30 @@ from app.models.statement_import import BankStatementLine, StatementImport
 from app.models.user import User, UserSettings
 from app.services import auth_service
 from tests import _csv_builder as build, _ofx_builder as ofx
-from tests._events import Plan, all_events, events_of, matches
+from tests._events import Plan, all_events, events_of, matches, undone_by
 from tests._ledger_rows import a_transaction
-from tests._review_pass import accepted_acts
 from tests._statement_rows import a_rule
 from tests._test_helpers import create_account_of_type, create_custom_debt
 from tests._undo_question import undo
+from tests._bank_page import BankPage
 from tests.test_routes._statement_upload import upload_statement
 
 from ._helpers import _ENTRIES, _payload, _flash_toasts
+
+
+def _statements_page(client, account_id):
+    """Return the statements page of one account, which an import no longer lands on."""
+    return client.get(f"/accounts/{account_id}/statements").get_data(as_text=True)
+
+
+def _file_a_coffee(client, seed_user):
+    """Import one $25.00 coffee whose store has a standing rule, and return the answer."""
+    envelope = a_transaction(seed_user, name="Groceries", amount="500.00", is_envelope=True)
+    a_rule(seed_user, "Coffee", template_id=envelope.template_id)
+    db.session.commit()
+    return upload_statement(client, seed_user["account"].id, _payload(entries=[
+        (date(2024, 1, 8), "-25.00", "POINT OF SALE DEBIT L340 COFFEE HOUSE (Coffee)"),
+    ]))
 
 
 class TestThePageReadsForItsOwner:
@@ -241,7 +256,7 @@ class TestTheImportPost:
         assert response.status_code == 200
         assert "Recorded 2 new line" in page
         assert "CORNER BOOKSHOP #0042" in page
-        assert "-$20.00" in page
+        assert "-$20.00" in _statements_page(auth_client, card.id)
         assert {
             (line.account_id, line.amount)
             for line in db.session.query(BankStatementLine)
@@ -309,88 +324,43 @@ class TestTheImportPost:
             for _, message in toasts
         ), toasts
         assert len(events_of(Plan(envelope_id))) == 1
-        # ...and the act is on the page, with the control that takes it back.
-        assert b'<i class="bi bi-signpost-split"></i> Filed at import' \
-            in response.data
-        assert b"match_id" in response.data
+        # ...and the act is on the page the import lands on, with the control that takes it back.
+        landed = BankPage.answering(auth_client, response)
+        (filed,) = landed.ids("done")
+        assert "Groceries, by your rule" in landed.row(filed)
+        assert landed.buttons(filed) == ["Undo"]
 
     def test_the_receipt_sends_the_owner_where_the_acts_actually_are(self, auth_client, seed_user):
-        """Plan step ``bank_import:X-gf-2`` moved them; this sentence follows.
+        """The message, the statements page's button, and its list's caption each lead to them.
 
-        The receipt is bounded at ``RECEIPT_LIMIT``, so it names the place
-        every act IS listed -- and that used to be the review screen, which
-        after the split lists none of them.  A sentence sending an owner to a
-        page that cannot answer is the *chooser whose submission can never
-        succeed* shape, on prose.  The three surfaces changed together and none
-        of them was graded: the sentence, the button in the header, and the
-        anchor that explains what a standing rule does.
-
-        Found by adversarial test-quality review of this step, 2026-08-27.
+        The message is read on Reconcile, where the import lands (step#7759), so it names a
+        place on that page.  The statements page lists the newest few, so its caption says where
+        every one of them is; and its sentence about standing rules leads to the list of every
+        store, answered or not (ruling **R-IC**).
         """
-        with auth_client.application.app_context():
-            envelope = a_transaction(
-                seed_user, name="Groceries", amount="500.00",
-                is_envelope=True,
-            )
-            a_rule(seed_user, "Coffee", template_id=envelope.template_id)
-            db.session.commit()
-        response = upload_statement(
-            auth_client, seed_user["account"].id,
-            _payload(entries=[
-                (date(2024, 1, 8), "-25.00",
-                 "POINT OF SALE DEBIT L340 COFFEE HOUSE (Coffee)"),
-            ]),
-        )
-        page = response.get_data(as_text=True)
-        toasts = _flash_toasts(page)
+        account_id = seed_user["account"].id
+        response = _file_a_coffee(auth_client, seed_user)
+        landed = BankPage.answering(auth_client, response)
+
+        messages = [message for _, message in _flash_toasts(landed.html)]
 
         assert any(
-            "every one of them is on the Filed at import tab of the "
-            "Reconcile screen" in message
-            for _, message in toasts
-        ), toasts
-        joined = " ".join(message for _, message in toasts)
-        assert "on the review screen" not in joined
-        # AND NOT THE OTHER SETTLED TAB, which is the half that holds none of
-        # these: `Explained` is the acts a PERSON ticked (**R-GT**), and every
-        # act this receipt is about is one nobody pressed.
-        assert "already decided" not in joined
-        # The header button and the standing-rule anchor, which are how an
-        # owner reaches those places without reading a flash.
-        #
-        # THREE LINKS, THREE DESTINATIONS, and each move was this case's own
-        # reasoning applied once further.
-        #
-        # The ANCHOR is about the standing RULE and led to the register until
-        # ``bank_import:X-gk`` (ruling **R-IC**, 2026-08-31): that page renders
-        # only the merchants already answered for, and measured on a clone of
-        # the developer's own database 32 of his 62 merchants were on no
-        # surface at all -- so a sentence explaining what a standing rule does
-        # pointed at a page that could not show, or answer for, half the
-        # merchants it was explaining.
-        #
-        # The BUTTON is about the acts, and the CAPTION is about the acts a
-        # RULE filed.  Both led to the register until ``bank_import:X-gj-1c``
-        # retired it (**R-HU**), and they now lead to DIFFERENT TABS, because
-        # the Reconcile screen splits accepted acts by who agreed to them
-        # (**R-GT**).  The button is general and opens Explained with the whole
-        # bar one click away; the caption is specifically about acts nobody
-        # pressed, so it names the tab that holds all of them and none of the
-        # others.  Pointing the caption at Explained would send its reader to
-        # the half holding none of what it receipts, which is the same
-        # page-that-cannot-answer shape this case was written for.
-        account_id = seed_user["account"].id
-        reconcile = f"/accounts/{account_id}/statements/reconcile"
-        merchants = f"/accounts/{account_id}/statements/merchants"
-        assert f'href="{reconcile}?tab=explained"' in page
-        assert f'href="{reconcile}?tab=filed_at_import"' in page
-        assert f'href="{merchants}#merchant-rules"' in page
-        assert f'href="/accounts/{account_id}/statements/register"' not in page
+            "Each is under Done on this page, with an Undo." in " ".join(one.split())
+            for one in messages
+        ), messages
+        assert len(landed.ids("done")) == 1
+        page = _statements_page(auth_client, account_id)
+        everything = f"/accounts/{account_id}/statements/reconcile?all=1#bank-done"
+        assert page.count(f'href="{everything}"') == 2, "the button, and the caption"
+        assert f'href="/accounts/{account_id}/statements/merchants#merchant-rules"' in page
+        assert BankPage.opened(
+            auth_client, seed_user["account"], all=1,
+        ).ids("done") == landed.ids("done")
 
     def test_undoing_a_filed_act_leaves_the_owner_here(self, auth_client, seed_user):
         """Plan step ``bank_import:X-gf-2``: a door returns you where you were.
 
-        This receipt lists up to twenty acts a standing rule performed, and an
+        The statements page lists up to twenty acts a standing rule performed, and an
         owner checking it is reading a list.  The undo posted to the review
         screen's own release door until this step and redirected THERE --
         a different page, mid-receipt, and after the split a page that lists no
@@ -400,31 +370,19 @@ class TestTheImportPost:
         receipt renders this page's own action, the press works, and the
         answer is this page carrying the undo's receipt.
         """
-        with auth_client.application.app_context():
-            envelope = a_transaction(
-                seed_user, name="Groceries", amount="500.00",
-                is_envelope=True,
-            )
-            a_rule(seed_user, "Coffee", template_id=envelope.template_id)
-            db.session.commit()
-        page = upload_statement(
-            auth_client, seed_user["account"].id,
-            _payload(entries=[
-                (date(2024, 1, 8), "-25.00",
-                 "POINT OF SALE DEBIT L340 COFFEE HOUSE (Coffee)"),
-            ]),
-        ).get_data(as_text=True)
+        _file_a_coffee(auth_client, seed_user)
+        page = _statements_page(auth_client, seed_user["account"].id)
 
         # The RENDERED action, so this cannot pass against a receipt still
         # posting to the review screen's door.
         assert f"/accounts/{seed_user['account'].id}/statements/release" in (
             page
         )
-        (filed,) = accepted_acts(seed_user)
+        (filed,) = matches()
 
         response = undo(
             auth_client, f"/accounts/{seed_user['account'].id}/statements/release",
-            match_id=filed.match_id,
+            match_id=undone_by(filed),
         )
 
         assert b"Match undone" in response.data
@@ -667,18 +625,21 @@ class TestWhichDaysThePageSaysAreCovered:
         assert "Nothing new" not in message
         assert "Nothing has confirmed its stated balance" in message
         assert db.session.query(StatementImport).count() == 1
+        page = _statements_page(auth_client, card_id)
         assert "Nothing recorded yet" not in page
         assert _covering(page) == [("2026-03-01", "2026-03-19")]
 
     def test_quiet_days_at_either_end_are_covered(self, auth_client, card_id):
         """One line on 03-09 in a file of 03-01 to 03-19."""
-        page = self._send(
+        self._send(
             auth_client, card_id, "march.ofx",
             [ofx.line(date(2026, 3, 9), "-100.00", "GROCER")],
             (date(2026, 3, 1), date(2026, 3, 19)),
         )
 
-        assert _covering(page) == [("2026-03-01", "2026-03-19")]
+        assert _covering(_statements_page(auth_client, card_id)) == [
+            ("2026-03-01", "2026-03-19"),
+        ]
 
     def test_days_between_two_files_are_not_called_covered(
         self, auth_client, card_id,
@@ -689,11 +650,11 @@ class TestWhichDaysThePageSaysAreCovered:
             [ofx.line(date(2026, 2, 5), "-100.00", "GROCER")],
             (date(2026, 2, 1), date(2026, 2, 10)),
         )
-        page = self._send(
+        self._send(
             auth_client, card_id, "march.ofx", [],
             (date(2026, 3, 1), date(2026, 3, 19)),
         )
 
-        assert _covering(page) == [
+        assert _covering(_statements_page(auth_client, card_id)) == [
             ("2026-02-01", "2026-02-10"), ("2026-03-01", "2026-03-19"),
         ]

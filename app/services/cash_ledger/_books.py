@@ -139,7 +139,7 @@ def reject_movement_before_books_open(
 
     **What the double count costs, and why the balance healing is not a
     defence.**  The fold seeds at the opening equity and
-    :func:`~._walk.dated_deltas` emits every source at its own day, so between
+    steps every movement at its own day, so between
     the movement's day and the next assertion the running total carries it a
     second time.  On an account a typed balance only checks (ruling#5020)
     nothing ever heals it.  On the others the next assertion RESETS to what the

@@ -36,6 +36,7 @@ from app.services.money_moved import (
     HappenedDay,
     NamedLine,
     by_account,
+    days_typed,
     explained,
     holds_money,
     lines_explaining_money_on,
@@ -318,6 +319,28 @@ class TestTheTwoDays:
 
         assert left.happened == HappenedDay(day_of(seed_user, 4), DayKnown.BY_THE_BANK)
         assert reached.happened == HappenedDay(day_of(seed_user, 5), DayKnown.BY_THE_BANK)
+
+
+    def test_the_days_he_typed_himself(self, world, seed_user):
+        """Kroger on day 3, Electric on day 3 and the paycheck on day 4.
+
+        He gave the $500.00 no day, so the bank's own is its only one, and the refund has
+        none yet.
+        """
+        scenario_id = seed_user["scenario"].id
+        moved = moved_on(world.checking.id, scenario_id)
+        shares = [*moved, *on_its_way(world.checking.id, scenario_id)]
+
+        assert days_typed([share.side.id for share in shares]) == {
+            _one(moved, name).side.id: day_of(seed_user, after)
+            for name, after in (("Kroger", 3), ("Electric", 3), ("Paycheck", 4))
+        }
+
+    def test_no_side_named_reads_nothing(self):
+        """A page with no suggested item asks the database nothing."""
+        typed, statements = capture_sql_statements(lambda: days_typed([]))
+
+        assert (typed, statements) == (EMPTY_DICT, EMPTY_LIST)
 
 
 class TestOneMovementInHand:

@@ -7,8 +7,8 @@ ACH per real payment, so only 1 of 9 bank card payments had a set of rows summin
 to it.  On the card's payment each real payment is one row: the payoff row each
 payday at the card's worked-out figure, that row typed over, or an extra payment
 beside it.  So each case draws the account's Reconcile page as a browser asks for
-it, reads the one row the page proposes for each bank line, presses Apply with
-each card's OK ticked, and reads what each row settled at.
+it, reads the one item the page suggests for each bank line, presses Yes, and reads
+what each row settled at.
 
 **The money**, unless a case says otherwise: $500.00 charged to the Visa on Jan 5
 and recorded, and its everything-on-the-card payment from checking each payday, so
@@ -16,9 +16,9 @@ Jan 16's row asks $500.00 and Jan 30's $0.00.  **The clock is Feb 2, 2026**, aft
 every bank line.  **Both statements show the payment**: checking's as money
 leaving, the card's as money arriving, each against one leg of the one row.
 
-**A line SECU files as a card payment is proposed its transfer like any line**
-(ruling#5257, step#5047): ruling bank_import:R-HQ parked it on the Transfers tab, as
-money paid to an account the owner holds, until then, and it is parked there now
+**A line SECU files as a card payment is suggested its transfer like any line**
+(ruling#5257, step#5047): ruling bank_import:R-HQ held it apart, as money paid to an
+account the owner holds, until then, and it stands under *Pays another account* now
 only where the app suggests no transfer for it
 (:class:`TestALineTheBankFilesAsACardPayment`, rewritten by ruling#5705).
 """
@@ -45,15 +45,9 @@ from tests._card_payments import (
 )
 from tests._card_terms import a_visa
 from tests._events import event_of
-from tests._statement_forms import pressing, reconcile_form_fields
-from tests._statement_rows import a_bank_line, an_import
+from tests._statement_rows import CARD_PAYMENT, a_bank_line, an_import
+from tests._bank_page import BankPage
 from tests.test_routes._not_in_the_balance import says_it_is_not_in
-from tests.test_routes._reconcile_page import (
-    CARD_PAYMENT,
-    press_apply,
-    reconcile_page,
-    reconcile_url,
-)
 
 _FEB_2 = datetime(2026, 2, 2, 17, 0, tzinfo=timezone.utc)
 _JAN_16 = date(2026, 1, 16)
@@ -118,38 +112,33 @@ def _statement(request, seed_user, template):
     )
 
 
-def _the_page(auth_client, account):
-    """Return *account*'s Reconcile page, as a browser first draws it."""
-    response = auth_client.get(reconcile_url(account.id))
-    assert response.status_code == 200, response.status_code
-    return response.get_data(as_text=True)
+def _yes(lines):
+    """Return ``(words, line)`` of the one Yes that answers all of *lines*.
 
-
-def _proposed(page, line):
-    """Return the rows *page* proposes for *line*, read off its card's own fields.
-
-    An unopened card carries its proposal's rows as the hidden ``rows-<line>``
-    fields its OK submits, so these are what Apply books the line against.
+    One line has a Yes of its own, and two whose suggestions ask nothing share one.
     """
+    return ("Yes", lines[0].id) if len(lines) == 1 else (f"Yes, all {len(lines)}", None)
+
+
+def _suggested(page, lines):
+    """Return the items *page* suggests for each of *lines*, by what their Yes sends."""
+    _, sent = page.sent(*_yes(lines))
     return [
-        statement_match.ReviewedRow.from_token(value)
-        for name, value in reconcile_form_fields(page)
-        if name == f"rows-{line.id}"
+        [
+            (row.subject, row.cash_amount) for row in (
+                statement_match.ReviewedRow.from_token(value)
+                for name, value in sent if name == f"rows-{line.id}"
+            )
+        ]
+        for line in lines
     ]
 
 
-def _apply_all(auth_client, seed_user, statement, page, lines):
-    """Press every card *lines* name on *page*, then Apply once.
-
-    Returns:
-        The response, its status graded with its body in the message.
-    """
-    fields = reconcile_form_fields(page)
-    for line in lines:
-        fields = pressing(fields, line.id)
-    applied = press_apply(auth_client, seed_user, fields, page, account=statement.account)
-    assert applied.status_code == 200, applied.get_data(as_text=True)
-    return applied
+def _agrees_to_all(page, lines):
+    """Press the Yes of *lines*, and hold every one to being done."""
+    answer = page.press(*_yes(lines))
+    assert answer.status == 200, answer.html[:400]
+    assert sorted(answer.ids("done")) == sorted(line.id for line in lines)
 
 
 def _settled_figure(row):
@@ -159,33 +148,28 @@ def _settled_figure(row):
 
 
 class TestEachPaymentIsOneRow:
-    """Each bank line is proposed with the one row that is that payment, and books it.
+    """Each bank line is suggested the one row that is that payment, and books it.
 
-    The existing route case
-    (``test_a_worked_out_payment_at_each_door.TestTheScreensThatReadThePass``)
-    opens a payoff row's card on checking and ticks the one row its pane offers;
-    these read the proposal the unopened card carries instead, which is the
-    pairing N-311 measured, on both statements and for each shape a real payment
-    takes.
+    The pairing N-311 measured, on both statements and for each shape a real payment takes.
     """
 
     def test_the_payoff_row_at_its_worked_out_figure(
         self, auth_client, seed_user, template, statement,
     ):
-        """One $500.00 line, proposed with Jan 16's row at its worked-out $500.00.
+        """One $500.00 line, suggested Jan 16's row at its worked-out $500.00.
 
         Jan 16's row asks what the card owed at the end of Jan 15, $500.00;
-        Jan 30's asks 500 - 500 = $0.00 and is proposed for nothing.
+        Jan 30's asks 500 - 500 = $0.00 and is suggested for nothing.
         """
         payoff = payment_due(template, _JAN_16)
-        (line,) = statement.shows(seed_user, [("500.00", _JAN_16)])
-        page = _the_page(auth_client, statement.account)
+        lines = statement.shows(seed_user, [("500.00", _JAN_16)])
+        page = BankPage.opened(auth_client, statement.account)
 
-        assert [
-            (row.subject, row.cash_amount) for row in _proposed(page, line)
-        ] == [((RowKind.LEG, payoff.id), statement.sign * Decimal("500.00"))]
+        assert _suggested(page, lines) == [
+            [((RowKind.LEG, payoff.id), statement.sign * Decimal("500.00"))],
+        ]
 
-        _apply_all(auth_client, seed_user, statement, page, [line])
+        _agrees_to_all(page, lines)
 
         assert _settled_figure(payoff) == Decimal("500.00")
 
@@ -205,17 +189,14 @@ class TestEachPaymentIsOneRow:
         lines = statement.shows(
             seed_user, [("300.00", _JAN_16), ("200.00", _JAN_30)],
         )
-        page = _the_page(auth_client, statement.account)
+        page = BankPage.opened(auth_client, statement.account)
 
-        assert [
-            [(row.subject, row.cash_amount) for row in _proposed(page, line)]
-            for line in lines
-        ] == [
+        assert _suggested(page, lines) == [
             [((RowKind.LEG, typed.id), statement.sign * Decimal("300.00"))],
             [((RowKind.LEG, rest.id), statement.sign * Decimal("200.00"))],
         ]
 
-        _apply_all(auth_client, seed_user, statement, page, lines)
+        _agrees_to_all(page, lines)
 
         assert (_settled_figure(typed), _settled_figure(rest)) == (
             Decimal("300.00"), Decimal("200.00"),
@@ -228,8 +209,8 @@ class TestEachPaymentIsOneRow:
 
         A row repeating each payday counts money dated anywhere in its own
         paycheck, so Jan 16's row asks 500 - 100 = $400.00, and the two together
-        are what the card owed.  Each line is proposed with its own row, never the
-        two rows as a group against one line.
+        are what the card owed.  Each line is suggested its own row, never the two
+        rows as a group against one line.
         """
         payoff = payment_due(template, _JAN_16)
         extra = one_off_payment(
@@ -240,17 +221,14 @@ class TestEachPaymentIsOneRow:
         lines = statement.shows(
             seed_user, [("400.00", _JAN_16), ("100.00", _JAN_20)],
         )
-        page = _the_page(auth_client, statement.account)
+        page = BankPage.opened(auth_client, statement.account)
 
-        assert [
-            [(row.subject, row.cash_amount) for row in _proposed(page, line)]
-            for line in lines
-        ] == [
+        assert _suggested(page, lines) == [
             [((RowKind.LEG, payoff.id), statement.sign * Decimal("400.00"))],
             [((RowKind.LEG, extra.id), statement.sign * Decimal("100.00"))],
         ]
 
-        _apply_all(auth_client, seed_user, statement, page, lines)
+        _agrees_to_all(page, lines)
 
         assert (_settled_figure(payoff), _settled_figure(extra)) == (
             Decimal("400.00"), Decimal("100.00"),
@@ -258,25 +236,24 @@ class TestEachPaymentIsOneRow:
 
 
 class TestALineTheBankFilesAsACardPayment:
-    """SECU's own card-payment line on checking: proposed the one row, and booked by its OK.
+    """SECU's own card-payment line on checking: suggested the one row, and booked by its Yes.
 
     SECU files a card payment under ``Financial Services/Credit Card Payment``,
-    and ruling bank_import:R-HQ held such a line on the Transfers tab rather than
-    proposing it, as money paid to an account the owner holds
+    and ruling bank_import:R-HQ held such a line apart rather than suggesting
+    anything for it, as money paid to an account the owner holds
     (``statement_match._bars.is_a_holding_state``).  Ruling#5257 (step#5047) gives
     it to the proposer: where the app holds its transfer it is suggested that
-    transfer's side like any line, and only one with nothing to match stays on the
-    Transfers tab.  Ruling#5705 rewrote this case from the hold to that: the line
-    leaves the Transfers tab, its unopened card carries the one row, and its OK
-    books it.  Whether the category list the hold reads goes once the card's
-    payment is a transfer stays the cutover's (finding#1292, N-337, and
-    question#2424, both owned by credit_card:CC-7, step#1034).
+    transfer's side like any line, and only one with nothing to match stands under
+    *Pays another account*.  Ruling#5705 rewrote this case from the hold to that.
+    Whether the category list the hold reads goes once the card's payment is a
+    transfer stays the cutover's (finding#1292, N-337, and question#2424, both
+    owned by credit_card:CC-7, step#1034).
     """
 
-    def test_it_is_proposed_the_payoff_row_and_booked_by_its_ok(
+    def test_it_is_suggested_the_payoff_row_and_booked_by_its_yes(
         self, auth_client, seed_user, template,
     ):
-        """A -$500.00 card-payment line: off Transfers, proposed Jan 16's row, booked."""
+        """A -$500.00 card-payment line: suggested Jan 16's row like any other, and booked."""
         payoff = payment_due(template, _JAN_16)
         line = a_bank_line(
             seed_user, an_import(seed_user), amount="-500.00", posted_on=_JAN_16,
@@ -285,15 +262,10 @@ class TestALineTheBankFilesAsACardPayment:
         )
         db.session.commit()
 
-        parked = reconcile_page(auth_client, seed_user, "transfers")
-        assert f'id="rec-card-{line.id}"' not in parked, "the line is on Transfers"
+        page = BankPage.opened(auth_client, seed_user["account"])
+        assert line.id not in page.ids("pays_another")
+        assert _suggested(page, [line]) == [[((RowKind.LEG, payoff.id), Decimal("-500.00"))]]
 
-        page = _the_page(auth_client, seed_user["account"])
-        assert [
-            (row.subject, row.cash_amount) for row in _proposed(page, line)
-        ] == [((RowKind.LEG, payoff.id), Decimal("-500.00"))]
-
-        checking = _Statement(account=seed_user["account"], sign=Decimal("-1"))
-        _apply_all(auth_client, seed_user, checking, page, [line])
+        _agrees_to_all(page, [line])
 
         assert _settled_figure(payoff) == Decimal("500.00")

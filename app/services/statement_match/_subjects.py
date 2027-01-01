@@ -226,7 +226,7 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
         period: The paycheck this row is BUDGETED in, as the calendar derived
             it -- a transaction's own, and for a purchase its envelope's.
             **Carried for BOTH kinds since plan step ``bank_import:X-gz``**
-            (ruling **R-BI9**): the MATCH pane prints every row's budgeted
+            (ruling **R-BI9**): the match list prints every row's budgeted
             placement, and a purchase's was on no field at all -- the row
             carried its purchase day under the name ``expected_on`` and its
             envelope's period nowhere, though the constructor had it in hand.
@@ -258,7 +258,7 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
 
             **It is carried because a second module needs the fact and cannot
             ask for it.**  A review has two moments -- the screen states a correction, the owner
-            presses Apply later -- and until plan step ``bank_import:X-f6d-3``
+            presses later -- and until plan step ``bank_import:X-f6d-3``
             nothing compared the row the screen described with the row the door
             was about to write (finding **N-336**).
             :class:`~._submission.ReviewedRow` is where that comparison lives,
@@ -382,7 +382,7 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
 
         What tells two plans of one name apart (ruling#7804): a deposit on a
         payday is near that day's pay and the next payday's, both called
-        *Salary*.  In the words the MATCH pane prints beside the same row
+        *Salary*.  In the words the match list prints beside the same row
         (:func:`~._dating.row_days`), so the owner finds there what the card
         named.
 

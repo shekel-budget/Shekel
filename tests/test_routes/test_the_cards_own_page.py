@@ -853,6 +853,11 @@ class TestTheGates:
         assert served.status_code == 200
 
 
+def _the_way_back(page):
+    """Return where each link of *page* to an account's own page leads, in order."""
+    return re.findall(r'<a [^>]*href="(/accounts/\d+/(?:card|details))"', page)
+
+
 class TestTheLinksThatNamedTheCashPage:
     """Every link that named the cash page for a card names the card's page."""
 
@@ -863,7 +868,7 @@ class TestTheLinksThatNamedTheCashPage:
     def test_the_statements_pages_go_back_to_the_cards_page(
         self, auth_client, seed_user, statements_page,
     ):
-        """Each statements page's Back to Account opens the card's page; checking's its own."""
+        """Each statements page's way back opens the card's page; checking's its own."""
         card = _card(seed_user)
         db.session.commit()
         checking = seed_user["account"]
@@ -871,10 +876,9 @@ class TestTheLinksThatNamedTheCashPage:
         on_card = _get(auth_client, f"/accounts/{card.id}/{statements_page}")
         on_checking = _get(auth_client, f"/accounts/{checking.id}/{statements_page}")
 
-        back = '" class="btn btn-outline-secondary btn-sm">'
-        assert f'<a href="/accounts/{card.id}/card{back}' in on_card
+        assert _the_way_back(on_card) == [f"/accounts/{card.id}/card"]
         assert f"/accounts/{card.id}/details" not in on_card
-        assert f'<a href="/accounts/{checking.id}/details{back}' in on_checking
+        assert _the_way_back(on_checking) == [f"/accounts/{checking.id}/details"]
 
     @pytest.mark.usefixtures("seed_periods")
     def test_the_terms_edit_offers_todays_terms_on_the_cards_page(

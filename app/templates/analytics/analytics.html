@@ -6,25 +6,31 @@
    already marks Analytics active and each pill names its surface, so the
    old h4 was the redundant middle title of a five-deep stack. #}
 
-{# Four pills (Slice-4 shell collapse): Calendar, Spending, Statements, Taxes.
-   Each pill pushes its own URL (D13: hx-push-url) so a tab is a real,
+{# Six pills: Calendar, Spending, Statements, Taxes (Slice-4 shell collapse),
+   How close (step#7101) and Budgets (step#7650).  Each pill pushes its own URL (D13: hx-push-url) so a tab is a real,
    refreshable address, and ``active_tab`` (set by the route) marks the active
    pill.  The Statements pill loads the Income Statement by default; its own
    internal toggle swaps to the Balance Sheet (both target #tab-content), so
    the Statements pill stays active while the two confirmed-ledger reports
    switch.  One ``tabs`` list drives both the pills and the initial auto-load
-   below (DRY: a single source of tab key/label/url). #}
+   below (DRY: a single source of tab key/label/address).
+
+   ``asked`` (set by the route) is what the address asked of the active tab,
+   which the auto-load asks again: Budget's link names a paycheck.  A pill's
+   own press asks nothing, so it opens its tab as it starts. #}
 {% set tabs = [
-  {"key": "calendar", "label": "Calendar", "url": url_for("analytics.calendar_tab")},
-  {"key": "spending", "label": "Spending", "url": url_for("analytics.spending_tab")},
-  {"key": "statements", "label": "Statements", "url": url_for("analytics.income_statement_tab")},
-  {"key": "taxes", "label": "Taxes", "url": url_for("analytics.taxes_tab")},
+  {"key": "calendar", "label": "Calendar", "endpoint": "analytics.calendar_tab"},
+  {"key": "spending", "label": "Spending", "endpoint": "analytics.spending_tab"},
+  {"key": "budgets", "label": "Budgets", "endpoint": "analytics.budgets_tab"},
+  {"key": "statements", "label": "Statements", "endpoint": "analytics.income_statement_tab"},
+  {"key": "taxes", "label": "Taxes", "endpoint": "analytics.taxes_tab"},
+  {"key": "how_close", "label": "How close", "endpoint": "analytics.how_close_tab"},
 ] %}
 <ul class="nav nav-pills shekel-scroll-pills mb-3" role="tablist">
   {% for tab in tabs %}
   <li class="nav-item" role="presentation">
     <button type="button" class="nav-link{{ ' active' if tab.key == active_tab }}" data-bs-toggle="pill"
-            hx-get="{{ tab.url }}"
+            hx-get="{{ url_for(tab.endpoint) }}"
             hx-target="#tab-content" hx-swap="innerHTML"
             hx-push-url="true"
             hx-trigger="click"
@@ -57,7 +63,7 @@
        "calendar") selects which partial loads.  No #tab-spinner indicator on
        this first fetch -- this placeholder IS the visible spinner, and wiring
        both would stack two spinners on page load. #}
-    <div hx-get="{{ (tabs | selectattr('key', 'equalto', active_tab) | first).url }}"
+    <div hx-get="{{ url_for((tabs | selectattr('key', 'equalto', active_tab) | first).endpoint, **asked) }}"
          hx-trigger="load"
          hx-target="#tab-content" hx-swap="innerHTML"
          class="d-flex justify-content-center py-5">
@@ -75,4 +81,5 @@
 <script src="{{ url_for('static', filename='js/chart_theme.js') }}"></script>
 <script src="{{ url_for('static', filename='js/calendar_flow_strip.js') }}"></script>
 <script src="{{ url_for('static', filename='js/spending_tab.js') }}"></script>
+<script src="{{ url_for('static', filename='js/how_close_tab.js') }}"></script>
 {% endblock scripts %}

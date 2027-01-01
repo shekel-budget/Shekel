@@ -1,13 +1,12 @@
 """How an accepted act is READ whole, and the two questions asked of one.
 
-An act is only readable with its bank line, what it names and what it made, and
-two readers need exactly that: the register's accepted list
-(:mod:`._accepted_view`) and the undo (:mod:`._undo_plan`).  What both share is
-here: the loader (:data:`_WHOLE_ACT`), which the undo asks for the acts it ends
-(:func:`acts_of`) and the register for the newest (:func:`newest_acts`),
-and what an act NAMES, first as the records
-themselves (:func:`shares_named`, step#6233) and then as the plan items and
-purchases they are (:func:`named_rows`).  Nothing here writes.
+An act is only readable with its bank line, what it names and what it made, and three readers
+need exactly that: the Reconcile page's Done (:mod:`._done`), the list of what imports filed
+(:mod:`._filed_acts`) and the undo (:mod:`._undo_plan`).  What they share is here: the loader
+(:data:`_WHOLE_ACT`), which the undo asks for the acts it ends (:func:`acts_of`) and the lists
+for those they draw (:func:`acts_where`); and what an act NAMES, first as the records themselves
+(:func:`shares_named`, step#6233) and then as the plan items and purchases they are
+(:func:`named_rows`).  Nothing here writes.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): reads only, ORM
 rows out for the two folds that hold them, no Flask import.
@@ -17,7 +16,8 @@ from __future__ import annotations
 
 from collections.abc import Collection, Sequence
 
-from sqlalchemy.orm import Query, selectinload
+from sqlalchemy import ColumnElement
+from sqlalchemy.orm import selectinload
 
 from app.extensions import db
 from app.models.financial_event import EventShare, FinancialEvent
@@ -64,8 +64,7 @@ _WHOLE_ACT = (
     ).joinedload(FinancialEvent.shares).joinedload(
         EventShare.transaction,
     ).options(recorded_load()),
-    # A transfer the act made (task#5267): the register keys it by its two
-    # legs (``_accepted_view._made_by``), which read its endpoints.
+    # A transfer the act made (task#5267), which its undo takes back.
     selectinload(StatementMatch.creations).selectinload(
         StatementMatchCreation.transfer,
     ),
@@ -109,11 +108,8 @@ def named_rows(
 
     **A plan is named by** ``transfer_legs.cell_key`` (ruling **R-BAL87**): a
     row's ``id``, or for a transfer's side its LEG, the ``(transfer id, account
-    id)`` pair.  The two cannot collide, so neither reader needs a branch: the
-    undo asks the set for the id of a row the act made, which a pair never equals,
-    and the register compares the whole set with everything the act made, where the
-    pair is what tells a transfer the act made from one it matched
-    (``AcceptedGroup.verb``).
+    id)`` pair.  The two cannot collide, so the undo needs no branch: it asks the
+    set for the id of a row the act made, which a pair never equals.
 
     Args:
         match: The act.
@@ -147,63 +143,39 @@ def acts_of(
         whole (:data:`_WHOLE_ACT`).  Fewer than were asked for where one is not, which the
         undo refuses.
     """
-    return _the_accounts(owner_id, account_id).filter(StatementMatch.id.in_(match_ids)).all()
+    return acts_where(owner_id, account_id, StatementMatch.id.in_(match_ids))
 
 
-def newest_acts(
-    owner_id: int, account_id: int, limit: int | None,
-    *, filed_at_import: bool | None = None,
-) -> tuple[list[StatementMatch], int]:
-    """Return an account's newest acts WHOLE, and how many it has: what the register lists.
-
-    **Only what is returned is read** (step#7253): the bound is in the query, so a list of 50
-    costs the same whether the account holds 50 acts or 5,000.  The count is of the same rows
-    in the same statement, so the two cannot disagree: it is taken over them all before the
-    bound falls.
+def acts_where(
+    owner_id: int, account_id: int, *narrowed: ColumnElement[bool],
+    limit: int | None = None,
+) -> list[StatementMatch]:
+    """Return an account's acts WHOLE, newest first, narrowed by what the caller asks.
 
     Args:
         owner_id: The user the route proved owns the account.
         account_id: The account whose acts to read.
-        limit: How many to return, one at least, or ``None`` for all of them.
-        filed_at_import: Which half of the account's acts to read and count: ``True`` for those
-            an import performed with no press (ruling **R-GT**), ``False`` for those a person
-            ticked, ``None`` for both.
+        narrowed: The clauses each act must meet; none for every act of the account.
+        limit: How many to return, the newest, or ``None`` for all of them.  The bound is in
+            the query, so a list of 20 costs the same whether the account holds 20 acts or
+            5,000 (step#7253).
 
     Returns:
-        ``(acts, total)``: the newest, loaded whole (:data:`_WHOLE_ACT`), and how many there
-        are of that half.
-    """
-    query = _the_accounts(owner_id, account_id).add_columns(db.func.count().over())
-    if filed_at_import is not None:
-        query = query.filter(StatementMatch.filed_at_import.is_(filed_at_import))
-    if limit is not None:
-        query = query.limit(limit)
-    rows = query.all()
-    # No rows means none to count: a bound is never zero.
-    return [act for act, _ in rows], rows[0][1] if rows else 0
-
-
-def _the_accounts(owner_id: int, account_id: int) -> Query:
-    """Return the read of an account's acts that both loaders narrow, newest first.
+        The acts, loaded whole (:data:`_WHOLE_ACT`).
 
     **It filters on the OWNER as well as the account**, and the write door
     :func:`~._release.release_matches` reads through it.  The account implies the owner
     (``fk_statement_matches_owner``), so the second column can only ever be redundant.  Named by
     adversarial security review 2026-08-24.
-
-    Args:
-        owner_id: The user the route proved owns the account.
-        account_id: The account.
-
-    Returns:
-        The query, each act loaded whole (:data:`_WHOLE_ACT`).
     """
-    return (
+    query = (
         db.session.query(StatementMatch)
         .options(*_WHOLE_ACT)
         .filter(
             StatementMatch.account_id == account_id,
             StatementMatch.user_id == owner_id,
+            *narrowed,
         )
         .order_by(StatementMatch.created_at.desc(), StatementMatch.id.desc())
     )
+    return query.limit(limit).all()

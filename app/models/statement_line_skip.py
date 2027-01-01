@@ -6,8 +6,8 @@ One table, one subject (plan step ``bank_import:X-gj-4a``, ruling
 budget for.
 
 **It is the FOURTH verb's act row.**  Ruling **R-HP** says every bank line ends
-on exactly one of MATCH, ADD, TRANSFER or SKIP, and the Reconcile inbox is the
-lines with none yet.  Three of the four already have a record --
+on exactly one of MATCH, ADD, TRANSFER or SKIP, and the Reconcile page asks about
+the lines with none yet.  Three of the four already have a record --
 :class:`~app.models.statement_match.StatementMatch` is what a match and a
 recorded purchase both leave behind, and a bank line that BECOMES a transfer
 will be matched against that transfer's own shadow row when the card arc ships
@@ -49,7 +49,7 @@ matching again*.
 decision about the WORK, not about the books: the bank's own record still shows
 the line, the app still records nothing for it, and
 :func:`~app.services.bank_agreement.bank_agreement`'s comparison still reports
-the difference.  What changes is only that the Reconcile inbox stops asking.
+the difference.  What changes is only that the Reconcile page stops asking.
 """
 
 from sqlalchemy.orm import Mapped
@@ -87,9 +87,8 @@ class StatementLineSkip(db.Model):
             for its own reason.
 
     **It stores no reason, and that is the locked direction's shape rather than
-    an omission.**  ``docs/design/bank_import_audit.md`` gives the Skipped tab
-    "the same card with Undo" and no free text, and the panel's own sentence
-    already says what skipping means.  A note nobody was asked for is the
+    an omission.**  ``docs/design/bank_import_audit.md`` gives a skipped line
+    its Undo and no free text.  A note nobody was asked for is the
     speculative field ``CLAUDE.md`` rule 13 forbids.
 
     **No ``filed_at_import`` either**, and that absence is ruling **R-JH**: a
@@ -169,15 +168,10 @@ class StatementLineSkip(db.Model):
     # leaf ahead of its only reader, which is what ``CLAUDE.md`` rule 13
     # forbids.  Named by adversarial design review 2026-09-02.
     #
-    # **The tab that renders a skipped line's card has SHIPPED, and it did not
-    # need one** (plan step ``bank_import:X-gj-4c-2``).  This comment said
-    # "when 4c needs it, it adds it"; :func:`~app.services.statement_match
-    # ._skipping.skipped_acts` spells the two-term join in its own query
-    # instead, which puts BOTH halves of the composite key in the join -- so
-    # the account equality travels with it (finding **bank_import:N-358**)
-    # exactly as a relationship would have, with no model surface added and
-    # nothing to keep ``viewonly``.  The promise is recorded as KEPT by being
-    # unnecessary rather than deleted silently.
+    # **The list of skipped lines does not need one either**
+    # (:mod:`~app.services.statement_match._done`): its query joins on BOTH
+    # halves of the composite key, so the account equality travels with it
+    # (finding **bank_import:N-358**).
 
     def __repr__(self):
         return (

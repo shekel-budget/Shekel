@@ -17,14 +17,9 @@ record, meeting that ceiling by cutting prose is the harm that finding names.
 **The money DOOR and its schemas are unchanged and shared.**  Everything here
 produces payloads :class:`~.statements.StatementBatchSchema` and
 :class:`~.statements.StatementMatchSchema` load, so the Reconcile page is
-graded by the SAME set of rules the review queue and the hand-build workbench
-were, and reaches the same applier.  A second schema would be free to grade
-``consent`` less strictly than the one beside it, which is what that field's
-own docstring records having cost once.  *Those two pages went at plan step
-``bank_import:X-gi-2``, which left their FORM READERS -- ``batch_payload`` and
-``hand_match_payload`` -- with no caller in ``app/`` (finding
-``bank_import:BI-479``); plan step ``bank_import:X-gi-3`` deleted both, so the
-readers below are the only ones a request reaches.*
+graded by one set of rules and reaches one applier.  A second schema would be
+free to grade ``consent`` less strictly than the one beside it, which is what
+that field's own docstring records having cost once.
 
 **Nothing here validates.**  Every value moved is a raw submitted string, so a
 forged id, an unparseable figure and a destination naming no row are all the
@@ -42,20 +37,15 @@ from app.schemas.validation.statements import (
 from app.services.statement_match import RECORD_AS_INCOME, Verb, row_tokens
 
 
-#: What says what Apply does with one card, keyed by its BANK LINE: a radio group whose
-#: values are the verbs the card may end on, and nothing for a card to leave out, which is
-#: how each is drawn (step#1928, ruling#7666).
+#: What a press does with one line, keyed by its BANK LINE: the value of the button pressed,
+#: one of the verbs the line may end on (step#7759).  The one Yes over several lines sends one
+#: for each line it covers.
 #:
-#: **One control, since one fact has one home.**  Until step#1928 it was worked out from two:
-#: an ``ok`` checkbox no edit ticked, and a ``verb-`` radio that was also which tab the owner
-#: was looking at.  So an edit was dropped, and a look at another tab changed what an OK'd
-#: card did.  The tabs are ``tab-`` now, which nothing here reads.
-#:
-#: **An untouched card is still not submitted** (ruling **R-HS**): a suggestion arrives with
-#: its fields filled, and they are read for a card whose act is stated alone.
+#: **A line with none is not submitted** (ruling **R-HS**): a suggestion arrives with its
+#: fields filled, and they are read for a line whose act is stated alone.
 _ACT_PREFIX = "act-"
 
-#: What a card's MATCH tab ticks a candidate row with, keyed by its BANK LINE.
+#: What a line's MATCH ticks a candidate row with, keyed by its BANK LINE.
 #: One token per row carrying its kind, id, reviewed figure and reviewed
 #: revision (:class:`ReviewedRowField`).  **One token and never two parallel
 #: lists**: those are desynchronised by a body submitting different lengths,
@@ -63,7 +53,7 @@ _ACT_PREFIX = "act-"
 _ROWS_PREFIX = "rows-"
 
 #: What a card carries its BANK LINE in, AS THE SCREEN SHOWED IT, which its
-#: MATCH and ADD tabs submit: one token carrying its id and the day the bank
+#: MATCH and ADD forms submit: one token carrying its id and the day the bank
 #: said it was made
 #: (:class:`~app.schemas.validation.statements.ReviewedLineField`), since
 #: plan step ``bank_import:X-f6b-2`` (ruling **bank_import:R-BI14**).  The
@@ -75,7 +65,7 @@ _ROWS_PREFIX = "rows-"
 #: side rather than read off the key as a line nobody reviewed.
 _LINE_PREFIX = "line-"
 
-#: What a card's MATCH tab carries the owner's CONSENT in, keyed by its BANK
+#: What a line's MATCH carries the owner's CONSENT in, keyed by its BANK
 #: LINE: the difference the match was reviewed against AND the member it
 #: lands on, as one :class:`~app.services.statement_match.ReviewedDifference`
 #: token the server itself spelled, which the door re-derives and refuses if
@@ -100,22 +90,22 @@ _LINE_PREFIX = "line-"
 #: was said* means.
 _CONSENT_PREFIX = "consent-"
 
-#: What a card's ADD tab submits when the owner ticks that this is a separate
-#: purchase, keyed by its BANK LINE: every row the tab listed, as
+#: What a line's ADD submits when the owner ticks that this is a separate
+#: purchase, keyed by its BANK LINE: every row the form listed, as
 #: :func:`~app.services.statement_match.rows_token` spells them.  The rows
 #: rather than a bare yes, because a yes says nothing about a row that has
 #: changed or arrived since the page was drawn.
 _SEPARATE_PREFIX = "separate-"
 
-#: What a card's TRANSFER tab names the account at the other end with, keyed
+#: What a line's TRANSFER names the account at the other end with, keyed
 #: by its BANK LINE (step#5047, task#5274).  **Its own names beside ADD's**,
 #: because one card renders both panes and a browser submits every control in
 #: the card: ADD's ``separate-`` box and TRANSFER's would otherwise be one name
 #: read for whichever verb the card was left on.
 _OTHER_ACCOUNT_PREFIX = "other_account-"
 
-#: What a card's TRANSFER tab submits when the owner ticks that the line is a
-#: separate transfer, keyed by its BANK LINE: every row the tab listed, as
+#: What a line's TRANSFER submits when the owner ticks that the line is a
+#: separate transfer, keyed by its BANK LINE: every row the form listed, as
 #: ``_SEPARATE_PREFIX`` carries them for ADD.
 _TRANSFER_SEPARATE_PREFIX = "transfer_separate-"
 
@@ -124,7 +114,7 @@ _TRANSFER_SEPARATE_PREFIX = "transfer_separate-"
 _LOAN_MONTH_PREFIX = "loan_month-"
 
 
-#: What a card's MATCH tab says of a payment into a card with, keyed by its bank line and
+#: What a line's MATCH says of a payment into a card with, keyed by its bank line and
 #: the payment's transfer, since one payment can be offered on several cards (ruling#6760):
 #: whether the balance typed for the card already had it, and under a Yes, whether the
 #: paying account's did.
@@ -133,7 +123,7 @@ _PAYING_ANSWER_PREFIX = "paying_balance_answer-"
 
 
 def _balance_answers(form, key: str) -> "list[dict]":
-    """Return what one card's MATCH tab says of each payment it asks about.
+    """Return what one line's MATCH says of each payment it asks about.
 
     Args:
         form: The request's ``MultiDict``.
@@ -158,15 +148,15 @@ def _balance_answers(form, key: str) -> "list[dict]":
     return answers
 
 
-#: What a card's MATCH tab says of the balance one of a ticked transfer's accounts was opened
-#: with, keyed as ``_ANSWER_PREFIX`` is and by that balance, and what its TRANSFER tab says of
+#: What a line's MATCH says of the balance one of a ticked transfer's accounts was opened
+#: with, keyed as ``_ANSWER_PREFIX`` is and by that balance, and what its TRANSFER says of
 #: the account picked, keyed by its bank line (step#7251).
 _OPENING_ANSWER_PREFIX = "opening_answer-"
 _TRANSFER_OPENING_ANSWER_PREFIX = "transfer_opening_answer-"
 
 
 def _opening_answers(form, key: str) -> "list[dict]":
-    """Return what one card's MATCH tab says of each account's opening balance.
+    """Return what one line's MATCH says of each account's opening balance.
 
     Args:
         form: The request's ``MultiDict``.
@@ -187,7 +177,7 @@ def _opening_answers(form, key: str) -> "list[dict]":
 
 
 def other_account_field(key: str) -> str:
-    """Return the name a card's TRANSFER tab submits its account under.
+    """Return the name a line's TRANSFER submits its account under.
 
     One spelling for the reader below and the route that asks the pane's
     question when an account is picked (task#5274).
@@ -202,7 +192,7 @@ def other_account_field(key: str) -> str:
 
 
 def reconcile_transfer_payload(form, key: str) -> "dict | None":
-    """Return one card's TRANSFER tab as :class:`StatementTransferSchema` loads it.
+    """Return one line's TRANSFER as :class:`StatementTransferSchema` loads it.
 
     Args:
         form: The request's ``MultiDict``.
@@ -217,9 +207,9 @@ def reconcile_transfer_payload(form, key: str) -> "dict | None":
     if not other:
         return None
     item = {"line_id": key, "other_account_id": other}
-    rows = form.get(f"{_TRANSFER_SEPARATE_PREFIX}{key}")
+    rows = _rows_ruled_out(form, f"{_TRANSFER_SEPARATE_PREFIX}{key}")
     if rows:
-        item["separate_from"] = row_tokens(rows)
+        item["separate_from"] = rows
     month = form.get(f"{_LOAN_MONTH_PREFIX}{key}")
     if month:
         item["loan_month"] = month
@@ -227,6 +217,22 @@ def reconcile_transfer_payload(form, key: str) -> "dict | None":
     if opening:
         item["opening_answer"] = opening
     return item
+
+
+def _rows_ruled_out(form, name: str) -> "list[str]":
+    """Return every row a line is said not to be, under one field's name.
+
+    A line with a suggested match says it twice (step#7759): its *No* rules out the items of
+    the match, and *None of these* the others listed under it.
+
+    Args:
+        form: The request's ``MultiDict``.
+        name: The field.
+
+    Returns:
+        One token for each row, in the order sent; empty where nothing was said.
+    """
+    return [token for rows in form.getlist(name) if rows for token in row_tokens(rows)]
 
 
 def _what_add_was_shown(form, key: str) -> dict:
@@ -246,19 +252,18 @@ def _what_add_was_shown(form, key: str) -> dict:
     line = form.get(f"{_LINE_PREFIX}{key}")
     if line:
         shown["reviewed_line"] = line
-    rows = form.get(f"{_SEPARATE_PREFIX}{key}")
+    rows = _rows_ruled_out(form, f"{_SEPARATE_PREFIX}{key}")
     if rows:
-        shown["separate_from"] = row_tokens(rows)
+        shown["separate_from"] = rows
     return shown
 
 
 def reconcile_creation_payload(form, key: str) -> "dict | None":
-    """Return one card's ADD tab as :class:`StatementPurchaseSchema` loads it.
+    """Return one line's ADD as :class:`StatementPurchaseSchema` loads it.
 
-    Two callers, one reader: :func:`reconcile_payload` for a card whose act is
-    ADD, and the list of held rows the tab asks for again when another
-    envelope is picked, so the rows listed and the rows the door asks about
-    follow from one reading of one body.
+    Two callers, one reader: :func:`reconcile_payload` for a line whose act is ADD, and the
+    line's match list, which names the items already in the place its form says it goes, so the
+    items listed and the items the door asks about follow from one reading of one body.
 
     Args:
         form: The request's ``MultiDict``.
@@ -281,7 +286,7 @@ def reconcile_creation_payload(form, key: str) -> "dict | None":
 
 
 def reconcile_match_payload(form, key: str) -> dict:
-    """Return one Reconcile card's MATCH tab as :class:`StatementMatchSchema`
+    """Return one Reconcile line's MATCH as :class:`StatementMatchSchema`
     loads it.
 
     **Two callers, one reader**: :func:`reconcile_payload` reads it for a card
@@ -322,14 +327,13 @@ def reconcile_match_payload(form, key: str) -> dict:
 
 
 def _stated_acts(form) -> "list[tuple[str, str]]":
-    """Return the act of every card Apply was told to do something with.
+    """Return the act of every line a press is an answer to.
 
     Args:
         form: The request's ``MultiDict``.
 
     Returns:
-        ``(bank line's id, act)`` as submitted, ascending by line.  A card left out sends
-        its blank act, which is none.
+        ``(bank line's id, act)`` as submitted, ascending by line.  A blank act is none.
     """
     acts = {
         name.removeprefix(_ACT_PREFIX): form[name]
@@ -341,36 +345,38 @@ def _stated_acts(form) -> "list[tuple[str, str]]":
     ]
 
 
+def pressed_lines(form) -> "tuple[str, ...]":
+    """Return the bank line of every act a press states, as submitted.
+
+    Args:
+        form: The request's ``MultiDict``.
+
+    Returns:
+        The ids, ascending: the lines its answer draws again (step#7759).
+    """
+    return tuple(key for key, _act in _stated_acts(form))
+
+
 def reconcile_payload(form) -> "tuple[dict, tuple[str, ...]]":
     """Return one Reconcile pass as :class:`StatementBatchSchema` loads it.
 
-    Plan step ``bank_import:X-gj-1b``.  **A second reader for one schema and
-    one door**, which is what the retired ``hand_match_payload`` was for the
-    workbench: the Reconcile page and the review queue applied the same acts
-    through :func:`~app.services.statement_match.apply_reviewed`, and a second
-    SCHEMA would be free to grade ``consent`` less strictly than the one
-    beside it.  Since plan step ``bank_import:X-gi-2`` this is the only reader
-    of the three a request reaches, and since ``X-gi-3`` the only one there
-    is.
-    What differs is the FORM, and the form shape lives here beside the schema
-    that grades it.
+    Plan step ``bank_import:X-gj-1b``.  The form's shape lives here beside the
+    schema that grades it.
 
-    **It is keyed by BANK LINE and carries no rendered position at all**,
-    where the retired ``batch_payload`` keyed its ticks by the proposal's
-    position on the page.  That is ruling **R-HC**'s own lesson taken one surface further:
-    a position is a property of the DOCUMENT, and two acts that share a
-    namespace are one ``hx-include`` away from being unioned into an act
-    nobody assembled.  One card, one line id, everywhere.
+    **It is keyed by BANK LINE and carries no rendered position at all**
+    (ruling **R-HC**): a position is a property of the DOCUMENT, and two acts
+    that share a namespace are one ``hx-include`` away from being unioned into
+    an act nobody assembled.  One line, one id, everywhere.
 
-    **Each card's act is stated, so none is inferred from an absence**, the defect
+    **Each line's act is stated, so none is inferred from an absence**, the defect
     that made the existing-envelope arm unreachable from a browser at plan step
-    X-f6a-3b.  A card on ADD with nowhere picked, or on TRANSFER with no account
+    X-f6a-3b.  An ADD with nowhere picked, or a TRANSFER with no account
     picked, produces no item and is REPORTED rather than dropped: see the second half
     of the return value.
 
-    **A page draws an act for each OPEN verb alone, and one that arrives for a shut
-    verb is still passed on**: the verb can have been open when the page was drawn, and
-    the door's refusal, quoted on the receipt, says why it is not now.
+    **A page draws only the acts a line may end on, and one that arrives for
+    another is still passed on**: the line can have taken it when the page was drawn, and
+    the door's refusal, said on the line, says why it does not now.
 
     Args:
         form: The request's ``MultiDict``.
@@ -381,9 +387,8 @@ def reconcile_payload(form) -> "tuple[dict, tuple[str, ...]]":
         "skips": [...], "transfers": [...]}``, in
         ascending bank-line order through the same
         :func:`~app.schemas.validation._helpers.order_token_key` every other
-        reader here uses, because the receipt this order becomes is meant to
-        read down the page.  ``unacted`` is every card whose act named nowhere to
-        go, as the raw keys, so the screen can say which cards it did nothing for
+        reader here uses.  ``unacted`` is every line whose act named nowhere to
+        go, as the raw keys, so the page can say which lines it did nothing for
         instead of leaving a press unanswered.
 
     """
@@ -400,7 +405,7 @@ def reconcile_payload(form) -> "tuple[dict, tuple[str, ...]]":
         if verb == Verb.SKIP.value:
             # **One id and nothing to unpack**: a skip is filed against
             # nothing at all, so the
-            # verb the tab submitted is the whole of what the wire has to say.
+            # act is the whole of what the wire has to say.
             skips.append({"line_id": key})
             continue
         if verb == Verb.TRANSFER.value:
@@ -449,8 +454,8 @@ def reconcile_payload(form) -> "tuple[dict, tuple[str, ...]]":
 # ``merchant_id`` the server can derive from the line, which nothing checked
 # the line agreed with.
 #
-# The offer is on the RECEIPT now, once per merchant, about what the door
-# APPLIED -- and it posts to the door the review queue and the register
-# already use, at the field names
+# The offer is on the saved line now, about what the door
+# APPLIED -- and it posts to the door the merchants list
+# uses, at the field names
 # :func:`~app.schemas.validation.merchant_rules.rule_payload` reads.  So there
-# is no reconcile-specific rule schema to write: three surfaces, one grader.
+# is no reconcile-specific rule schema to write: two surfaces, one grader.

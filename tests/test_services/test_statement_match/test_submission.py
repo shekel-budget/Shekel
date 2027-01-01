@@ -173,7 +173,7 @@ class TestNeitherCoordinateSeesTheOthersWriters:
         moved = reviewed.disagrees_with(_row(cash_amount=Decimal("-500.00")))
 
         assert moved is not None
-        assert "-178.32" in moved and "-500.00" in moved
+        assert moved == '"Geico" was reviewed at $178.32 and is now $500.00'
 
     def test_a_child_write_is_seen_by_the_figure_and_not_the_counter(self):
         """Adding a card entry moved the row `$25.00` with the counter still.

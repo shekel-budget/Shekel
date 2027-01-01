@@ -136,6 +136,8 @@ KB total does not justify conditional loading; SW + HTTP/2 absorb the request co
 | 4a | `item_window.css` | The window a grid item opens, and the bottom sheet it is on a phone (step#7758, 2026-12-30). Split from `grid.css`, which had reached 1,000 lines. Loads straight after it: `grid.css`'s own rules for the adding box, which borrows the window's frame, come first. |
 | 5 | `dashboard.css` | The dashboard-only rules. Will grow with the dashboard rebuild. |
 | 6 | `analytics.css` | Calendar + its media block, year-end, variance, trends. |
+| 6a | `how_close.css` | Analytics' How close tab (step#7101, 2026-12-31): the slider and its line, the bars, and what made the difference. Loads after `analytics.css`, whose rows and tracks it builds on. |
+| 6b | `budgets.css` | Analytics' Budgets tab, and the line on Recurring that opens it (step#7650, 2026-12-31). Loads after `how_close.css`; neither builds on the other. |
 | 7 | `utilities.css` | The C-02 inline-style-migration utility block. MUST BE LAST. |
 
 Timing: do the split BEFORE the dashboard rebuild (next overhaul target) so that work lands in

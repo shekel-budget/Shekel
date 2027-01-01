@@ -3,7 +3,8 @@
 Plan step ``bank_import:X-gf-3a``.  Values with one subject -- the LIMITS
 of one pass over one account -- split out of :mod:`._reads` so that the module
 which answers *what does the review screen show* is not also the module that
-answers *what did this pass fail to look at*.
+answers *what did this pass fail to look at*.  The page says these under *What is this
+page?* (:mod:`._facts`).
 
 **The two DAY bounds APPLY here too since plan step balance:X-f3c-2b-2b.**
 ``_reads`` held the two functions that shorten a pass's line list -- at the pay
@@ -28,9 +29,8 @@ asking :class:`~._reads.ReviewSet` would be a cycle: :mod:`._filing` imports
 :mod:`._reads`, so :mod:`._reads` cannot import the module that reads its own
 verdict.  Housing the question here rather than in :mod:`._verdict` is the
 other half of the same discipline: every live caller of :func:`search_gap`
-except one is about a line no rule reaches -- the queue's INFLOW rows, the
-hand-build list -- so a module named for what a RULE comes to would have been two
-subjects wearing one name.
+except one is about a line no rule reaches, so a module named for what a RULE
+comes to would have been two subjects wearing one name.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in,
 frozen dataclasses out, no Flask import, no clock read, no query -- every fact
@@ -45,7 +45,6 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from app.services.cash_ledger import books_hold
-from app.utils.money import money_text
 
 from ._offers import BankLine
 from ._pairing import DAY_WINDOW
@@ -76,7 +75,8 @@ class BooksBound:
     recording it as new spending or new income does the same.
     :func:`._split_at_books_open` therefore takes it out of the pass
     entirely, exactly as :func:`._split_at_calendar_open` takes out a
-    line older than the pay calendar, and this is what the screen says instead.
+    line older than the pay calendar, and the page says so instead
+    (:func:`~._facts.facts`).
 
     **A value rather than four more fields on** :class:`ReviewBounds`, and the
     reason is the one that value's own docstring gives for existing: these four
@@ -85,20 +85,16 @@ class BooksBound:
     :class:`ReviewBounds` at pylint's attribute ceiling rather than buying a
     disable for a grouping the data already has.
 
-    **``None`` on the bound, never a zero-count instance.**  A chip renders
-    only when its count is non-zero (:class:`~._reconcile.HoldingChip`), and an
-    instance meaning *nothing was held back* is one truth test away from a
-    panel announcing that this pass withheld no lines -- the *nothing to see
-    here* row the reconcile rebuild removed.
+    **``None`` on the bound, never a zero-count instance**: an instance
+    meaning *nothing was held back* is one truth test away from a page
+    announcing that this pass withheld no lines.
 
     **Its day and figure are the books START's**
     (:class:`~app.services.cash_ledger.BooksStart`, card step#2436,
     **ruling#3954**), which for a configured loan is its origination and the
-    principal it started owing.  **Its sentences are a cash account's, and
-    only a cash account's are read**: no door builds a pass for a loan (each
-    loads its account through ``load_cash_account_or_404``), so the bound is
-    worded as an opening balance and the template that renders it has no
-    loan branch.
+    principal it started owing.  **What the page says of it is a cash
+    account's**: no door builds a pass for a loan (each loads its account
+    through ``load_cash_account_or_404``), so the sentence has no loan branch.
 
     Attributes:
         opened_on: The day this account's books start
@@ -121,70 +117,6 @@ class BooksBound:
     count: int
     last_day: date
 
-    @property
-    def said(self) -> str:
-        """Return the sentence the screen prints for this bound.
-
-        Composed here rather than in Jinja, which is this package's standing
-        rule (:attr:`~._bars.BarredLine.reason`): a template restating a
-        partition is a second place for it to be wrong, and three surfaces
-        render this one -- the reconcile page's holding chip, the workbench's
-        pick-list caveat and the review body's bounds panel.
-
-        **It states the BOUND and stops there**, and the ACT is
-        :attr:`restatement_act` beside it -- the exact pairing
-        :attr:`~._bars.BarredLine.reason` has with
-        :attr:`~._bars.BarredLine.answer_door`, and for its reason: a surface
-        that can build a URL renders the act as a link, and one that cannot
-        prints it, so the two have to be separable.  Neither names a POSITION
-        on any page, which is the coupling ruling **bank_import:R-HC** found in
-        eight owner-visible sentences at once.
-
-        **The money carries a thousands separator and the days read the way
-        the books-opening card writes them**, which is not decoration: this
-        sentence and that card describe the SAME opening two clicks apart, and
-        a ``$12345.67`` here against a ``$12,345.67`` there reads as two
-        different figures.  Named by adversarial money review 2026-08-31.
-
-        Returns:
-            The sentence, with no *nothing was changed* clause: nothing was
-            pressed, so there was nothing to change.
-        """
-        return (
-            f"{self.count} line(s) up to "
-            f"{self.last_day.strftime('%b %-d, %Y')} are already inside this "
-            "account's opening balance of "
-            f"{money_text(self.opening_equity)}.  Its books open "
-            f"{self.opened_on.strftime('%b %-d, %Y')}, and an opening equity "
-            "is the closing balance for its own day, so the money those "
-            "lines moved is already counted."
-        )
-
-    @property
-    def restatement_act(self) -> str:
-        """Return the act that would release these lines.
-
-        Split from :attr:`said` so a surface holding a URL can render it as a
-        link and one that cannot can print it, without either restating the
-        other's half (:attr:`~._bars.BarredLine.answer_door`'s shape).
-
-        **It is UNCONDITIONAL, where its precedent is not**, and the
-        difference is the point that value makes: ``answer_door`` returns
-        ``None`` where changing the answer would change nothing, which is 9 of
-        9 parked lines on real data.  Restating an opening always would --
-        every line this bound holds is held by that one day, so the act is
-        never the *chooser that cannot succeed* shape.
-
-        Returns:
-            The sentence naming the act, hedged on the owner's own records
-            because the app cannot know whether the opening or the statement
-            is the wrong one.
-        """
-        return (
-            "Restate this account's opening if your records really do start "
-            "before then"
-        )
-
 
 @dataclass(frozen=True)
 class ReviewBounds:
@@ -196,9 +128,8 @@ class ReviewBounds:
     the proposals while forgetting the caveat.
 
     Attributes:
-        calendar_opens: The first day the owner's pay calendar covers, or
-            ``None`` for an owner with no periods at all.
-        before_calendar_count: How many recorded lines fall before it, which
+        before_calendar_count: How many recorded lines fall before the first
+            day the owner's pay calendar covers, which
             nothing can ever match: there are no rows to match them to.  A
             COUNT and a last day rather than the rows themselves -- they are
             not work, they are the statement being older than the budget.
@@ -256,7 +187,6 @@ class ReviewBounds:
     :func:`~._scope.impossible_days_refusal` is the one sentence that says so.
     """
 
-    calendar_opens: "date | None"
     before_calendar_count: int
     before_calendar_last_day: "date | None"
     crowded_days: "tuple[date, ...]"
@@ -323,7 +253,7 @@ def _split_at_books_open(
     money with no press cannot reach it either.  Measured before the split, on
     a restored production clone: of the four lines Checking's books cannot
     hold, two were offered controls with no withholding at all and the other
-    two were PROPOSED matches inside the one-click sweep.
+    two were PROPOSED matches inside the one press for all of them.
 
     **The predicate is** :func:`~app.services.cash_ledger.books_hold`, asked of
     the posting day -- not re-spelled here, and not asked of the transaction
@@ -434,12 +364,12 @@ def bounded_lines(
 
 
 #: What to do about a line where what was not looked at is this account's.
-_MATCH_IT = "match it against rows you already hold"
+_MATCH_IT = "check it against the items you already have"
 
 #: The same where it is on another account, whose rows no line here can be
 #: matched to.
 _LOOK_ELSEWHERE = (
-    "check that it is not already written down on another account"
+    "check that you haven't already written it down on another account"
 )
 
 
@@ -462,6 +392,19 @@ class SearchGap:
 
     said: str
     do_first: str
+
+
+def _not_compared(count: int, which: str) -> str:
+    """Return the clause saying items with no amount were compared with no line.
+
+    Args:
+        count: How many of them there are.
+        which: Whose they are, as the clause goes on.
+    """
+    return (
+        f"Shekel can't work out the amount of {count} {which}, so it couldn't "
+        f"compare {'it' if count == 1 else 'them'} with this line"
+    )
 
 
 def search_gap(
@@ -529,15 +472,7 @@ def search_gap(
 
     Args:
         line: The bank line, which must be one this pass considered.
-            **THREE surfaces take it off three different lists**, and the claim
-            that "every caller takes it off ``creatable``" was already false
-            when it was written: the queue's OUTFLOW rows read it off
-            :attr:`~._reads.ReviewSet.creatable`, the hand-build form off
-            :attr:`~._reads.ReviewSet.unmatched` (which is the only one an
-            inflow used to reach), and since ruling **bank_import:R-GW** the
-            queue's INFLOW rows off :attr:`~._reads.ReviewSet.recordable_inflows`.
-            What every caller does share is that the line was in THIS pass,
-            which is what makes *declined_lines* answerable for it.
+            That is what makes *declined_lines* answerable for it.
         declined_lines: What each tier declined about a line, by line id
             (:attr:`~._propose.ProposedMatches.declined_lines`).
         bounds: What this pass did not look at, for the limits that belong to
@@ -560,26 +495,23 @@ def search_gap(
     if crowded:
         return SearchGap(
             said=(
-                f"{crowded[0]} held too many rows for the app to search them "
-                f"for a group that adds up to this line"
+                f"too many of your items fall on {crowded[0]:%b %-d} for Shekel to "
+                f"look for several that add up to this line"
             ),
             do_first=_MATCH_IT,
         )
     if bounds.unpriceable_count:
         return SearchGap(
-            said=(
-                f"{bounds.unpriceable_count} row(s) on this account could not "
-                f"be priced, so the app could not compare them against this "
-                f"line"
+            said=_not_compared(
+                bounds.unpriceable_count, "of your items on this account",
             ),
             do_first=_MATCH_IT,
         )
     if bounds.unpriceable_elsewhere_count:
         return SearchGap(
-            said=(
-                f"{bounds.unpriceable_elsewhere_count} row(s) on your other "
-                f"accounts could not be priced, so the app could not compare "
-                f"them against this line"
+            said=_not_compared(
+                bounds.unpriceable_elsewhere_count,
+                "of the items on your other accounts",
             ),
             do_first=_LOOK_ELSEWHERE,
         )

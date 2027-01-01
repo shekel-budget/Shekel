@@ -22,13 +22,11 @@ import pytest
 
 from app.extensions import db
 from app.services import transfer_service
-from app.services.statement_match import release_match
 from tests._card_charges import post_charge
 from tests._card_payments import one_off_payment, payday_payoff, payment_price, settle_payment
 from tests._card_terms import a_visa
-from tests._events import event_of, side_on
+from tests._events import event_of, matches, side_on, unmatched
 from tests._recurring_items import row_answering
-from tests._review_pass import accepted_acts
 from tests._statement_rows import a_sighting, an_import
 from tests._test_helpers import freeze_today
 from tests._typed_balances import true_up_card
@@ -79,8 +77,8 @@ class _Owner:
 
     def undoes(self):
         """Undo the one match there is."""
-        (act,) = accepted_acts(self.seed, self.card)
-        release_match(act.match_id, self.card.user_id, self.card.id)
+        (match,) = matches()
+        unmatched(match)
         db.session.commit()
         db.session.expire_all()
 

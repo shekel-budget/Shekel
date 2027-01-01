@@ -19,7 +19,7 @@ class TestAnalyticsAuth:
     def test_all_tabs_require_auth(self, app, client):
         """Every analytics tab endpoint requires auth.
 
-        The five current tab endpoints AND the three retired-redirect URLs
+        The seven current tab endpoints AND the three retired-redirect URLs
         (/variance, /trends, /year-end) all sit behind ``@login_required``,
         so an unauthenticated GET 302s to /login before any content render
         or redirect-to-page fires.
@@ -28,6 +28,8 @@ class TestAnalyticsAuth:
             "/analytics/calendar",
             "/analytics/spending",
             "/analytics/taxes",
+            "/analytics/how-close",
+            "/analytics/budgets",
             "/analytics/income-statement",
             "/analytics/balance-sheet",
             "/analytics/variance",
@@ -59,10 +61,11 @@ class TestAnalyticsPage:
             assert b"Analytics" in resp.data
 
     def test_analytics_page_has_pills(self, app, auth_client):
-        """GET /analytics shows the four Slice-4 nav pills.
+        """GET /analytics shows its six nav pills.
 
         The Slice-4 shell collapse reduced the nav to four pills: Calendar,
-        Spending, Statements, and Taxes.  The Income Statement and Balance
+        Spending, Statements, and Taxes; How close is the fifth
+        (ruling#7896) and Budgets the sixth (ruling#7920).  The Income Statement and Balance
         Sheet are no longer shell pills -- they load inside the Statements
         pill's internal toggle via HTMX, so their labels do not appear on
         the bare page.  The retired Year-End / Variance / Trends labels are
@@ -76,6 +79,8 @@ class TestAnalyticsPage:
             assert b"Spending" in html
             assert b"Statements" in html
             assert b"Taxes" in html
+            assert b"How close" in html
+            assert b"Budgets" in html
             assert b"Year-End" not in html
             assert b"Variance" not in html
             assert b"Trends" not in html
@@ -121,8 +126,9 @@ class TestAnalyticsPage:
             assert load_triggers == 1, (
                 f"Expected exactly 1 'load' trigger, found {load_triggers}"
             )
-            # Every pill pushes its own URL (D13).
-            assert html.count('hx-push-url="true"') == 4
+            # Every pill pushes its own URL (D13), How close's among them (ruling#7896) and
+            # Budgets' (ruling#7920).
+            assert html.count('hx-push-url="true"') == 6
 
     def test_tab_content_has_spinner(self, app, auth_client):
         """The #tab-content div contains spinner markup as initial content."""

@@ -1,0 +1,287 @@
+/* =============================================
+   BUDGETS (step#7650, ruling#7920)
+   Analytics' Budgets tab, and the line on Recurring that opens it.
+   Loads after how_close.css; nothing in either builds on the other.
+   ============================================= */
+
+.bc {
+  margin-bottom: 1rem;
+}
+
+.bc-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.625rem 1rem;
+  border-bottom: 1px solid var(--shekel-border-subtle);
+}
+
+.bc-head h5 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.bc-help {
+  position: relative;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 1px solid var(--shekel-border-strong);
+  border-radius: 50%;
+  background: none;
+  color: var(--shekel-text-secondary);
+  font-size: 0.8125rem;
+  line-height: 1;
+}
+
+/* A finger's width around it, past what is drawn. */
+.bc-help::after {
+  content: "";
+  position: absolute;
+  inset: -0.625rem;
+}
+
+.bc-how {
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--shekel-border-subtle);
+  background: var(--shekel-surface-raised);
+  color: var(--shekel-text-secondary);
+  font-size: 0.875rem;
+}
+
+.bc-how p {
+  max-width: 46rem;
+  margin: 0 0 0.375rem;
+}
+
+.bc-how p:last-child {
+  margin: 0;
+}
+
+/* ── One budget: its name, what it comes to, its rounds, what to do ──
+   The last column is as wide as three buttons, so the others stand under
+   each other whatever a line has in it. */
+.bc-line {
+  display: grid;
+  grid-template-columns: minmax(10rem, 1fr) 15rem minmax(13rem, 1.2fr) 23rem;
+  align-items: center;
+  gap: 0.25rem 1.25rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--shekel-border-subtle);
+}
+
+.bc-name {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.bc-cap {
+  display: block;
+  font-size: 0.8125rem;
+  font-weight: 400;
+  color: var(--shekel-text-secondary);
+}
+
+.bc-fig {
+  font-size: 1.25rem;
+  color: var(--shekel-number-ink);
+  white-space: nowrap;
+}
+
+.bc-fig small {
+  font-family: var(--bs-body-font-family);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  color: var(--shekel-text-secondary);
+}
+
+.bc-cap.bc-over,
+.bc-cap.bc-under {
+  font-weight: 600;
+}
+
+.bc-cap.bc-over {
+  color: var(--shekel-danger);
+}
+
+.bc-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.bc-acts form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* ── Its rounds: up from the line where they ran over, down where under ── */
+.bc-rounds {
+  display: block;
+  width: 11.5rem;
+  height: 44px;
+  overflow: visible;
+}
+
+.bc-rounds__strip {
+  fill: transparent;
+}
+
+.bc-rounds__bar {
+  fill: var(--shekel-text-muted);
+}
+
+.bc-rounds__bar--over {
+  fill: var(--shekel-danger);
+}
+
+.bc-rounds g:hover .bc-rounds__bar {
+  opacity: 0.7;
+}
+
+.bc-rounds line {
+  stroke: var(--shekel-border-strong);
+  stroke-width: 1;
+}
+
+/* ── The others, folded away ─────────────────────────────────────── */
+.bc-nothing {
+  margin: 0;
+  padding: 1rem;
+  border-bottom: 1px solid var(--shekel-border-subtle);
+  color: var(--shekel-text-secondary);
+}
+
+.bc-fold {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.625rem 1rem;
+  border: 0;
+  background: none;
+  color: var(--shekel-text-secondary);
+  text-align: left;
+}
+
+.bc-fold:hover,
+.bc-fold:focus-visible {
+  background: var(--shekel-row-hover);
+}
+
+.bc-fold[aria-expanded="true"] .bi {
+  transform: rotate(90deg);
+}
+
+.bc-rest {
+  display: grid;
+  grid-template-columns: minmax(10rem, 1.4fr) minmax(9rem, 1fr) 7rem 7rem;
+  align-items: baseline;
+  gap: 0.25rem 1rem;
+  padding: 0.375rem 1rem 0.375rem 2.25rem;
+  font-size: 0.875rem;
+}
+
+.bc-rest:last-child {
+  padding-bottom: 0.875rem;
+}
+
+.bc-rest--head {
+  color: var(--shekel-text-muted);
+  font-size: 0.8125rem;
+}
+
+/* Its two words stand over the two figures, the last of the four columns. */
+.bc-rest--head > :first-child {
+  grid-column: 3;
+}
+
+.bc-rest__figure {
+  text-align: right;
+}
+
+.bc-rest .bc-cap {
+  font-size: 0.75rem;
+}
+
+.bc-foot {
+  padding: 0.5rem 1rem;
+  border-top: 1px solid var(--shekel-border-subtle);
+  color: var(--shekel-text-secondary);
+  font-size: 0.8125rem;
+}
+
+/* ── The line on Recurring ───────────────────────────────────────── */
+.card.bc-line-in {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0.625rem 1rem;
+}
+
+a.bc-line-in:hover,
+a.bc-line-in:focus-visible {
+  background: var(--shekel-row-hover);
+}
+
+@media (max-width: 1199.98px) {
+  /* The name beside the figure, then the rounds, then what to do. */
+  .bc-line {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .bc-money {
+    text-align: right;
+  }
+
+  .bc-came,
+  .bc-acts {
+    grid-column: 1 / -1;
+  }
+
+  .bc-acts {
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .bc-acts .btn {
+    min-height: 44px;
+  }
+
+  .bc-acts a.btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+
+  /* What the figure is of goes under it, or "last time, Oct 15, 2026" leaves the name no room. */
+  .bc-fig small {
+    display: block;
+  }
+
+  /* A name and its figure, with the count under the name. */
+  .bc-rest {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-left: 1rem;
+  }
+
+  .bc-rest--head,
+  .bc-rest__planned {
+    display: none;
+  }
+
+  .bc-rest__counts {
+    grid-column: 1;
+    grid-row: 2;
+    color: var(--shekel-text-secondary);
+    font-size: 0.8125rem;
+  }
+}

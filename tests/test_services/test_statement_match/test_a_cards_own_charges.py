@@ -375,11 +375,11 @@ class TestAnUndo:
         assert RuleAnswer.of(rule) is RuleAnswer.NEW_ENVELOPE
 
 
-class TestTheReceiptOfAPress:
+class TestWhatAPressSaysItDid:
     """What it says of a charge, which is no purchase the owner made."""
 
     def test_it_names_the_item_and_counts_it_as_nothing_else(self, seed_user, card):
-        """One sentence each, a count an item, and none in the purchases' own counts."""
+        """The item of each, a count an item, and none in the purchases' own counts."""
         interest = _line(seed_user, card, _CHARGED, "-19.94")
         fee = _line(seed_user, card, _LATE, "-29.00")
         back = _line(seed_user, card, "FEE REVERSAL", "29.00")
@@ -391,12 +391,7 @@ class TestTheReceiptOfAPress:
             PurchaseCreation(line_id=back.id, card_item=_FEE),
         )
 
-        on = interest.posted_on
-        assert [item.summary for item in outcome.applied] == [
-            f"Recorded $19.94 your bank took on {on} under this card's Interest item.",
-            f"Recorded $29.00 your bank took on {on} under this card's Fees item.",
-            f"Recorded $29.00 your bank gave back on {on} under this card's Fees item.",
-        ]
+        assert [item.charge_item for item in outcome.applied] == ["Interest", "Fees", "Fees"]
         assert [item.amount for item in outcome.applied] == [
             Decimal("-19.94"), Decimal("-29.00"), Decimal("29.00"),
         ]
@@ -406,7 +401,6 @@ class TestTheReceiptOfAPress:
             outcome.recorded_count, outcome.refunded_count,
             outcome.envelopes_created,
         ) == (0, 0, 0)
-        assert not outcome.moved_nothing
 
     def test_a_purchase_beside_one_is_still_a_purchase(self, seed_user, card):
         """The two counts are apart: one purchase in a new envelope, one charge."""
@@ -600,7 +594,7 @@ class TestOneTheOwnerRecordedByHand:
         )
 
     def test_the_line_is_offered_it_as_its_match(self, seed_user, card, by_hand):
-        """The MATCH tab proposes the entry at the bank's own figure."""
+        """The app suggests the entry at the bank's own figure."""
         line = _line(seed_user, card, _CHARGED, "-19.94")
 
         (proposal,) = review_set(a_scope(seed_user, card)).proposals

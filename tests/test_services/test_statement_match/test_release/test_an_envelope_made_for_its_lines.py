@@ -14,11 +14,10 @@ from app.services import entry_service, statement_match, transaction_service
 from app.services.money_writer import HandEdit
 from app.services.statement_match import Afterwards
 from tests._events import (
-    Plan, all_made, bought, event, events_of, match_on, purchases_of, reopened,
-    unmatched,
+    Plan, all_made, bought, event, events_of, match_on, matches, purchases_of, reopened,
+    undone_by, unmatched,
 )
 from tests._plans import day_of
-from tests._review_pass import accepted_acts
 from tests._test_helpers import an_entered_day
 from tests._undo_outcomes import an_envelope_filled_from, outcomes
 
@@ -106,7 +105,7 @@ class TestItGoesWithTheLastLine:
     def test_all_three_at_once_take_it(self, seed_user, filled):
         """One press ending all three, as an import's Delete does, leaves nothing."""
         envelope_id, lines = filled
-        acts = [act.match_id for act in accepted_acts(seed_user)]
+        acts = [undone_by(match) for match in matches()]
         assert len(acts) == len(lines)
 
         done = statement_match.release_matches(

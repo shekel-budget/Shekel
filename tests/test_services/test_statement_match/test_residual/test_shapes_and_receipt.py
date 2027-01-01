@@ -1,5 +1,5 @@
-"""The members a group can take, the act's own writes that cannot move a member under it, the
-receipt naming the minted row, and correcting a purchase onto the bank's figure.
+"""The members a group can take, the act's own writes that cannot move a member under it, what
+the pass counts the minted row as, and correcting a purchase onto the bank's figure.
 """
 
 from decimal import Decimal
@@ -123,12 +123,8 @@ class TestTheSHAPESAGroupCanTake:
         assert _minted(seed_user)[0].pay_period_id == later.id
 
 
-class TestTheReceiptNamesIt:
-    """A receipt silent about a row this act CREATED would be false.
-
-    The same argument ``repriced_count`` was added under 2026-08-22, when the
-    panel said *"Nothing moved."* over a rewritten figure.
-    """
+class TestWhatThePassCountsItAs:
+    """A difference recorded, and never a row the bank's evidence settled."""
 
     def test_the_minted_row_is_not_counted_as_settled(self, seed_user):
         """It is born on the bank's day, so counting it as a row the bank's
@@ -142,13 +138,9 @@ class TestTheReceiptNamesIt:
 
         assert accepted.settled_count == 2
 
-    def test_a_pass_that_only_records_a_difference_did_not_move_nothing(self, seed_user):
-        """``moved_nothing`` decides the panel's headline sentence.
-
-        **Both members are already paid, on the day the bank then says**, so no day moves and
-        nothing is settled.  The recorded difference is the ONLY thing the pass did, and a
-        ``moved_nothing`` blind to it would render *"Nothing moved."* over a row this pass
-        created: the false sentence ``repriced_count`` was added to stop on 2026-08-22.
+    def test_a_pass_that_only_records_a_difference_says_only_that(self, seed_user):
+        """**Both members are already paid, on the day the bank then says**, so no day moves
+        and nothing is settled: the recorded difference is the ONLY thing the pass did.
         """
         statement = an_import(seed_user)
         bank_day = seed_user["bootstrap_period"].start_date
@@ -188,11 +180,9 @@ class TestTheReceiptNamesIt:
         ) == (0, 0, 0, 0)
         assert outcome.residual_count == 1
         assert outcome.residual_total == Decimal("0.05")
-        assert outcome.moved_nothing is False
-        assert "recorded the +0.05 difference" in outcome.applied[0].summary
 
     def test_a_pass_accumulates_over_several_recorded_differences(self, seed_user):
-        """The receipt is a pass total, not the last item's.
+        """The figure is a pass total, not the last item's.
 
         Every other case here applies exactly ONE item, so ``+=`` and a plain
         assignment read identically -- which is how a mutation sweep found the

@@ -25,6 +25,7 @@ from app.models.ref import AccountType
 from app.models.user import UserSettings
 from app.services import account_service
 from app.tax_law import LAW, TaxLaw
+from tests._form_controls import rendered_form_controls
 from tests._made_up_federal import made_up_credits, made_up_federal
 from tests._test_helpers import (
     MADE_UP_SOURCES,
@@ -662,6 +663,42 @@ class TestSection8Settings:
 
             assert resp.status_code == 200
             assert b"Please correct the highlighted errors" in resp.data
+
+    def test_how_close_is_close_is_saved(self, auth_client, seed_user):
+        """$250.00 and 7 days to begin; $125.50 and 0 days saved from the form, and shown again.
+
+        An amount keeps its cents, and zero days is a setting.
+        """
+        form = rendered_form_controls(auth_client.get("/settings").text, "/settings")
+        assert (form["close_within_amount"], form["early_late_days"]) == (["250.00"], ["7"])
+
+        saved = auth_client.post("/settings", follow_redirects=True, data=form | {
+            "close_within_amount": "125.50", "early_late_days": "0",
+        }).text
+
+        settings = seed_user["settings"]
+        db.session.refresh(settings)
+        assert (settings.close_within_amount, settings.early_late_days) == (Decimal("125.50"), 0)
+        form = rendered_form_controls(saved, "/settings")
+        assert (form["close_within_amount"], form["early_late_days"]) == (["125.50"], ["0"])
+
+    @pytest.mark.parametrize(("box", "typed"), [
+        ("close_within_amount", "-0.01"),
+        ("close_within_amount", "10000000.01"),
+        ("early_late_days", "-1"),
+        ("early_late_days", "2.5"),
+        ("early_late_days", "2147483648"),
+    ])
+    def test_how_close_is_close_refuses_what_it_cannot_hold(
+        self, auth_client, seed_user, box, typed,
+    ):
+        """Below zero, half a day, and a figure past what its column holds: nothing is saved."""
+        page = auth_client.post("/settings", data={box: typed}, follow_redirects=True).text
+
+        assert "Please correct the highlighted errors" in page
+        settings = seed_user["settings"]
+        db.session.refresh(settings)
+        assert (settings.close_within_amount, settings.early_late_days) == (Decimal("250.00"), 7)
 
     def test_settings_defaults_rendered_on_get(self, app, auth_client):
         """GET /settings renders the threshold fields with their defaults.

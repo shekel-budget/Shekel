@@ -19,6 +19,9 @@ from app.models.statement_import import BankStatementLine, StatementImport, Stat
 from app.services import account_service
 from app.services.statement_match import RuleSubmission
 
+#: What SECU files a payment to a credit card under.
+CARD_PAYMENT = "Financial Services/Credit Card Payment"
+
 
 def an_import(
     seed_user, account=None, *, created_at=None,

@@ -33,12 +33,10 @@ app/services/statement_import/_reads.py
 app/services/statement_import/_undo.py
 app/services/statement_match/_accept.py
 app/services/statement_match/_creations.py
-app/services/statement_match/_hero.py
 app/services/statement_match/_leftovers.py
 app/services/statement_match/_offers.py
 app/services/statement_match/_outcome.py
 app/services/statement_match/_reads.py
-app/services/statement_match/_reconcile.py
 app/services/statement_match/_subjects.py
 app/services/tax_liability_service.py
 app/services/transfer_legs/_leg.py

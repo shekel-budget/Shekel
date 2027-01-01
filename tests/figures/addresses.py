@@ -10,7 +10,7 @@ time is then asked for in each window of :data:`WINDOWS`.  Which window a page o
 code's choice, and no window asked for by name shows it, so the two are compared (:mod:`.pages`).
 
 An address is asked for once.  What a page draws open for one movement, one purchase's edit row
-or one bank line's Match pane, is asked for by that movement's id, so it is not read; nor is the
+or one bank line's match list, is asked for by that movement's id, so it is not read; nor is the
 same page drawn for another box or another corner of the screen.
 """
 
@@ -34,12 +34,12 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.models.user import User
+from app.models.user import User, UserSettings
 from app.services import liability_sign
-from app.services.account_resolver import list_grid_accounts
+from app.services.account_resolver import list_grid_accounts, resolve_grid_account
 from app.services.balance_at import BalanceContext
+from app.services.how_close_report import paychecks_that_open_it
 from app.services.statement_import import last_import_page
-from app.services.statement_match import Tab
 from app.utils.dates import days_in_range, display_today
 from tests.figures.names import NothingMeasured, plan_name
 from tests.figures.owners import accounts_of, grid_window, saved_paychecks
@@ -59,6 +59,7 @@ LEFT_OUT: "Mapping[str, str]" = {
     "/mfa/setup": "it starts a two-factor setup",
     "/pay-periods/<int:period_id>/day": "it is the days a payday can go to, and holds no amount",
     "/reauth": "it asks for a password",
+    "/templates/budgets-line": "it is how many budgets there are to look at, and holds no amount",
     "/templates/preview-recurrence": "it answers a repeat rule being typed, in days",
     "/transactions/empty-cell": "it is a blank form for a plan not made yet",
     "/transactions/new/full": "it is a blank form for a plan not made yet",
@@ -275,6 +276,18 @@ def _grid(ctx: BalanceContext, _ids_given: "dict[str, int]") -> "list[_Window]":
     ]
 
 
+def _finished(ctx: BalanceContext, _ids_given: "dict[str, int]") -> "list[_Window]":
+    """Each finished paycheck a forecast was written for, as the balance on ``/grid`` opens it."""
+    settings = db.session.query(UserSettings).filter_by(user_id=ctx.user_id).one()
+    answered = paychecks_that_open_it(
+        ctx, settings, resolve_grid_account(ctx.user_id, settings),
+    )
+    return [
+        (f"paycheck-{period.start_date}", {"period_id": period.period_id})
+        for period in saved_paychecks(ctx) if period.period_id in answered
+    ]
+
+
 def _paydays_so_far(field: str) -> "Callable[[BalanceContext, dict[str, int]], list[_Window]]":
     """Return the windows of a page of one day, asked by *field*: each payday up to today."""
     def windows(ctx: BalanceContext, _ids_given: "dict[str, int]") -> "list[_Window]":
@@ -306,9 +319,10 @@ def _import_pages(_ctx: BalanceContext, ids_given: "dict[str, int]") -> "list[_W
     return [(f"page-{page}", {"page": page}) for page in range(1, last + 1)]
 
 
-def _tabs(_ctx: BalanceContext, _ids_given: "dict[str, int]") -> "list[_Window]":
-    """Each list of the statement's Reconcile page, whole."""
-    return [(tab.value, {"tab": tab.value, "all": 1}) for tab in Tab]
+def _answered(_ctx: BalanceContext, _ids_given: "dict[str, int]") -> "list[_Window]":
+    """The two views of Reconcile beside the one it opens on, which lists what was answered
+    since the last import: every answered line, and the skipped ones."""
+    return [("everything", {"all": 1}), ("skipped", {"skipped": 1})]
 
 
 def _a_typed_zero(ctx: BalanceContext, ids_given: "dict[str, int]") -> "list[_Window]":
@@ -340,9 +354,10 @@ WINDOWS: "Mapping[str, Callable[[BalanceContext, dict[str, int]], list[_Window]]
     "/accounts/<int:account_id>/statements": _import_pages,
     "/accounts/<int:account_id>/statements/agreement/day": _paydays_so_far("day"),
     "/accounts/<int:account_id>/statements/lines": _paydays_so_far("day"),
-    "/accounts/<int:account_id>/statements/reconcile": _tabs,
+    "/accounts/<int:account_id>/statements/reconcile": _answered,
     "/analytics/balance-sheet": _sheet_days,
     "/analytics/calendar": _calendar,
+    "/analytics/how-close": _finished,
     "/analytics/income-statement": _income,
     "/analytics/spending": _months,
     "/analytics/taxes": _years,

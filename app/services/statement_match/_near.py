@@ -19,8 +19,8 @@ one and the exact tier's optimality argument is left exactly as it was.  This
 module runs over what that tier could not explain.
 
 **A score is not a licence** (**R-FP**): everything here is still a PROPOSAL
-the owner reviews, and ruling **R-FZ(c)** gives it its own sweep class, because
-it is the only proposal on that screen that changes what money was spent.
+the owner reviews, and its line says the change of figure before the press, because
+it is the only proposal that changes what money was spent.
 
 Services-boundary discipline: plain data in, frozen dataclasses out.  No
 database, no clock, no request.
@@ -35,7 +35,7 @@ from decimal import Decimal
 
 from ._offers import BankLine, MatchProposal
 from ._subjects import CandidateRow, RowKind
-from ._pairing import day_distance, within_window
+from ._pairing import within_window
 
 
 #: How far a row's figure may sit from the bank's, AS A FRACTION OF THE LINE,
@@ -48,7 +48,7 @@ from ._pairing import day_distance, within_window
 #: the same thing at both ends of a statement.
 #:
 #: **The value is the measured gap, not a preference.**  Among the pairs
-#: :func:`_near_score` admits at all -- one line, one row, the row naming the
+#: :func:`_refusal_for` admits at all -- one line, one row, the row naming the
 #: bank's merchant -- the furthest same-movement pair on the developer's own
 #: production clone is **0.180%** of its line (`Geico`, `$178.32` against the
 #: bank's `$178.00`) and the nearest coincidence is **4.76%** (a `$21.00`
@@ -125,17 +125,16 @@ _FIGURE_ADMITTED: "tuple[NearRefusal, ...]" = (
 #: admitting a candidate and declining to choose between candidates.
 _DECLINED_SENTENCES: "dict[NearRefusal | None, str]" = {
     None: (
-        "one of your own rows is close enough to this to be the same "
-        "movement, and the app would not choose between the candidates for you"
+        "one of your items is close to this amount, but it could go with more "
+        "than one line or item, so Shekel left the choice to you"
     ),
     NearRefusal.NO_MERCHANT: (
-        "one of your own rows is close enough to this to be the same "
-        "movement, and it does not name this merchant, so the app would not "
-        "claim they are the same"
+        "one of your items is close to this amount, but its name doesn't say "
+        "this store"
     ),
     NearRefusal.OUTSIDE_THE_WINDOW: (
-        "one of your own rows is close enough to this to be the same "
-        "movement, and it is dated too far away for the app to pair them"
+        "one of your items is close to this amount, but its date is too far "
+        "from this one's"
     ),
 }
 
@@ -231,8 +230,10 @@ def names_the_merchant(line: BankLine, row: CandidateRow) -> bool:
     ) is not None
 
 
-def _is_a_near_miss(line: BankLine, row: CandidateRow) -> bool:
-    """Return whether *row* may be offered as a NEAR miss for *line*.
+def _refusal_for(
+    line: BankLine, row: CandidateRow,
+) -> "NearRefusal | None":
+    """Return WHY *row* may not be offered as a NEAR miss for *line*, or ``None``.
 
     Ruling **R-GD(b)**: the predicate is a SCORE, never a tolerance -- a
     RELATIVE distance corroborated by a second, independent fact, rather than
@@ -271,8 +272,7 @@ def _is_a_near_miss(line: BankLine, row: CandidateRow) -> bool:
     under conventions rule 3: **0** lines on the developer's own data have two
     admissible candidates, so there is nothing to measure one against, and a
     number chosen without a measurement is the tolerance R-GD(b) rejects
-    wearing a different name.  Ordering the candidates a REVIEWED line offers
-    is `X-f6d-3`'s, where the screen that shows them lives.
+    wearing a different name.
 
     Every refusal below is a gate the ACCEPT DOOR would apply, asked here so
     the screen cannot render an Accept that must fail:
@@ -303,29 +303,11 @@ def _is_a_near_miss(line: BankLine, row: CandidateRow) -> bool:
     constructor of a candidate declines a row worth nothing
     (:mod:`._valuation`, :mod:`._leg_valuation`).
 
-    Args:
-        line: The recorded bank line.
-        row: The candidate row.
+    **It says which test refused** (plan step ``bank_import:X-ge-1``), which is
+    finding **N-322**'s rule: *the search reports its own bound rather than a
+    reader re-deriving it from a different population*.
 
-    Returns:
-        Whether this pair may be offered at all.
-    """
-    return _refusal_for(line, row) is None
-
-
-def _refusal_for(
-    line: BankLine, row: CandidateRow,
-) -> "NearRefusal | None":
-    """Return WHY this pair may not be offered, or ``None`` when it may.
-
-    **:func:`_is_a_near_miss`'s own body, made to say which test refused**
-    (plan step ``bank_import:X-ge-1``).  Nothing about the decision changed;
-    what changed is that the tier can now REPORT a rejection it used to
-    swallow, which is finding **N-322**'s rule -- *the search reports its own
-    bound rather than a reader re-deriving it from a different population* --
-    applied to the one bound of this tier's that nothing published.
-
-    **Why that matters here and did not before.**  Every rejection below is
+    **Why that matters.**  Every rejection below is
     correct for a PROPOSAL: an inexact claim needs a second fact, and the
     merchant is the only independent one a line carries.  It is not correct as
     the sole input to a WITHHOLDING decision, because withholding is the
@@ -374,7 +356,7 @@ def near_misses(
 
     **A pairing is offered only where it is the ONLY one on BOTH sides** --
     this line admits exactly one row, and that row admits exactly one line.
-    Anything else is a contest, and :func:`_is_a_near_miss` states why nothing
+    Anything else is a contest, and :func:`_refusal_for` states why nothing
     here may settle one: the amount cannot (the module header measures a false
     pair NEARER than two true ones) and the day cannot (a reconciled purchase's
     span scores every day inside it zero, and 59 of 61 such purchases on the
@@ -439,11 +421,6 @@ def near_misses(
             continue
         proposals.append(MatchProposal(
             line=line, rows=(row,),
-            # ``None`` for a row carrying no day at all, exactly as the exact
-            # tier answers it: the distance is genuinely unknown, and reading
-            # it as zero captions a row nobody has settled as *confirms the day
-            # you already had*.
-            day_gap=day_distance(row, line.posted_on),
         ))
     decided = {
         proposal.line.line_id for proposal in proposals

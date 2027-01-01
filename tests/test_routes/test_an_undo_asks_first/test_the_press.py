@@ -32,12 +32,13 @@ from tests._events import (
 from tests._plans import a_plan, day_of
 from tests._undo_outcomes import a_match_that_may_not_be_undone, an_envelope_filled_from
 from tests._undo_question import ask, press
-from tests.test_routes._reconcile_page import reconcile_url, release_url
 from tests.test_routes._undo_a_match import (
     REMOVED,
     STAYS,
     UNPAID,
     ask_to_undo,
+    reconcile_url,
+    release_url,
     said_day,
     told_by,
 )
@@ -129,7 +130,7 @@ class TestDoing:
         assert said == (
             f"Match undone.  Store B: STORE B 10.00 ($10.00) is removed.  The Store B envelope "
             f"(closed {said_day(seed_user, 2)}) stays and still counts.  The bank's "
-            f"{said_day(seed_user, 1)} line is back among the lines to explain."
+            f"{said_day(seed_user, 1)} line needs you again."
         )
         recorded, standing = _on_the_books()
         assert [event.amount for event in recorded] == [Decimal("20.00")]
@@ -145,7 +146,7 @@ class TestDoing:
 
         assert said == (
             f"Match undone.  Dues (planned $120.00) is unpaid again.  The bank's "
-            f"{said_day(seed_user, 3)} line is back among the lines to explain."
+            f"{said_day(seed_user, 3)} line needs you again."
         )
 
     def test_what_it_did_is_logged_once_it_is_saved(self, auth_client, store_b, caplog):
@@ -237,12 +238,13 @@ class TestWithScriptingOff:
     """The same list, as a page of its own."""
 
     def test_the_page_asks_does_and_comes_back(self, auth_client, seed_user):
-        """Pressed on the Explained tab: Cancel leads back there, and so does the undo."""
+        """Pressed on *Everything you've answered*: Cancel leads back there, and so does the
+        undo."""
         payment = paid(a_plan(seed_user, "Dues", "115.00"), on=day_of(seed_user, 3))
         match = shown(payment, Decimal("-115.00"), day_of(seed_user, 3))
         db.session.commit()
         account_id, where = seed_user["account"].id, {"match_id": undone_by(match)}
-        url = release_url(account_id, tab="explained")
+        url = release_url(account_id, show_all=True)
 
         page = ask(auth_client, url, dialog=False, **where)
         dialog = ask(auth_client, url, **where)
@@ -252,7 +254,7 @@ class TestWithScriptingOff:
             dialog.title, dialog.lines, dialog.groups,
         )
         assert (page.form["asked"], page.action) == (dialog.form["asked"], dialog.action)
-        back = reconcile_url(account_id, "explained")
+        back = f"{reconcile_url(account_id)}?all=1"
         assert f'<a class="btn btn-secondary" href="{back}">Cancel</a>' in page.body
         assert press(auth_client, page, follow=False).headers["Location"] == back
         assert not matches()
@@ -264,13 +266,11 @@ class TestWithScriptingOff:
         account, line, _, _ = a_match_that_may_not_be_undone(seed_user, seed_periods)
 
         asked = ask(
-            auth_client, release_url(account.id, tab="explained"), dialog=False,
+            auth_client, release_url(account.id, show_all=True), dialog=False,
             match_id=undone_by(match_on(line.id)),
         )
 
         assert asked.refusal.startswith("Undo is refused: ")
         assert asked.action is None
-        assert re.search(
-            rf'<a [^>]*href="{re.escape(reconcile_url(account.id, "explained"))}">Go back</a>',
-            asked.body,
-        )
+        back = re.escape(f"{reconcile_url(account.id)}?all=1")
+        assert re.search(rf'<a [^>]*href="{back}">Go back</a>', asked.body)

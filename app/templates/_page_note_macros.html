@@ -1,0 +1,22 @@
+{# "What is this page?": what a page is for and what to do there, kept behind the last entry of
+   its three dots and opened in place under its top line (step#7759, a recorded Decision; the
+   design language's rule 7).  One piece for every page, so each says it in the same place and
+   the same way, and holds only the words of its own.
+
+   Usage, the entry last in the menu and under a line of its own:
+     {% from "_page_note_macros.html" import opens_the_note, note_box %}
+     <li><hr class="dropdown-divider"></li>
+     <li><button type="button" class="dropdown-item" {{ opens_the_note() }}>What is this page?</button></li>
+     ...
+     {% call note_box() %}<p>...</p>{% endcall %}
+
+   A page has one.  Pressing the entry again closes it. #}
+{% macro opens_the_note() -%}
+data-bs-toggle="collapse" data-bs-target="#page-note" aria-expanded="false" aria-controls="page-note"
+{%- endmacro %}
+
+{% macro note_box() %}
+<div class="collapse" id="page-note">
+  <div class="page-note">{{ caller() }}</div>
+</div>
+{% endmacro %}

@@ -1,15 +1,11 @@
-"""What the OPENED card discloses, and the rows its MATCH tab offers.
+"""What each answer to a line would record, and which of his items it may be matched to.
 
-Plan step ``bank_import:X-gj-1b``; rulings **bank_import:R-HP**, **R-HR**,
-**R-HS**, **R-HW** and **R-HX**.
-
-**The subject is the boundary ruling R-HR draws.**  A card shows the decision;
-the panel behind it holds every reason, every verb and every control -- so
-these cases are about which act a verb performs for a line, which tab opens,
-and which of the account's rows a line may be paired against.
+Plan step ``bank_import:X-gj-1b``; rulings **bank_import:R-HP** and
+**R-HX**.  These cases are about which act ADD performs for a line, whether a
+line may be left out, and which of the account's rows it may be paired
+against.  Where a line is drawn is ``test_page``'s subject.
 """
 
-from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -21,6 +17,7 @@ from app.services.statement_match import (
     AddTab,
     MatchCandidates,
     NewEnvelope,
+    PlacementKind,
     review_set,
     rule_creating,
     rule_naming,
@@ -28,79 +25,48 @@ from app.services.statement_match import (
     RuleView,
     skip_line,
     state_rules,
-    Verb,
 )
-from app.services.statement_match._card_sections import to_explain_sections
-from app.services.statement_match._cards import parked_card
 from app.services.statement_match._placement import placements_for
+from app.services.statement_match._verbs import SKIP_SHUT_PAYS_AN_ACCOUNT
 from tests._empty import EMPTY_TUPLE
 from tests._filed_lines import a_one_off_envelope, an_envelope, an_unexplained_outflow
 from tests._ledger_rows import a_purchase, a_transaction
 from tests._review_pass import a_scope
-from tests._statement_rows import a_bank_line, a_merchant, a_rule, an_import, the_merchant_id
+from tests._statement_rows import (
+    CARD_PAYMENT,
+    a_bank_line,
+    a_merchant,
+    an_import,
+    the_merchant_id,
+)
 from tests._test_helpers import a_later_period
 
 from ._builders import the_accounts
-
-#: What SECU files a card payment under, which ruling **R-GJ** reads.
-_CARD_PAYMENT = "Financial Services/Credit Card Payment"
+from ._the_page import only_line, waiting
 
 
-def _cards(seed_user):
-    """Return the inbox's cards for the seeded account, with their candidates.
+def _may_be(seed_user, line):
+    """Return the items *line* may be matched to.
 
     Args:
         seed_user: The seeded user bundle.
+        line: A bank line with no answer yet.
 
     Returns:
-        A ``(cards, candidates)`` pair -- the cards in section order, and a
-        function from one card's line to the rows its MATCH pane may offer.
+        The :class:`~app.services.statement_match.MatchCandidates` its list is
+        drawn from.
     """
     scope = a_scope(seed_user)
     review = review_set(scope)
-    sections = to_explain_sections(review)
-    return (
-        [card for section in sections for card in section.cards],
-        lambda line: MatchCandidates.of(scope, review, line),
-    )
+    return MatchCandidates.of(scope, review, review.card_subject(line.id).line)
 
 
-class TestASectionRendersNewestFirst:
-    """The locked direction's own rule, and it was not kept.
-
-    ``docs/design/bank_import_audit.md``: *Within a section, newest first*.
-    The pass hands its lines over ASCENDING by day, so every section rendered
-    oldest first -- the owner's most recent swipes, the ones they can still
-    remember, at the bottom of a 27-card list on their own data.
-    """
-
-    def test_the_most_recent_bank_day_is_the_first_card(self, seed_user):
-        """Three swipes on three days, newest at the top."""
-        an_envelope(seed_user)
-        statement = an_import(seed_user)
-        day = seed_user["bootstrap_period"].start_date
-        for offset, merchant in ((0, "Oldest Co"), (2, "Middle Co"),
-                                 (5, "Newest Co")):
-            a_bank_line(
-                seed_user, statement, amount="-10.00",
-                posted_on=day + timedelta(days=offset), merchant=merchant,
-            )
-        db.session.commit()
-
-        cards, _ = _cards(seed_user)
-        merchants = [card.line.merchant_label for card in cards]
-
-        assert merchants[:3] == ["Newest Co", "Middle Co", "Oldest Co"], (
-            f"the section is not newest first: {merchants[:3]}"
-        )
-
-
-class TestTheADDVerbSaysWHICHActItPerforms:
-    """Ruling **R-HP** names ADD once and the app has TWO doors under it.
+class TestAddSaysWhichActItPerforms:
+    """Ruling **R-HP** names ADD once and the app has more than one door under it.
 
     A purchase is filed into a container the owner picks between; an income
     row is filed against nothing (ruling **bank_import:R-GW**).  They take
-    different submissions and offer different controls, so the card states
+    different submissions and offer different controls, so the line states
     which -- and no template asks a bank line's SIGN, which would be a second
     spelling of ``_recordable_inflows``' own partition.
     """
@@ -111,178 +77,69 @@ class TestTheADDVerbSaysWHICHActItPerforms:
         an_unexplained_outflow(seed_user, merchant="Lowe's", amount="-35.72")
         db.session.commit()
 
-        card = _cards(seed_user)[0][0]
+        tab = only_line(seed_user).choices.adding.tab
 
-        assert card.panel.add.act is AddAct.PURCHASE
-        assert card.panel.add.records_a_purchase
-        assert not card.panel.add.records_income
+        assert tab.act is AddAct.PURCHASE
+        assert tab.records_a_purchase
+        assert not tab.records_income
 
     def test_an_unmatched_deposit_records_income(self, seed_user):
         """Ruling **bank_import:R-GW**'s other direction."""
-        statement = an_import(seed_user)
+        an_envelope(seed_user)
         a_bank_line(
-            seed_user, statement, amount="2573.42",
+            seed_user, an_import(seed_user), amount="2573.42",
             posted_on=seed_user["bootstrap_period"].start_date,
             description="ACH DEPOSIT TOWN OF CLAYTON PAYROLL",
         )
         db.session.commit()
 
-        card = _cards(seed_user)[0][0]
+        adding = only_line(seed_user).choices.adding
 
-        assert card.panel.add.act is AddAct.INCOME
-        assert card.panel.add.records_income
-        assert not card.panel.add.records_a_purchase
+        assert adding.tab.act is AddAct.INCOME
+        assert adding.tab.records_income
+        assert not adding.tab.records_a_purchase
         # **Filed against NO container**, which is the whole difference.
-        assert card.panel.add.destinations == EMPTY_TUPLE
-        assert card.panel.add.placement is None
+        assert (adding.envelopes, adding.elsewhere) == (EMPTY_TUPLE, EMPTY_TUPLE)
+        assert adding.tab.placement is None
 
     @pytest.mark.parametrize("act", tuple(AddAct))
     def test_the_predicates_partition_the_enum(self, act):
         """No act may be silently added.
 
         The template renders one arm each with no ``else``, so an act added
-        without a pane would render NOTHING -- which is why the partition is
-        graded here rather than trusted.  *There were two until
-        task#5052 gave a credit card's cash back a pane of its own, and three
-        until step#1038 made cash back a redemption with a pane of its own,
-        and four until task#5679 gave cash back the card took back one.*
+        without one would render NOTHING -- which is why the partition is
+        graded here rather than trusted.
         """
-        tab = AddTab(
-            act=act, destinations=(), placement=None, records_a_refund=False,
-            income_category=None,
-        )
+        tab = AddTab(act=act, placement=None, income_category=None)
         assert [
             tab.records_a_purchase, tab.records_income, tab.credits_this_card,
             tab.redeems_cash_back, tab.takes_back_cash_back,
         ].count(True) == 1
 
-    def test_a_line_ruling_r_gj_bars_has_no_add_act_at_all(self, seed_user):
-        """A bar is not a shortage of destinations.
+    def test_a_line_ruling_r_gj_bars_has_nothing_to_add_it_as(self, seed_user):
+        """A bar is not a shortage of envelopes.
 
-        No answer lifts it (**R-GJ**), so there is nothing for the tab to
-        offer beyond the refusal its own offer already carries -- and a value
-        holding an empty ``AddTab`` would be a control one Jinja condition
-        away from rendering.
+        No answer lifts it (**R-GJ**), so ADD is not among its choices at all
+        and the payment is under the other account's heading.
         """
         an_envelope(seed_user)
-        an_unexplained_outflow(
+        line = an_unexplained_outflow(
             seed_user, merchant="Capital One Credit Card", amount="-793.23",
-            source_category=_CARD_PAYMENT,
+            source_category=CARD_PAYMENT,
         )
         db.session.commit()
 
-        scope = a_scope(seed_user)
-        review = review_set(scope)
-        card = parked_card(review, review.parked[0])
+        [drawn] = waiting(seed_user).pays_another
 
-        assert card.panel.add is None
-        assert not card.panel.offer_for(Verb.ADD).is_open
+        assert drawn.line.line_id == line.id
+        assert drawn.choices.adding is None
 
 
-class TestEveryOpenVerbHasSomethingToOfferAndEveryCardOpensOnOne:
-    """Ruling **R-HW**, read as an invariant rather than as a screen.
-
-    The template renders a pane per verb and dispatches on what that verb's
-    tab offers, so an OPEN ADD with no :class:`AddTab` would render a heading
-    and no control -- the silent gap this pins.
-    """
-
-    def _a_mixed_inbox(self, seed_user):
-        """Stage one outflow, one deposit and one barred payment."""
-        an_envelope(seed_user)
-        an_unexplained_outflow(seed_user, merchant="Lowe's", amount="-35.72")
-        an_unexplained_outflow(
-            seed_user, merchant="Capital One Credit Card", amount="-793.23",
-            sequence=1, source_category=_CARD_PAYMENT,
-        )
-        statement = an_import(seed_user)
-        a_bank_line(
-            seed_user, statement, amount="2573.42", sequence_in_group=2,
-            posted_on=seed_user["bootstrap_period"].start_date,
-            description="ACH DEPOSIT TOWN OF CLAYTON PAYROLL",
-        )
-        db.session.commit()
-
-    def test_an_open_add_always_carries_the_tab_that_serves_it(self, seed_user):
-        """The invariant the ADD pane's two arms rest on."""
-        self._a_mixed_inbox(seed_user)
-
-        for card in _cards(seed_user)[0]:
-            if card.panel.offer_for(Verb.ADD).is_open:
-                assert card.panel.add is not None, (
-                    f"line {card.line.line_id} offers ADD and says nothing "
-                    f"about what ADD would do"
-                )
-
-    def test_a_card_opens_on_a_verb_the_panel_actually_renders(self, seed_user):
-        """``opens_on`` is total over the four, whatever the pass found."""
-        self._a_mixed_inbox(seed_user)
-
-        for card in _cards(seed_user)[0]:
-            assert card.opens_on in {
-                offer.verb for offer in card.panel.offers
-            }
-
-    def test_a_suggestion_opens_on_its_own_verb(self, seed_user):
-        """Ruling **R-HS**'s pre-fill, read at the grain of the tab."""
-        an_envelope(seed_user)
-        an_unexplained_outflow(seed_user, merchant="Lowe's", amount="-35.72")
-        db.session.commit()
-        # A rule the owner stated, so the card suggests ADD.
-        a_rule(
-            seed_user, "Lowe's", envelope_name="Home Improvement",
-            category_id=seed_user["categories"]["Groceries"].id,
-        )
-        db.session.commit()
-
-        card = _cards(seed_user)[0][0]
-
-        assert card.suggested is Verb.ADD
-        assert card.opens_on is Verb.ADD
-
-    def test_a_card_with_no_suggestion_opens_on_its_own_add_act(self, seed_user):
-        """Ruling **R-HX** leaves most inbox cards with no suggestion.
-
-        Measured 2026-08-29 on the developer's own account: 16 of his 18
-        inbox cards read *Choose what this is*, and opening every one of them
-        on MATCH would put the only act they have behind a tab.
-        """
-        statement = an_import(seed_user)
-        a_bank_line(
-            seed_user, statement, amount="2573.42",
-            posted_on=seed_user["bootstrap_period"].start_date,
-            description="ACH DEPOSIT TOWN OF CLAYTON PAYROLL",
-        )
-        db.session.commit()
-
-        card = _cards(seed_user)[0][0]
-
-        assert card.suggested is None
-        assert card.opens_on is Verb.ADD
-
-    def test_a_parked_line_opens_on_the_verb_that_explains_it(self, seed_user):
-        """A shut tab carrying its reason is a disclosure, not a control."""
-        an_envelope(seed_user)
-        an_unexplained_outflow(
-            seed_user, merchant="Capital One Credit Card", amount="-793.23",
-            source_category=_CARD_PAYMENT,
-        )
-        db.session.commit()
-
-        scope = a_scope(seed_user)
-        review = review_set(scope)
-        card = parked_card(review, review.parked[0])
-
-        assert card.opens_on is Verb.TRANSFER
-        assert not card.panel.offer_for(Verb.TRANSFER).is_open
-        assert card.panel.offer_for(Verb.TRANSFER).waiting_for
-
-
-class TestTheMatchTabOffersThePeriodAndTheSearchReachesFurther:
+class TestTheListOffersThePeriodAndTheSearchReachesFurther:
     """The developer's ruling of 2026-08-30, and the measurement behind it.
 
-    The PERIOD is what a card renders with the page, so the payroll group a
-    card is usually about needs no round trip.  The SEARCH is over every
+    The PERIOD is what a line's list opens on, so the payroll group a
+    deposit is usually about needs no search.  The SEARCH is over every
     unexplained row on the account, because a bound that cannot be widened is
     the cap finding **N-374** refused -- and all 9 of the developer's 9 card
     payments had CC Payback rows (until step#1034) their own period did NOT hold.
@@ -314,23 +171,10 @@ class TestTheMatchTabOffersThePeriodAndTheSearchReachesFurther:
         and ``Data Manager`` `$2,473.38` in its own period, a difference of
         `$0.04`.  *(Cited **N-239** until `balance:X-aw` retired that row and
         split its bank half off as **N-391**.)*
-
-        **Asserted against the INDEX rather than against a card.**  The card
-        carried its line's rows until plan step ``bank_import:X-gj-1b`` and
-        rendered none of them -- the panel's list is lazy-loaded, so the
-        fragment asks :class:`MatchCandidates` for itself -- so the field went
-        and this asks the producer that still answers the question.
         """
         line = self._a_deposit_and_two_rows(seed_user)
 
-        cards, candidates = _cards(seed_user)
-        labels = {
-            row.label for row in candidates(cards[0].line).in_period
-        }
-        assert cards[0].line.line_id == line.id, (
-            "the deposit is not the first card, so this asks about the wrong "
-            "line"
-        )
+        labels = {row.label for row in _may_be(seed_user, line).in_period}
 
         assert "Data Manager" in labels
         assert "Health Insurance Allowance" in labels
@@ -339,7 +183,7 @@ class TestTheMatchTabOffersThePeriodAndTheSearchReachesFurther:
         """The half that keeps a card payment groupable.
 
         A row budgeted in a LATER period is outside the line's own window and
-        is not on its card; the search finds it, because the alternative is
+        not among the first shown; the search finds it, because the alternative is
         the cap finding **N-374** refused -- *the row that explains a line may
         be number 51*.  Measured 2026-08-30 on the developer's own account:
         all 9 of his 9 card payments had CC Payback rows their own period did
@@ -352,7 +196,7 @@ class TestTheMatchTabOffersThePeriodAndTheSearchReachesFurther:
         the line could have been asserting against that bound instead of
         against this one.
         """
-        self._a_deposit_and_two_rows(seed_user)
+        deposit = self._a_deposit_and_two_rows(seed_user)
         later = a_later_period(seed_user)
         # **A figure NO tier can pair with the row**, deliberately: an
         # exact-amount line would be PROPOSED against it, and a proposal
@@ -370,75 +214,38 @@ class TestTheMatchTabOffersThePeriodAndTheSearchReachesFurther:
         )
         db.session.commit()
 
-        cards, candidates = _cards(seed_user)
-        deposit = next(
-            card for card in cards if card.line.amount > 0
-        )
-        on_the_card = {
-            row.label for row in candidates(deposit.line).in_period
-        }
-        found = {
-            row.label for row in candidates(deposit.line).matching("Rogue")
-        }
+        offered = _may_be(seed_user, deposit)
 
-        assert "Rogue Equipment Payback" not in on_the_card
-        assert "Rogue Equipment Payback" in found
+        assert "Rogue Equipment Payback" not in {
+            row.label for row in offered.in_period
+        }
+        assert "Rogue Equipment Payback" in {
+            row.label for row in offered.matching("Rogue")
+        }
 
     def test_the_search_matches_a_figure_as_readily_as_a_name(self, seed_user):
         """An owner knows a row by its money as often as by its name."""
-        self._a_deposit_and_two_rows(seed_user)
-
-        cards, candidates = _cards(seed_user)
-        offered = candidates(cards[0].line)
+        offered = _may_be(seed_user, self._a_deposit_and_two_rows(seed_user))
 
         assert {row.label for row in offered.matching("2473.38")} == {
             "Data Manager",
         }
 
     def test_an_empty_search_matches_nothing(self, seed_user):
-        """An empty search is not a search; the caller renders the period."""
-        self._a_deposit_and_two_rows(seed_user)
-
-        cards, candidates = _cards(seed_user)
-        offered = candidates(cards[0].line)
+        """An empty search is not a search; the page shows the period."""
+        offered = _may_be(seed_user, self._a_deposit_and_two_rows(seed_user))
 
         assert offered.matching("") == EMPTY_TUPLE
         assert offered.matching("   ") == EMPTY_TUPLE
 
-    def test_the_index_answers_for_every_line_the_page_cards(self, seed_user):
-        """No card may be one the pane cannot price.
 
-        **This asked a different question until plan step
-        ``bank_import:X-gj-1b``**: whether each card's own copy of the row
-        list matched the index it came from. That copy is gone -- the builders
-        stated it and the templates rendered none of it -- and comparing a
-        value to the producer it was assigned from could only ever fail if a
-        BUILDER forgot to pass it, which the type system now settles because
-        there is nothing to pass.
+class TestARuleNamesTheEnvelopeTheLineIsPutIn:
+    """Plan step ``bank_import:X-gj-1b``: *Always do this for* a store.
 
-        What is worth pinning is the fact the pane depends on: every line the
-        page renders a card for resolves in the index, so no card can open on
-        a tab that cannot answer. That is the same property
-        ``ReviewSet.card_subject`` keeps on the route side.
-        """
-        an_envelope(seed_user)
-        an_unexplained_outflow(seed_user, merchant="Lowe's", amount="-35.72")
-        self._a_deposit_and_two_rows(seed_user)
-
-        cards, candidates = _cards(seed_user)
-
-        assert cards
-        for card in cards:
-            assert candidates(card.line).in_period is not None
-
-
-class TestARuleNamesTheDestinationTheCardChose:
-    """Plan step ``bank_import:X-gj-1b``: the ADD tab's *always* control.
-
-    The rule is read back off the DESTINATION the same card submits, so the
+    The rule is read back off the DESTINATION the same press submits, so the
     two can never name different budget lines -- and the mapping is TOTAL,
-    which is what lets the control be offered on every purchase card rather
-    than withheld on some.
+    which is what lets the control be offered for every purchase rather than
+    withheld for some.
     """
 
     def test_a_template_generated_row_is_named_by_its_template(self, seed_user):
@@ -454,7 +261,7 @@ class TestARuleNamesTheDestinationTheCardChose:
             "this case needs a templated destination or it grades nothing"
         )
 
-        rule = rule_naming(7, destination)
+        rule = rule_naming(7, destination.template_id)
 
         assert rule.answer is RuleAnswer.TEMPLATE
         assert rule.template_id == destination.template_id
@@ -483,7 +290,7 @@ class TestARuleNamesTheDestinationTheCardChose:
         )
         assert destination.placed_on == seed_user["account"].id
 
-        rule = rule_naming(7, destination)
+        rule = rule_naming(7, destination.template_id)
 
         assert rule.answer is RuleAnswer.TEMPLATE
         assert rule.template_id == destination.template_id
@@ -515,7 +322,7 @@ class TestARuleNamesTheDestinationTheCardChose:
         )
 
         state_rules(
-            (rule_naming(merchant_id, destination),),
+            (rule_naming(merchant_id, destination.template_id),),
             seed_user["user"].id, seed_user["account"].id,
         )
         db.session.commit()
@@ -526,7 +333,7 @@ class TestARuleNamesTheDestinationTheCardChose:
             accounts=the_accounts(seed_user),
         )
 
-        assert placement.records_in
+        assert placement.kind is PlacementKind.RECORD_IN
         assert placement.destination.transaction_id == envelope.id
 
     def test_the_new_envelope_arm_states_what_the_owner_typed(self):
@@ -538,157 +345,56 @@ class TestARuleNamesTheDestinationTheCardChose:
         assert rule.category_id == 3
 
 
-class TestTheSKIPVerbIsLitAndShutWhereTheDoorWouldRefuse:
-    """Plan step ``bank_import:X-gj-4b``, rulings **R-HW** and **R-JI**.
+class TestALineMayBeLeftOutWhereTheDoorWouldLetIt:
+    """Rulings **R-HW** and **R-JI**: *Leave it out of my records*.
 
-    The verb is OPEN now: ``budget.statement_line_skips`` and its doors
-    shipped at ``X-gj-4a``, the tab a skip lands on at ``X-gj-4c-2``, and this
-    step gave a route a way to call them.  What these cases hold is the ONE
-    line class it stays shut for, and -- more importantly -- that the shut set
-    is exactly the set the DOOR refuses.
-
-    **The set is the subject, not the sentence.**  A test that only asserted
-    the wording would pass over the defect this step was built to avoid:
-    :attr:`~._bars.BarredLine.also_pays_an_account` answers *does this pay an
-    account you hold* for the two BARRED lists only, and a line a tier has
-    PROPOSED a match for is in neither -- it never meets
-    :meth:`~._bars.CreationBars.bar_for` at all.  So a panel that read the
-    barred value would render an OPEN skip over a door that refuses, which is
-    ruling **R-GJ**'s `$7,412.94` shape one verb over.  The third case below
-    is that line, driven through BOTH paths.
+    Every line has it but one that moved money to another account he holds, and
+    the lines without it are exactly those the DOOR refuses: an answer drawn
+    over a door that refuses it is ruling **R-GJ**'s `$7,412.94` shape.
     """
 
-    def _skip_offer(self, seed_user, line_id):
-        """Return the SKIP offer the panel renders for one line.
-
-        Args:
-            seed_user: The seeded user bundle.
-            line_id: The bank line whose card to find.
-
-        Returns:
-            Its :class:`~._verbs.VerbOffer` for :attr:`Verb.SKIP`.
-        """
-        cards, _ = _cards(seed_user)
-        card = next(one for one in cards if one.line.line_id == line_id)
-        return card.panel.offer_for(Verb.SKIP)
-
-    def test_an_ordinary_unexplained_line_offers_skip(self, seed_user):
-        """FIRING CONTROL: the verb is lit, so an ordinary line may end on it.
-
-        Without this the two cases below would pass against a build that shut
-        SKIP on everything, which is the state this step replaced.
-        """
+    def test_an_ordinary_unexplained_line_may_be(self, seed_user):
+        """FIRING CONTROL: without it the case below would pass where nothing may."""
         an_envelope(seed_user)
-        line = an_unexplained_outflow(
-            seed_user, merchant="Kroger", amount="-41.18",
-        )
+        an_unexplained_outflow(seed_user, merchant="Kroger", amount="-41.18")
         db.session.commit()
 
-        offer = self._skip_offer(seed_user, line.id)
+        assert only_line(seed_user).choices.may_skip
 
-        assert offer.is_open
-        assert offer.waiting_for is None
+    def test_a_payment_to_another_account_may_not_and_is_never_proposed(self, seed_user):
+        """Rulings **R-JI** and **R-HQ**, on a line that would otherwise pair.
 
-    def test_a_parked_card_payment_line_renders_skip_shut(self, seed_user):
-        """Ruling **R-JI**, on a line the pass PARKS.
-
-        **Its card is built from ``review.parked`` and not from the inbox**,
-        which is ruling **R-HQ**: money a source says went to another account
-        the owner holds is a STATE rather than a task, so it sits on the
-        Transfers tab and :func:`~._card_sections.to_explain_sections` does
-        not hold it.  A first draft of this case looked for it in the inbox
-        and raised ``StopIteration``.
+        An envelope holds a `$793.23` purchase named for the card, and a card
+        payment of the same figure is on the same days.  The holding states
+        come out BEFORE the proposer is given anything
+        (:func:`~._undisposed.inbox_partition`), so nothing is suggested for
+        it, and the door says why.
         """
-        an_envelope(seed_user)
-        line = an_unexplained_outflow(
-            seed_user, merchant="Capital One Credit Card", amount="-793.23",
-            source_category=_CARD_PAYMENT,
-        )
-        db.session.commit()
-
-        review = review_set(a_scope(seed_user))
-        parked = next(
-            one for one in review.parked if one.line.line_id == line.id
-        )
-        offer = parked_card(review, parked).panel.offer_for(Verb.SKIP)
-
-        assert not offer.is_open
-        assert "another account you hold" in offer.waiting_for
-
-    def test_a_card_payment_line_is_never_proposed_at_all(self, seed_user):
-        """Ruling **R-HQ** made structural, plan step ``bank_import:X-gm``.
-
-        **The fixture is the one that used to produce a proposal**: an
-        envelope holding a `$793.23` purchase named for the card, and a card
-        payment of the same figure on the same days.  A tier paired them, so
-        the line was in ``proposals`` and in neither barred list, and this case
-        existed to prove the panel still shut SKIP for it through the
-        pass-level merchant set.
-
-        It cannot happen now.  :func:`~._undisposed.inbox_partition` takes the
-        holding states out BEFORE the proposer is given anything, which is what
-        makes *a holding state is not a task* a fact about the pass rather than
-        a rule each surface keeps -- and is what lets the grid's badge count
-        the same set the inbox renders.  So what this case grades is the
-        absence: the pairing is not proposed, the line is parked, and the door
-        still refuses SKIP in the words the card shows.
-
-        *A matched line is out of the pass entirely, which is why an earlier
-        draft citing :mod:`._bars`' seven Van Loan lines as the populated case
-        was the WRONG SET -- four are already matched and three fall before the
-        pay calendar opens.  Named by adversarial review 2026-09-04.*
-        """
-        envelope = an_envelope(seed_user)
         a_purchase(
-            seed_user, envelope, amount="793.23",
+            seed_user, an_envelope(seed_user), amount="793.23",
             description="Capital One Credit Card",
         )
         line = an_unexplained_outflow(
             seed_user, merchant="Capital One Credit Card", amount="-793.23",
-            source_category=_CARD_PAYMENT,
+            source_category=CARD_PAYMENT,
         )
         db.session.commit()
-
-        scope = a_scope(seed_user)
-        review = review_set(scope)
+        review = review_set(a_scope(seed_user))
         # **The premise, asserted on the ROW and by its FIGURE.**  "Not
         # proposed" is trivially true when there is nothing to propose
-        # against, so this case is worthless unless the counterpart the tier
-        # would have paired is demonstrably in the pass.  *A first version
-        # wrote ``review.held_rows.unexplained or review.parked``, which
-        # short-circuits on the parked list asserted three lines down and so
-        # graded nothing about the row at all.*  Named by adversarial review
-        # 2026-09-05.
+        # against.
         assert any(
             row.cash_amount == Decimal("-793.23")
             for row in review.held_rows.unexplained
         ), "the purchase row the tier would have paired is not in the pass"
-        assert not any(
-            one.line.line_id == line.id for one in review.proposals
-        ), "a holding state was offered to the proposer"
-        assert any(
-            one.line.line_id == line.id for one in review.parked
-        ), "the card payment is not parked"
 
-        # **Off the PARKED card, not the inbox.**  ``_skip_offer`` looks in
-        # ``to_explain_sections``, which is where this line used to be found
-        # because a proposal put it there; it is a holding state now, so
-        # reading the inbox would raise ``StopIteration`` rather than fail.
-        parked = next(
-            one for one in review.parked if one.line.line_id == line.id
-        )
-        offer = parked_card(review, parked).panel.offer_for(Verb.SKIP)
-        assert not offer.is_open, (
-            "SKIP was offered on a line the door refuses, which is the shut "
-            "tab over an open door ruling R-GJ closed for the ADD verb"
-        )
+        [drawn] = waiting(seed_user).pays_another
 
-        # The other path: the door itself, on the same line.
+        assert (drawn.line.line_id, drawn.suggested) == (line.id, None)
+        assert not drawn.choices.may_skip
+        assert drawn.choices.pays_another
         with pytest.raises(ValidationError) as caught:
             skip_line(
                 line.id, seed_user["user"].id, seed_user["account"].id,
             )
-        assert offer.waiting_for == str(caught.value), (
-            "the panel and the door state the same refusal in different "
-            "words, which is the drift one shared constant exists to stop"
-        )
+        assert str(caught.value) == SKIP_SHUT_PAYS_AN_ACCOUNT

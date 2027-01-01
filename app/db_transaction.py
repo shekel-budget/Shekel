@@ -210,7 +210,8 @@ its three ledger reconciles, which took every owner's lock at their own start,
 went at task#3077.  A script that writes an existing owner's data
 must take that owner's lock at its own start: the two-factor reset takes every
 owner's (:func:`app.services.user_write_lock.lock_every_user_writes`,
-ruling#3823), and three operator scripts take none yet
+ruling#3823), as the nightly writing down of forecasts does (step#7101), and
+three operator scripts take none yet
 (:mod:`app.services.user_write_lock` names them).
 
 **What this module does NOT do**, said here because the boundary is worth

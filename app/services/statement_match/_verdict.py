@@ -127,9 +127,8 @@ from ._offers import MatchProposal
 #: wording is the CONSEQUENCE rather than *counted twice*, which adversarial
 #: financial review 2026-08-27 measured to be false of both orders.
 _ALREADY_EXPLAINED = (
-    "this statement explains that budget line on its own, and a purchase "
-    "filed inside it makes that match impossible to accept, so the line it "
-    "explains would stay unexplained"
+    "another line of this statement looks like that whole envelope, and once a "
+    "purchase is in it the two can't be matched"
 )
 
 #: What the SCREEN adds where a proposal explains the rule's destination: a
@@ -141,7 +140,7 @@ _ALREADY_EXPLAINED = (
 #: **None of the three names a POSITION on a page** (ruling bank_import:R-HC): a
 #: service cannot see the layout, and eight sentences that did all went false in
 #: one step when a form moved.
-_ACCEPT_FIRST = "Accept that match first, or file this line somewhere else."
+_ACCEPT_FIRST = "Answer that line first, or put this one somewhere else."
 
 
 @dataclass(frozen=True)
@@ -240,7 +239,7 @@ def look_first(gap: SearchGap) -> str:
     Returns:
         The sentence.
     """
-    return f"Before recording this, {gap.do_first}: {gap.said}."
+    return f"Before you add this, {gap.do_first}: {gap.said}."
 
 
 def ruled(
@@ -252,9 +251,7 @@ def ruled(
 ) -> "tuple[CreatableLine, ...]":
     """Return this pass's creatable lines, each carrying what it is owed.
 
-    **A post-pass over the built list**, which is the shape
-    :func:`~._leftovers._marked_joining` already has one tier down and for the
-    same reason: the facts it needs -- what this pass PROPOSED, and what it
+    **A post-pass over the built list**: the facts it needs -- what this pass PROPOSED, and what it
     declined to conclude -- belong to the pass rather than to any one line, and
     the line values are built before either is known.
 
@@ -327,7 +324,7 @@ def ruled(
             withheld = gap.said
             advice = (
                 f"{gap.do_first[0].upper()}{gap.do_first[1:]} before "
-                "recording it."
+                "you add it."
             )
         elif creation.transaction_id in proposed:
             withheld, advice = _ALREADY_EXPLAINED, _ACCEPT_FIRST
@@ -353,7 +350,7 @@ def ruled(
             warning=(
                 None if withheld is None
                 else (
-                    f"Your rules will not record this one by themselves: "
+                    f"Your rule for this store didn't add this one: "
                     f"{withheld}.  {advice}"
                 )
             ),

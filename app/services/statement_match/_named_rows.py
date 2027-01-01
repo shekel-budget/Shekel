@@ -1,6 +1,6 @@
-"""Which rows one card is asking about, as its form stands (ruling#7804).
+"""Which rows one line is asking about, as its form stands (ruling#7804).
 
-A card asks whether its line is money the books already hold, and names the
+A line asks whether it is money the books already hold, and names the
 rows it could be.  MATCH is where the owner says *yes, it is that one*, so its
 list opens on those rows too, beside the line's own pay period: pay that lands
 the day before payday is asked about against the pay planned from payday, which
@@ -42,12 +42,12 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
 
 @dataclass(frozen=True)
 class CardPicks:
-    """What one card's ADD and TRANSFER tabs hold, as its form stands.
+    """What one line's ADD and TRANSFER hold, as its form stands.
 
     Attributes:
         creation: Where ADD would file the line
             (:class:`~._creations.PurchaseCreation`), or ``None`` where it is
-            picked nowhere: the card then names the rows it was drawn with.
+            picked nowhere: the line then names the rows it was drawn with.
         other_account_id: The account TRANSFER names, or ``None`` where none
             is picked: TRANSFER then asks nothing.
     """
@@ -60,13 +60,13 @@ def named_rows(
     scope: "ReviewScope", review: "ReviewSet", line: "BankLine",
     picks: CardPicks,
 ) -> "frozenset[tuple[RowKind, int]]":
-    """Return the ``(kind, row_id)`` of every row *line*'s card is asking about.
+    """Return the ``(kind, row_id)`` of every row *line* is asking about.
 
     Args:
         scope: The pass.
         review: The pass's review.
         line: The bank line the card is about.
-        picks: What its ADD and TRANSFER tabs hold.
+        picks: What its ADD and TRANSFER hold.
 
     Returns:
         The subjects of ADD's rows, of TRANSFER's and of the transfers a
@@ -102,7 +102,7 @@ def _held_on_transfer(
     Returns:
         Its :class:`~._already_held.AlreadyHeld`; ``None`` where no account is
         picked, no row could be the line, or the door refuses the account,
-        whose refusal is then all the Transfer tab says.
+        whose refusal is then all the transfer's part says.
     """
     if other_account_id is None:
         return None

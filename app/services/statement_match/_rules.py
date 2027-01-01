@@ -18,12 +18,8 @@ NAME, and whether it still may, is :mod:`._offerable`'s (step#1247).
 **Nothing here writes money, and nothing here CAN.**  A rule is read to
 SUGGEST; the only thing that records a purchase is an explicit destination
 submitted for one specific line (:mod:`._create`).  That separation is the
-developer's ruling of 2026-08-19 and it is what keeps ruling **R-FZ**'s *the
-destination select IS the tick* whole: the select still opens on *leave this
-line alone*, the rule is rendered beside it, and one sweep control -- the
-same shape the per-class proposal sweep already has -- is what turns
-suggestions into ticks.  A default that arrives pointing at money is exactly
-what R-FZ removed, and a remembered default would be one.
+developer's ruling of 2026-08-19: on the Reconcile page a rule's place is a
+button the owner presses for that line, and nothing is recorded until they do.
 
 **A rule resolves against the pass's own offer set, so it can never widen
 it.**  :func:`~._placement.placements_for` picks from
@@ -61,9 +57,15 @@ from ._offerable import (
     offerable_template_rows,
     placeable_among,
 )
+from ._sign import is_inflow
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
+    from collections.abc import Iterable
+
     from app.enums import CardItemKindEnum
+    from app.services.pay_calendar import DerivedPeriod
+
+    from ._creations import PurchaseDestination
 
 
 class RuleAnswer(enum.Enum):
@@ -191,55 +193,6 @@ class LinePipeline(enum.Enum):
 #: membership test below states set membership, and named once so
 #: :func:`pipeline_for` and its exhaustiveness test cannot drift.
 CONTAINER_ANSWERS = frozenset({RuleAnswer.TEMPLATE, RuleAnswer.NEW_ENVELOPE})
-
-
-def is_inflow(amount: Decimal) -> bool:
-    """Return whether a bank line's *amount* is money ARRIVING.
-
-    **THE ONE STATEMENT OF THE BANK'S SIGN CONVENTION** (plan step
-    ``bank_import:X-gj-2b``).  ``bank_statement_lines.amount`` and
-    :attr:`~._offers.BankLine.amount` are both signed POSITIVE INTO the
-    account, and until this step every reader that needed the direction spelled
-    the comparison itself.  **The count went UP, not down**, which is why this
-    exists: re-measured over both trees, ``app/services/statement_match/`` held
-    **4** such comparisons at ``04980186`` (the two door refusals and the two
-    list partitions) and **6** at ``1bfeff07``, because ``pipeline_for``'s first
-    signature took a BOOL and three call sites spelled
-    ``is_inflow=line.amount > 0`` to feed it -- under a commit titled *the SIGN
-    stops routing*.  :class:`~._panel.AddAct` already carried the standing rule
-    against exactly that, and says the two spellings *would not even agree*.
-    Six spellings of one convention are six places to write it backwards, and
-    what it decides is which way real money moved.
-
-    **The partition is TOTAL, and the schema is why.**
-    ``ck_bank_statement_lines_amount_real_nonzero`` declares ``amount <> 0``,
-    so ``not is_inflow(amount)`` IS *money leaving* rather than *money leaving
-    or nothing at all*. That is what lets every caller take two arms instead of
-    three, and it is a fact about the table rather than about any reader here
-    -- which is why there is no branch for zero and no case asserting one: a
-    guard no mutation can reach, graded by a test that grades nothing, is what
-    :meth:`~._bars.CreationBars.bar_for` records having had to delete.  The
-    CONSTRAINT is what carries the guarantee and it is graded directly, by
-    ``test_statement_import_schema.TestALineMustMoveMoney`` and by
-    ``test_income.test_the_reviewed_pass.TestWhichLinesGetAnActAndWhichSTILLDoNot.
-    test_a_zero_line_cannot_exist``.
-
-    (An earlier draft of this paragraph named a class
-    ``TestTheSchemaIsWhatMakesTheTwoDoorsTotal``, which **has never existed** in
-    this repository -- it was carried over from
-    :func:`~._income._load_line`'s own docstring, where plan step
-    ``bank_import:X-gf-1`` wrote it and nothing checked it.  A citation nobody
-    opens is what this project files findings about.)
-
-    Args:
-        amount: The line's own figure, on the bank's convention. A
-            :class:`~decimal.Decimal`, never a float -- the comparison is
-            exact and the caller's column is ``NUMERIC(12, 2)``.
-
-    Returns:
-        Whether the bank moved money INTO the account on this line.
-    """
-    return amount > 0
 
 
 def pipeline_for(
@@ -429,16 +382,6 @@ class StandingRule:
         unreachable from a browser at plan step X-f6a-3b.
         """
         return self.answer is RuleAnswer.NEW_ENVELOPE
-
-    @property
-    def is_income_category(self) -> bool:
-        """Return whether this answer says what a DEPOSIT from here is.
-
-        Asked here for the reason :attr:`is_new_envelope` is: the screen's own
-        question, answered on the value that states it rather than inferred in
-        a Jinja condition from whether an id happens to be set.
-        """
-        return self.answer is RuleAnswer.INCOME_CATEGORY
 
     @property
     def item_value(self) -> "str | None":
@@ -639,6 +582,42 @@ class RuleView:
             item_choices=item_choices_on(accounts.statement_id),
         )
 
+    def placeable_in(
+        self, period: "DerivedPeriod | None",
+        offered: "Iterable[PurchaseDestination]", ruled: "int | None" = None,
+    ) -> "dict[tuple[str, int | None, int], int]":
+        """Return the envelopes he has made before that could be put in one paycheck.
+
+        One name, category and account is one envelope, whoever made it and
+        whichever paycheck holds it (step#7759, a recorded Decision), so this is
+        keyed by the three.
+
+        Args:
+            period: The paycheck, or ``None`` for a line that has none.
+            offered: The envelopes it holds that a line may go in.
+            ruled: The definition a store's rule names, or ``None``.
+
+        Returns:
+            ``{(name, category, account): template}``.  Of several alike
+            *ruled*, else the newest.  None the paycheck holds already or holds
+            one like, and nothing where there is no paycheck.
+        """
+        if period is None:
+            return {}
+        here = {(one.name, one.category_id, one.placed_on) for one in offered}
+        found = {}
+        for template_id in sorted(
+            self.placeable, key=lambda one: (one == ruled, one), reverse=True,
+        ):
+            envelope = self.placeable[template_id]
+            like = (
+                self.label_for(template_id), envelope.category_id,
+                envelope.account_in(period),
+            )
+            if envelope.takes_a_new_row_in(period) and like not in here:
+                found.setdefault(like, template_id)
+        return found
+
     def label_for(self, template_id: int) -> str:
         """Return what to call *template_id*, offerable or not.
 
@@ -761,11 +740,8 @@ def account_merchants(account_id: int) -> "dict[int, str]":
             statement here.
 
     Returns:
-        ``{merchant_id: name}``.  **In no stated order**, because both readers
-        index it and neither iterates: the order a screen shows merchants in is
-        :func:`~._section.merchant_section`'s, which sorts by name over a
-        NARROWER set and is graded there.  A promise of order here would be one
-        no caller keeps and no case could catch breaking.
+        ``{merchant_id: name}``.  **In no stated order**: a page that shows
+        merchants puts them in the order it needs.
     """
     rows = (
         db.session.query(Merchant.id, Merchant.name)

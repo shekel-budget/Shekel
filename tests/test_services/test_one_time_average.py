@@ -25,6 +25,7 @@ from tests._carried_envelopes import envelope_item, press_carry_forward, spend_o
 from tests._dated_books import an_account_opened_on
 from tests._empty import EMPTY_TUPLE
 from tests._events import paid
+from tests._statement_rows import an_import
 from tests._test_helpers import (
     capture_sql_statements,
     generate_row_of,
@@ -167,6 +168,9 @@ class TestWhatItHolds:
             (expense.row.name, expense.is_counted) for expense in average.expenses
         ] == [("Roof", False), ("Fine", True)]
         assert average.left_out == 1
+        assert [total for _, total in average.by_paycheck] == [
+            Decimal("40.00"), Decimal("0.00"), Decimal("0.00"), Decimal("0.00"),
+        ]
 
     def test_one_filed_on_a_card(self, seed_user, seed_periods_today):
         """Checking pays the card for it later: (40.00 + 60.00) / 4 = 25.00."""
@@ -251,6 +255,14 @@ class TestWhatItHolds:
         assert average.figure == Decimal("25.00")
         assert _listed(average) == [
             ("Repair", Decimal("60.00")), ("Fine", Decimal("40.00")),
+        ]
+        assert [
+            (paycheck.period_id, total) for paycheck, total in average.by_paycheck
+        ] == [
+            (seed_periods_today[0].id, Decimal("40.00")),
+            (seed_periods_today[1].id, Decimal("0.00")),
+            (seed_periods_today[2].id, Decimal("0.00")),
+            (seed_periods_today[3].id, Decimal("60.00")),
         ]
 
 
@@ -368,3 +380,25 @@ class TestWhichPaychecks:
         assert [paycheck.period_id for paycheck in average.paychecks] == [
             seed_periods_today[3].id,
         ]
+
+    def test_none_the_banks_files_have_yet_to_show(self, seed_user, seed_periods_today):
+        """Files reach 4 days past paycheck 3, so it waits: 60.00 / 3 = 20.00, then 90.00 / 4.
+
+        A purchase can post 5 days after it was made (ruling#7922).
+        """
+        bought_once(seed_user, seed_periods_today[0], "Tire", "60.00")
+        bought_once(seed_user, seed_periods_today[3], "Fine", "30.00")
+        ended_on = seed_periods_today[4].start_date - timedelta(days=1)
+        file = an_import(seed_user, declared=(
+            seed_periods_today[0].start_date, ended_on + timedelta(days=4),
+        ))
+        db.session.commit()
+
+        waiting = _average(seed_user)
+        assert (waiting.figure, len(waiting.paychecks)) == (Decimal("20.00"), 3)
+        assert _listed(waiting) == [("Tire", Decimal("60.00"))]
+
+        file.declared_end = ended_on + timedelta(days=5)
+        db.session.commit()
+
+        assert _average(seed_user).figure == Decimal("22.50")

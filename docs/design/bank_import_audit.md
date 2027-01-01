@@ -10,6 +10,8 @@ in, and the rulings the developer has to make before mockups are worth drawing.
 
 Last evaluated: 2026-08-29, on the dev database (378 recorded bank lines, 221 accepted matches, 30
 standing merchant rules) and on the five screens rendered live through the developer's own session.
+**The page as it is today** is "The page as built" below, written 2026-12-31; everything before it
+is the argument that led there, about screens that are gone.
 
 ## The verdict, in plain language
 
@@ -455,162 +457,120 @@ the second line of the card, mono and muted, and "the different fonts help"); an
 suggested-by-rules / proposed / nothing-suggested SECTIONS stay, as thin rules, because they carry
 the reason the pill used to.
 
-## Chosen direction: Reconcile, as locked (what Loop B builds)
+## The page as built: Reconcile saves each answer (step#7759, 2026-12-31)
 
-Every figure below is passed in from the service or route; the template displays it. Stack and
-constraints are the hard constraints at the end of this document. Where a detail is not stated here,
-round 4 of the mockup is the reference and this section wins where they differ.
+Rounds 1 to 4's page was built, used from 2026-09 to 2026-12, and replaced. Josh found it doing the
+one thing no page should: "It doesn't make sense that a user has to click add per line and an
+overall add/apply button". He picked its successor from working mockups filled with his own lines
+(ruling#7756, ruling#7757). The page round 4 locked, with what each later step added to it, is this
+document as it stood at `2261ec590`.
 
-### The page
+**The root cause was that the page was the unit of saving.** One form held every line and one press
+sent it, so an answer could only be a mark waiting for Apply, and most of the page existed to show
+that mark and to fire it. The line is the unit now: each answer is a form of its own, saved as it is
+pressed.
 
-- **Route**: one page per statement-covered cash account, `Reconcile`, replacing the review,
-  register and workbench pages. The old routes stay alive beside it until `X-gi` deletes them, so
-  every door the new screen posts to is one that already exists and is tested.
-- **Page header**: the account's glyph and name, the `RECONCILE` type tag, and four quiet actions on
-  the right: Import a statement (opens the statements page), Rules (with the count of standing
-  rules), Books vs bank, Back to the account. No alert banner on this page, or on any of the
-  statement pages.
-- **Hero** (the number is the hero): four figures in JetBrains Mono at the same size, each with an
-  uppercase caption above: `BANK, <day>` (the walked bank balance on the latest day the agreement
-  page can price), `BOOKS, <day>` (the books' balance on that day), `OFF BY` (their difference,
-  `--shekel-warning` when nonzero, `--shekel-done` at zero), `TO EXPLAIN` (the count on that tab,
-  accent). Right-aligned beside them: "Last import <day> · N lines recorded · N filed by rules ·
-  receipt" and the one caption "Done is $0.00 off and 0 to explain." Nothing else.
-- **Holding chips**, one line, pill-shaped, each a count with a noun and where relevant a link: card
-  payments waiting for the card account (count, sum, link to Transfers); lines before the pay
-  calendar opens (count, the day); explained (count, link). A chip renders only when its count is
-  nonzero. These replace the "what this page did not look at" and "what your records hold and this
-  statement did not show" panels; the latter's two figures move to the Books vs bank page.
-- **Tabs**: To explain · Explained · Filed by rules · Transfers · Skipped, each with a mono count
-  chip; a `?` beside the active tab shows the legend.
-- **Legend**: one line, dismissable, remembered per browser: "Match a row you already hold · Add new
-  spending or income · Transfer between your own accounts · Skip explained by nothing". It is the
-  only explanatory prose on the page.
+### What it shows, in order
 
-### The To explain tab
+1. How many lines need him, and how far apart the bank and Shekel are, in one sentence, about the
+   last day both have a balance for.
+2. **Are these right?** The lines with a match that changes no amount and no date he typed. One
+   "Yes, all 16" answers for every one; a No on a line takes it out of that press and opens its
+   other answers.
+3. **Check each of these.** A match that would change something he gave, and a line one of his store
+   rules has an envelope for. Each has a Yes of its own and says what that Yes does.
+4. **What were these?** The lines with no match, each open: his envelopes as buttons, then Another
+   envelope, New envelope, On my grid already, Transfer and Skip. Where an item of his could already
+   be this money, that is asked first.
+5. **Paid to another account of yours.** Not counted as needing him.
+6. **Done.** What was answered since the last import, newest first, each with Undo.
 
-- **Sections**, as thin uppercase rules with a name and a count and nothing else:
-  *Suggested by your rules* (a standing rule names the destination; the line is here only because it
-  modifies a hand-made row or the rule was withheld, per R-GH), *Proposed* (a tier or a rule variant
-  found a likely answer), *Nothing suggested*. An empty section is absent. Within a section, newest
-  first.
-- **The card**, one per line, bordered (`--shekel-border-subtle`), 6 px radius, 8 px gap; hover
-  strengthens the border; OK'd tints the card 5% accent and sets the border accent. One grid row:
-  1. **Facts**: merchant (the cleaned name) with the bank's posted day in mono beside it, and
-     `made <day>` where the bank supplied one; under it, in mono muted small, the bank's raw
-     description and its category, ellipsised.
-  2. **Amount**: money ink, tabular, danger red when negative, right-aligned so amounts line up
-     across cards.
-  3. **The sentence**: a muted arrow, then the verb as the first word in bold ("**Add** to
-     **Lowe's**, 2026-08-13 period"; "**Match** **2 rows**: Data Manager + Health Insurance
-     Allowance · off by **$0.05**"; "**Add** as a refund to **Groceries**, 2026-07-02 period";
-     "**Add** as **Interest income**"; "**Transfer** to **Capital One Credit Card**"; "**Choose**
-     what this is" in accent for a line with no suggestion), the destination in primary ink, a muted
-     trailing phrase only where the reason is not the section's ("· by the rule you just stated", "·
-     you, just now"), and a caret showing the card opens.
-  4. **OK**: a small outline button; pressed it becomes the green `✓ OK` and the footer's count
-     moves; pressed again it un-OKs. A line with no suggestion shows **Choose** instead, which opens
-     the card. There is no checkbox.
-- **The opened card** (click anywhere on the card that is not a control): a raised panel inside the
-  card with four tabs, `MATCH · ADD · TRANSFER · SKIP`, opening on the sentence's verb. Each tab's
-  content is its explanation:
-  - **MATCH**: "Which of your rows is this? Ticked rows take the bank's day <day>." A tickable list
-    of the candidate rows with their figures (the group tier's pick pre-ticked), a search box over
-    the account's rows in the period, then `ticked · bank · difference` and where the difference
-    goes (onto the largest row, re-pricing it, or its own uncategorized row per R-FN), an "always:
-    <signature> = this period's payroll rows, difference onto <row>" checkbox, and one line saying
-    why the pass did not file it.
-  - **ADD**: "Add records this as spending or income your budget did not have, dated <day>." A
-    destination select (envelopes and categories in the line's pay period, plus a new envelope),
-    pre-filled where a rule or a variant names one, and "always, for <merchant>".
-  - **TRANSFER**: "Transfer means this money moved to or from another account of yours. It is never
-    spending; it pairs with that account's own line." An account select.
-  - **SKIP**: "Skip leaves this line on record and deliberately explained by nothing. It leaves To
-    explain; Undo brings it back."
-  - The panel's footer: "Nothing is written until you press <Verb>, or OK the card and Apply",
-    Close, and one primary button NAMED BY THE VERB. Pressing it OKs the card with that verb and
-    closes the panel.
-- **The footer band** (sticky, the grid's summary band): the per-class sweeps as checkboxes ("OK all
-  N by your rules", "OK all N payroll groups", "OK all N by the rule you just stated", per R-FZ(c)
-  and R-HD, only where the class has members), the keyboard hints in mono (`j`/`k` move, Enter OK,
-  `o` open, `z` undo), and the primary **Apply N OK'd**. Apply posts the OK'd cards through the
-  existing reviewed-pass door and re-renders the tab with the receipt at its top.
-- **What OK'd means, since 2026-12-29** (ruling#7666, step#1928), where it differs from the items
-  above: an edit in the opened card states what Apply does with it, as a press of its tab's button
-  does; the control then reads that act (`✓ Add`), and the same mark is on its tab and its button;
-  looking at another tab changes nothing; pressing the button again changes nothing, and
-  **Leave out** takes the card back; Enter in a box applies nothing. The card's sentence says that
-  act and what was picked for it ("**Add** to a new envelope Snacks"), or what is still missing
-  ("**Add** with no envelope picked yet"). A card edited and then left out says what its OK would
-  now do; one with no OK says again the sentence it was drawn with. The sweeps leave alone any card
-  edited, pressed or left out by hand. A click on a button, a tab or an answer leaves the arrow keys
-  to scroll the page, and `j`, `k`, `o` and Enter go on from the card last worked in.
-- **A card Apply refuses, since 2026-12-30** (task#7669), comes back open on the tab it was left on
-  where it waits for something only its owner can say: a refused Add or Transfer, and a Match whose
-  difference nobody said what to do with, or whose payment may already be in a typed balance. It
-  holds what was picked, sends nothing until it is edited or its button is pressed again, and has no
-  OK, since its sentence is the app's suggestion. A Match refused for anything else is drawn as a
-  fresh page draws it.
-- **The receipt** is the existing pass receipt, unchanged in content: what landed, every refusal in
-  the service's words, per-item undo.
-- **Amber** appears on a card only where money is at risk (a suggested Add whose envelope already
-  holds a same-day, same-figure entry once N-381's spending-side test exists); a withheld rule, a
-  declined tier and a parked payment are never amber.
+A line he presses goes to Done at once, saying it is saving. Presses are sent one after another, in
+the order pressed, and each is answered with its own lines alone. When he stops pressing, the page
+reads itself again as a reload would and leaves alone any line he is in the middle of. Without
+JavaScript a press answers with the whole page.
 
-### The other tabs, same card
+### Where each act went
 
-- **Explained**: the same card with the sentence in the past tense ("**Added** to Apple, 2026-08-13
-  period"; "**Matched** Duke Energy, 2026-08-13 period · marked paid, dated 08-17"; "**Matched** 2
-  rows: ..."), newest first, and **Undo** where OK was (R-GY's confirm where the undo destroys a
-  row). It replaces the register's accepted-matches list. (A match that stopped agreeing with the
-  bank sorted to the top with its sentence saying so, until step#7250 left none that could.)
-- **Filed by rules**: the same card for acts a rule performed at import, with Undo; the empty state
-  names when rules will file.
-- **Transfers**: the same card, "**Transfer** to Capital One Credit Card · waiting for the card
-  account", no button. This is R-GJ's parked state rendered as a holding tab; when the card account
-  exists the lines pair and leave the tab.
-- **Skipped**: the same card with Undo.
-- **Rules** is its own page (the existing rule control, one line per rule, edit on click); it is not
-  a tab.
+| on the old page | now |
+| --- | --- |
+| OK on a card, then Apply | the answer itself: Yes, an envelope, Match, Transfer or Skip |
+| the sweep ticks ("OK all N by your rules", "OK all N proposed") | "Yes, all N", and a No on any line of it |
+| Leave out, and un-OK | gone: nothing waits to be left out. No and Never mind on a line; Undo once it is saved |
+| MATCH tab: the list of rows, its search, where a difference goes | **On my grid already**, or **It's one of these** where the line asks; the same list and search |
+| ADD tab: one list of every envelope | a button for each envelope the paycheck has, with what is left in it; **Another envelope** for one it has none of; **New envelope** |
+| ADD tab: income, a card's own charge or credit, cash back | a button beside the envelopes |
+| TRANSFER tab | **Transfer** |
+| SKIP tab | **Skip** |
+| a tab that held only a paragraph saying why not | gone: an answer a line cannot take is not offered. A reason he can act on stays as a note on the line: a store that is never a purchase (with a link to its rule); a payment to this card, or one returned; an archived account; a bank date after the day the money posted; a day that has not come yet, or that none of his paychecks holds; a store's rule that could not be followed here; and days with too many items to search, with what to check first |
+| the box under a card's ADD, "always, for this merchant", asked over a whole pass | one line under the line just answered: "Always put La Cocina there?", asked once for a store until the next import |
+| Explained and Filed at import tabs, with Undo | **Done**, where a line nobody pressed says what answered it ("by your rule", or "added at import" for a card's cash back); "Everything you've answered" lists the older ones |
+| Skipped tab, with Undo | in Done while it is new; **Skipped lines**, behind the three dots, for all of them. An Undo and no note, as before |
+| Transfers tab | the list "Paid to another account of yours" |
+| Import a statement | **Import**, on top; an import now lands on this page |
+| Rules | **Stores you have rules for**, behind the three dots |
+| Books vs bank | **Compare day by day**, behind the three dots |
+| Last import, its counts and its receipt | **Past imports**, behind the three dots |
+| Back to the account | the account's name, above the heading |
+| `j`, `k`, `o` and Enter, printed on the bar | the same keys, Enter pressing the button they are on; `j`, `k` and `o` are named in "What is this page?" and nowhere else |
 
-### Mobile and themes
+### Where each word went
 
-Under 900 px the card's grid drops to two columns: facts and amount on the first row, the sentence
-on its own row without the arrow, OK right-aligned on the last row; the panel loses its left margin.
-The hero drops to two columns. Both themes through the tokens; the mockup was shot in both.
+| on the old page | now |
+| --- | --- |
+| BANK, BOOKS, OFF BY, TO EXPLAIN: four figures and their captions | the heading ("9 lines need you") and the one sentence under it |
+| "with $N waiting to post" | the end of that sentence |
+| "Done is $0.00 off and 0 to explain" | "All caught up", only when no line waits, the two agree and the bank's file has reached his last record; until then "No lines need you" and the day they match on |
+| "This comparison is priced through ..., N later days cannot be priced" | "What is this page?" |
+| the chips: payments to his other accounts with no transfer suggested, and lines from before his first paycheck | the payments are a list on the page; the old lines are a sentence in "What is this page?" |
+| lines already in what the account started with, and the link to change that | the same, in that box |
+| days with too many items to search, and items whose amount cannot be worked out | the same, in that box, only while one is true |
+| the legend of the four verbs, and the `?` that brought it back | gone with the verbs: each button says what it does |
+| "Nothing is written until you press Apply", on every opened card | gone: pressing an answer saves it, and the box says so once |
+| the sentence on each card, and every wording it took as he picked | what the match is, under the line ("your Van Payment, not marked paid yet"), and what a Yes would change, where it changes something |
+| "What that pass did", a receipt over the page | the line itself: in Done, saying where it went, or back in its list with the reason under it |
+| the paragraph about Undo | the window Undo opens, which lists what it will change |
+| the day a purchase was made, beside the day it posted | "made Dec 21" under the store's name, waiting or done, only where the two differ |
+| the bank's category for a line | with the bank's own words for the line, once it is opened |
+| what to do when no day can be compared | in that sentence's place: "No day can be compared with your bank yet. Import a statement that says your balance." |
+| "this closes no difference", of a skip | gone: the line says "skipped" in Done, and the sentence under the heading goes on saying how far apart the two are |
+| that a matched item takes the bank's day | beside the Yes, only where that moves a day he typed ("moves the day you typed, Dec 17, to Dec 19") |
+| "row", "holding", "disposition", "the books", "explained" | item, account, answered, Shekel |
 
-## Loop B plan
+"What is this page?" opens a box under the top line of the page, the one piece every page's
+explanation uses (`fable5-design-language.md`, "What a screen shows first").
 
-The build was `bank_import:X-gj`, now shipped (its as-built records are
-`docs/plans/historical/bank_import_x_gj_as_built_2026-09-04.md` and
-`docs/plans/historical/bank_import_x_gj_1_as_built_2026-09-02.md`); the plan stated its leaves,
-their ORDER and what blocked what. What belongs here is only what each leaf IS, so that the locked
-direction and the plan could not describe different work:
+### What was measured
 
-- **The page** (`X-gj-1`) is itself decomposed three ways, on the two boundaries the package already
-  draws: `X-gj-1a` is the view model in the service; `X-gj-1b` is the page and the three tabs whose
-  cards are BANK LINES, card and opened panel together; `X-gj-1c` is the two tabs whose cards are
-  ACTS already applied. Each ships a WHOLE page and none renders a control a later one completes.
-  All of it posts to doors that already exist, and none of it moves money of its own.
-- **The inflow rule** (`X-gj-2`, moves money, own PR): an income destination and the refund
-  inversion as rule answers; auto-applies at import under R-GH because it CREATES.
-- **The group rule** (`X-gj-3`, moves money, own PR): a signature that pre-builds the group match
-  with its residue's destination and the checkbox that states the rule; applied only on the owner's
-  OK, because it MODIFIES rows.
-- **Skip** (`X-gj-4`): a recorded disposition for a skipped line, which is what lights the SKIP verb
-  the panel renders shut; the storage shape is a fork stated in the step, decided at the gate.
-  *(It no longer owes the Transfers tab: that tab needs no store and the page draws it.)*
-- **Retirement** (`X-gi`): the census, then the deletion of review, register, workbench, the
-  evidence-group rendering and the per-row sentence composers.
+On copies of production, on 2026-12-30 and 2026-12-31.
 
-`balance:X-aw` (N-239) is ranked beside the rebuild; until it ships the group rule is what makes the
-4-6 cent residue land on the net row.
+| | the old page | this page |
+| --- | --- | --- |
+| to answer ten lines he had already entered nine of | about 13 presses | 2 presses |
+| one answer, saved | 1.7 s, the whole page drawn again each time | 0.3 to 0.8 s, its own line drawn; the rest of the page 1.0 to 1.4 s after he stops |
+| sixteen matches | 16 OKs or a sweep, then Apply | one Yes, 0.9 s |
+| what the page says with those ten lines waiting | 323 words, 55 things to press | 145 words, 14 things to press |
 
-Acceptance for Loop B, beyond the Definition of Done: the developer's 27 lines render on dev in the
-sections above with the nine card payments on Transfers and the 130 pre-calendar lines as a chip;
-every figure in the hero is the service's; a route test posts exactly what the card and the footer
-emit; the ownership 404 is paired with a case asserting the URL still routes; both themes and both
-viewports shot through the visual loop before the screen is called done.
+The 1.7 seconds were not the drawing. Working the page out took them: which items each line could be
+is 0.6 to 1.1 s, and how far apart the bank and Shekel are is 0.2 to 0.4 s. That is why the answer
+to a press holds no figure of the page, and one read afterwards brings them all.
+
+Two things had to change below the page for single presses to be as safe as one Apply. A new
+envelope of a name and category he already has is the one he has, this paycheck's or one of
+another's put in this paycheck, whether he asks for it or a store's rule does: one Apply remembered
+the envelope it had made, and two presses could not. And a line whose match he turns down is asked
+about every other item of his at exactly its amount before it can be added, so that "not that one"
+never hides a second.
+
+**The same answers store the same records.** The answers to the last three imports that held a line
+were taken back on a copy, and the same fourteen given again through this page, in Chromium: every
+row of every table is the same as his own answers made through Apply, but for its number, its times
+and who was signed in. On another copy a line was skipped, put in another envelope and made a
+transfer, each undone before the next, and every row is the same as on a copy nobody touched. The
+last six imports, 152 lines, were answered too: one Yes answered sixty-five of them, and the page
+had caught up 3.4 seconds later. Presses by kind: one for a Yes, an envelope or cash back, two for
+an Undo, three where a line first asks whether it is an item he has, four for another envelope, a
+transfer or a match whose amount changes, and five for a new envelope.
 
 ## Hard constraints (unchanged, from the design language)
 

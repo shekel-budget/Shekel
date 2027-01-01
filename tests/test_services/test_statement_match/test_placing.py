@@ -48,8 +48,9 @@ from app.services.statement_match import (
     NewEnvelope,
 )
 from app.services.statement_match._placement import placements_for
-from app.services.statement_match._sentence import for_placement
+from app.services.statement_match._words import by_your_rule, text_of
 from app.utils.dates import display_today
+from tests._empty import EMPTY_LIST
 from tests._events import events_of
 from tests._filed_lines import a_one_off_envelope, add_purchase, an_envelope
 from tests._review_pass import a_scope
@@ -209,12 +210,11 @@ class TestANewEnvelopeAnswerMintsOnceAndNamesTheDefinition:
     def test_a_converged_first_firing_and_a_later_paycheck_share_one_definition(
         self, app, seed_user,
     ):
-        """Found by 7b-3's adversarial review: the registry learns a CONVERGENCE too.
+        """Found by 7b-3's adversarial review: one press, one definition, two rows.
 
-        Line one falls where the owner's grid "Amazon" already sits and
-        converges on it; line two falls in a later paycheck.  A first build
-        remembered only what the press MINTED, so line two minted a second
-        "Amazon" definition beside the owner's.  One definition, two rows.
+        Line one falls where the owner's grid "Amazon" already sits and goes in
+        it; line two falls in a later paycheck, and the same "Amazon" is put
+        there.  A first build minted a second definition for line two.
         """
         with app.app_context():
             category = seed_user["categories"]["Groceries"]
@@ -243,6 +243,38 @@ class TestANewEnvelopeAnswerMintsOnceAndNamesTheDefinition:
             rows = _rows_of(existing.template_id)
             assert len(rows) == 2 and rows[0].id == existing.id
             assert [len(events_of(row)) for row in rows] == [1, 1]
+            assert db.session.query(MerchantRule).one().template_id == (
+                existing.template_id
+            )
+
+    def test_one_he_has_in_another_paycheck_is_put_in_this_one(self, app, seed_user):
+        """step#7759: the line says so, and an import makes no second "Amazon"."""
+        with app.app_context():
+            existing = a_one_off_envelope(seed_user, name="Amazon")
+            a_rule(
+                seed_user, "Amazon", envelope_name="Amazon",
+                category_id=existing.category_id,
+            )
+            statement = an_import(seed_user)
+            line = _swipe(
+                seed_user, statement, day=a_later_period(seed_user).start_date,
+            )
+            db.session.flush()
+
+            placement = review_set(a_scope(seed_user)).creatable_line(line.id).placement
+            assert text_of(by_your_rule(placement)) == (
+                "add it to Amazon, new in this paycheck, your rule for this store"
+            )
+            file_new_swipes(a_scope(seed_user), statement.id)
+            db.session.flush()
+
+            assert db.session.query(TransactionTemplate).filter_by(
+                name="Amazon",
+            ).count() == 1
+            assert [
+                [one.amount for one in events_of(row)]
+                for row in _rows_of(existing.template_id)
+            ] == [EMPTY_LIST, [Decimal("31.56")]]
             assert db.session.query(MerchantRule).one().template_id == (
                 existing.template_id
             )
@@ -379,22 +411,30 @@ class TestThePlaceArmAtTheCreateDoor:
             assert two.transaction_id == one.transaction_id
             assert len(_rows_of(definition_id)) == 2
 
-    def test_a_paycheck_already_holding_a_row_of_it_refuses_a_second(self, app, seed_user):
+    def test_a_paycheck_whose_row_of_it_takes_no_purchase_refuses_a_second(self, app, seed_user):
         """The crafted request behind the definition's ``held_in`` read.
 
         The screen never offers PLACE where the paycheck holds a row of the
-        definition; a submission naming it anyway meets the door's own
-        refusal (``one_off.holds_a_row_in``), not the occurrence index.
+        definition, cancelled here; a submission naming it anyway meets the
+        door's own refusal (``one_off.holds_a_row_in``), not the occurrence
+        index.  One that takes a purchase is given it
+        (``test_an_envelope_put_in_the_paycheck_is_found_there_by_the_next_line``).
         """
         with app.app_context():
             existing = a_one_off_envelope(seed_user, name="Amazon")
+            status_seam.apply_status_change(
+                existing, ref_cache.status_id(StatusEnum.CANCELLED),
+            )
             statement = an_import(seed_user)
             line = _swipe(
                 seed_user, statement, day=seed_user["bootstrap_period"].start_date,
             )
             db.session.flush()
 
-            with pytest.raises(ValidationError, match="already holds a row"):
+            with pytest.raises(
+                ValidationError,
+                match="already has Amazon, in a form that cannot take a purchase",
+            ):
                 add_purchase(
                     seed_user,
                     PurchaseCreation(
@@ -413,7 +453,9 @@ class TestThePlaceArmAtTheCreateDoor:
         The FOREIGN arm is another owner's real one-off envelope (a first
         build spelled it as an id that named nothing, which grades the
         lookup and not the ownership; found by 7b-3's adversarial review),
-        and the ARCHIVED arm is this owner's own, deactivated.
+        and the ARCHIVED arm is this owner's own, deactivated.  The line is in
+        the paycheck after the one each was made in, where a row of it would
+        have to be placed.
         """
         with app.app_context():
             if shape == "recurring":
@@ -442,7 +484,7 @@ class TestThePlaceArmAtTheCreateDoor:
             db.session.commit()
             statement = an_import(seed_user)
             line = _swipe(
-                seed_user, statement, day=seed_user["bootstrap_period"].start_date,
+                seed_user, statement, day=a_later_period(seed_user).start_date,
             )
             db.session.flush()
 
@@ -492,16 +534,14 @@ class TestTheTemplatePlacement:
 
             assert placement.kind is PlacementKind.PLACE
             assert placement.places and placement.names_a_home
-            assert placement.sweep_class == "creates"
             assert placement.select_value == place_token(existing.template_id)
             creation = placement.creation_for(42)
             assert creation == PurchaseCreation(
                 line_id=42, template_id=existing.template_id,
             )
-            words = " ".join(
-                span.text for span in for_placement(placement) if span.text
+            assert text_of(by_your_rule(placement)) == (
+                "add it to Amazon, new in this paycheck, your rule for this store"
             )
-            assert "Amazon" in words and "placed in this paycheck" in words
 
     def test_a_recurring_definition_with_no_row_here_stays_unresolved(self, app, seed_user):
         """THE CONTROL: the engine's rows are the engine's to place."""
@@ -614,32 +654,6 @@ class TestTheTemplatePlacement:
             )
 
             assert placement.kind is PlacementKind.UNRESOLVED
-
-
-class TestTheScreenSaysWhichLinePlacesTheRow:
-    """N-327's sentence rule, on the PLACE arm: a second line in one paycheck JOINS."""
-
-    def test_the_second_line_in_one_paycheck_joins_the_row_the_first_places(self, app, seed_user):
-        """Two lines, one paycheck, one placed row: the card says so before the press."""
-        with app.app_context():
-            existing = a_one_off_envelope(seed_user, name="Amazon")
-            a_rule(seed_user, "Amazon", template_id=existing.template_id)
-            statement = an_import(seed_user)
-            later = a_later_period(seed_user)
-            _swipe(seed_user, statement, day=later.start_date)
-            _swipe(seed_user, statement, day=later.start_date + timedelta(days=1), amount="-4.00")
-            db.session.commit()
-
-            review = review_set(a_scope(seed_user))
-            placing = [
-                line.placement for line in review.creatable
-                if line.placement is not None and line.placement.places
-            ]
-            assert [placement.joins_new for placement in placing] == [False, True]
-            words = " ".join(
-                span.text for span in for_placement(placing[1]) if span.text
-            )
-            assert "joining the one this pass places" in words
 
 
 class TestThePlaceTokenOnTheWire:

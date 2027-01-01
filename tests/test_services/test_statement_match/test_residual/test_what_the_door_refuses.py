@@ -39,8 +39,7 @@ class TestTheFigureTheOwnerAcceptedIsReconciled:
                 residual="-1006.00",
             )
 
-        assert "-1,006.00" in str(caught.value)
-        assert "+0.05" in str(caught.value)
+        assert "a difference of $1,006.00 and now comes to +$0.05" in str(caught.value)
         assert not _minted(seed_user)
         assert not salary.status.is_settled
 
@@ -61,7 +60,7 @@ class TestTheFigureTheOwnerAcceptedIsReconciled:
                 residual="0.054",
             )
 
-        assert "reviewed against a difference of +0.05" in str(caught.value)
+        assert "reviewed against a difference of +$0.05" in str(caught.value)
         assert not _minted(seed_user)
 
     def test_a_difference_stated_where_there_is_none_is_refused(self, seed_user):
@@ -84,7 +83,7 @@ class TestTheFigureTheOwnerAcceptedIsReconciled:
                 residual="0.05",
             )
 
-        assert "reviewed against a difference of +0.05" in str(caught.value)
+        assert "reviewed against a difference of +$0.05" in str(caught.value)
         assert "now adds up exactly" in str(caught.value)
         assert not _minted(seed_user)
         assert not salary.status.is_settled
@@ -170,7 +169,7 @@ class TestTheFigureTheOwnerAcceptedIsReconciled:
         with pytest.raises(ValidationError) as caught:
             _submit(seed_user, line=line, transactions=[salary, allowance])
 
-        assert "+0.05" in str(caught.value)
+        assert "a difference of +$0.05" in str(caught.value)
         assert not _minted(seed_user)
 
 
@@ -205,7 +204,7 @@ class TestUntickingAProposedRowCannotRepriceTheSurvivor:
             _submit(seed_user, line=line, transactions=[salary])
 
         # The gap the survivor would have absorbed: 2573.43 - 2473.38.
-        assert "+100.05" in str(caught.value)
+        assert "a difference of +$100.05" in str(caught.value)
         assert status_seam.recorded_settlement(salary) is None
         assert not salary.status.is_settled
         assert not allowance.status.is_settled
@@ -257,7 +256,7 @@ class TestOneRowTakesWhatTheBankSaysOnlyWhereTheDifferenceIsAgreed:
         with pytest.raises(ValidationError) as caught:
             _submit(seed_user, line=line, transactions=[txn])
 
-        assert "+0.03" in str(caught.value)
+        assert "a difference of +$0.03" in str(caught.value)
         assert status_seam.recorded_settlement(txn) is None
 
     def test_one_line_against_one_row_records_when_it_states_the_figure(self, seed_user):

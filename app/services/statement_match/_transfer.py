@@ -24,7 +24,7 @@ nobody named.
 
 **The amount, the day and the direction are the LOCKED line's.**  Money
 leaving this account went TO the other one; money arriving came FROM it
-(:func:`~._rules.is_inflow`, the package's one statement of the bank's sign).
+(:func:`~._sign.is_inflow`, the package's one statement of the bank's sign).
 The transfer is placed in the paycheck holding the bank's day, and due on
 that day, save a payment into a loan the owner said pays a month: that one
 is due on the month's installment, the date that says which month a loan
@@ -58,7 +58,7 @@ residual is recorded as its row and named as its payment.
 gives: the batch's savepoint would take a half-made transfer back, but a
 designed refusal must not depend on it, and a refusal the batch does not
 catch (an ``IntegrityError``, a ``ConflictError``) would lose the owner's
-whole Apply.  So the door asks, in order: the line (this account's, not
+whole press.  So the door asks, in order: the line (this account's, not
 already answered, and not cash back the card gave or took back, task#6256);
 the other account (the owner's, live, not this one);
 the source (``transfer_service.reject_unmodeled_source``: never out of a
@@ -74,12 +74,11 @@ question because a payment the books already plan is asked about first.
 ``transfer_service`` asks most of the others again at the write, as the
 backstop.
 
-**The pane says each refusal an ordinary press can reach before the press**
-(task#5698), in the door's own words: one of the line itself, its day or its
-being cash back, which holds whatever account is picked, shuts the TRANSFER tab
-(:func:`~._card_offers.transfer_waits`); one of the account picked is
-drawn under the picker (:func:`transfer_question`).  A refusal only a stale
-page or a crafted body reaches is the door's alone.
+**The page reaches no refusal by an ordinary press that it did not say first**
+(task#5698): a line the door refuses whatever account is picked has no
+Transfer (:func:`~._transfer_ends.may_transfer`), and a refusal of the account
+picked is drawn under the picker (:func:`transfer_question`).  A refusal only a
+stale page or a crafted body reaches is the door's alone.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in, a
 frozen dataclass out, no Flask import, no clock read.  It MUTATES and does
@@ -120,7 +119,6 @@ from app.utils.log_events import (
 )
 
 from ._accept import MatchContent, record_match
-from ._card_offers import transfer_waits
 from ._creations import MadeTransfer, TransferCreation
 from ._held_transfers import held_for_transfer, reject_unanswered
 from ._loan_month import loan_due_date, loan_month_question
@@ -128,10 +126,10 @@ from ._offers import BankLine
 from ._payment_asks import NOTHING_CHANGED
 from ._reads import ReviewSet
 from ._resolve import load_line
-from ._rules import is_inflow
+from ._sign import is_inflow
 from ._scope import ReviewScope, future_line_refusal
 from ._subjects import CandidateRow
-from ._transfer_ends import TRANSFER_SUBJECT, CameBackTransfer
+from ._transfer_ends import TRANSFER_SUBJECT, CameBackTransfer, may_transfer
 from ._valuation import payment_row
 from ._verbs import TRANSFER_SHUT_CASH_BACK
 
@@ -345,7 +343,7 @@ def transfer_question(
     the account itself, the source, then whether its books reach the line's
     day (task#5698).  The pane offers an account whose books start after the
     line, since nothing about the line says which account the owner meant,
-    so picking it is what says why it cannot be that one, before Apply.
+    so picking it is what says why it cannot be that one, before the press.
 
     Args:
         scope: The pass.
@@ -400,20 +398,17 @@ def transfers_came_back(
     scope: ReviewScope, review: ReviewSet,
     refused: "tuple[TransferCreation, ...]",
 ) -> "dict[int, CameBackTransfer]":
-    """Return each TRANSFER the last press refused as its pane is drawn again, by line.
+    """Return each TRANSFER the last press refused as it is drawn again, by line.
 
     task#5524 of step#5047, under ruling **bank_import:R-BI3**: the answer to
-    a press gives back what was submitted wherever it is still on offer.  The
-    pane draws its question only once an account is picked, through htmx, so
+    a press gives back what was submitted wherever it is still on offer.  A
+    Transfer draws its question only once an account is picked, through htmx, so
     with scripting off a refused press came back with nothing picked and
     nothing asked, and its owner could never answer.  The same held with
     scripting on for a refusal the page could not foresee: a row written
     since, a month paid since.
 
-    **Asked here, by the page, and not by the card builders**, which read no
-    database (:mod:`._cards`): a loan's month is read off its record.  The
-    question is :func:`transfer_question`'s, the one the picker's own route
-    draws.
+    The question is :func:`transfer_question`'s, the one the picker's own route draws.
 
     Args:
         scope: The pass the page is drawn from.
@@ -422,18 +417,14 @@ def transfers_came_back(
             (:func:`~._came_back.refused_transfers`).
 
     Returns:
-        A :class:`~._transfer_ends.CameBackTransfer` for each line whose card
-        still offers TRANSFER (:func:`~._card_offers.transfer_waits`), keyed
-        by the line's id.  A line matched since has no card, and one the app
-        suggests a row for since is MATCH's: it is drawn as a fresh page draws
-        it, and the receipt says why the press did nothing.
+        A :class:`~._transfer_ends.CameBackTransfer` for each line that
+        still has a Transfer (:func:`~._transfer_ends.may_transfer`), keyed
+        by the line's id.  A line matched since waits no longer.
     """
     came_back = {}
     for creation in refused:
         subject = review.card_subject(creation.line_id)
-        if subject is None or transfer_waits(
-            review, subject.line, subject.proposal,
-        ) is not None:
+        if subject is None or not may_transfer(review, subject.line):
             continue
         came_back[creation.line_id] = _came_back(
             scope, review, subject.line, creation,
@@ -605,7 +596,7 @@ def _graded(
     arriving = is_inflow(line.amount)
     source, destination = _source_and_destination(scope, other, arriving)
     # **A bank line's own sentence, not the status seam's** (task#5698):
-    # the shut TRANSFER tab says this one (``_transfer_ends._day_refusal``),
+    # a shut TRANSFER says this one (``_transfer_ends._day_refusal``),
     # and the settle below still asks the seam's own refusal as the backstop.
     if day_is_in_the_future(line.posted_on):
         raise ValidationError(

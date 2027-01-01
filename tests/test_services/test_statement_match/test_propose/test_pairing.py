@@ -1,5 +1,5 @@
-"""One line to one row: which of several equally priced pairings the proposer chooses, the floor it
-applies per pair, the order a reviewer scans, and which of three things each proposal would do.
+"""One line to one row: which of several equally priced pairings the proposer chooses, and the
+floor it applies per pair.
 """
 
 from datetime import date, timedelta
@@ -50,7 +50,7 @@ class TestTheWindowAccessorItself:
         """The period a purchase carries is where it is BUDGETED, not when.
 
         Plan step ``bank_import:X-gz`` put the envelope's period on every
-        purchase so the MATCH pane can print it; the window still opens and
+        purchase so the list of items can print it; the window still opens and
         closes on the purchase day, because a purchase made three days before
         its paycheck opened (entry 68 on the developer's own books, bought
         07-13 and budgeted 07-16 .. 07-29) is dated by the day it was made.
@@ -105,7 +105,6 @@ class TestOneLineToOneRow:
         assert len(proposals) == 1
         assert proposals[0].line.line_id == 1
         assert proposals[0].rows[0].row_id == 10
-        assert proposals[0].day_gap == 3
 
     def test_a_different_amount_is_not_proposed(self):
         """The predicate is EXACT: a near miss is not a match."""
@@ -124,7 +123,6 @@ class TestOneLineToOneRow:
         proposals = _offers([_line(1, "-180.00")], [_row(10, "-180.00", edge)])
 
         assert len(proposals) == 1
-        assert proposals[0].day_gap == DAY_WINDOW
 
     def test_a_settled_row_is_bounded_by_its_settle_day_not_its_period(self):
         """An OBSERVATION beats a belief, and the branch order is the rule.
@@ -157,28 +155,7 @@ class TestOneLineToOneRow:
         )
 
         assert len(proposals) == 1
-        assert proposals[0].day_gap is None
-
-    def test_an_undated_proposal_does_not_confirm_a_day(self):
-        """``None`` is not zero, and reading it as zero told the user a lie.
-
-        **This test asserted ``day_gap == 0`` until an adversarial design
-        review 2026-08-17.**  ``_day_distance`` answers ``None`` for a row
-        carrying no day and the proposer wrote ``or 0``, so the screen printed
-        *confirms the day you already had* beside *marks 1 row(s) as happened*
-        -- two captions contradicting each other on the arm built for rows
-        nobody has settled.  The three states are distinct acts and the value
-        type now says so.
-        """
-        undated = _offers(
-            [_line(1, "-180.00", _DAY)], [_bill(10, "-180.00")],
-        )[0]
-        agreeing = _offers(
-            [_line(2, "-90.00", _DAY)], [_row(11, "-90.00", _DAY)],
-        )[0]
-
-        assert undated.day_gap is None and not undated.confirms
-        assert agreeing.day_gap == 0 and agreeing.confirms
+        assert proposals[0].rows[0].row_id == 10
 
     def test_a_dated_row_outranks_an_undated_one(self):
         """A row that genuinely sits near the line wins the pairing.
@@ -227,7 +204,6 @@ class TestRepeatedAmountsAreAssignedGlobally:
 
         pairs = {p.line.line_id: p.rows[0].row_id for p in proposals}
         assert pairs == {1: 11, 2: 10}
-        assert [p.day_gap for p in proposals] == [1, 1]
 
     def test_five_monthly_transfers_pair_in_order(self):
         """The developer's own shape, at its real size.
@@ -276,27 +252,6 @@ class TestRepeatedAmountsAreAssignedGlobally:
 
         assert len(proposals) == 1
         assert proposals[0].line.line_id == 1
-
-
-class TestTheOrderPutsConfirmationsFirst:
-    """What a reviewer scans first."""
-
-    def test_proposals_are_ordered_by_day_gap(self):
-        """A proposal that merely confirms is cheaper to review than one that
-        corrects, so the corrections are what a reviewer's attention reaches
-        last rather than what it has to dig for."""
-        proposals = _offers(
-            [
-                _line(1, "-10.00", date(2026, 5, 1)),
-                _line(2, "-20.00", date(2026, 5, 2)),
-            ],
-            [
-                _row(10, "-10.00", date(2026, 5, 6)),
-                _row(11, "-20.00", date(2026, 5, 2)),
-            ],
-        )
-
-        assert [p.day_gap for p in proposals] == [0, 5]
 
 
 class TestTheFloorIsAppliedPerPAIRAndNotPerAmountGroup:
@@ -362,69 +317,3 @@ class TestTheFloorIsAppliedPerPAIRAndNotPerAmountGroup:
         purchase = self._undated_purchase(date(2026, 7, 27))
 
         assert _offers([first, second], [purchase]) == EMPTY_LIST
-
-
-class TestAProposalSaysWhichOfThreeThingsItWouldDO:
-    """``review_class``, the partition the review screen's sweeps rest on.
-
-    It had no direct test: the only control was a route case counting three
-    rendered captions, which grades the property through two Jinja filters.
-    The distinction it exists for is that ``day_gap`` is THREE-valued, and a
-    reading that treats ``None`` as falsy collapses "marks a row as having
-    happened" into "confirms the day you already had" -- which is the sweep
-    that must never be one click with the safest class.  Named by adversarial
-    test-quality review 2026-08-19.
-    """
-
-    def test_no_gap_at_all_is_settle_and_not_confirm(self):
-        """``None`` is not zero, and reading it as falsy is the whole risk."""
-        proposal = _offers(
-            [_line(1, "-25.00", _DAY)], [_bill(10, "-25.00")],
-        )[0]
-
-        assert proposal.day_gap is None
-        assert proposal.review_class == "settle"
-        assert proposal.confirms is False
-
-    def test_a_zero_gap_is_confirm(self):
-        """The class it must not be collapsed into."""
-        proposal = _offers(
-            [_line(1, "-25.00", _DAY)], [_row(10, "-25.00", _DAY)],
-        )[0]
-
-        assert proposal.day_gap == 0
-        assert proposal.review_class == "confirm"
-
-    def test_a_real_gap_is_correct(self):
-        """The third, so the partition is exercised in all three arms."""
-        proposal = _offers(
-            [_line(1, "-25.00", _DAY)],
-            [_row(10, "-25.00", _DAY + timedelta(days=3))],
-        )[0]
-
-        assert proposal.day_gap == 3
-        assert proposal.review_class == "correct"
-
-    def test_the_three_classes_partition_a_mixed_pass(self):
-        """Every proposal has exactly one class, and the three cover them all.
-
-        The property the screen's captions rely on: they count by class and
-        the counts must sum to the proposals, or a proposal is sweepable twice
-        or not at all.
-        """
-        proposals = _offers(
-            [
-                _line(1, "-25.00", _DAY),
-                _line(2, "-31.00", _DAY),
-                _line(3, "-42.00", _DAY),
-            ],
-            [
-                _bill(10, "-25.00"),
-                _row(11, "-31.00", _DAY),
-                _row(12, "-42.00", _DAY + timedelta(days=3)),
-            ],
-        )
-
-        assert len(proposals) == 3
-        classes = [p.review_class for p in proposals]
-        assert sorted(classes) == ["confirm", "correct", "settle"]

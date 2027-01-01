@@ -32,7 +32,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import entry_service
 from tests._cards import add_card
-from tests._events import event, match_on, matched, purchases_of, undone_by, unmatched
+from tests._events import event, match_on, matched, purchases_of, unmatched
 from tests._popup_presses import committed, refused
 from tests._statement_forms import ReconcileFormReader
 from tests._statement_rows import a_bank_line, an_import
@@ -169,7 +169,7 @@ class TestTheOwnersDelete:
             assert _x(page, txn.id, kroger.ref) is None
             assert _way_to_undo(page) == (
                 f"/accounts/{seed_user['account'].id}/statements/reconcile"
-                f"?tab=explained&all=1#act-{undone_by(match_on(line.id))}"
+                f"?all=1#line-{line.id}"
             )
             assert (
                 f"Matched to the bank's {line.posted_on:%-m/%-d} -$12.34 line. To change what is "

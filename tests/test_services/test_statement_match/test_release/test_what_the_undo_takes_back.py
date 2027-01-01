@@ -23,13 +23,13 @@ from app.services.statement_match import _create
 from tests._cards import add_savings
 from tests._empty import EMPTY_TUPLE
 from tests._events import (
-    BankDay, HowKnown, Plan, all_events, all_made, event, events_of,
+    BankDay, HowKnown, Plan, all_events, all_made, event, events_of, matches,
 )
 from tests._filed_lines import answered
 from tests._ledger_rows import a_purchase, a_transaction
 from tests._match_submission import a_submission
 from tests._paid_on import paid_on
-from tests._review_pass import a_scope, accepted_acts
+from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, a_rule, an_import
 from tests._undo_outcomes import outcomes
 
@@ -209,7 +209,7 @@ class TestTheCreateArmHasAnInverse:
         assert kept.side.bank_day == BankDay(line.posted_on, HowKnown.OWNER)
         assert db.session.get(Transaction, created.transaction_id) is not None
         assert _balance_on(seed_user, read_on) == before
-        assert not accepted_acts(seed_user)
+        assert not matches()
         assert not all_made()
 
     def test_the_line_is_unexplained_again(self, seed_user):

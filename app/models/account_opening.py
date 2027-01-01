@@ -13,7 +13,7 @@ that assertion already contained.
 **It was INFERRED on every read until this step, and each of the four defects
 that caused has the same root.**  The balance fold re-derived it as
 "the earliest assertion minus the movements dated at or before it"
-(``balance_at._cash_steps._actual_steps``' seed, ruling **R-I**), which meant:
+(the seed of ``balance_at``'s steps, ruling **R-I**), which meant:
 
 1. **It moved when an assertion was BACK-DATED.**  Which assertion was "the
    opening" was decided by SORT POSITION -- ``is_opening = index == 0`` over
@@ -89,7 +89,7 @@ typed "as of" a day, which is that day's close; migration ``a7c41f9d2b60``
 derived a level from BEFORE the earliest recorded movement while dating it at
 the earliest ASSERTION.  One column, two semantics, differing by whatever moved
 that day -- and where the movement is not absorbed, counted twice (finding
-**N-378**: the fold seeds here and ``dated_deltas`` emits the row at its own
+**N-378**: the fold seeds here and steps the row at its own
 day, so the running total carries it again until an assertion resets it, and on
 a MODELLED account that reset books to ``unrealized_change``, turning a transfer
 into market performance that never unwinds).

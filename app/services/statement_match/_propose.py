@@ -38,7 +38,7 @@ two genuine `Geico` pairs sit **0.180%** out -- so any bound admitting the true
 ones admits those.  What separates them is whether the app's own row NAMES the
 bank's merchant: 5 of 5 same-movement pairs do, 4 of 4 undecidable ones do not,
 and requiring it pushes the nearest wrong candidate out to **4.76%**.  See
-:func:`_near_score`.
+:func:`_refusal_for`.
 
 **Nothing here scores a GROUP, and that is measured rather than inherited from
 the door.**  Over the same leftovers, ``n choose k`` puts 20 lines within 1% of
@@ -91,7 +91,6 @@ from ._offers import BankLine, MatchProposal
 from ._subjects import CandidateRow
 from ._pairing import (
     DAY_WINDOW,
-    day_distance,
     days_outside,
     exactly_matched_but_outside_the_window,
     within_window,
@@ -214,14 +213,13 @@ class ProposedMatches:
         return frozenset(proposal.line.line_id for proposal in self.proposals)
 
     def joined(self, later: "ProposedMatches") -> "ProposedMatches":
-        """Return these proposals and *later*'s as one pass's, in its order.
+        """Return these proposals and *later*'s as one pass's, these first.
 
         task#5273: a payment line to another account the owner holds is
         proposed first and against its sides of a transfer into a card or a
         loan alone (:func:`~._undisposed.inbox_partition`, ruling#5793), and
-        every other line after it against what that left.  The page shows the two as one list, so
-        they are ordered by :func:`_review_order`, the key :func:`propose`
-        sorts by, and each pass's crowded days and declined lines are kept.
+        every other line after it against what that left.  Each pass's crowded
+        days and declined lines are kept.
 
         Args:
             later: The pass over the lines and rows this one left.  A line
@@ -234,46 +232,12 @@ class ProposedMatches:
             The joined :class:`ProposedMatches`.
         """
         return ProposedMatches(
-            proposals=tuple(sorted(
-                self.proposals + later.proposals, key=_review_order,
-            )),
+            proposals=self.proposals + later.proposals,
             crowded_days=tuple(sorted(
                 set(self.crowded_days) | set(later.crowded_days),
             )),
             declined_lines={**later.declined_lines, **self.declined_lines},
         )
-
-
-def _review_order(proposal: MatchProposal) -> tuple:
-    """Return where *proposal* sorts on the page: the less it changes, the earlier.
-
-    **The key must survive a ``None`` gap**, which the three-valued
-    ``day_gap`` introduced and a first draft of this sort did not: mixing one
-    undated proposal with one dated one raised ``TypeError`` inside the page
-    render, so the whole feature 500'd on the developer's own data.  Dated
-    proposals order by how far the app is out; the undated ones -- which
-    SETTLE a row rather than re-date one -- follow, because confirming and
-    correcting are what a reviewer scans a statement for.
-
-    **A repricing proposal sorts after all of them**, which is the same
-    ascending-by-how-much-changes rule one term further out: it is the only
-    proposal on this card that moves an AMOUNT, and ruling **R-FZ(c)** gives
-    it its own sweep for exactly that reason.  Its own count is named at the
-    top of the card, so sorting it last hides nothing.
-
-    Args:
-        proposal: One proposal.
-
-    Returns:
-        Its sort key.
-    """
-    return (
-        proposal.reprices,
-        proposal.day_gap is None,
-        proposal.day_gap if proposal.day_gap is not None else 0,
-        proposal.posts_on,
-    )
-
 
 
 def _assign(
@@ -507,13 +471,6 @@ def _one_to_one(
         for line, row in _assign(group_lines, group_rows):
             proposals.append(MatchProposal(
                 line=line, rows=(row,),
-                # ``_day_distance`` answers None for a row carrying NO day, and
-                # ``or 0`` would read that as "the day already agrees" -- so the
-                # screen printed *confirms the day you already had* beside
-                # *marks 1 row(s) as happened*, two lines contradicting each
-                # other on the arm built for rows nobody has settled.  The
-                # distance is genuinely UNKNOWN, and the value type says so.
-                day_gap=day_distance(row, line.posted_on),
             ))
     return proposals
 
@@ -739,7 +696,7 @@ def _groups(
         # the second settled row being unrelated and two days away.  Found by
         # adversarial financial review 2026-08-19, on the arm this step's own
         # bucketing had just switched back on.
-        found: "dict[frozenset, tuple[date, tuple[CandidateRow, ...]]]" = {}
+        found: "dict[frozenset, tuple[CandidateRow, ...]]" = {}
         for day, day_sums in sums.items():
             if abs((day - line.posted_on).days) > DAY_WINDOW:
                 continue
@@ -757,27 +714,12 @@ def _groups(
                     continue
                 found.setdefault(
                     frozenset((row.kind, row.row_id) for row in combo),
-                    (day, combo),
+                    combo,
                 )
         if len(found) != 1:
             continue
-        day, combo = next(iter(found.values()))
         proposals.append(MatchProposal(
-            line=line, rows=combo,
-            # **``None`` when NO member carries a day**, exactly as
-            # :func:`_one_to_one` answers it.  ``day`` is the bucket's key, and
-            # a bucket key belongs to the rows that SETTLED on it -- so reading
-            # it as the group's own day captioned a group of rows nobody has
-            # settled as *confirms the day you already had*, beside *marks 2
-            # row(s) as happened*: the two contradicting captions
-            # :attr:`~._offers.MatchProposal.day_gap` was made three-valued to
-            # stop.  Where any member IS settled the key is that member's own
-            # bank day, because a settled row joins only its own bucket.
-            day_gap=(
-                abs((day - line.posted_on).days)
-                if any(row.is_settled for row in combo)
-                else None
-            ),
+            line=line, rows=next(iter(found.values())),
         ))
     return proposals, crowded
 
@@ -785,7 +727,7 @@ def _groups(
 def propose(
     lines: "list[BankLine]", rows: "list[CandidateRow]",
 ) -> ProposedMatches:
-    """Return what the app believes goes with what, best first.
+    """Return what the app believes goes with what.
 
     THREE passes, and the order between them is the rule: each one sees only
     what the ones before it could not explain, because the stronger
@@ -813,11 +755,8 @@ def propose(
             (:func:`~._candidates.candidates_for`).
 
     Returns:
-        A :class:`ProposedMatches`.  Its proposals are ordered by how much
-        accepting would change -- the ones that merely CONFIRM a day the app
-        already had first, then the day corrections, then the rows nobody has
-        settled, and LAST the ones that also move an AMOUNT, each block in
-        statement order.  Its crowded days are the ones the GROUP pass
+        A :class:`ProposedMatches`.  Its proposals come exact figures first; the
+        page puts its lines in day order itself.  Its crowded days are the ones the GROUP pass
         declined to search, published here rather than re-derived by a reader
         over a different population (finding **N-322**), and its undecided
         count is the near tier's own bound.
@@ -855,7 +794,7 @@ def propose(
     ).items():
         declined.setdefault(line_id, sentence)
     return ProposedMatches(
-        proposals=tuple(sorted(exact + near, key=_review_order)),
+        proposals=tuple(exact + near),
         crowded_days=tuple(crowded),
         declined_lines=declined,
     )

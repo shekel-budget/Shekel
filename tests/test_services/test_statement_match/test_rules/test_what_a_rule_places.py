@@ -21,7 +21,7 @@ from tests._filed_lines import a_one_off_envelope
 from tests._ledger_rows import a_transaction
 from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, a_merchant, a_rule, an_import
-from tests._test_helpers import a_later_period, generate_row_of, moved_by_the_owner
+from tests._test_helpers import generate_row_of, moved_by_the_owner
 from tests.test_services.test_statement_match._builders import no_accounts, the_accounts
 
 from ._helpers import _MERCHANT, _view, _destination
@@ -552,74 +552,6 @@ class TestANewEnvelopeAnswerReusesOneOfThatNameHere:
 
         assert placement.kind is PlacementKind.UNRESOLVED
         assert "archived" in placement.unresolved_reason
-
-
-class TestTheScreenSaysWhichLineCREATESTheEnvelope:
-    """Finding **N-327**: one press mints one envelope per answer per period.
-
-    ``placements_for`` resolves ONE line against its own period and cannot know
-    what another line in the same pass will do, so the flag that says *an
-    earlier line here already creates this* is set by the reader -- the only
-    thing that sees more than one line at a time.
-
-    **It is about the SENTENCE, not the act.**  Both lines still carry the same
-    select value (``new``), because the write converges; what this buys is that
-    the screen says so BEFORE the press rather than the receipt saying it after.
-    """
-
-    def test_the_second_line_of_one_answer_says_it_joins(self, seed_user):
-        """FIRING CONTROL: without it both lines read as making their own."""
-        statement = an_import(seed_user)
-        day = seed_user["bootstrap_period"].start_date
-        category = seed_user["categories"]["Groceries"]
-        for amount in ("-30.00", "-45.00"):
-            a_bank_line(
-                seed_user, statement, amount=amount, posted_on=day,
-                description=f"LOWES {amount}", merchant="Lowe's",
-            )
-        a_rule(
-            seed_user, "Lowe's", envelope_name="Home Improvement",
-            category_id=category.id,
-        )
-
-        review = review_set(a_scope(seed_user))
-
-        joining = [
-            line.placement.joins_new for line in review.creatable
-            if line.placement is not None and line.placement.creates
-        ]
-        assert joining == [False, True]
-
-    def test_lines_in_different_periods_join_one_definition(self, seed_user):
-        """The key is the ANSWER: the second line joins the definition the first mints.
-
-        **It asserted ``[False, False]`` until leaf 7b-3 of balance:X-bi-7b**
-        (ruling R-BAL24): the key carried the period, so a line in another
-        paycheck created its own envelope -- a second definition of one
-        answer.  One press mints ONE rule-less definition per answer now and
-        places a row of it per paycheck, so the later line joins.
-        """
-        statement = an_import(seed_user)
-        category = seed_user["categories"]["Groceries"]
-        first_day = seed_user["bootstrap_period"].start_date
-        later_day = a_later_period(seed_user).start_date
-        for amount, day in (("-30.00", first_day), ("-45.00", later_day)):
-            a_bank_line(
-                seed_user, statement, amount=amount, posted_on=day,
-                description=f"LOWES {day}", merchant="Lowe's",
-            )
-        a_rule(
-            seed_user, "Lowe's", envelope_name="Home Improvement",
-            category_id=category.id,
-        )
-
-        review = review_set(a_scope(seed_user))
-
-        joining = [
-            line.placement.joins_new for line in review.creatable
-            if line.placement is not None and line.placement.creates
-        ]
-        assert joining == [False, True]
 
 
 class TestAlwaysAskPlacesNothing:

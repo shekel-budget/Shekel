@@ -757,11 +757,11 @@ class TestNoLinkHereReachesTheRetiringQueue:
         """Where they go now, and how many there are.
 
         The header's *Review matches* button was DELETED rather than
-        repointed: the queue's job is this page's inbox tab, which the primary
-        button beside it already opened, so a repoint would have put two
-        controls on one header leading to one URL.  The banner's *waits on ...
+        repointed: the primary button beside it already opens the page that
+        does the queue's job, so a repoint would have put two controls on one
+        header leading to one URL.  The banner's *waits on ...
         for you to accept it* and the rule-filed footer's *puts the bank line
-        back among the unexplained on ...* are the two that were repointed.
+        back on ... to answer* are the two that were repointed.
         **A COUNT and not three presence checks**, because a presence check
         passes just as well against the duplicate button the deletion exists
         to prevent.
@@ -774,11 +774,11 @@ class TestNoLinkHereReachesTheRetiringQueue:
 
         assert bare == 3, (
             f"expected the Reconcile button and the two repointed sentences "
-            f"pointing at the untabbed page; found {bare}"
+            f"pointing at the page itself; found {bare}"
         )
         assert re.search(
             r"Reconcile\s+page</a> for you to accept it", page,
         ), "the import banner's sentence does not lead to Reconcile"
         assert re.search(
-            r"Reconcile\s+page</a>; the Undo itself leaves you here", page,
+            r"Reconcile\s+page</a> to answer; the Undo itself leaves you here", page,
         ), "the rule-filed footer's sentence does not lead to Reconcile"

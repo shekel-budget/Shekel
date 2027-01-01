@@ -330,13 +330,13 @@ def amount_as_of(
     Returns:
         The stated amount on ``on_date``, or ``None`` when no version answers it.
     """
-    resolved = _version_in_effect(template, on_date, series_number)
+    resolved = version_in_effect(template, on_date, series_number)
     if resolved is None:
         return None
     return Decimal(str(resolved.amount))
 
 
-def _version_in_effect(
+def version_in_effect(
     template, on_date: date, series_number: int | None = None,
 ) -> TemplateAmountVersion | None:
     """Return the version that answers ``on_date``, or ``None`` when none does.
@@ -369,7 +369,7 @@ def _version_in_effect(
 def _is_corrected_from(version: TemplateAmountVersion, effective_on: date) -> bool:
     """Whether a price stated from *effective_on* corrects *version* rather than joining it.
 
-    *version* is the one in effect on that day (:func:`_version_in_effect`).
+    *version* is the one in effect on that day (:func:`version_in_effect`).
 
     * **A dated version standing on that very day is corrected.**  Two prices from
       one day are one fact and its correction, and the partial unique index makes
@@ -631,7 +631,7 @@ def state_an_edits_amount(
             return effective_on
         _refuse_a_worked_out_amount(template, amount)
         starts = an_edit_starts(template, effective_on, series_before=series_before)
-        standing = _version_in_effect(template, effective_on, series_before)
+        standing = version_in_effect(template, effective_on, series_before)
         if (
             adds_a_schedule and standing.effective_date is None
             and _is_corrected_from(standing, effective_on)
@@ -718,7 +718,7 @@ def _state_from(template, amount: Decimal, effective_on: date) -> None:
         amount: The stated amount.
         effective_on: The day it takes effect.
     """
-    standing = _version_in_effect(template, effective_on)
+    standing = version_in_effect(template, effective_on)
     if standing is not None and _is_corrected_from(standing, effective_on):
         standing.amount = amount
     else:
@@ -788,7 +788,7 @@ def restate_in_effect(
     this: it states a price FROM a day, so on any day after the row was made it
     appends, and a row due before that day keeps the old figure.  This door
     finds the version :func:`amount_as_of` answers for ``on`` -- the same walk,
-    :func:`_version_in_effect` -- and corrects THAT one, whatever the row's date
+    :func:`version_in_effect` -- and corrects THAT one, whatever the row's date
     has done since.  Where the definition's own form has since stated a change,
     the figure corrects the version the row reads, and a change it leaves
     stating nothing is dropped (:func:`_keep_only_changes`).
@@ -821,7 +821,7 @@ def restate_in_effect(
     """
     with db.session.no_autoflush:
         before = series_image(template, series_number)
-        in_effect = _version_in_effect(template, on, series_number)
+        in_effect = version_in_effect(template, on, series_number)
         if in_effect is None:
             raise ValueError(
                 f"Template {template.id} holds no first price, so there is "
@@ -883,7 +883,7 @@ def build_amount_history(template, on_date: date) -> list[AmountVersionRow]:
         # using the $1,910.95 the loan derives.
         return []
     versions = amount_versions(template)
-    in_effect = _version_in_effect(template, on_date)
+    in_effect = version_in_effect(template, on_date)
     rows = []
     for version in versions:
         status_key, status_label = history_status(
@@ -917,4 +917,5 @@ __all__ = [
     "series_image",
     "set_amount",
     "state_an_edits_amount",
+    "version_in_effect",
 ]

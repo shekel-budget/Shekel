@@ -436,6 +436,7 @@ class TestDockerignoreCoverage:
         "scripts/seed_user.py",
         "scripts/seed_ref_tables.py",
         "scripts/audit_cleanup.py",
+        "scripts/keep_forecasts.py",
         "scripts/integrity_check.py",
         # Its check families and their shared types (ruling R-BAL161):
         # the sweep imports every one of them at startup.

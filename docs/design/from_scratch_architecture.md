@@ -991,8 +991,8 @@ nowhere -- so it is a `recurs` site of 10.5's first class.
 **7. The popover.** Three branches on the row's link in `grid/_transaction_full_edit.html`: `:386`
 (due date is an INPUT on a link-less row, TEXT on a generated one), `:453` (the two flag controls,
 link-less rows only), `:568` (the delete dialog's *this cannot be undone* against
-*this occurrence will not come back*). No other Jinja file branches on a transaction's link; the two
-`template_id` tests in `accounts/_statement_reconcile_body.html` are on a rule STATEMENT.
+*this occurrence will not come back*). No other Jinja file branches on a transaction's link; the
+`template_id` test in `accounts/_statement_line_macros.html` is on a rule STATEMENT.
 
 **8. The data migration.** `X-au-e`'s `c8f3a5d2e714` is the precedent: a migration that emptied a
 money column on 525 rows, declared `TEMPLATE`, and reproduced every figure on downgrade under

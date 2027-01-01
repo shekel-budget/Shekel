@@ -1,0 +1,196 @@
+/* =============================================
+   HOW CLOSE (step#7101, ruling#7896)
+   Analytics' How close tab.  Shares the band vocabulary (.pulse-canvas /
+   .nw-sky / .nw-hero* / .pulse-chip*), the Spending tab's chart captions,
+   group heads and middle-line track (.spend-* from analytics.css) and a
+   chip's caption line (.calendar-chip-cap).  Loads after analytics.css,
+   whose rules its own build on.
+   ============================================= */
+
+/* "higher" and "lower" beside the difference: a word, at a word's size. */
+.hc-word {
+  font-family: var(--bs-body-font-family);
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--shekel-text-secondary);
+}
+
+/* ── The slider and the line over it ─────────────────────────────── */
+
+/* What the point under the slider's handle showed. */
+.hc-said {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--shekel-text-secondary);
+}
+
+/* How far in from its canvas the line's first and last points are.  The line
+   is drawn by these (how_close_tab.js) and the slider is as far in, so its
+   handle stands under the point it is on. */
+.hc-line,
+.hc-slider {
+  --hc-line-left: 64px;
+  --hc-line-right: 24px;
+}
+
+.hc-line {
+  height: 150px;
+  padding: 0.25rem 0.875rem 0;
+}
+
+/* The middle of a handle at either end of its track is half a handle in. */
+.hc-slider {
+  padding: 0 calc(0.875rem + var(--hc-line-right) - 0.5rem) 0.5rem calc(0.875rem + var(--hc-line-left) - 0.5rem);
+}
+
+.hc-slider .form-range {
+  display: block;
+}
+
+/* ── The bars of the paychecks around it ─────────────────────────── */
+.hc-beside {
+  height: 250px;
+  padding: 0.25rem 0.875rem 0.625rem;
+}
+
+.hc-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.125rem 0.75rem;
+}
+
+.hc-legend__swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 0.25rem;
+  border: 1.5px solid var(--shekel-text-muted);
+  border-radius: 2px;
+  background: var(--shekel-text-muted);
+}
+
+.hc-legend__swatch--timing {
+  background: transparent;
+}
+
+/* ── What made the difference ────────────────────────────────────── */
+
+/* A reason, an item under it and a card's line share one set of columns:
+   the chevron, the name over its caption, the bar, the amount. */
+.hc-row {
+  display: grid;
+  grid-template-columns: 1.1rem minmax(12rem, 22rem) minmax(0, 1fr) 8rem;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  padding: 0.5625rem 1rem;
+}
+
+.hc-row--item {
+  grid-template-columns: 1.1rem minmax(0, 1fr) auto;
+  padding-top: 0.3125rem;
+  padding-bottom: 0.3125rem;
+}
+
+/* Past the chevron's column, whether or not the row has one. */
+.hc-name {
+  grid-column: 2;
+  min-width: 0;
+}
+
+.hc-row--item .hc-name {
+  color: var(--shekel-text-secondary);
+}
+
+.hc-cap {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--shekel-text-muted);
+}
+
+.hc-amount {
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* What a reason means in days, and the way to its smaller items: under the
+   names, past the chevron's column. */
+.hc-about {
+  padding: 0.125rem 1rem 0.25rem 2.85rem;
+  font-size: 0.75rem;
+  color: var(--shekel-text-muted);
+}
+
+.hc-more {
+  margin: 0 1rem 0.375rem 2.85rem;
+  padding: 0.25rem 0;
+}
+
+.hc-more[aria-expanded="false"] .hc-more__fewer,
+.hc-more[aria-expanded="true"] .hc-more__show {
+  display: none;
+}
+
+.hc-total {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.625rem 1rem;
+  background: var(--shekel-summary-bg);
+  font-weight: 700;
+}
+
+/* More in the account than was shown grows right of the middle line and less
+   grows left.  Neither is good or bad, so neither wears a money colour. */
+.hc-fill {
+  position: absolute;
+  top: 1px;
+  min-width: 2px;
+  height: 8px;
+}
+
+.hc-fill--up {
+  left: 50%;
+  border-radius: 0 99px 99px 0;
+  background: var(--shekel-accent);
+}
+
+.hc-fill--down {
+  right: 50%;
+  border-radius: 99px 0 0 99px;
+  background: color-mix(in srgb, var(--shekel-text-muted) 70%, transparent);
+}
+
+@media (max-width: 767.98px) {
+  .hc-word {
+    font-size: 1.05rem;
+  }
+
+  /* Shown and came to side by side, and Close? the width of both. */
+  .nw-statrow.hc-chips {
+    display: grid;
+    flex: 1 1 100%;
+    grid-template-columns: 1fr 1fr;
+    margin-left: 0;
+  }
+
+  .hc-chips .hc-close {
+    grid-column: 1 / -1;
+  }
+
+  .hc-line {
+    height: 130px;
+  }
+
+  .hc-beside {
+    height: 210px;
+  }
+
+  /* The bar is the column a phone drops: its amount says the same. */
+  .hc-row {
+    grid-template-columns: 1.1rem minmax(0, 1fr) auto;
+  }
+
+  .hc-row .spend-div-track {
+    display: none;
+  }
+}

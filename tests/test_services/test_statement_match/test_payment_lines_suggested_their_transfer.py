@@ -2,9 +2,9 @@
 
 step#5047, task#5273, ruling#5257.  Such a line is a transfer, so the membership
 walk (``_undisposed.inbox_partition``) proposes it against the account's transfer
-sides ALONE and before any other line.  Suggested one, it is in the inbox, the
-grid's badge counts it, and it is off the Transfers tab; with none, it stays
-parked there and out of the count.  The badge and the page read that one walk, so
+sides ALONE and before any other line.  Suggested one, it is in the inbox and the
+grid's badge counts it; with none, it stays parked under *Paid to another account
+of yours* and out of the count.  The badge and the page read that one walk, so
 each case below that counts asserts both.
 
 The line is the seeded Checking's: merchant ``Capital One Credit Card`` under
@@ -89,10 +89,8 @@ def _badge(seed_user):
 
 
 def _to_explain(scope):
-    """Return how many cards the page's inbox tab renders."""
-    return statement_match.reconcile_page(
-        scope, None, statement_match.Tab.TO_EXPLAIN,
-    ).hero.to_explain
+    """Return how many lines the page says need him."""
+    return statement_match.reconcile_page(scope, None).waiting.count
 
 
 def _proposed_for(review, line):
@@ -112,7 +110,7 @@ class TestAPaymentLineWithItsTransfer:
         """A planned ``$250.00`` transfer out of Checking; the bank's ``-$250.00`` line.
 
         Before task#5273 the line was parked: no suggestion, out of the count,
-        on the Transfers tab.  Now the page and the badge both say 1.
+        listed apart.  Now the page and the badge both say 1.
         """
         transfer = _a_transfer(seed_user)
         line = _a_payment_line(seed_user)
@@ -241,7 +239,7 @@ class TestOnlyATransferIntoACardOrALoan:
         Offered every side, the payment line went first and was suggested the
         Savings transfer, and the Savings line nothing.  Now the Savings line
         is suggested it, and the payment line, with no transfer into a card
-        or a loan, waits on the Transfers tab: 1 card in the inbox, 1 parked.
+        or a loan, waits apart: 1 card in the inbox, 1 parked.
         """
         transfer = _a_transfer(seed_user, a_savings_account(seed_user))
         statement = an_import(seed_user)
@@ -321,13 +319,13 @@ class TestOnlyATransferIntoACardOrALoan:
 
 
 class TestTheBadgeEqualsThePage:
-    """The four kinds of line the inbox can hold, staged together."""
+    """The four kinds of line with no answer yet, staged together."""
 
     def test_with_a_suggested_and_a_parked_payment_line(self, seed_user):
         """An ordinary line, one proposed a bill, one payment line suggested, one parked.
 
-        The suggested payment line is suggested its transfer.  The page's inbox renders three cards
-        and the Transfers tab one; the badge reads the inbox's three.  A badge that left the
+        The suggested payment line is suggested its transfer.  The page says three lines need him
+        and lists the parked one apart; the badge reads the three.  A badge that left the
         payment lines out reads 2, and one that counted both reads 4.
         """
         _a_transfer(seed_user)
@@ -348,17 +346,12 @@ class TestTheBadgeEqualsThePage:
         db.session.commit()
 
         scope = a_scope(seed_user)
-        page = statement_match.reconcile_page(
-            scope, None, statement_match.Tab.TRANSFERS,
-        )
+        page = statement_match.reconcile_page(scope, None)
 
         assert [one.line.line_id for one in statement_match.review_set(
             scope,
         ).parked] == [parked.id]
-        assert [
-            count.count for count in page.counts
-            if count.tab is statement_match.Tab.TRANSFERS
-        ] == [1]
+        assert [one.line.line_id for one in page.waiting.pays_another] == [parked.id]
         assert _to_explain(scope) == 3
         assert _badge(seed_user) == 3
 

@@ -144,7 +144,7 @@ def impossible_days_refusal(line: BankLine) -> str:
         f"{line.transaction_on.isoformat()} and taken on "
         f"{line.posted_on.isoformat()}, so its money left before it was "
         f"spent.  A purchase cannot reach your bank before you make it, so "
-        f"nothing here can record one.  Match it to a row you already hold "
+        f"nothing here can record one.  Match it to an item you already have "
         f"instead."
     )
 
@@ -183,11 +183,9 @@ def reject_impossible_days(line: BankLine) -> None:
 def future_line_refusal(posted_on: "date") -> str:
     """Return why nothing can record a bank line the bank posts after today.
 
-    task#5698 of step#5047.  **ONE spelling, read by a screen and raised by a
-    door**, for :func:`~app.services.pay_calendar.no_period_refusal`'s
-    reason: the TRANSFER tab is shut with it
-    (:meth:`~._transfer_ends.TransferEnds.waits`) and the TRANSFER door
-    refuses with it (:func:`~._transfer.make_transfer_from_line`).  A bank's
+    task#5698 of step#5047.  **ONE spelling, raised by every door that takes
+    a line** (:func:`~._accept.accept_match`,
+    :func:`~._transfer.make_transfer_from_line`).  A bank's
     file can carry a pending item at a posting day still to come, and a row
     records the day its money moved (ruling **R-EJ**).
 
@@ -214,7 +212,7 @@ def future_line_refusal(posted_on: "date") -> str:
     """
     return (
         f"Your bank posts this line on {posted_on.isoformat()}, which has not "
-        "happened yet.  A row records the day its money moved, so there is "
+        "happened yet.  An item says the day its money moved, so there is "
         "nothing to record until then."
     )
 

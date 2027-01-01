@@ -252,6 +252,7 @@ from ._amount_source import (
     amounts_by_key_or_none,
     comes_out_of_set_aside,
     money_by_key,
+    money_by_key_or_none,
     money_once_closed,
     set_aside_for,
     taken_by,
@@ -306,7 +307,6 @@ from ._flows import planned_deltas
 from ._walk import (
     CashLedgerWalk,
     OwnerCashRecords,
-    dated_deltas,
     owner_cash_records,
     walk_cash_ledger,
 )
@@ -351,7 +351,6 @@ __all__ = [
     "cash_anchor_facts",
     "comes_out_of_set_aside",
     "coverage_for",
-    "dated_deltas",
     "earliest_assertion_day",
     "earliest_matched_line_day",
     "earliest_recorded_movement_day",
@@ -360,6 +359,7 @@ __all__ = [
     "load_definition_inputs",
     "load_settlement_inputs",
     "money_by_key",
+    "money_by_key_or_none",
     "money_once_closed",
     "derive_cash",
     "cash_leg_of",

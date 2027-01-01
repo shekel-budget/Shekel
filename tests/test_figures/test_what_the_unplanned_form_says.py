@@ -5,7 +5,7 @@ the page itself.  ``seed_periods_today`` puts today in paycheck 4 of 10, so 0 to
 """
 
 import json
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
@@ -21,8 +21,10 @@ from tests._carried_envelopes import spend_on_payday
 from tests._dated_books import an_account_opened_on
 from tests._events import event_of, paid, shown
 from tests._held_clock import signed_in_on
+from tests._statement_rows import an_import
 from tests._test_helpers import (
     generate_row_of,
+    last_covered_day,
     make_expense_template,
     one_off_row_of,
     rebuild_calendar,
@@ -86,12 +88,20 @@ def test_the_average_then_each_expense(auth_client, seed_user, seed_periods_toda
 def test_one_its_bank_line_says_another_amount_of(
     auth_client, seed_user, seed_periods_today, tmp_path,
 ):
-    """Put down at $41.00, and the bank took $40.00: 40 / 4 = 10."""
+    """Put down at $41.00, and the bank took $40.00: 40 / 4 = 10.
+
+    With a file on checking, a paycheck counts once the files reach 5 days past its end
+    (ruling#7922), so one here does for all four.
+    """
     order = bought_once(seed_user, seed_periods_today[1], "Order", "41.00")
     shown(
         event_of(order), Decimal("-40.00"), seed_periods_today[1].start_date,
         difference=Decimal("1.00"),
     )
+    an_import(seed_user, declared=(
+        seed_periods_today[0].start_date,
+        last_covered_day(seed_periods_today[3]) + timedelta(days=5),
+    ))
     db.session.commit()
 
     assert _both_say(tmp_path, auth_client) == "10.00, 40.00"

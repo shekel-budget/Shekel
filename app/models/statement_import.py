@@ -253,8 +253,8 @@ class StatementImport(db.Model):
     #: thing that orders them.
     #:
     #: **ONE spelling, because five readers sort by it** (plan step
-    #: ``bank_import:X-f6b-1``): the imports table and the hero's *last
-    #: import* line read it newest-first, the sighting relation reads it
+    #: ``bank_import:X-f6b-1``): the imports table and *when was the last
+    #: import* read it newest-first, the sighting relation reads it
     #: to say which import FIRST sighted a line
     #: (:meth:`StatementLineSighting.first_import_of_each_line`) and which
     #: sighted it LATEST (:attr:`BankStatementLine.current`), and a placed
@@ -467,7 +467,7 @@ class BankStatementLine(db.Model):
 
     # **Eager** (plan step ``bank_import:X-f6b-1``): every reader that has a
     # line wants what the bank CALLED it, and every one of those facts is a
-    # sighting's -- the review screen renders 91 lines at once, and a lazy
+    # sighting's -- the Reconcile page renders 91 lines at once, and a lazy
     # load here is the N+1 finding **N-309** already paid for.
     # ``joined`` rather than ``selectinload`` so a reader that loads N lines still
     # issues ONE statement -- the property
@@ -805,8 +805,7 @@ class StatementLineSighting(db.Model):
         each line, the sighting whose import is earliest by
         :meth:`StatementImport.act_order`.  What *recorded N new line(s)*
         counts, what the rule pass files
-        (``statement_match._filing._fresh_line_ids``) and what the hero's
-        *last import* line reports.
+        (``statement_match._filing._fresh_line_ids``).
 
         Args:
             account_id: The account whose lines to read.
@@ -855,11 +854,10 @@ class StatementLineSighting(db.Model):
 
         The two figures ``statement_imports.line_count`` and
         ``recorded_count`` stored until X-f6b-1, as ONE aggregate over the
-        sightings: what the imports table prints per row, what the hero's
-        *last import* line prints for the newest, and what a receipt
+        sightings: what the imports table prints per row, and what a receipt
         computes for the act it just performed.  The FIRST half reads
-        :meth:`first_import_of_each_line`, so the three surfaces cannot
-        count "new" three ways.
+        :meth:`first_import_of_each_line`, so the two cannot count "new"
+        two ways.
 
         Args:
             account_id: The account whose imports to count over.

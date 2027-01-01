@@ -32,6 +32,7 @@ from app.enums import (
     CompoundingFrequencyEnum,
     FilingStatusEnum,
     InterestAccrualConventionEnum,
+    ItemlessMoneyEnum,
     LeftoverAnswerEnum,
     OneTimeAnswerEnum,
     PaycheckLineKindEnum,
@@ -182,6 +183,7 @@ _SPECS = (
     _RefSpec(LeftoverAnswerEnum, ref_models.LeftoverAnswer),
     _RefSpec(OneTimeAnswerEnum, ref_models.OneTimeAnswer),
     _RefSpec(TaxReturnKindEnum, ref_models.TaxReturnKind),
+    _RefSpec(ItemlessMoneyEnum, ref_models.ItemlessMoneyKind),
 )
 
 

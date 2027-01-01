@@ -51,7 +51,8 @@
    governs four different windows.
 
    Expected context: periods, columns, row_flags, accrual_label,
-   low_balance_threshold, and oob (optional, true in the table's read).
+   low_balance_threshold, opens_how_close, and oob (optional, true in the
+   table's read).
      columns   -- dict[period_id -> GridColumn]; a period absent from it
                   (only the user-with-no-accounts empty view) renders "--" for
                   the balance and blanks for the explanatory rows.
@@ -60,12 +61,14 @@
      accrual_label -- the modelled-return row's per-kind heading, resolved in
                   the route from classify_account (ruling R-AI): "Interest" on
                   an HYSA, "Growth" on a 401(k), "Appreciation" on a house.
+     opens_how_close -- the ids of the finished paychecks whose end balance
+                  opens Analytics' How close (ruling#7896).
 #}
 <tfoot id="grid-summary"
        {% if oob %}hx-swap-oob="true"{% endif %}
        aria-live="polite"
        aria-atomic="true">
-  {% from "grid/_grid_row_macros.html" import mstart, accrual_class, accrual_money %}
+  {% from "grid/_grid_row_macros.html" import mstart, accrual_class, accrual_money, end_balance %}
   {% from "_money_macros.html" import money %}
   {# Read-only remainder rows (rulings R-O and R-DH (f)) -- what the Total
      Income / Total Expenses rows structurally cannot say about the balance
@@ -150,7 +153,7 @@
           {% if bal < 0 %}<i class="bi bi-exclamation-triangle-fill" aria-hidden="true" title="Negative balance"></i> {% elif bal < low_balance_threshold %}<i class="bi bi-exclamation-circle" aria-hidden="true" title="Low balance"></i> {% endif %}
           {# Shared macro: negatives render -$270, not $-270 (developer
              formatting ruling 2026-06-12; whole-dollar by design). #}
-          {{ money(bal, cents=false) }}
+          {{ end_balance(bal, period.period_id, opens_how_close, cents=false) }}
         {% else %}
           --
         {% endif %}

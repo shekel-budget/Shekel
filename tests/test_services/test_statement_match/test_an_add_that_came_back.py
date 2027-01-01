@@ -1,10 +1,10 @@
-"""The card of an ADD the last press refused, drawn again as its owner left it.
+"""The line of an ADD the last press refused, drawn again as its owner left it.
 
 Card step#4856, ruling **bank_import:R-BI3**.  What refuses one is
 ``test_what_add_refuses``; what a browser then submits is
-``test_statement_reconcile/test_a_refused_add.py``.  These cases are the answer
-in between: which cards come back, and where a refused ADD is aimed once the
-press that refused it has changed the envelopes.
+``test_the_reconcile_page/test_could_it_be_one_of_these.py``.  These cases are
+the answer in between: which lines come back, and where a refused ADD is aimed
+once the press that refused it has changed the envelopes.
 """
 
 from datetime import timedelta
@@ -20,20 +20,19 @@ from app.services.statement_match import (
     NewEnvelope,
     PurchaseCreation,
     ReviewedBatch,
-    Verb,
     apply_reviewed,
+    refusal_reasons,
     refused_adds,
     review_set,
 )
-from app.services.statement_match._card_sections import (
-    to_explain_sections,
-)
+from app.services.statement_match._waiting import Standing
 from tests._filed_lines import a_one_off_envelope, an_envelope, answered
 from tests._ledger_rows import a_purchase
 from tests._review_pass import a_scope, as_shown
 from tests._statement_rows import a_bank_line, a_rule, an_import
 from tests._test_helpers import a_later_period, create_account_of_type
 
+from ._the_page import waiting
 
 MERCHANT = "Food Lion"
 
@@ -63,19 +62,22 @@ def _press(seed_user, *creations, incomes=()):
         creations=creations, incomes=tuple(incomes),
     )
     outcome = apply_reviewed(batch, a_scope(seed_user))
-    return outcome, FormEcho(refused_adds=refused_adds(batch, outcome))
+    return outcome, FormEcho(
+        refused_adds=refused_adds(batch, outcome), reasons=refusal_reasons(outcome),
+    )
 
 
-def _card(seed_user, line, echo):
-    """Return the card the page draws for *line* after that press."""
-    [card] = [
-        card
-        for section in to_explain_sections(
-            review_set(a_scope(seed_user)), echo,
-        )
-        for card in section.cards if card.line.line_id == line.id
+def _drawn(seed_user, line, echo=FormEcho()):
+    """Return *line* as the page draws it after that press, or after none."""
+    [drawn] = [
+        one for one in waiting(seed_user, echo=echo).lines if one.line.line_id == line.id
     ]
-    return card
+    return drawn
+
+
+def _tab(seed_user, line, echo):
+    """Return what *line*'s controls open on after that press."""
+    return _drawn(seed_user, line, echo).choices.adding.tab
 
 
 def _groceries_named(seed_user, name="Lowe's runs"):
@@ -85,45 +87,40 @@ def _groceries_named(seed_user, name="Lowe's runs"):
     )
 
 
-class TestWhichCardsComeBack:
+class TestWhichLinesComeBack:
     """The refused ADD's, and no other."""
 
-    def test_the_refused_card_opens_on_add_and_offers_no_one_click_ok(self, seed_user, statement):
+    def test_the_refused_line_is_open_on_what_he_picked_and_what_refused_it(
+        self, seed_user, statement,
+    ):
         """A rule names Groceries; the owner had picked Pets.
 
-        The rows listed are what the press was refused over, the pick is what
-        the owner made, and the summary's OK would have added it to the pick
-        under a sentence that says Groceries.
+        The rows listed are what the press was refused over, and the pick is
+        what the owner made.
         """
         groceries = an_envelope(seed_user)
         pets = an_envelope(seed_user, name="Pets")
         a_purchase(seed_user, pets, amount="50.00", description="Target")
         a_rule(seed_user, MERCHANT, template_id=groceries.template_id)
         line = _a_charge(seed_user, statement)
-        assert _card(seed_user, line, FormEcho()).offers_ok, (
-            "drawn fresh the rule's card carries an OK, so its absence below "
-            "is the refusal's doing"
-        )
+        fresh = _drawn(seed_user, line)
+        assert (fresh.is_open, fresh.choices.adding.already_held) == (False, None)
 
         outcome, echo = _press(seed_user, PurchaseCreation(
             line_id=line.id, transaction_id=pets.id,
             reviewed_line=as_shown(line),
         ))
-        card = _card(seed_user, line, echo)
+        drawn = _drawn(seed_user, line, echo)
 
         assert outcome.refused_count == 1
-        assert card.came_back
-        assert card.opens_on is Verb.ADD
-        assert not card.offers_ok
-        assert card.panel.add.chosen == str(pets.id)
-        assert [row.label for row in card.already_held.rows] == ["Pets: Target"]
+        assert drawn.is_open
+        assert drawn.choices.adding.tab.chosen == str(pets.id)
+        assert [row.label for row in drawn.choices.adding.already_held.rows] == [
+            "Pets: Target",
+        ]
 
-    def test_no_one_click_ok_where_nothing_is_held_either(self, seed_user, statement):
-        """Refused for its day alone, with the owner's own pick on the card.
-
-        The summary's sentence is the rule's, and an OK beside it would file
-        the charge where the control under it says, which is somewhere else.
-        """
+    def test_it_keeps_his_pick_where_nothing_is_held_either(self, seed_user, statement):
+        """Refused for its day alone, with the owner's own pick and not the rule's."""
         groceries = an_envelope(seed_user)
         pets = an_envelope(seed_user, name="Pets")
         a_rule(seed_user, MERCHANT, template_id=groceries.template_id)
@@ -132,16 +129,14 @@ class TestWhichCardsComeBack:
         _, echo = _press(seed_user, PurchaseCreation(
             line_id=line.id, transaction_id=pets.id,
         ))
-        card = _card(seed_user, line, echo)
+        drawn = _drawn(seed_user, line, echo)
 
-        assert card.came_back
-        assert card.already_held is None
-        assert card.panel.add.chosen == str(pets.id)
-        assert not card.offers_ok
-        assert card.opens_on is Verb.ADD
+        assert drawn.is_open
+        assert drawn.choices.adding.already_held is None
+        assert drawn.choices.adding.tab.chosen == str(pets.id)
 
-    def test_a_card_nobody_pressed_does_not(self, seed_user, statement):
-        """Beside one that was refused, in the same inbox."""
+    def test_a_line_nobody_pressed_does_not(self, seed_user, statement):
+        """Beside one that was refused, on the same page."""
         groceries = an_envelope(seed_user)
         a_purchase(seed_user, groceries, amount="50.00", description=MERCHANT)
         pressed = _a_charge(seed_user, statement)
@@ -154,11 +149,12 @@ class TestWhichCardsComeBack:
             reviewed_line=as_shown(pressed),
         ))
 
-        assert _card(seed_user, pressed, echo).came_back
-        assert not _card(seed_user, other, echo).came_back
+        assert _tab(seed_user, pressed, echo).refused is not None
+        assert _tab(seed_user, other, echo).refused is None
+        assert _drawn(seed_user, other, echo).refusal is None
 
-    def test_a_line_whose_add_is_shut_is_drawn_as_any_other(self, seed_user, statement):
-        """No paycheck holds the day, so there is no ADD to go back to."""
+    def test_a_line_nothing_may_add_is_drawn_as_it_was(self, seed_user, statement):
+        """No paycheck holds the day, so there is no ADD to go back to: only the reason."""
         groceries = an_envelope(seed_user)
         line = _a_charge(
             seed_user, statement,
@@ -169,18 +165,19 @@ class TestWhichCardsComeBack:
             line_id=line.id, transaction_id=groceries.id,
             reviewed_line=as_shown(line),
         ))
-        card = _card(seed_user, line, echo)
+        drawn = _drawn(seed_user, line, echo)
 
         assert outcome.refused_count == 1
-        assert echo.refused_adds, "the echo names it, and the card declines"
-        assert not card.came_back
-        assert card.opens_on in card.panel.open_verbs
+        assert echo.refused_adds, "the echo names it, and the line declines"
+        assert drawn.refusal is not None
+        assert drawn.choices == _drawn(seed_user, line).choices
+        assert drawn.choices.adding is None
 
     def test_a_line_that_is_now_the_other_doors_is_drawn_as_that(self, seed_user, statement):
         """Pressed as income; since then its merchant was answered for.
 
-        Money from a merchant whose spending has a home is a refund, so the
-        card is a purchase card, and an income ADD is nothing it can draw.
+        Money from a merchant whose spending has a home is a refund, so it
+        goes in an envelope, and an income ADD is nothing it can draw.
         """
         groceries = an_envelope(seed_user)
         line = _a_charge(seed_user, statement, amount="20.00")
@@ -189,14 +186,15 @@ class TestWhichCardsComeBack:
         outcome, echo = _press(seed_user, incomes=(
             IncomeCreation(line_id=line.id, reviewed_line=as_shown(line)),
         ))
-        card = _card(seed_user, line, echo)
+        adding = _drawn(seed_user, line, echo).choices.adding
 
         assert outcome.refused_count == 1
-        assert not card.came_back
-        assert card.panel.add.records_a_refund
+        assert adding.tab.refused is None
+        assert adding.tab.records_a_purchase
+        assert [one.name for one in adding.envelopes] == ["Groceries"]
 
-    def test_a_line_the_app_now_suggests_a_row_for_is_a_match_card(self, seed_user, statement):
-        """What the refusal told the owner to do is what the card offers."""
+    def test_a_line_the_app_now_suggests_an_item_for_says_so(self, seed_user, statement):
+        """What the refusal told the owner to do is what the line offers, with its reason."""
         groceries = an_envelope(seed_user)
         line = _a_charge(seed_user, statement)
         [sent] = answered(a_scope(seed_user), PurchaseCreation(
@@ -205,11 +203,11 @@ class TestWhichCardsComeBack:
         a_purchase(seed_user, groceries, amount="54.12", description=MERCHANT)
 
         _, echo = _press(seed_user, sent)
-        card = _card(seed_user, line, echo)
+        drawn = _drawn(seed_user, line, echo)
 
-        assert card.suggested is Verb.MATCH
-        assert card.opens_on is Verb.MATCH
-        assert not card.came_back
+        assert [row.name for row in drawn.suggested.proposal.rows] == [f"Groceries: {MERCHANT}"]
+        assert drawn.standing is Standing.ALONE
+        assert drawn.refusal == echo.reasons[line.id]
 
 
 class TestWhereARefusedAddIsAimedNow:
@@ -226,9 +224,9 @@ class TestWhereARefusedAddIsAimedNow:
         Returns:
             ``(first, second, echo)``.
         """
-        waiting = an_envelope(seed_user, name="Pets")
+        pets = an_envelope(seed_user, name="Pets")
         a_purchase(
-            seed_user, waiting, amount="50.00", description=MERCHANT,
+            seed_user, pets, amount="50.00", description=MERCHANT,
         )
         first = _a_charge(seed_user, statement, merchant="Lowe's")
         second = _a_charge(
@@ -247,18 +245,18 @@ class TestWhereARefusedAddIsAimedNow:
         return first, second, echo
 
     def test_a_new_envelope_the_press_made_is_what_it_is_aimed_at(self, seed_user, statement):
-        """And ticking the box and pressing again makes no second one."""
+        """And saying it is separate and pressing again makes no second one."""
         wanted = _groceries_named(seed_user)
         _, second, echo = self._one_of_two(
             seed_user, statement, {"new_envelope": wanted},
         )
         made = db.session.query(Transaction).filter_by(name=wanted.name).one()
 
-        card = _card(seed_user, second, echo)
+        chosen = _tab(seed_user, second, echo).chosen
 
-        assert card.panel.add.chosen == str(made.id)
+        assert chosen == str(made.id)
         [again] = answered(a_scope(seed_user), PurchaseCreation(
-            line_id=second.id, transaction_id=int(card.panel.add.chosen),
+            line_id=second.id, transaction_id=int(chosen),
         ))
         assert _press(seed_user, again)[0].recorded_count == 1
         assert self._names(wanted.name) == 1
@@ -281,15 +279,15 @@ class TestWhereARefusedAddIsAimedNow:
     def test_a_new_envelope_nothing_made_comes_back_as_it_was_typed(self, seed_user, statement):
         """The Shop this paycheck holds is another budget line."""
         rent = seed_user["categories"]["Rent"].id
-        waiting = an_envelope(seed_user, name="Pets")
-        a_purchase(seed_user, waiting, amount="50.00", description=MERCHANT)
+        pets = an_envelope(seed_user, name="Pets")
+        a_purchase(seed_user, pets, amount="50.00", description=MERCHANT)
         line = _a_charge(seed_user, statement)
         wanted = NewEnvelope(name="Shop", category_id=rent)
 
         _, echo = _press(seed_user, PurchaseCreation(
             line_id=line.id, new_envelope=wanted, reviewed_line=as_shown(line),
         ))
-        add = _card(seed_user, line, echo).panel.add
+        add = _tab(seed_user, line, echo)
 
         assert add.opens_on_a_new_envelope
         assert add.new_envelope == wanted
@@ -300,7 +298,7 @@ class TestWhereARefusedAddIsAimedNow:
         """The rule places a Shop that is not the one typed.
 
         This paycheck holds no row of the rule's Shop, so the rule's answer is
-        the definition itself and not a row on offer.  Set to that, the card
+        the definition itself and not a row on offer.  Set to that, the line
         would file the charge in the rule's Shop at the next press.
         """
         later = a_later_period(seed_user)
@@ -318,7 +316,7 @@ class TestWhereARefusedAddIsAimedNow:
         outcome, echo = _press(seed_user, PurchaseCreation(
             line_id=line.id, new_envelope=wanted, reviewed_line=as_shown(line),
         ))
-        add = _card(seed_user, line, echo).panel.add
+        add = _tab(seed_user, line, echo)
 
         assert outcome.refused_count == 1
         assert add.placement.places, "the rule still offers its own Shop"
@@ -355,7 +353,7 @@ class TestWhereARefusedAddIsAimedNow:
             template_id=definition, pay_period_id=later.id,
         )
 
-        assert _card(seed_user, second, echo).panel.add.chosen == str(placed.id)
+        assert _tab(seed_user, second, echo).chosen == str(placed.id)
 
     def test_a_rules_new_envelope_made_in_another_paycheck_is_placed(self, seed_user, statement):
         """The first charge made the definition, so the second needs its row.
@@ -388,11 +386,11 @@ class TestWhereARefusedAddIsAimedNow:
         ))
         assert [item.line_ids for item in outcome.refused] == [(second.id,)]
 
-        card = _card(seed_user, second, echo)
+        add = _tab(seed_user, second, echo)
 
-        assert card.panel.add.placement.places
-        assert card.panel.add.chosen == card.panel.add.placement.select_value
-        assert not card.panel.add.opens_on_a_new_envelope
+        assert add.placement.places
+        assert add.chosen == add.placement.select_value
+        assert not add.opens_on_a_new_envelope
 
 
 class TestOneSpellingOfWhatTheControlHolds:

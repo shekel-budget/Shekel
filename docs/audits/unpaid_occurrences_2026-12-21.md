@@ -186,7 +186,7 @@ the form they post, found by reading the routes and schemas for a posted field r
 
 - Reconcile's save (`routes/accounts/reconcile.py`, `record_reconciliation`): `transaction_ids`,
   `transfer_ids`, and a corrected figure under `settled_amount-<id>` or `transfer_amount-<id>`.
-- The statement pass (`routes/accounts/statement_reconcile.py`, `apply_statement_reconcile` and
+- The statement page (`routes/accounts/statement_reconcile.py`, `answer_statement_lines` and
   `statement_reconcile_match`): a `rows-` token for each transaction, purchase or transfer a bank
   line is matched to, and a new purchase's envelope by its transaction id (`_statement_doors.py`).
 - The conflict chooser: `conflict_decision_<row_id>`, read by `regenerate_or_conflict_chooser` at

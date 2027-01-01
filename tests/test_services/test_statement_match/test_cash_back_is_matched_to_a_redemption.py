@@ -38,14 +38,8 @@ from app.services.statement_match import (
     RowKind,
     file_new_swipes,
     review_set,
-    Verb,
 )
-from app.services.statement_match._card_offers import card_offers
-from app.services.statement_match._verbs import (
-    MATCH_SHUT_NO_REDEMPTION,
-    MATCH_SHUT_NO_ROWS,
-    TRANSFER_SHUT_CASH_BACK,
-)
+from app.services.statement_match._verbs import TRANSFER_SHUT_CASH_BACK
 from tests._card_items import redeemed_by_hand
 from tests._empty import EMPTY_TUPLE
 from tests._events import event, matches
@@ -58,6 +52,7 @@ from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import a_later_period, create_account_of_type
 
 from ._on_two_accounts import held_as, press, refusal_of
+from ._the_page import waiting
 
 _CASH_BACK = "CASH BACK"
 _ZERO = Decimal("0.00")
@@ -165,12 +160,12 @@ def _suggested(seed_user, card, line):
     return None
 
 
-def _offers(seed_user, card, line):
-    """Return why each verb of *line*'s card is shut, ``None`` where it is open."""
-    review = review_set(a_scope(seed_user, card))
-    subject = review.card_subject(line.id)
-    offers = card_offers(review, subject.line, None, subject.proposal)
-    return {offer.verb: offer.waiting_for for offer in offers.verbs}
+def _choices(seed_user, card, line):
+    """Return what the page offers *line* beside a suggestion."""
+    (drawn,) = [
+        one for one in waiting(seed_user, card).lines if one.line.line_id == line.id
+    ]
+    return drawn.choices
 
 
 class TestTheMoney:
@@ -202,7 +197,7 @@ class TestTheMoney:
             "This card's statement calls this line cash back, so it can be "
             "matched only to cash back recorded under this card's Cash back "
             'item, and "Rewards" is not.  If they are the same money, delete '
-            "that row, and then add the line here.  Nothing was changed."
+            "that item, and then add the line here.  Nothing was changed."
         )
         assert not matches()
 
@@ -239,8 +234,8 @@ class TestTheMoney:
             _match(seed_user, card, **members, residual="5.00")
         assert str(refused.value) == (
             "This card's statement calls this line cash back, so the "
-            "difference cannot become a row outside this card's Cash back "
-            "item.  Put it on one of the rows you ticked.  Nothing was changed."
+            "difference cannot be recorded outside this card's Cash back "
+            "item.  Put it on one of the items you ticked.  Nothing was changed."
         )
 
         _match(
@@ -262,7 +257,7 @@ class TestTheMoney:
         with pytest.raises(ValidationError) as refused:
             _match(seed_user, card, line=line, entries=entries)
 
-        assert "Put it on one of the rows you ticked." in str(refused.value)
+        assert "Put it on one of the items you ticked." in str(refused.value)
         assert "no category" not in str(refused.value)
 
     def test_two_redemptions_that_add_up_are_matched_with_nothing_asked(
@@ -299,7 +294,7 @@ class TestTheMoney:
         ]
         assert options[0].refusal.startswith(
             "This card's statement calls this line cash back, so the "
-            "difference cannot become a row"
+            "difference cannot be recorded outside"
         )
         assert [option.refusal for option in options[1:]] == [None, None]
 
@@ -322,9 +317,7 @@ class TestTheMoney:
         """It took $25.00 out of Checking that never left it, and kept the $30.00."""
         line = _line(seed_user, card)
 
-        assert _offers(seed_user, card, line)[Verb.TRANSFER] == (
-            TRANSFER_SHUT_CASH_BACK
-        )
+        assert _choices(seed_user, card, line).transfer is None
         with pytest.raises(ValidationError) as refused:
             make_transfer(seed_user, line, seed_user["account"], account=card)
 
@@ -424,19 +417,18 @@ class TestARedemptionIsStillItsMatch:
         ]
 
 
-class TestWhatTheMatchTabSays:
-    """MATCH is open where a redemption waits, and says why where none does."""
+class TestWhatItMayBeMatchedTo:
+    """*On my grid already* is there where a redemption waits, and lists redemptions alone."""
 
-    def test_an_income_row_alone_leaves_it_shut_for_want_of_a_redemption(
-        self, seed_user, card,
-    ):
-        """"No unexplained row" would be false: Rewards is one."""
+    def test_an_income_row_alone_leaves_the_choice_out(self, seed_user, card):
+        """Rewards is unmatched, and it is no redemption: he is told of it by name instead."""
         _income(seed_user, card)
         line = _line(seed_user, card)
 
-        assert _offers(seed_user, card, line)[Verb.MATCH] == (
-            MATCH_SHUT_NO_REDEMPTION
-        )
+        choices = _choices(seed_user, card, line)
+
+        assert not choices.on_the_grid
+        assert [row.name for row in choices.adding.already_held.rows] == ["Rewards"]
 
     def test_a_redemption_at_another_figure_opens_it_and_is_all_it_offers(
         self, seed_user, card,
@@ -446,7 +438,7 @@ class TestWhatTheMatchTabSays:
         entry = _by_hand(seed_user, card, "20.00", on=_LINE_DAY)
         line = _line(seed_user, card)
 
-        assert _offers(seed_user, card, line)[Verb.MATCH] is None
+        assert _choices(seed_user, card, line).on_the_grid
         review = review_set(a_scope(seed_user, card))
         assert [
             (row.kind, row.row_id) for row in review.held_rows.offered_to(
@@ -454,10 +446,10 @@ class TestWhatTheMatchTabSays:
             )
         ] == [(RowKind.PURCHASE, entry.ref)]
 
-    def test_the_pane_opens_on_it_alone_though_the_card_names_the_income_too(
+    def test_the_list_opens_on_it_alone_though_the_line_names_the_income_too(
         self, seed_user, card,
     ):
-        """MATCH opens with the rows a card names (ruling#7804), of those it may match."""
+        """The list opens with the rows a line names (ruling#7804), of those it may match."""
         income = _income(seed_user, card, "24.00")
         entry = _by_hand(seed_user, card, "20.00", on=_LINE_DAY)
         line = _line(seed_user, card)
@@ -480,13 +472,11 @@ class TestWhatTheMatchTabSays:
             (RowKind.PURCHASE, entry.ref),
         ]
 
-    def test_any_other_line_is_told_the_books_hold_nothing(
-        self, seed_user, card,
-    ):
-        """A refund on an empty card keeps the sentence it always had."""
+    def test_any_other_line_on_an_empty_card_has_nothing_to_be(self, seed_user, card):
+        """A refund where he has no item at all: a list of nothing is not offered."""
         line = _line(seed_user, card, merchant="Hardware Store")
 
-        assert _offers(seed_user, card, line)[Verb.MATCH] == MATCH_SHUT_NO_ROWS
+        assert not _choices(seed_user, card, line).on_the_grid
 
 
 class TestWhatTheOwnerIsTold:
@@ -504,10 +494,10 @@ class TestWhatTheOwnerIsTold:
         assert held.listed_rows == EMPTY_TUPLE
         assert held.what_to_do == (
             "Rewards ($25.00) is on Checking.  If this line is that money, "
-            f"delete that row, and then record this line here.  {_WHY}"
+            f"delete that item, and then record this line here.  {_WHY}"
         )
         assert held.check_first == (
-            "Check those rows before recording it as something new."
+            "Check those items before recording it as something new."
         )
 
     def test_each_row_is_told_its_own_act(self, seed_user, card):
@@ -523,9 +513,9 @@ class TestWhatTheOwnerIsTold:
         assert (len(held.rows), held.total) == (3, Decimal("69.00"))
         assert held.what_to_do == (
             "Cash back: Redeemed by hand ($20.00) is on Visa.  If this line "
-            "is that money, match it to that row instead of recording it "
+            "is that money, match it to that item instead of recording it "
             "here.  Rewards ($24.00) is on Visa.  Bonus ($25.00) is on "
-            "Checking.  If this line is one of those, delete that row, and "
+            "Checking.  If this line is one of those, delete that item, and "
             f"then record this line here.  {_WHY}"
         )
 
@@ -539,15 +529,15 @@ class TestWhatTheOwnerIsTold:
         held = held_as(seed_user, card, line)
 
         assert held.what_to_do == (
-            "If this line is those, match it against them instead of "
+            "If this line is that money, match it to that item instead of "
             "recording it here."
         )
         assert held.said_once == EMPTY_TUPLE
 
-    def test_the_add_refusal_says_the_same_and_how_to_say_it_is_separate(
+    def test_an_add_that_answered_for_nothing_is_sent_to_the_question(
         self, seed_user, card,
     ):
-        """An ADD that answered for nothing is told what the card said."""
+        """$25.00 of income on the card, which the line's question says to delete."""
         _income(seed_user, card)
         line = _line(seed_user, card)
 
@@ -559,11 +549,11 @@ class TestWhatTheOwnerIsTold:
             ),),
         ))
 
-        assert (
+        assert "it could be the $25.00 item you already have" in reason
+        assert held_as(seed_user, card, line).what_to_do == (
             "Rewards ($25.00) is on Visa.  If this line is that money, delete "
-            f"that row, and then record this line here.  {_WHY}  If this line "
-            "is separate, say so, then "
-        ) in reason
+            f"that item, and then record this line here.  {_WHY}"
+        )
 
 
 class TestNothingHeldBackIsFiledInstead:
@@ -592,12 +582,12 @@ class TestNothingHeldBackIsFiledInstead:
             "This card's statement calls this cash back, and your records "
             "already hold $25.00 arriving that no bank line explains, dated "
             "near it, so recording it automatically could count the same money "
-            "twice.  Check those rows before recording it as something new."
+            "twice.  Check those items before recording it as something new."
         )
         assert withheld.said_once == (
             "If a cash back line is one you have already recorded as cash "
-            "back, match it to that row.  If it is money you wrote down as "
-            "something else, delete that row, and then add the line: it can be "
+            "back, match it to that item.  If it is money you wrote down as "
+            "something else, delete that item, and then add the line: it can be "
             "matched only to cash back recorded under this card's Cash back "
             "item.  If it is separate, say so when you add it.",
         )
@@ -623,7 +613,7 @@ class TestNothingHeldBackIsFiledInstead:
         assert [item.row_id for item in held.rows] == [row.id]
         assert held.what_to_do == (
             "Rewards ($25.00) is planned on Visa in the 01/19 - 02/01 "
-            "paycheck.  If this line is that money, delete that row, and then "
+            "paycheck.  If this line is that money, delete that item, and then "
             f"record this line here.  {_WHY}"
         )
         self._file(seed_user, card, line)
@@ -635,7 +625,7 @@ class TestNothingHeldBackIsFiledInstead:
         _income(seed_user, card, on=_LINE_DAY + timedelta(days=20))
         line = _line(seed_user, card)
 
-        assert "did not finish looking for a row" in self._file(
+        assert "did not finish looking for one of your items" in self._file(
             seed_user, card, line,
         ).reason
 
@@ -663,13 +653,13 @@ class TestNothingHeldBackIsFiledInstead:
         a_later_period(seed_user)  # The paycheck the redemption's day is in.
         _income(seed_user, card, "25.10")
         line = _line(seed_user, card)
-        assert "it does not name this merchant" in review_set(
+        assert "its name doesn't say this store" in review_set(
             a_scope(seed_user, card),
         ).declined_lines[line.id]
         away = _LINE_DAY + timedelta(days=20)
         _by_hand(seed_user, card, "25.00", on=away)
 
-        assert "for exactly this figure, and it is dated too far away" in (
+        assert "for exactly this amount, but its date is too far" in (
             review_set(a_scope(seed_user, card)).declined_lines[line.id]
         )
 
@@ -771,7 +761,7 @@ class TestAnotherLineDoesNotClearTheWay:
         ]
 
         assert self._filed(seed_user, card, statement) == (0, [line.id])
-        assert _offers(seed_user, card, line)[Verb.MATCH] is None
+        assert _choices(seed_user, card, line).on_the_grid
         held = held_as(seed_user, card, line)
         assert held.why_it_could_double_count == (
             "your records already hold $20.00 arriving that you have matched "
@@ -794,9 +784,7 @@ class TestAnotherLineDoesNotClearTheWay:
             ("CREDIT-CASH BACK REWARD", "25.00", _LINE_DAY),
             (_CASH_BACK, "20.00", _LINE_DAY),
         )
-        assert _offers(seed_user, card, line)[Verb.MATCH] == (
-            MATCH_SHUT_NO_REDEMPTION
-        )
+        assert not _choices(seed_user, card, line).on_the_grid
 
         assert self._filed(seed_user, card, statement) == (1, [])
         assert _reads(seed_user, card) == (Decimal("45.00"), Decimal("-15.00"))

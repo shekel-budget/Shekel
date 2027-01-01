@@ -70,42 +70,16 @@ Module map:
 * :mod:`app.routes.accounts.statement_merchants` -- WHERE YOUR MERCHANTS GO
   (plan step ``bank_import:X-gk``, ruling **bank_import:R-IC**): one row per
   merchant this account has ever seen, carrying its standing answer or *You
-  have not said*, edited ONE merchant at a time.  Its boundary against
-  ``statement_reconcile`` is the one R-IC draws: that page's receipt offers a
-  rule only for a merchant the pass just filed spending for, and measured on a
-  clone of the developer's own database 2026-08-31 the three partial surfaces
-  of the day left 32 of his 62 merchants on no surface at all.  **It MOVES NO
-  MONEY** and posts to the rule door ``statement_reconcile`` also uses.
-* :mod:`app.routes.accounts.statement_reconcile` -- ONE PAGE ON FOUR VERBS
-  (plan step ``bank_import:X-gj-1b``, rulings **bank_import:R-HP**..**R-HX**):
-  the Reconcile screen, and since plan step ``bank_import:X-gi-2`` the ONLY
-  statement-reconciling screen there is: it replaced a review QUEUE, a REGISTER
-  and a hand-build WORKBENCH, and that step deleted all three.  Every bank line
-  ends on MATCH, ADD, TRANSFER or SKIP, and the inbox is the lines with none
-  yet.
-  **It MOVES MONEY through doors that already exist** -- it applies through
-  ``apply_reviewed``, which the three deleted pages posted to before it, and
-  releases through ``_statement_release`` alongside the import
-  receipt (plan step ``bank_import:X-gj-1c``), opening none of its own.  Its
-  two SETTLED tabs came with that step, and with them the register's whole job:
-  the acts it listed, the bound it applied, the link past that bound and the
-  Undo on each.  **What its URL asks for is read by
-  :mod:`app.routes.accounts._reconcile_query`** -- the tab, the lifted bound and
-  the card whose MATCH pane renders in the document -- and every one of those is
-  read by a ROUTE, before its door, which plan step ``bank_import:X-gi-1`` made
-  structural after one of them answered a 404 over a committed money pass.
-  The three pages it replaced are GONE, in that order and for that reason:
-  ruling **R-HU** sequenced it as "they stay alive beside it, nothing removed
-  on the way in", plan step ``bank_import:X-gi-1`` repointed or deleted every
-  inbound link, and ``bank_import:X-gi-2`` deleted the nine endpoints, their
-  seven templates, ``statement_review.js`` and the three route test modules.
-* :mod:`app.routes.accounts.statement_held` -- Which rows the books may
-  already hold a line as, for the envelope the owner just picked on the
-  Reconcile page's ADD tab (ruling#5151).  A read ``statement_reconcile`` has
-  no room for.
-* :mod:`app.routes.accounts.statement_transfer` -- What a Transfer asks for
-  the account the owner just picked on the TRANSFER tab: the rows the line
-  could already be, and a loan's month (step#5047).  Its twin.
+  have not said*, edited ONE merchant at a time.  **It MOVES NO MONEY.**
+* :mod:`app.routes.accounts.statement_reconcile` -- The Reconcile page
+  (step#7759, ruling#7756): every bank line that waits for the owner, each
+  answered by one press that saves as it is made, and what was answered under
+  Done with its Undo.  **It MOVES MONEY through doors that already exist**: it
+  applies through ``apply_reviewed`` and releases through
+  ``_statement_release``, which the import page's own list uses too.
+* :mod:`app.routes.accounts.statement_transfer` -- What a transfer asks for the
+  account the owner just picked on a bank line: the items the line could
+  already be, and a loan's month (step#5047).
 * :mod:`app.routes.accounts.bank_agreement` -- The two records SIDE BY SIDE
   (plan step ``bank_import:X-f6e-2``, ruling R-GF): a per-day comparison of
   what the app's own rows moved against what the bank's lines did, and of the
@@ -157,7 +131,6 @@ from app.routes.accounts import detail  # noqa: F401, E402
 from app.routes.accounts import statements  # noqa: F401, E402
 from app.routes.accounts import statement_lines  # noqa: F401, E402
 from app.routes.accounts import statement_reconcile  # noqa: F401, E402
-from app.routes.accounts import statement_held  # noqa: F401, E402
 from app.routes.accounts import statement_transfer  # noqa: F401, E402
 from app.routes.accounts import statement_merchants  # noqa: F401, E402
 from app.routes.accounts import bank_agreement  # noqa: F401, E402

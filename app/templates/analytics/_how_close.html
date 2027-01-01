@@ -1,0 +1,168 @@
+{% from "_money_macros.html" import money %}
+{% from "analytics/_picker_macros.html" import period_picker %}
+{# How close tab -- HTMX partial (step#7101, ruling#7896): how far a finished paycheck came from
+   what Shekel had shown for it, whether that is close, the slider over every day it was written
+   down, the paychecks around it, and what made the difference.
+
+   Context contract (analytics.how_close_tab):
+     shown               -- _how_close_view.HowCloseShown: every figure and word below, worked out.
+     period_id           -- the paycheck shown.
+     before, after       -- the paychecks the arrows go to, each None at its end.
+     at                  -- which forecast the slider was put on, or None where it was left where it
+                            starts; carried by every link here, so all paychecks are compared with
+                            the same one.
+     close_within, close_within_cents, days_allowed -- the owner's two settings.
+
+   ``hx-replace-url`` is inherited by the arrows, the slider and the bars: the address names what
+   is shown, so a reload shows it again, and Back leaves the page as it was opened. #}
+
+{% macro signed(value) -%}
+  {%- if value > 0 -%}+{% endif %}{{ money(value) }}
+{%- endmacro %}
+
+{% macro bar(row) -%}
+  <span class="spend-div-track" aria-hidden="true">
+    {%- if row.side %}<span class="hc-fill hc-fill--{{ row.side }}" data-progress-pct="{{ row.bar_pct }}"></span>{% endif -%}
+  </span>
+{%- endmacro %}
+
+{% macro item_line(line) -%}
+  <div class="hc-row hc-row--item">
+    <span class="hc-name">{{ line.name }}
+      {%- if line.planned is not none %} <span class="hc-cap">planned {{ money(line.planned) }}, came to {{ money(line.came) }}</span>{% endif -%}
+    </span>
+    <span class="hc-amount font-mono">{{ signed(line.amount) }}</span>
+  </div>
+{%- endmacro %}
+
+<div hx-replace-url="true">
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+  <h5 class="mb-0">How close it came</h5>
+  {{ period_picker(
+       url_for('analytics.how_close_tab', period_id=before.period_id, at=at) if before is not none else '',
+       url_for('analytics.how_close_tab', period_id=after.period_id, at=at) if after is not none else '',
+       shown.paycheck,
+       unit="paycheck",
+       can_prev=before is not none,
+       can_next=after is not none,
+     ) }}
+</div>
+{% if shown.files_reach is not none %}
+<p class="text-muted small mb-2">Your bank files reach {{ shown.files_reach }}, so this can still change.</p>
+{% endif %}
+
+{# ── Canvas: the difference, the chips, the slider and the bars ───── #}
+<div class="pulse-canvas mb-3">
+  <div class="nw-sky">
+    <div class="nw-hero">
+      <div class="pulse-hero__label">{{ shown.close.account.name }} came out{% if shown.files_reach is not none %}, so far{% endif %}</div>
+      <div class="nw-hero__num font-mono">{{ money(shown.off.amount) }}{% if shown.off.word is not none %}<span class="hc-word"> {{ shown.off.word }}</span>{% endif %}</div>
+      <div class="nw-hero__cap">{{ "than" if shown.off.word is not none else "away from what" }} Shekel showed {{ shown.how_long_before }}</div>
+    </div>
+    <div class="pulse-statrow nw-statrow hc-chips">
+      <div class="pulse-chip">
+        <div class="pulse-chip__label">Shekel showed</div>
+        <div class="pulse-chip__value font-mono">{{ money(shown.close.compared.balance) }}</div>
+        <div class="calendar-chip-cap">on {{ shown.written_on }}, for {{ shown.ends_on }}</div>
+      </div>
+      <div class="pulse-chip">
+        <div class="pulse-chip__label">It came to</div>
+        <div class="pulse-chip__value font-mono">{{ money(shown.close.came_to) }}</div>
+        <div class="calendar-chip-cap">on {{ shown.ends_on }}</div>
+      </div>
+      <div class="pulse-chip hc-close">
+        <div class="pulse-chip__label">Close?</div>
+        <div class="pulse-chip__value">
+          <i class="bi {{ 'bi-check-circle' if shown.is_close else 'bi-dash-circle' }}" aria-hidden="true"></i>
+          {{ "Close" if shown.is_close else "Not close" }}
+        </div>
+        <div class="calendar-chip-cap">
+          {{ shown.apart }} with timing set aside &middot;
+          <a class="text-accent" href="{{ url_for('settings.show', section='general') }}#close_within_amount">within {{ money(close_within, cents=close_within_cents) }}</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  {% if shown.points is not none %}
+  <div class="spend-chart-controls">
+    <label class="spend-chart-note" for="how-close-when">what Shekel showed for {{ shown.ends_on }} as it came nearer &middot; slide to compare with another day</label>
+    <output class="hc-said" id="how-close-said" for="how-close-when">{{ shown.points.said }}</output>
+  </div>
+  <div class="hc-line">
+    <canvas id="how-close-line" data-chart="{{ shown.points.chart_json }}" role="img"
+            aria-label="What Shekel showed for {{ shown.ends_on }} each time it was written down, beside what it came to"></canvas>
+  </div>
+  <div class="hc-slider">
+    <input type="range" class="form-range" id="how-close-when" name="at"
+           min="{{ shown.points.oldest }}" max="0" step="1" value="{{ shown.points.at }}"
+           aria-valuetext="{{ shown.points.said }}"
+           hx-get="{{ url_for('analytics.how_close_tab', period_id=period_id) }}"
+           hx-trigger="change delay:250ms" hx-sync="this:replace"
+           hx-target="#tab-content" hx-swap="innerHTML" hx-indicator="#tab-spinner">
+  </div>
+  {% endif %}
+
+  <div class="spend-chart-controls">
+    <span class="spend-chart-note">how far off each finished paycheck came{% if at is not none %}, each compared the same time before it, or as near as there is{% endif %} &middot; press a bar to see it</span>
+    <span class="spend-chart-note hc-legend">
+      <span class="hc-legend__key"><span class="hc-legend__swatch hc-legend__swatch--timing"></span> timing: early or late by up to {{ days_allowed }} day{{ "" if days_allowed == 1 else "s" }}, or still owed on a card</span>
+      <span class="hc-legend__key"><span class="hc-legend__swatch"></span> everything else</span>
+    </span>
+  </div>
+  <div class="hc-beside">
+    <canvas id="how-close-beside" data-chart="{{ shown.beside_json }}"
+            data-nav-url="{{ url_for('analytics.how_close_tab', at=at) }}"
+            hx-indicator="#tab-spinner" role="img"
+            aria-label="How far off each finished paycheck came; the one shown is highlighted"></canvas>
+  </div>
+</div>
+
+{# ── What made the difference: by reason, each opening its items ──── #}
+<div class="card">
+  <div class="card-header"><h6 class="mb-0">What made the difference</h6></div>
+  <div class="card-body p-0">
+    {% for row in shown.rows %}
+    <div class="spend-group">
+      {% if row.lines %}
+      <button class="hc-row spend-group__head collapsed" type="button"
+              data-bs-toggle="collapse" data-bs-target="#how-close-why-{{ loop.index }}"
+              aria-expanded="false" aria-controls="how-close-why-{{ loop.index }}">
+        <i class="bi bi-chevron-down spend-chevron" aria-hidden="true"></i>
+        <span class="hc-name fw-semibold">{{ row.title }} <span class="hc-cap">{{ row.caption }}</span></span>
+        {{ bar(row) }}
+        <span class="hc-amount font-mono fw-semibold">{{ signed(row.amount) }}</span>
+      </button>
+      <div class="collapse" id="how-close-why-{{ loop.index }}">
+        {% if row.about is not none %}<div class="hc-about">{{ row.about }}</div>{% endif %}
+        {% for line in row.lines %}{{ item_line(line) }}{% endfor %}
+        {% if row.smaller %}
+        <div class="collapse" id="how-close-smaller-{{ loop.index }}">
+          {% for line in row.smaller %}{{ item_line(line) }}{% endfor %}
+        </div>
+        <button class="btn btn-link btn-sm hc-more collapsed" type="button"
+                data-bs-toggle="collapse" data-bs-target="#how-close-smaller-{{ loop.index }}"
+                aria-expanded="false" aria-controls="how-close-smaller-{{ loop.index }}">
+          <span class="hc-more__show">Show {{ row.smaller | length }} smaller ones, {{ signed(row.smaller_amount) }} together</span>
+          <span class="hc-more__fewer">Show fewer</span>
+        </button>
+        {% endif %}
+      </div>
+      {% else %}
+      <div class="hc-row">
+        <span class="hc-name fw-semibold">{{ row.title }} <span class="hc-cap">{{ row.caption }}</span></span>
+        {{ bar(row) }}
+        <span class="hc-amount font-mono fw-semibold">{{ signed(row.amount) }}</span>
+      </div>
+      {% endif %}
+    </div>
+    {% else %}
+    <div class="p-3 text-muted">Everything came as it was planned.</div>
+    {% endfor %}
+    <div class="hc-total">
+      <span>Difference</span>
+      <span class="font-mono">{{ signed(shown.close.difference) }}</span>
+    </div>
+  </div>
+</div>
+</div>

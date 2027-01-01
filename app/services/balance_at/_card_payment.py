@@ -244,6 +244,7 @@ from app.services.unpaid_item import ItemKey, key_of
 from app.utils.money import ZERO
 from app.utils.plan_landing import landing_day
 
+from ._balance_steps import BalanceStep
 from ._card_credits import (
     _counted_after,
     _Credit,
@@ -273,7 +274,6 @@ from ._statements_due import (
 )
 
 _ONE_DAY = timedelta(days=1)
-_ZERO_MONEY = Decimal("0.00")
 
 
 @dataclass(frozen=True)
@@ -587,21 +587,15 @@ class CardPayments:
             asked, [*(each.credit for each in priced), *planned],
         )
 
-    def with_prices(self, day_nets: "dict[date, Decimal]") -> "dict[date, Decimal]":
-        """Return *day_nets* with each worked-out row's price on its landing day.
+    def steps(self) -> "list[BalanceStep]":
+        """Return each worked-out row as a step: its price, on the day it lands.
 
-        Args:
-            day_nets: The plan's nets without worked-out rows.
-
-        Returns:
-            A new mapping; *day_nets* is left as it was.
+        What the plan's own steps leave out (:func:`~._cash_plan.planned_steps`).
         """
-        merged = dict(day_nets)
-        for credit in self._priced.values():
-            merged[credit.held_from] = (
-                merged.get(credit.held_from, _ZERO_MONEY) + credit.amount
-            )
-        return merged
+        return [
+            BalanceStep(credit.held_from, credit.amount, item)
+            for item, credit in self._priced.items()
+        ]
 
     def price_of(self, xfer: Transfer) -> Decimal:
         """Return what the worked-out payment *xfer* is priced at.

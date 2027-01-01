@@ -22,7 +22,7 @@ from tests._events import match_on, payment_of, unmatched
 from tests._cards import add_savings
 from tests._match_submission import a_submission
 from tests._paid_on import paid_on
-from tests._review_pass import a_scope, accepted_acts
+from tests._review_pass import a_scope, answered
 from tests._statement_rows import a_bank_line, an_import
 
 from ._helpers import _HOTEL, _hotel_bill, _correct_tender
@@ -172,14 +172,14 @@ class TestAStatementScreenPricesARowWhereItsMoneyMoved:
             scope = a_scope(seed_user, checking)
             accept_match(a_submission(scope, line=line, transactions=[txn]), scope)
             db.session.commit()
-            (act,) = accepted_acts(seed_user, checking)
-            assert (act.labels, act.amount) == (("Hotel",), -_HOTEL)
+            (shown,) = answered(seed_user, checking)
+            assert (shown.where, shown.line.amount) == ("Hotel", -_HOTEL)
             assert paid_on(txn, checking.id) == -_HOTEL
             assert _valuation.repriced(candidate, calendar, basis, checking.id) is not None
 
             unmatched(match_on(line.id))
             _correct_tender(txn, savings.id)
 
-            assert accepted_acts(seed_user, checking) == EMPTY_TUPLE
+            assert answered(seed_user, checking) == EMPTY_TUPLE
             assert paid_on(txn, savings.id) == -_HOTEL
             assert _valuation.repriced(candidate, calendar, basis, checking.id) is None

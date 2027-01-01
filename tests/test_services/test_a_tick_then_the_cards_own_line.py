@@ -35,13 +35,14 @@ from app.models.transaction import Transaction
 from app.services import entry_service, transaction_service
 from app.services.balance_at import BalanceContext, balance_at, records_balance_at
 from app.services.settle_day import submitted_settle_day
+from tests._bank_page import BankPage
 from tests._card_charges import pharmacy_put_on_the_card, swiped_from_checking
 from tests._card_payments import due_date_payment, payment_price
 from tests._card_terms import a_visa
 from tests._events import BankDay, HowKnown, event, matched
 from tests._reconcile_ticks import panel_of, tick_and_save
 from tests._request_race import race_two_requests, signed_in_clients
-from tests._statement_forms import form_fields, pressing, reconcile_form_fields
+from tests._statement_forms import form_fields
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import an_asserted_day, an_entered_day
 from tests._typed_balances import true_up_card
@@ -212,11 +213,8 @@ def test_a_match_saved_while_the_tick_waits_keeps_its_day(
     )
     db.session.commit()
     matching, ticking = signed_in_clients(app)
-    match_door = f"/accounts/{card.id}/statements/reconcile"
     tick_door = f"/accounts/{card.id}/reconcile"
-    matched_as_offered = pressing(
-        reconcile_form_fields(matching.get(match_door).get_data(as_text=True)), line.id,
-    )
+    match_door, matched_as_offered = BankPage.opened(matching, card).sent("Yes", line.id)
     listed = ticking.get(tick_door).get_data(as_text=True)
     assert re.findall(r'name="entry_ids" value="(\d+)"', listed) == [str(movement_id)]
     ticked = [
@@ -227,7 +225,9 @@ def test_a_match_saved_while_the_tick_waits_keeps_its_day(
 
     match, tick = race_two_requests(
         seed_user["user"].id,
-        lambda: matching.post(match_door, data=MultiDict(matched_as_offered)),
+        lambda: matching.post(
+            match_door, data=MultiDict(matched_as_offered), headers={"HX-Request": "true"},
+        ),
         lambda: ticking.post(tick_door, data=MultiDict(ticked)),
     )
 

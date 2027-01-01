@@ -59,6 +59,7 @@ from tests._test_helpers import (
     outstanding_set_of,
 )
 from tests._typed_balances import true_up_card
+from tests._walked_money import moved_by_day
 from tests.test_services.test_a_card_purchase_waits_for_its_tick import _checking_after, _owed
 
 _JAN_5 = date(2026, 1, 5)
@@ -255,7 +256,7 @@ class TestATickPutsItInsideThatBalance:
             walk = cash_ledger.walk_cash_ledger(card, seed_user["scenario"].id)
             steps = [
                 *((item.day, item.net) for item in books.on_their_dates),
-                *cash_ledger.dated_deltas(walk),
+                *moved_by_day(walk),
                 *((c.observed_on.civil, c.delta) for c in books.corrections),
             ]
             return [

@@ -364,9 +364,8 @@ def _budget_legs(
     the walk already valued it at and still-projected money at the figure the
     plan carries for each (:attr:`~._cash_plan._CashPlan.assembled_deltas`, the
     amount model's one answer for the whole plan, ruling#4568).  The fold's
-    day nets add up the very same figures on the other clock
-    (:func:`~._cash_plan._planned_day_nets`, and a card's own-dated items and
-    worked-out payments beside it), which is why the two groupings reconcile to
+    steps carry the very same figures on the other clock
+    (:attr:`~._cash_fold.AssembledCashFold.row_steps`), which is why the two groupings reconcile to
     the cent.  The analytics calendar sums the same figures by the day each item
     is drawn on (ruling#4938).
 
@@ -445,7 +444,7 @@ def _cash_sums(
         ``{period_id: net}`` -- signed, UNROUNDED, total over the window.
     """
     moved = _zeroed(window)
-    for day, net in [*folded.row_steps, *folded.day_nets.items()]:
+    for day, net in folded.row_steps:
         period_id = _column_for(window, day)
         if period_id is not None:
             moved[period_id] += net

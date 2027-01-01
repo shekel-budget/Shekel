@@ -1,4 +1,4 @@
-"""What the MATCH pane says about WHEN, for one candidate row against one bank line.
+"""What the match list says about WHEN, for one candidate row against one bank line.
 
 Plan step ``bank_import:X-gz``, ruling **bank_import:R-BI9**, finding
 **BI-498**.  **The pane printed ONE date per row, unlabelled, and it was the
@@ -52,8 +52,8 @@ one accessor that names a paycheck, and a single day through
 (finding#4861, step#4856).  A purchase dated after the bank posted the line
 matched to it reads an earlier date while they are matched
 (:func:`~._offers.corrected_purchase_day`, the rule it is read by),
-and only the receipt said so.  Each row says it now, from which day to which,
-ticked or not: a card is about ONE bank line, so the row and the line settle
+and nothing said so before the press.  Each row says it now, from which day to which,
+ticked or not: a list is about ONE bank line, so the row and the line settle
 it and no other tick can change it.
 
 **Composed here and not in Jinja**, for the reason every labelled sentence in
@@ -91,7 +91,7 @@ UNDATED: str = "the app holds no pay period for it"
 
 #: What is said beside a new purchase date the row's own paycheck does not
 #: hold (:meth:`~._subjects.CandidateRow.is_outside_its_paycheck`).  Public
-#: because the card's sentence says it too (:func:`~._sentence.for_proposal`).
+#: because the line says it too, of a suggested match (:func:`~._words.would_change`).
 OUTSIDE_ITS_PAYCHECK: str = "outside its envelope's paycheck"
 
 

@@ -1,4 +1,4 @@
-"""What one row of the directory says: the merchants no other surface shows, the phrase each
+"""What one row of the directory says: a merchant nothing asks about, the phrase each
 standing answer reads as, and the activity beside it.
 """
 
@@ -20,8 +20,8 @@ from app.services.statement_match._directory import (
 from app.services.statement_match._section import merchant_summary
 from app.utils.dates import display_today
 
-from tests._empty import EMPTY_DICT
-from tests._filed_lines import an_unexplained_outflow, filed_by
+from tests._empty import EMPTY_DICT, EMPTY_TUPLE
+from tests._filed_lines import filed_by
 from tests._ledger_rows import a_transaction
 from tests._review_pass import a_scope
 from tests._statement_rows import (
@@ -38,76 +38,27 @@ from tests.test_services.test_statement_match._builders import the_accounts
 from ._helpers import _directory, _named, _says
 
 
-class TestTheMerchantsNoOtherSurfaceShows:
-    """The defect X-gk closes: a merchant with no answer AND no waiting line.
+def test_a_merchant_nothing_asks_about_is_listed_and_askable(seed_user):
+    """The defect X-gk closed: a merchant with no answer AND no waiting line.
 
-    **This is the union of the partial surfaces, measured.**  The inbox
-    asks about a merchant only while this pass has an unexplained outflow for
-    it AND nobody has answered (:class:`~._section.MerchantSection`); the
-    register showed only the answered; the receipt offers only what a pass just
-    filed.  A merchant that is unanswered and whose lines are all explained is
-    on NONE of them.
-
-    *The REGISTER went at plan step ``bank_import:X-gi-2`` (the screen) and
-    ``X-gi-3`` (its model, ``answered_merchants``), so its case here went with
-    it: an absence cannot be asserted of a surface that does not exist.  Two
-    partial surfaces are left and this page is still the union.*
+    The Reconcile page asks about a store only where a line of it waits, so
+    one that is unanswered and whose lines are all explained is here or
+    nowhere.
     """
+    line = a_bank_line(
+        seed_user, an_import(seed_user), amount="-31.00", merchant="Audible",
+    )
+    envelope = a_transaction(
+        seed_user, name="Subscriptions", amount="100.00", is_envelope=True,
+    )
+    filed_by(seed_user, line, envelope, by_rule=False)
+    db.session.commit()
+    assert review_set(a_scope(seed_user)).creatable == EMPTY_TUPLE
 
-    @pytest.fixture()
-    def _a_merchant_off_every_surface(self, seed_user):
-        """Stage a merchant with no answer and no unexplained line.
+    directory = _directory(seed_user)
 
-        Returns:
-            Its name.
-        """
-        statement = an_import(seed_user)
-        line = a_bank_line(
-            seed_user, statement, amount="-31.00", merchant="Audible",
-        )
-        # EXPLAINED, so the review pass has nothing to ask about: a create
-        # arm exists only for a line no match claims.
-        envelope = a_transaction(
-            seed_user, name="Subscriptions", amount="100.00",
-            is_envelope=True,
-        )
-        filed_by(seed_user, line, envelope, by_rule=False)
-        db.session.commit()
-        return "Audible"
-
-    def test_the_queue_does_not_ask_about_it(self, app, seed_user, _a_merchant_off_every_surface):
-        """Surface one of two: the inbox asks nothing.
-
-        **PAIRED with a merchant the queue DOES ask about**, without which the
-        assertion passes on an empty set -- i.e. on a queue that asks about
-        nothing at all, which is a different fact and the one this class must
-        not rest on.  Found by adversarial test-quality review 2026-08-31.
-        """
-        with app.app_context():
-            an_unexplained_outflow(seed_user, merchant="Bloom Pediatric Pa")
-            db.session.commit()
-
-            asked_about = {
-                waiting.summary.merchant
-                for waiting in review_set(a_scope(seed_user)).merchants.merchants
-            }
-
-            assert "Bloom Pediatric Pa" in asked_about, (
-                "the queue asks about nothing, so this proves nothing"
-            )
-            assert _a_merchant_off_every_surface not in asked_about
-
-    def test_the_directory_shows_it_and_says_nothing_was_said(
-        self, app, seed_user, _a_merchant_off_every_surface,
-    ):
-        """The whole point of the page: it is here, and it is askable."""
-        with app.app_context():
-            directory = _directory(seed_user)
-
-            assert _a_merchant_off_every_surface in _named(directory)
-            assert _says(
-                directory, _a_merchant_off_every_surface,
-            ) == NOT_SAID
+    assert _named(directory) == ["Audible"]
+    assert _says(directory, "Audible") == NOT_SAID
 
 
 class TestWhatARowSays:

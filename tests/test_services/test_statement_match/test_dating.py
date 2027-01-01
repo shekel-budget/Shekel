@@ -1,4 +1,4 @@
-"""What the MATCH pane says about WHEN, graded on the value it prints.
+"""What the match list says about WHEN, graded on the value it prints.
 
 :mod:`app.services.statement_match._dating` composes, for one candidate row
 against one bank line, the labelled dates a reviewer verifies a proposal BY

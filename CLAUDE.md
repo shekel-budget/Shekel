@@ -63,23 +63,30 @@ reviewer remembers it. A gate is a floor: rules 2, 3, 6, 8, 10 and 13 are judgme
 8. **Decide, record, and ask only four kinds.** The lane holding a step decides each design choice
    by the root cause and the best from-scratch design, to the standard `/design-forks` holds: the
    full option space, and the most correct design chosen, never the quickest. What another session
-   wrote of how to build it is no ruling and no proposal (Multi-session operation). A rare case, on
-   a screen of his too, is decided the same way, and any text he reads is in clear plain language
-   (R-BAL207). A coordinator or planner session never decides design (R-BAL335). Each decision is
-   recorded on its card by `quill decide`, one choice a run, before the work that rests on it: the
-   choice in one plain sentence, since Josh reads each week's decisions on the board and may reopen
-   one; each ruling of his it departs from, or that it departs from none; and the problem, the
-   options, the choice and why. The card's adversarial review grades it. Only four kinds of question
-   reach Josh (ruling#5774): (1) facts only he has: his bank, accounts and documents, what his money
-   means, and where his real balances or payments would come out differently than they do today; (2)
-   what he or his wife will see or use, a change to a screen they use today or anything new, and he
-   is asked what he wants of it before anything is designed or drawn (ruling#7940), but for putting
-   right what a screen already means to show; (3) risk and cost: release timing, production data and
-   config, a package outside his policy, loosening security, spending beyond a goal's estimate; (4)
-   a goal's scope. A ruling of his binds until he changes it only where it answered one of these; a
-   Decision may depart from any other, naming it (ruling#5832). A fact his records show is no
-   question (rule 3); any other question of these kinds is always asked, never settled by research.
-   The lane holding its step asks it, as `/design-forks` says, and it is a stop for that step alone.
+   wrote of how to build it is no ruling and no proposal (Multi-session operation). A coordinator or
+   planner session never decides design (R-BAL335).
+   **A choice that he or his wife will see or use is in a message to Josh before it is built**
+   (ruling#7953). The options that leave the money wrong, or break what he has already said, are
+   crossed off first, by the list `/design-forks` holds. Where two or more good ones are left it is
+   a question, and where one is left it is a line saying what will happen, which he answers only
+   when it is wrong. The work waits for the questions and never for the lines. A rare case is in it
+   like any other; wording and how the code is built never are (ruling#7947). Any text he reads is
+   in clear plain language (R-BAL207). Each decision is recorded on its card by `quill decide`, one
+   choice a run, before the work that rests on it: the choice in one plain sentence, since Josh
+   reads each week's decisions on the board and may reopen one; each ruling of his it departs from,
+   or that it departs from none; and the problem, the options, the choice and why. The card's
+   adversarial review grades it. Only four kinds of question reach Josh (ruling#5774): (1) facts
+   only he has: his bank, accounts and documents, what his money means, and where his real balances
+   or payments would come out differently than they do today; (2) what he or his wife will see or
+   use: what he wants of a change to a screen they use today, or of anything new, before it is
+   designed or drawn (ruling#7940), and then each choice with two or more good options left, where
+   putting right what a screen already means to show is a line of the message and no question; (3)
+   risk and cost: release timing, production data and config, a package outside his policy,
+   loosening security, spending beyond a goal's estimate; (4) a goal's scope. A ruling of his binds
+   until he changes it only where it answered one of these; a Decision may depart from any other,
+   naming it (ruling#5832). A fact his records show is no question (rule 3); any other question of
+   these kinds is always asked, never settled by research. The lane holding its step asks it, as
+   `/design-forks` says, and it is a stop for that step alone.
 9. **Show your work.** Show the actual terminal output of tests and lint, not a summary, so the
    developer can verify every claim.
 10. **Understand before you change.** Before changing a function over 20 lines, be able to say what

@@ -82,7 +82,9 @@ session has not. Then hold the work to this brief:
    difference with how it was settled, any dissent kept, so a session that resumes reads that it ran
    (item 0). Each choice in the fix is a decision of its own (`/design-forks` item 6). A difference
    that turns on one of CLAUDE.md rule 8's four kinds is a STOP: ask it in the `/design-forks` shape
-   before filing the build tasks it decides. Then file the build tasks.
+   before filing the build tasks it decides. Then send Josh the card's message, each choice in the
+   fix that he or his wife will see or use (`/design-forks`, "The message before building"), and
+   wait for the answers to its questions, never for its lines. Then file the build tasks.
 3. **Improve or surface.** Where the work exposes a chance to make the code more DRY, SOLID,
    normalized, robust, maintainable, future-proof, or financially correct: take it if in scope; if
    not, CLAUDE.md rule 4 settles it, and a tidier way that nobody would meet is let go. A fix that
@@ -129,12 +131,13 @@ session has not. Then hold the work to this brief:
    So is a part of the work that rests on what another session wrote, with no decision and no word
    of his. The reviewer is handed the card's decisions too (`: a decision` after the comment's
    heading) and grades each (CLAUDE.md rule 8): a decision that was one of rule 8's four kinds is a
-   finding, asked of Josh; one less correct than another option is a finding, decided again; and one
-   whose sentence is not plain or not what was built, or that names no ruling it departs from while
-   it departs from one, is a finding, recorded again. The review is the card's task "Adversarial
-   review", and it grades a "Release kit" done before it as that task's text says (ruling#3201):
-   each finding to fix in this pull request is filed as a task, which `quill file task` places above
-   "Full suite and pull request".
+   finding, asked of Josh; one that he or his wife will see or use and that no message told him of
+   before it was built is a finding, sent to him now; one less correct than another option is a
+   finding, decided again; and one whose sentence is not plain or not what was built, or that names
+   no ruling it departs from while it departs from one, is a finding, recorded again. The review is
+   the card's task "Adversarial review", and it grades a "Release kit" done before it as that task's
+   text says (ruling#3201): each finding to fix in this pull request is filed as a task, which
+   `quill file task` places above "Full suite and pull request".
 6. **Land your own work.** The card's pull request is yours to open into `dev` and queue once its
    review is done and the full suite is green: `quill pr step#N --title TITLE --body-file TEXT`
    opens it, adding to its text the line that links the card's page on the board, and `gh pr merge

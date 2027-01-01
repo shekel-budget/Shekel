@@ -18,9 +18,9 @@ and types `lane`, which starts a fresh one. Within a goal `lane` goes on with a 
 it starts a new one, but a goal he ranks higher goes first while it has room; `lane step#N` goes on
 with card N at once. It gives the fresh session its prompt, `Resume task#T` (`Resume step#N` once
 none of the card's tasks is left to build), the line `quill note` prints; nobody writes it a
-separate one (R-BAL282). It resumes from three things (`/charter` item 0): the card, whose spec and
-tasks in order are the plan; git, which says where the work stands and which tasks are done; and
-this note, which says only what neither can.
+separate one (R-BAL282). It resumes from three things (`/charter` item 0): the card, whose text is
+the problem and whose decisions and tasks in order are the plan; git, which says where the work
+stands and which tasks are done; and this note, which says only what neither can.
 
 **A card that has landed** has no work to leave clean and no note to write: go straight to the last
 paragraph of section 5, then sections 6 and 7.
@@ -81,11 +81,11 @@ It never says what git or the card says: where the work stands (the branch, its 
 pushed), what is done or next (the card's tasks, each done once git holds its file), a list of
 pieces (a piece added or split is a task: `/charter` item 4), or the next session's first act
 (`/charter` item 0). A decision made at the build is recorded on the card by `quill decide`
-(CLAUDE.md rule 8), for the review to grade; a ruling is a card. Nothing in it asks Josh for
-anything: a question of rule 8's four kinds is asked before the stop, as `/design-forks` says,
-and one he has not answered blocks its step (`/design-forks` item 8), and a step he does by hand is
-recorded by `quill by-hand` (CLAUDE.md, Multi-session operation).
-`quill note` refuses a note over 2,000 characters (ruling#1922).
+(CLAUDE.md rule 8), for the review to grade; a ruling is a card. It never describes a design Josh
+refused (`/design-forks`). Nothing in it asks Josh for anything: a question of rule 8's four kinds
+is asked before the stop, as `/design-forks` says, and one he has not answered blocks its step
+(`/design-forks` item 8), and a step he does by hand is recorded by `quill by-hand` (CLAUDE.md,
+Multi-session operation). `quill note` refuses a note over 2,000 characters (ruling#1922).
 
 ## 4. The check
 

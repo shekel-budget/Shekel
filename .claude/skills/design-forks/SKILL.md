@@ -4,7 +4,8 @@ description: >
   Josh's standing brief for a design fork: sort it first, a decision or one of CLAUDE.md rule 8's
   four kinds of question; make a decision by the full option space and the most correct
   from-scratch design and record it on its card; always ask Josh a question of the four kinds, and
-  nothing else, in the shape he answers. Invoke at any design choice, before deciding or asking.
+  nothing else, in the shape he answers, and what he wants of a screen before it is designed.
+  Invoke at any design choice, before deciding or asking.
 ---
 
 # A design fork
@@ -13,11 +14,12 @@ CLAUDE.md rule 8 says who decides: the lane holding the step, but for its four k
 
 0. **A decision, or one of the four kinds?** Sort it first. A fork that is none of rule 8's four
    kinds is a decision: make it by items 1-5 and record it on the card before the work that rests on
-   it, by item 6. A fork that looks like one of the kinds is tested before it is
-   asked: hand a fresh subagent the problem and the code, never your options, to find only whether
-   it really is one (a fact: do his records already show it; any other: does it change what its kind
-   names, such as a screen he uses today). One that is not is a decision. One that is, is always
-   asked, however sure the research, by items 7 and 8, carrying items 1-5 and a recommendation.
+   it, by item 6. A fork that looks like one of the kinds is tested before it is asked: hand a fresh
+   subagent the problem and the code, never your options, to find only whether it really is one (a
+   fact: do his records already show it; any other: does it change what its kind names, such as
+   something he or his wife will see or use; a rare case on a screen is not one). One that is not is
+   a decision. One that is, is always asked, however sure the research, by items 7 and 8, carrying
+   items 1-5 and a recommendation.
 
 ## Deciding
 
@@ -47,6 +49,29 @@ CLAUDE.md rule 8 says who decides: the lane holding the step, but for its four k
      and may reopen one. What he reopens is a task of the step, or a step of its own once that has
      shipped, holding his words: decide it again from the start, his words weighed as the newest
      evidence, and record the answer as a new decision, though it chooses the same.
+
+## Asking first: what he or his wife will see or use
+
+Josh, of the dashboard: "At no point was I ever consulted about what I liked or didn't like"
+(ruling#7926). So before a screen they use is changed, or anything new for them is designed
+(ruling#7940), the lane asks him, with nothing drawn and nothing proposed:
+
+- **A screen they use today:** what he does there, what he looks at, what he likes, what gets in his
+  way, and what he would drop. His records go first where they can tell (production's web and audit
+  logs), so that he is asked only what they cannot. Whether a thing belongs there at all is part of
+  the question: nothing stays only because it is there now (ruling#7927).
+- **Something new:** when he would reach for it, where he would look for it, and what he would want
+  to see or press.
+
+These have no lettered options, since options are designs. His answer is filed as a ruling, and what
+is designed rests on it. The designs then go to him by items 7 and 8.
+
+**A design he refuses** leaves no trace but his words. The drawings are deleted. The ruling holds
+his answer whole, under a question in neutral words ("Which of three dashboard designs?"), and no
+comment says what was drawn: one that already does is withdrawn (`quill withdraw`). The next designs
+are drawn by fresh readers given the problem, his words and today's screen. Another fresh reader,
+and not the one drawing, checks each against his refusal before he sees it, so he is not shown the
+same thing twice.
 
 ## Asking (the four kinds only)
 

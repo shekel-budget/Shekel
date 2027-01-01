@@ -25,9 +25,14 @@ look each time. It applies the committed one.
 
 ---
 
-## Step 1: Load the design language
+## Step 1: Ask him, then load the design language
 
-Read these in order before touching any UI:
+**Ask Josh first**, before anything is designed or drawn: what he does on the screen, what he likes
+and what he would drop, or for a new one how he would want to use it (`/design-forks`, "Asking
+first"). His answer on this card is what the design rests on. An audit's verdicts, an older card's
+ideas and a past mockup are some session's opinion, never his.
+
+Then read these in order before touching any UI:
 
 1. `docs/design/fable5-design-language.md` -- purpose, audience, tone, principles, hard
    constraints, and the design-token reference. This is the source of truth.
@@ -39,8 +44,8 @@ Read these in order before touching any UI:
    variables, never raw hex. The stylesheet layout (7 files, load order, cascade constraints) is
    recorded in `docs/design/css_architecture_audit.md`.
 
-Do not proceed to design work until you can state the screen's job and its one-question-per-card
-breakdown.
+Do not proceed to design work until you can state the screen's job in his words and its
+one-question-per-card breakdown.
 
 ---
 

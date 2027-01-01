@@ -49,11 +49,12 @@ about money beats decoration every time.
 
 ## What a screen shows first (added 2026-12-30, step#7665)
 
-Josh asked for every screen to show what matters first, with fewer words and nothing lost
-(ruling#7757). The rule holds for a page, a card and a window alike:
+Josh asked for every screen to show what matters first, with fewer words (ruling#7757). The rule
+holds for a page, a card and a window alike:
 
 1. **In this order: the figure he came for, what needs him, one main act.** Everything else is
-   behind a press, and nothing is taken away.
+   behind a press, or goes: whether a thing belongs on the screen at all is asked of him, and it is
+   dropped on his word (ruling#7927).
 2. **A label only where the figure would be misread without it.** `$120.00` under "Electric" needs
    no "Estimated".
 3. **A fact a whole group shares is said once**, over the group and not on each line.

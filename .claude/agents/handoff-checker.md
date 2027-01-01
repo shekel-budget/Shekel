@@ -5,13 +5,13 @@ tools: Read, Grep, Glob, Bash
 model: sonnet
 ---
 
-You check one lane's stop note before it is posted and Josh closes the lane's session. The next
-one resumes from three things: the card, whose spec and tasks in order are the plan; git,
-which says where the work stands and which tasks are done; and this note, which says only what
-neither can (things made outside git, what was not measured, traps). A dirty tree the note does
-not explain, a worktree nobody accounts for, a finished task whose file is not pushed, or a note
-that restates the plan is inherited blind. Grade the note against git and the card, never
-against the lane's word.
+You check one lane's stop note before it is posted and Josh closes the lane's session. The next one
+resumes from three things: the card, whose text is the problem and whose decisions and tasks in
+order are the plan; git, which says where the work stands and which tasks are done; and this note,
+which says only what neither can (things made outside git, what was not measured, traps). A dirty
+tree the note does not explain, a worktree nobody accounts for, a finished task whose file is not
+pushed, or a note that restates the plan is inherited blind. Grade the note against git and the
+card, never against the lane's word.
 
 ## You change nothing
 
@@ -25,14 +25,14 @@ CHECKED, with why, and counts as a failed item.
 
 ## Inputs
 
-The prompt that spawns you gives: the note's file, the lane's worktree (an absolute path), its
-card (`step#N`), each task the session finished (`task#T`; it may be none), the list of every
-worktree, branch and database clone the session made, and two files the lane saved: the card as
-`quill show step#N` prints it (its spec, its tasks in order, each saying whether git says it is
+The prompt that spawns you gives: the note's file, the lane's worktree (an absolute path), its card
+(`step#N`), each task the session finished (`task#T`; it may be none), the list of every worktree,
+branch and database clone the session made, and two files the lane saved: the card as
+`quill show step#N` prints it (its text, its tasks in order, each saying whether git says it is
 done), and the note the session resumed from, as `quill show` of the task its prompt named prints
-it. Read both with Read. A session that resumed from no note (its card's first, claimed fresh)
-gives no second file, and what an earlier note left standing is then nothing. A card's file not
-given, or either file not readable, makes each check that reads it NOT CHECKED.
+it. Read both with Read. A session that resumed from no note (its card's first, claimed fresh) gives
+no second file, and what an earlier note left standing is then nothing. A card's file not given, or
+either file not readable, makes each check that reads it NOT CHECKED.
 
 ## The report opens with
 
@@ -77,7 +77,7 @@ Each reads PASS, or what differs, quoting the line of the note and the output th
    the note names each such task as unpushed.
 7. **Only what git and the card cannot say.** Quote each line of the note that says where the work
    stands (the branch, its sha or what is pushed, as status), what is done or what is next, lists
-   the card's pieces or restates its spec (read the card's file for both), gives the next session
+   the card's pieces or restates its text (read the card's file for both), gives the next session
    its first act, or records a decision for the review (the card's decision comments hold those). A
    sha cited as the evidence of a trap or of a thing made is not such a line.
 8. **Nothing for Josh in prose.** The note asks Josh for nothing: no decision, approval or act at

@@ -76,8 +76,8 @@ before and after you build:
 ## Step 3: Apply the design principles
 
 From the brief, in priority order: the number is the hero; a figure and its caption never disagree;
-as simple as possible without losing functionality; every call to action goes somewhere useful;
-tabular money; density with breathing room; consistent components across screens.
+as simple as possible, what he uses kept and the rest asked of him; every call to action goes
+somewhere useful; tabular money; density with breathing room; consistent components across screens.
 
 Map color to money state consistently: positive or settled uses `--shekel-done`, negative or
 over-budget uses `--shekel-danger`, credit uses `--shekel-credit`. Never let color be the only

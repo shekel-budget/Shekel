@@ -54,7 +54,8 @@ CLAUDE.md rule 8 says who decides: the lane holding the step, but for its four k
 
 Josh, of the dashboard: "At no point was I ever consulted about what I liked or didn't like"
 (ruling#7926). So before a screen they use is changed, or anything new for them is designed
-(ruling#7940), the lane asks him, with nothing drawn and nothing proposed:
+(ruling#7940), the lane asks him, with nothing drawn and nothing proposed. Putting right what a
+screen already means to show or do is no such change, and waits for nobody:
 
 - **A screen they use today:** what he does there, what he looks at, what he likes, what gets in his
   way, and what he would drop. His records go first where they can tell (production's web and audit
@@ -66,12 +67,16 @@ Josh, of the dashboard: "At no point was I ever consulted about what I liked or 
 These have no lettered options, since options are designs. His answer is filed as a ruling, and what
 is designed rests on it. The designs then go to him by items 7 and 8.
 
-**A design he refuses** leaves no trace but his words. The drawings are deleted. The ruling holds
-his answer whole, under a question in neutral words ("Which of three dashboard designs?"), and no
-comment says what was drawn: one that already does is withdrawn (`quill withdraw`). The next designs
-are drawn by fresh readers given the problem, his words and today's screen. Another fresh reader,
-and not the one drawing, checks each against his refusal before he sees it, so he is not shown the
-same thing twice.
+**A design he refuses** leaves no trace but his words. So what was drawn is described nowhere that
+stays while he has not picked it: a question filed about drawings, and the ruling made from his
+answer, says in neutral words what they are of and where they are ("Which of the three dashboard
+drawings at PATH?", its options A, B and C alone), since neither can be changed or withdrawn once he
+has answered; and no decision or stop's note describes one, since neither can be withdrawn at all.
+Once he refuses, the drawings are deleted, and a plain comment that says what was drawn is withdrawn
+(`quill withdraw`). An older ruling that describes some is read by its Answer alone. The next
+designs are drawn by fresh readers given the problem, his words and today's screen. Another fresh
+reader, and not the one drawing, checks each against his refusal before he sees it, so he is not
+shown the same thing twice.
 
 ## Asking (the four kinds only)
 

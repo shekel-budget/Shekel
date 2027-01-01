@@ -79,7 +79,9 @@ Each reads PASS, or what differs, quoting the line of the note and the output th
    stands (the branch, its sha or what is pushed, as status), what is done or what is next, lists
    the card's pieces or restates its text (read the card's file for both), gives the next session
    its first act, or records a decision for the review (the card's decision comments hold those). A
-   sha cited as the evidence of a trap or of a thing made is not such a line.
+   sha cited as the evidence of a trap or of a thing made is not such a line. Quote too any line
+   that says what a design Josh refused, or has not picked yet, looked like: a note cannot be
+   withdrawn.
 8. **Nothing for Josh in prose.** The note asks Josh for nothing: no decision, approval or act at
    a terminal. Quote any line that does; what the lane needs from him is asked before the stop,
    as `/design-forks` says.

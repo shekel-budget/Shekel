@@ -73,13 +73,13 @@ reviewer remembers it. A gate is a floor: rules 2, 3, 6, 8, 10 and 13 are judgme
    reach Josh (ruling#5774): (1) facts only he has: his bank, accounts and documents, what his money
    means, and where his real balances or payments would come out differently than they do today; (2)
    what he or his wife will see or use, a change to a screen they use today or anything new, and he
-   is asked what he wants of it before anything is designed or drawn (ruling#7940); (3) risk and
-   cost: release timing, production data and config, a package outside his policy, loosening
-   security, spending beyond a goal's estimate; (4) a goal's scope. A ruling of his binds until he
-   changes it only where it answered one of these; a Decision may depart from any other, naming it
-   (ruling#5832). A fact his records show is no question (rule 3); any other question of these kinds
-   is always asked, never settled by research. The lane holding its step asks it, as `/design-forks`
-   says, and it is a stop for that step alone.
+   is asked what he wants of it before anything is designed or drawn (ruling#7940), but for putting
+   right what a screen already means to show; (3) risk and cost: release timing, production data and
+   config, a package outside his policy, loosening security, spending beyond a goal's estimate; (4)
+   a goal's scope. A ruling of his binds until he changes it only where it answered one of these; a
+   Decision may depart from any other, naming it (ruling#5832). A fact his records show is no
+   question (rule 3); any other question of these kinds is always asked, never settled by research.
+   The lane holding its step asks it, as `/design-forks` says, and it is a stop for that step alone.
 9. **Show your work.** Show the actual terminal output of tests and lint, not a summary, so the
    developer can verify every claim.
 10. **Understand before you change.** Before changing a function over 20 lines, be able to say what
@@ -133,11 +133,12 @@ of rule 8's four kinds with `/design-forks`, and stop with `/handoff` when a sto
   state: its done file `plan/ships/N` in the merge of `dev` and `main`.
 - **A card states the issue, and the one session that builds it finds the fix** (ruling#7931). A
   step's text says in plain words, in at most 1,500 characters, what is wrong, who meets it, Josh's
-  own words where he said any, and the evidence with its date; longer evidence is a file it names.
-  Its title names the trouble. It holds no fix, design, idea, option or "done when": the session
-  that claims it works those out, asks Josh what is his to say, and records its choices as decisions
-  (rule 8). A comment on another session's card gives a fact that card needs, never what to build. A
-  design Josh refused is described nowhere a later session reads: the record is his words alone.
+  own words where he said any, and the evidence with its date; longer evidence is a file it names in
+  `~/projects/shekel-handoffs/evidence/`, which is private and lasts. Its title names the trouble.
+  It holds no fix, design, idea, option or "done when": the session that claims it works those out,
+  asks Josh what is his to say, and records its choices as decisions (rule 8). A comment on another
+  session's card gives a fact that card needs, never what to build. A design Josh refused is
+  described nowhere a later session reads: the record is his words alone.
 - **The tracker's own code is another repository**, `~/projects/shekel-tracker`. These rules govern
   work on it too, and its `CLAUDE.md`, read before a card that changes it is built, says what is
   different there: what needs Josh's word, its gate, and how its code lands.

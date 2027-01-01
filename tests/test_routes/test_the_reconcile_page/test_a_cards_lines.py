@@ -188,6 +188,25 @@ def test_a_refund_goes_back_in_the_envelope_he_picks(auth_client, seed_user, car
     assert refunded.side.account_id == card.id
 
 
+def test_a_deposit_a_rule_names_a_category_for_is_a_credit_on_the_card(
+    auth_client, seed_user, card,
+):
+    """$35.00 a store's rule files under Salary: his Yes records it on the card, in no envelope."""
+    salary = seed_user["categories"]["Salary"]
+    a_rule(seed_user, "Town Rebate", account=card, income_category_id=salary.id)
+    line = _on_the_card(seed_user, card, "Town Rebate", "35.00")
+    page = BankPage.opened(auth_client, card)
+    assert "Credit on this card" in page.says(line.id)
+    assert "Money in" not in page.says(line.id)
+
+    assert page.press("Yes", line.id).ids("done") == [line.id]
+
+    item = _the_one_item()
+    assert (item.category_id, item.account_id) == (salary.id, card.id)
+    (credited,) = all_events()
+    assert share_for(credited, item).amount == Decimal("35.00")
+
+
 class TestInterestAndFees:
     """The card's own items, which its lines alone may go under."""
 

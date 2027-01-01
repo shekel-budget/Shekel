@@ -502,9 +502,9 @@ JavaScript a press answers with the whole page.
 | ADD tab: income, a card's own charge or credit, cash back | a button beside the envelopes |
 | TRANSFER tab | **Transfer** |
 | SKIP tab | **Skip** |
-| a tab that held only a paragraph saying why not | gone: an answer a line cannot take is not offered. Two reasons stay as a note on the line, a store that is never a purchase (with a link to its rule) and a bank date after the day the money posted |
-| the box under a card's ADD, "always, for this merchant", asked over a whole pass | one line under the line just answered: "Always put La Cocina there?" |
-| Explained and Filed at import tabs, with Undo | **Done**, a store's rule named on its line ("by your rule"); "Everything you've answered" lists the older ones |
+| a tab that held only a paragraph saying why not | gone: an answer a line cannot take is not offered. A reason he can act on stays as a note on the line: a store that is never a purchase (with a link to its rule); a payment to this card, or one returned; an archived account; a bank date after the day the money posted; a day that has not come yet, or that none of his paychecks holds; a store's rule that could not be followed here; and days with too many items to search, with what to check first |
+| the box under a card's ADD, "always, for this merchant", asked over a whole pass | one line under the line just answered: "Always put La Cocina there?", asked once for a store until the next import |
+| Explained and Filed at import tabs, with Undo | **Done**, where a line nobody pressed says what answered it ("by your rule", or "added at import" for a card's cash back); "Everything you've answered" lists the older ones |
 | Skipped tab, with Undo | in Done while it is new; **Skipped lines**, behind the three dots, for all of them. An Undo and no note, as before |
 | Transfers tab | the list "Paid to another account of yours" |
 | Import a statement | **Import**, on top; an import now lands on this page |
@@ -530,6 +530,11 @@ JavaScript a press answers with the whole page.
 | the sentence on each card, and every wording it took as he picked | what the match is, under the line ("your Van Payment, not marked paid yet"), and what a Yes would change, where it changes something |
 | "What that pass did", a receipt over the page | the line itself: in Done, saying where it went, or back in its list with the reason under it |
 | the paragraph about Undo | the window Undo opens, which lists what it will change |
+| the day a purchase was made, beside the day it posted | "made Dec 21" under the store's name, waiting or done, only where the two differ |
+| the bank's category for a line | with the bank's own words for the line, once it is opened |
+| what to do when no day can be compared | in that sentence's place: "No day can be compared with your bank yet. Import a statement that says your balance." |
+| "this closes no difference", of a skip | gone: the line says "skipped" in Done, and the sentence under the heading goes on saying how far apart the two are |
+| that a matched item takes the bank's day | beside the Yes, only where that moves a day he typed ("moves the day you typed, Dec 17, to Dec 19") |
 | "row", "holding", "disposition", "the books", "explained" | item, account, answered, Shekel |
 
 "What is this page?" opens a box under the top line of the page, the one piece every page's
@@ -544,17 +549,18 @@ On copies of production, on 2026-12-30 and 2026-12-31.
 | to answer ten lines he had already entered nine of | about 13 presses | 2 presses |
 | one answer, saved | 1.7 s, the whole page drawn again each time | 0.3 to 0.8 s, its own line drawn; the rest of the page 1.0 to 1.4 s after he stops |
 | sixteen matches | 16 OKs or a sweep, then Apply | one Yes, 0.9 s |
-| what the page says with those ten lines waiting | 323 words, 55 things to press | 130 words, 14 things to press |
+| what the page says with those ten lines waiting | 323 words, 55 things to press | 145 words, 14 things to press |
 
 The 1.7 seconds were not the drawing. Working the page out took them: which items each line could be
 is 0.6 to 1.1 s, and how far apart the bank and Shekel are is 0.2 to 0.4 s. That is why the answer
 to a press holds no figure of the page, and one read afterwards brings them all.
 
-Two things had to change below the page for single presses to be as safe as one Apply. A second line
-put in a new envelope of a name the paycheck already has joins that envelope, which one Apply
-remembered and two presses could not. And a line whose match he turns down is asked about every
-other item of his at exactly its amount before it can be added, so that "not that one" never hides a
-second.
+Two things had to change below the page for single presses to be as safe as one Apply. A new
+envelope of a name and category he already has is the one he has, this paycheck's or one of
+another's put in this paycheck, whether he asks for it or a store's rule does: one Apply remembered
+the envelope it had made, and two presses could not. And a line whose match he turns down is asked
+about every other item of his at exactly its amount before it can be added, so that "not that one"
+never hides a second.
 
 **The same answers store the same records.** The answers to the last three imports that held a line
 were taken back on a copy, and the same fourteen given again through this page, in Chromium: every

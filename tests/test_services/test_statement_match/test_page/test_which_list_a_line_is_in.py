@@ -11,6 +11,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.enums import StatusEnum
 from app.extensions import db
 from app.services.balance_at import BalanceContext
 from app.services.statement_match import OpenedAsk
@@ -179,6 +180,28 @@ class TestALineAStoresRuleHasAPlaceFor:
         assert [row.name for row in line.choices.adding.already_held.rows] == [
             "Groceries: Kroger",
         ]
+        assert [one.name for one in line.choices.adding.envelopes] == ["Groceries"]
+
+    def test_asks_what_it_was_where_the_search_was_not_finished(self, seed_user, statement):
+        """33 paid items on the line's day are too many to look for several that add up to it.
+
+        A Yes would say it is none of them, which nobody looked; Groceries is a button still.
+        """
+        a_rule(seed_user, "Kroger", template_id=an_envelope(seed_user).template_id)
+        for number in range(33):
+            a_transaction(
+                seed_user, name=f"Bill {number}", amount=f"{number + 111}.00",
+                status=StatusEnum.DONE, settled_on=day_of(seed_user, 2),
+            )
+        _line(seed_user, statement, "Kroger", "-41.10")
+        db.session.commit()
+
+        line = only_line(seed_user)
+
+        assert line.standing is Standing.UNANSWERED
+        assert line.by_rule is None
+        (why,) = line.choices.reasons
+        assert "too many of your items fall on" in why
         assert [one.name for one in line.choices.adding.envelopes] == ["Groceries"]
 
 

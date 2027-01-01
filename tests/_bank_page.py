@@ -24,6 +24,9 @@ from tests.figures.page import Element, parsed
 #: What an ``<input>`` of these types sends only while it is ticked.
 _TICKED = frozenset({"checkbox", "radio"})
 
+#: What a form sends, or is sent by.
+_CONTROLS = frozenset({"input", "select", "textarea", "button"})
+
 
 @dataclass(frozen=True)
 class _Control:
@@ -101,12 +104,17 @@ class BankPage:
 
     @cached_property
     def tree(self) -> Element:
-        """The page's elements, which must nest."""
+        """The page's elements, which must nest, each label being some control's.
+
+        A label of none does nothing when he presses it, and nothing says so.
+        """
         drawn = parsed(self.html)
-        if self.fetched_into is None:
-            return drawn
-        page, place = self.fetched_into
-        return _with(page, place, drawn)
+        if self.fetched_into is not None:
+            page, place = self.fetched_into
+            drawn = _with(page, place, drawn)
+        idle = _labels_of_nothing(drawn)
+        assert not idle, f"labels of no control: {idle}"
+        return drawn
 
     def ids(self, name: str) -> "list[int]":
         """Return the bank lines in the list called *name*, in the page's order."""
@@ -382,6 +390,19 @@ def _all(element):
         yield from _all(child)
 
 
+def _labels_of_nothing(page) -> "list[str]":
+    """Return what each label of *page* says that neither names a control nor holds one."""
+    controls = [one for one in _all(page) if one.tag in _CONTROLS]
+    named = {one.attributes.get("id") for one in controls}
+    return [
+        one.text() for one in _all(page)
+        if one.tag == "label" and not (
+            one.attributes["for"] in named if "for" in one.attributes
+            else any(held.tag in _CONTROLS for held in _all(one))
+        )
+    ]
+
+
 def _words(button) -> str:
     """Return what a button says, without the small words that say what it does.
 
@@ -409,7 +430,7 @@ def _controls_in(element, form, is_off):
         attributes = child.attributes
         inside = (attributes.get("id") or id(child)) if child.tag == "form" else form
         off = is_off or "disabled" in attributes
-        if child.tag in ("input", "select", "textarea", "button"):
+        if child.tag in _CONTROLS:
             yield _Control(child, attributes.get("form", inside), off)
         yield from _controls_in(child, inside, off)
 

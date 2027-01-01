@@ -14,7 +14,8 @@ from decimal import Decimal
 import psycopg
 import pytest
 
-from app.enums import WithholdingKindEnum
+from app import ref_cache
+from app.enums import TxnTypeEnum, WithholdingKindEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.financial_event import EventShare, EventSide, FinancialEvent
@@ -25,6 +26,7 @@ from app.models.transfer import Transfer
 from app.services import balance_at, transaction_service
 from app.services.card_terms import set_terms
 from app.services.statement_match import accept_match
+from app.utils.business_days import bank_day
 from app.utils.dates import CALENDAR_DATE_MAX, days_in_range, display_today
 from tests._card_terms import TERMS_FROM, card_terms
 from tests._events import bought, event_of, matched
@@ -41,6 +43,7 @@ from tests._test_helpers import (
     create_settled_transfer,
     generate_row_of,
     make_expense_template,
+    one_off_row_of,
     record_test_pay_stub_year_to_date,
 )
 from tests.figures import pages, past_days, plant, spending
@@ -333,6 +336,36 @@ def test_a_planned_bill_a_dollar_more(plant_and_read, world):
         **{f"paycheck/{checking}/{payday}/balance": ("610.00", "609.00")
            for payday in world.paydays[6:]},
     }
+    assert planted.after == planted.must
+
+
+def test_a_bill_due_while_its_bank_is_closed_is_passed_over(
+    plant_and_read, seed_user, world, periods,
+):
+    """Rent due on a Saturday leaves checking on another day, so its due day says nothing of when.
+
+    The next bill the bank takes on its due day is the one a dollar more: Water, 40.00 becomes
+    41.00, and checking holds a dollar less from that day on.
+    """
+    checking, eighth = world.checking, periods[7].start_date
+    db.session.get(Transaction, world.rent).stated_due_date = next(
+        day for day in days_in_range(world.paydays[5], world.paydays[6]) if day.weekday() == 5)
+    due = bank_day(eighth, before=False)
+    water = one_off_row_of(
+        periods[7], name="Water", amount="40.00", user_id=world.user_id, account_id=checking,
+        scenario_id=seed_user["scenario"].id, due_date=due,
+        transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+        category_id=seed_user["categories"]["Rent"].id,
+    ).id
+    db.session.commit()
+
+    planted = plant_and_read("planned_bill", "balance", "paycheck", "cell", "plan", "sheet")
+
+    assert planted.moves[f"plan/row-{water}/budgeted"] == ("40.00", "41.00")
+    assert f"plan/row-{world.rent}/budgeted" not in planted.moves
+    assert min(name for name in planted.moves if name.startswith("balance/")) == (
+        f"balance/{checking}/{due}")
+    assert planted.moves[f"balance/{checking}/{due}"] == ("570.00", "569.00")
     assert planted.after == planted.must
 
 

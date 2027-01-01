@@ -310,12 +310,7 @@ def _change_lens_rows(changes):
     max_delta = max(abs(row.delta) for row in changes)
     rows = []
     for row in changes:
-        if row.delta > 0:
-            side = "up"
-        elif row.delta < 0:
-            side = "down"
-        else:
-            side = None
+        side, bar_pct = diverging_bar(row.delta, max_delta)
         rows.append({
             "name": row.item_name,
             "kin": (
@@ -325,13 +320,30 @@ def _change_lens_rows(changes):
             "delta": row.delta,
             "delta_class": _delta_class(row.delta),
             "current": row.current,
-            "bar_pct": (
-                _bar_pct(abs(row.delta), max_delta) * _DIVERGING_HALF_TRACK
-                / 100
-            ),
+            "bar_pct": bar_pct,
             "side": side,
         })
     return rows
+
+
+def diverging_bar(amount, largest):
+    """Return which side of a middle line a signed amount's bar is on, and how long it is.
+
+    The Spending tab's By change rows and the How close tab's reasons both draw one.
+
+    Args:
+        amount: The row's signed ``Decimal``.
+        largest: The largest magnitude among the rows, which fills half the track.
+
+    Returns:
+        ``(side, percent of the whole track)``: ``"up"`` for more than nothing, ``"down"`` for
+        less, and ``(None, 0.0)`` for nothing, which draws no bar.
+    """
+    direction = _delta_direction(amount)
+    return (
+        None if direction == "flat" else direction,
+        _bar_pct(abs(amount), largest) * _DIVERGING_HALF_TRACK / 100,
+    )
 
 
 def _delta_class(delta):

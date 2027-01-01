@@ -318,6 +318,28 @@ class CardItemKindEnum(enum.Enum):
     FEE = "fee"
 
 
+class ItemlessMoneyEnum(enum.Enum):
+    """Money in an account's balance that no bill, income or transfer holds (step#7101)::
+
+        OPENING       -- what the account held before its records begin
+        TYPED_BALANCE -- what a balance typed for the account moved it by, over its records
+        CARD_INTEREST -- the interest worked out for a card's close, with none recorded
+        CASH_BACK     -- cash back a card redeems by itself, with none recorded
+
+    With an item for everything else, these are all a balance is made of
+    (:class:`app.services.balance_at.ItemizedSteps`).  Interest and cash back that ARE
+    recorded are the card's own items' (:class:`CardItemKindEnum`).
+
+    Values match ``ref.itemless_money_kinds.name``, the catalogue behind
+    ``budget.kept_forecast_items.money_kind_id``.
+    """
+
+    OPENING = "opening"
+    TYPED_BALANCE = "typed_balance"
+    CARD_INTEREST = "card_interest"
+    CASH_BACK = "cash_back"
+
+
 class LeftoverAnswerEnum(enum.Enum):
     """What happens to money left in an expense when its paycheck ends (step#6530).
 

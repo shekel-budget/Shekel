@@ -39,6 +39,7 @@ from app.utils.money import ZERO, round_money
 from . import _cash_day_facts, _cash_fold, _cash_fold_what_if
 from ._cash_estimate import EstimatedFlow, past_the_last_saved_paycheck
 from ._assertions import BooksLine, CashAnchorCorrection, lines_on
+from ._balance_steps import ItemizedSteps
 from ._inputs import _require_scenario
 
 if TYPE_CHECKING:
@@ -322,6 +323,37 @@ def cash_daily_balance_series(
 
     folded = _cash_fold.balances_at(_cash_fold.assembled_fold(account, ctx), days)
     return OrderedDict((day, folded[day]) for day in days)
+
+
+def itemized_steps(account: Account, ctx: BalanceContext) -> ItemizedSteps:
+    """Return what the account's balance is made of, by item, through the last saved paycheck.
+
+    **What a balance shown for a later paycheck is made of** (step#7101): every amount that
+    moved the account or is planned to, the day the balance takes it in, and which item it
+    is of, or that no item holds it.  They are the very steps
+    :func:`cash_balance_map` samples, never a second listing of them, so they add up to its
+    figure for any saved paycheck, to the cent.
+
+    By the day each amount moves the BALANCE.  :func:`~._item_cash.item_moves` groups the
+    same figures by the paycheck each counts in, which is the budget's clock.
+
+    Args:
+        account: The account.  Its kind is NOT consulted (ruling R-J); must be
+            session-attached.
+        ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`, holding no
+            purchase its owner is only trying.  Its day is where what has moved ends and what
+            is planned begins: nothing still to be paid lands on it or before it, but for a
+            bill or a purchase on a card, which counts from its own date (ruling#2926).
+
+    Returns:
+        The :class:`~._balance_steps.ItemizedSteps`.
+
+    Raises:
+        BaselineMissingError: When ``ctx`` carries no scenario.
+        AmountUnresolvable: When something still to be paid has no price.
+    """
+    _require_scenario(ctx)
+    return _cash_fold.assembled_fold(account, ctx).itemized()
 
 
 def cash_estimated_flows(

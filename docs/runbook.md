@@ -115,6 +115,7 @@ the secrets the entrypoint loaded.
 | `scripts/backup_retention.sh` | Prune old backups | `./scripts/backup_retention.sh [--dry-run]` |
 | `scripts/integrity_check.py` | Validate database integrity (reads only) | `docker compose run --rm --no-deps --pull never app python scripts/integrity_check.py [--verbose] [--category CAT]` |
 | `scripts/audit_cleanup.py` | Clean old audit log entries (the owner's: the web login cannot delete them) | `docker compose run --rm --no-deps --pull never migrate python scripts/audit_cleanup.py [--days N] [--dry-run]` |
+| `scripts/keep_forecasts.py` | Write down what Shekel shows for the paychecks ahead, where a payday has passed since the last time; a second run the same day writes nothing | `docker compose run --rm --no-deps --pull never app python scripts/keep_forecasts.py` |
 | `scripts/reset_mfa.py` | Emergency MFA reset for a user: also removes their passkeys, ends their sessions and forgets their trusted devices | `docker compose run --rm --no-deps --pull never app python scripts/reset_mfa.py [--force] <email>` |
 | `scripts/rotate_sessions.py` | End every session (after a `SECRET_KEY` rotation) | `docker compose run --rm --no-deps --pull never app python scripts/rotate_sessions.py --confirm` |
 | `scripts/rotate_totp_key.py` | Re-encrypt TOTP secrets under the new key | `docker compose run --rm --no-deps --pull never app python scripts/rotate_totp_key.py --confirm` |
@@ -138,6 +139,7 @@ each last ran and runs next.
 
 | Daily at | Timer | What it does for Shekel |
 |----------|-------|-------------------------|
+| 01:15, up to 5 min late | `shekel-keep-forecasts.timer` | Writes down the balances Shekel shows for the paychecks ahead, the night after each payday, below |
 | 02:00 | `homelab-backup.timer` | Starts three jobs, each once the one before has ended, whether or not it passed. `homelab-dumps` dumps the production database (`pg_dump -Fc`) to `/var/lib/shekel/dumps/shekel-<stamp>.dump`, keeping the newest three. `restic-snapshot` takes the host's local snapshot, and `restic-offsite` its offsite one, each of which holds `/etc` and `/var/lib/shekel`: production's files, its secrets and its dumps |
 | 03:30, up to 5 min late | `shekel-audit-cleanup.timer` | Deletes audit-log rows older than `AUDIT_RETENTION_DAYS` (365), below |
 | 05:00, up to 5 min late | `shekel-image-scan.timer` | Scans the production image for known vulnerabilities |
@@ -162,3 +164,17 @@ enables it with a link of its own. The service runs as root, from `/etc/shekel`:
 ```
 
 Its log is `journalctl -u shekel-audit-cleanup.service`.
+
+What is shown for the paychecks ahead is written down by the same package's
+`shekel-keep-forecasts.service` and `shekel-keep-forecasts.timer` (step#7101), as the web login,
+which can do no more than the app itself. Most nights it writes nothing and its log ends in
+`Forecasts written: 0`; the night after a payday it writes one for checking and one for each card. A
+night it misses is made up by the next, up to the next payday.
+**A failed run sends the same alert a failed backup does**, since what a payday showed cannot be
+worked out again later. Put right what its log names, then run it by hand, from `/etc/shekel`:
+
+```bash
+sudo docker compose run --rm --no-deps --pull never app python scripts/keep_forecasts.py
+```
+
+Its log is `journalctl -u shekel-keep-forecasts.service`.

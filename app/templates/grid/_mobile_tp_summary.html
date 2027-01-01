@@ -38,6 +38,8 @@
                      fallback word would let a fourth render entry ship a
                      silently wrong label, which is the shape ruling R-AI's
                      "no default-less ``.get``" reasoning rejects.
+     opens_how_close * -- the ids of the finished paychecks whose end balance
+                     opens Analytics' How close (ruling#7896).
      oob          -- (optional) bool, default false.  True only in the
                      phone's read, where this finds its place by its id.
 #}
@@ -48,7 +50,7 @@
 
   {# --- Net Cash Flow Bar --- #}
   {% from "_money_macros.html" import money %}
-  {% from "grid/_grid_row_macros.html" import accrual_class, accrual_money %}
+  {% from "grid/_grid_row_macros.html" import accrual_class, accrual_money, end_balance %}
   {% if col is not none %}
   {% set net = col.net %}
   <div class="d-flex justify-content-between align-items-center px-3 py-2 mb-3 rounded bg-surface-raised">
@@ -126,7 +128,7 @@
         Projected Balance
       </span>
       <span class="font-mono fw-bold fs-5 {% if bal < 0 %}text-danger{% else %}text-accent{% endif %}">
-        {{ money(bal) }}
+        {{ end_balance(bal, period.period_id, opens_how_close) }}
       </span>
     </div>
   </div>

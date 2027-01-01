@@ -1,0 +1,20 @@
+{# How close tab before any finished paycheck can be set beside what was shown for it --
+   HTMX partial (step#7101).
+
+   The past is not rebuilt, so this stands from the release that writes the first forecast to
+   the end of the paycheck it was written in.
+
+   Context contract (analytics.how_close_tab):
+     to_come -- how_close_report.StillToCome: the day the newest forecast was written, and the
+                last day of the paycheck the owner is in; either may be None. #}
+<h5 class="mb-3">How close it came</h5>
+<div class="text-center py-5 text-muted">
+  <i class="bi bi-bullseye fs-display" aria-hidden="true"></i>
+  {% if to_come.kept_on is not none and to_come.ends_on is not none %}
+  <p class="mt-2 mb-1">Shekel wrote down your balances on {{ to_come.kept_on.strftime('%b %-d') }}.</p>
+  <p class="mb-3">When this paycheck ends, on {{ to_come.ends_on.strftime('%b %-d') }}, you'll see here how close it came.</p>
+  {% else %}
+  <p class="mt-2 mb-1">Nothing is written down yet.</p>
+  <p class="mb-3">The night after each payday, Shekel writes down the balances it shows for the paychecks ahead. Once one of them ends, you'll see here how close it came.</p>
+  {% endif %}
+</div>

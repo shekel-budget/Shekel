@@ -31,6 +31,7 @@ from app.enums import (
     CompoundingFrequencyEnum,
     FilingStatusEnum,
     InterestAccrualConventionEnum,
+    ItemlessMoneyEnum,
     LeftoverAnswerEnum,
     OneTimeAnswerEnum,
     PaycheckLineKindEnum,
@@ -812,3 +813,40 @@ def tax_return_kind_member(kind_id: int) -> TaxReturnKindEnum:
     """
     require_init()
     return cache().enum_members[TaxReturnKindEnum][kind_id]
+
+
+def itemless_money_kind_id(member: ItemlessMoneyEnum) -> int:
+    """Return the integer primary key for an ItemlessMoneyEnum member.
+
+    Which money of a balance no item holds (step#7101), stamped on
+    ``budget.kept_forecast_items.money_kind_id``.
+
+    Args:
+        member: An ``ItemlessMoneyEnum`` member.
+
+    Returns:
+        The ``ref.itemless_money_kinds.id`` value.
+
+    Raises:
+        RuntimeError: If the cache has not been initialized.
+        KeyError: If *member* is not a valid ItemlessMoneyEnum member.
+    """
+    require_init()
+    return cache().enum_ids[ItemlessMoneyEnum][member]
+
+
+def itemless_money_kind_member(kind_id: int) -> ItemlessMoneyEnum:
+    """Return the ItemlessMoneyEnum member a stored id names.
+
+    Args:
+        kind_id: A stored ``money_kind_id``, never ``None``: an item is asked nothing here.
+
+    Returns:
+        The member.
+
+    Raises:
+        RuntimeError: If the cache has not been initialized.
+        KeyError: No row carries that id, which the foreign key refuses to store.
+    """
+    require_init()
+    return cache().enum_members[ItemlessMoneyEnum][kind_id]

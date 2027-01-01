@@ -270,6 +270,14 @@ class UserSettings(db.Model):
             "anchor_staleness_days > 0",
             name="ck_user_settings_positive_staleness_days",
         ),
+        db.CheckConstraint(
+            "close_within_amount >= 0",
+            name="ck_user_settings_nonneg_close_within_amount",
+        ),
+        db.CheckConstraint(
+            "early_late_days >= 0",
+            name="ck_user_settings_nonneg_early_late_days",
+        ),
         {"schema": "auth"},
     )
 
@@ -304,6 +312,17 @@ class UserSettings(db.Model):
     )
     anchor_staleness_days = db.Column(
         db.Integer, nullable=False, server_default="14",
+    )
+    # How close a finished paycheck came to what Shekel had shown for it (step#7101,
+    # ruling#7897): the most it may be off and still be marked close, and the days money may
+    # come early or late without counting against it.  Zero is a setting: only exactly as shown
+    # is close, or any day off counts.
+    close_within_amount = db.Column(
+        db.Numeric(12, 2), nullable=False, default=Decimal("250.00"),
+        server_default=db.text("250.00"),
+    )
+    early_late_days = db.Column(
+        db.Integer, nullable=False, default=7, server_default="7",
     )
     default_grid_account_id = db.Column(
         db.Integer,

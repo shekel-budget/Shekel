@@ -5,7 +5,7 @@
 rule ``account_anchor_history.observed_on`` states for a balance assertion
 (ruling R-DH (a)).  A cash movement dated ON OR BEFORE that day is therefore
 already inside the figure, and recording it counts the money twice: the fold
-seeds at the opening and ``cash_ledger.dated_deltas`` emits every source at its
+seeds at the opening and steps every movement at its
 own day, so the running total carries it a second time until the next assertion
 resets it -- and on a MODELLED account (ruling **R-FO**) the correction that
 resets it books to ``unrealized_change``, turning a transfer into market

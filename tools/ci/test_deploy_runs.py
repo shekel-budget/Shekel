@@ -25,16 +25,16 @@ from app.utils.passkey_origin import relying_party_id
 from scripts import postgres_pin
 from tools.ci import deploy_runs, repo_root
 from tools.ci.deploy_runs import (
-    CLEANUP,
     FIND_PASSWORDS,
     GUNICORNS_ENVIRONMENT,
+    NIGHTLY,
     NOT_THE_OWNERS,
     RELEASED,
     DeployFailed,
     Install,
     Release,
     _check_deployed,
-    _check_the_nightly_cleanup,
+    _check_the_nightly_jobs,
     _check_web_credentials,
     _own_stack,
     block,
@@ -403,28 +403,37 @@ def test_a_deploy_whose_owner_cannot_sign_in_is_refused(install, answer, monkeyp
         _check_deployed(install)
 
 
-def test_the_nightly_cleanup_is_run_by_the_unit_s_own_command(install, answer, tmp_path):
-    """The command is the one the timer's service holds, and it starts the script by its path;
-    one that exits non-zero, as a script that cannot find the app does, refuses the deploy."""
+@pytest.mark.usefixtures("answer")
+def test_each_nightly_job_is_run_by_its_unit_s_own_command(install, tmp_path):
+    """The command is the one the timer's service holds, and it starts the script by its path:
+    the cleanup as the database owner, and the forecasts as the web server's own login."""
     install.folder.mkdir()
-    runs = "compose run --rm --no-deps --pull never migrate python scripts/audit_cleanup.py"
-    _check_the_nightly_cleanup(install)
-    assert _asked(tmp_path) == [runs]
-    answer({runs: "ModuleNotFoundError: No module named 'app'"}, 1)
+    _check_the_nightly_jobs(install)
+    assert _asked(tmp_path) == [
+        "compose run --rm --no-deps --pull never migrate python scripts/audit_cleanup.py",
+        "compose run --rm --no-deps --pull never app python scripts/keep_forecasts.py",
+    ]
+
+
+@pytest.mark.parametrize("script", ["audit_cleanup.py", "keep_forecasts.py"])
+def test_a_nightly_job_that_fails_refuses_the_deploy(install, answer, script):
+    """One that exits non-zero, as a script that cannot find the app does."""
+    install.folder.mkdir()
+    answer({script: "ModuleNotFoundError: No module named 'app'"}, 1)
     with pytest.raises(DeployFailed, match="exit 1 from docker compose run"):
-        _check_the_nightly_cleanup(install)
+        _check_the_nightly_jobs(install)
 
 
 @pytest.mark.parametrize("held", [[], ["docker a", "docker b"]], ids=["none", "two"])
 def test_a_unit_that_holds_not_one_command_is_refused(install, answer, tmp_path, held):
     """No command to run, or two to choose from: the check names the file and runs neither."""
     answer({})
-    unit = tmp_path / "checkout" / CLEANUP
+    unit = tmp_path / "checkout" / NIGHTLY[0]
     unit.parent.mkdir(parents=True)
     unit.write_text("".join(f"ExecStart={line}\n" for line in held), encoding="utf-8")
     elsewhere = dataclasses.replace(install, checkout=tmp_path / "checkout")
     with pytest.raises(DeployFailed, match=f"holds {len(held)} ExecStart lines, not one"):
-        _check_the_nightly_cleanup(elsewhere)
+        _check_the_nightly_jobs(elsewhere)
     assert not _asked(tmp_path)
 
 

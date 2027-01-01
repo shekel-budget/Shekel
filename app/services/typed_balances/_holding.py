@@ -65,7 +65,7 @@ money counts from is its to say
 UNKNOWN and the answer wherever the reset denies the record its say, and it
 lives HERE rather than at any call site.  Ruling R-FL's own amendment required
 that much: a link cannot simply REPLACE it, because
-:func:`~app.services.cash_ledger.dated_deltas` emits every source and only the
+the running total steps on every source and only the
 assertion's correction cancels the ones it absorbed.
 
 **Assignment, not a prefix scan.**  Both balance walks advanced a monotonic
@@ -192,8 +192,8 @@ class StatementCoverage:
 
         **A LATER one named loses to the date rule, and that is a theorem rather
         than a policy, while an assertion is a RESET.**  A balance at date D is the
-        prefix sum of :func:`~app.services.cash_ledger.dated_deltas`, which emits each
-        source at the day it counts from and each correction at its assertion's day.
+        prefix sum of the running total's steps, each source at the day it
+        counts from and each correction at its assertion's day.
         Writing ``P(d)`` for that prefix and ``A_j`` for the assertions in day order,
         the corrections telescope, so
 

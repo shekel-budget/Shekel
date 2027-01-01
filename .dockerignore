@@ -24,6 +24,8 @@
 #                               migrate; every deploy runs it)
 #   - scripts/seed_companion.py     Seed companion user (app)
 #   - scripts/audit_cleanup.py  Audit log retention (migrate)
+#   - scripts/keep_forecasts.py What is shown for the paychecks ahead,
+#                               written down each night (app)
 #   - scripts/integrity_check.py    Integrity sweep (app; migrate for
 #                               scripts/verify_backup.sh's copy)
 #   - scripts/_integrity_*.py   Its check families + shared types

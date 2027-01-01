@@ -31,12 +31,12 @@ from app.services.balance_at._cash_fold import assembled_fold
 from app.services.balance_at._cash_periods import period_view_of
 from app.services.cash_ledger import _flows, walk_cash_ledger
 from app.services.unpaid_item import UnpaidSide
-from tests._card_charges import groceries_envelope, plan_charge, post_charge, swipe_card
+from tests._card_charges import groceries_envelope, plan_charge, post_charge
 from tests._card_payments import one_off_payment, payday_payoff
 from tests._card_terms import a_visa
 from tests._empty import EMPTY_TUPLE
+from tests._mixed_card import card_with_each_kind
 from tests._test_helpers import add_txn, make_its_typed_balance_set_it
-from tests._typed_balances import true_up_card
 from tests.test_services.test_card_bill_counts_from_its_date import _named_lines, _pass
 
 _ZERO = Decimal("0.00")
@@ -60,14 +60,7 @@ def _days_and_nets(books):
 @pytest.fixture(name="example")
 def _example(seed_user, seed_periods):
     """The module's one example; returns ``(card, bill, extra, envelope)``."""
-    card = a_visa(seed_user)
-    plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-    bill = db.session.query(Transaction).filter_by(account_id=card.id).one()
-    extra = one_off_payment(seed_user, card, seed_periods[0], "200.00", _JAN_5)
-    envelope = groceries_envelope(seed_user, seed_periods[0], "60.00")
-    swipe_card(seed_user, envelope, card, "60.00", _JAN_5)
-    true_up_card(card, "600.00", _JAN_10)
-    return card, bill, extra, envelope
+    return card_with_each_kind(seed_user, seed_periods[0])
 
 
 class TestTheItemsACardCountsFromTheirDates:

@@ -21,7 +21,7 @@
 {% if question.lines %}
 <p class="undo-lines-note">
   {{ "This bank line goes" if question.lines | length == 1 else "These bank lines go" }}
-  back among the lines to explain.
+  back among the ones that need you.
 </p>
 {% endif %}
 {% for fact in question.facts %}

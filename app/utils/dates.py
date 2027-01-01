@@ -663,7 +663,7 @@ def day_label(value: date) -> str:
     :func:`pay_period_label`'s one-ended sibling, stated here so a surface
     printing a day BESIDE a paycheck label can speak the same register without
     spelling it again.  Plan step ``bank_import:X-gz`` is the first caller: the
-    Reconcile MATCH pane prints a purchase's day beside the paycheck it is
+    Reconcile match list prints a purchase's day beside the paycheck it is
     budgeted in, and a pane reading ``07/13`` against ``07/16 - 07/29`` is one
     register where ``2026-07-13`` against ``07/16 - 07/29`` would be two.
     ``grid/_transaction_entries.html`` and ``accounts/_reconcile_panel.html``
@@ -724,7 +724,7 @@ def day_pair_labels(first: date, second: date) -> tuple[str, str]:
 
     **The year rule of the narrow register, stated once** for the two readers
     that print a pair of days: :func:`pay_period_label`, whose pair is a span,
-    and the Reconcile page's MATCH pane, whose pair is the purchase date the
+    and the Reconcile page's match list, whose pair is the purchase date the
     books hold and the one a match would write over it (finding#4861).  A
     move from December to January read as ``12/30 to 01/02`` does not say
     which way it goes.
@@ -740,6 +740,23 @@ def day_pair_labels(first: date, second: date) -> tuple[str, str]:
     if first.year != second.year:
         return first.strftime("%m/%d/%y"), second.strftime("%m/%d/%y")
     return day_label(first), day_label(second)
+
+
+def day_pair_names(first: date, second: date) -> tuple[str, str]:
+    """Return two days as a sentence names them, with their years where the years differ.
+
+    :func:`day_pair_labels` in words: ``Dec 17``, the way a line of a list says its day.
+
+    Args:
+        first: The day named first.
+        second: The day named second.
+
+    Returns:
+        ``("Dec 17", "Dec 19")``, or ``("Dec 30, 2026", "Jan 2, 2027")`` where the two are
+        in different years.
+    """
+    form = "%b %-d" if first.year == second.year else "%b %-d, %Y"
+    return first.strftime(form), second.strftime(form)
 
 
 def pay_period_label(start_date: date, end_date: date) -> str:

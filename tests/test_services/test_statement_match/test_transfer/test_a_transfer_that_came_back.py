@@ -1,11 +1,11 @@
 """A TRANSFER the last press refused, drawn again as its owner left it.
 
-task#5524 of step#5047, ruling **bank_import:R-BI3**.  The pane draws its
-question only once an account is picked, through htmx, so with scripting off
-a refused press came back with nothing picked and nothing asked.  These cases
-grade the page's answer between the presses: which cards come back, on what
-account, and with what the question says the owner answered.  What a browser
-then submits is ``test_statement_reconcile/test_a_refused_transfer.py``.
+task#5524 of step#5047, ruling **bank_import:R-BI3**.  What an account asks is
+drawn only once it is picked, through htmx, so with scripting off a refused
+press came back with nothing picked and nothing asked.  These cases grade the
+page's answer between the presses: which lines come back, on what account, and
+with what the question says the owner answered.  What a browser then submits is
+``test_the_reconcile_page/test_what_a_transfer_asks.py``.
 """
 
 from datetime import date
@@ -20,12 +20,10 @@ from app.services.statement_match import (
     FormEcho,
     LoanMonthAnswer,
     ReviewedBatch,
-    Tab,
     TransferCreation,
-    Verb,
     apply_reviewed,
     as_reviewed,
-    reconcile_page,
+    refusal_reasons,
     refused_transfers,
 )
 from tests._empty import EMPTY_LIST
@@ -39,7 +37,7 @@ from tests._made_transfers import (
 )
 from tests._plans import day_of
 from tests._review_pass import a_scope
-from tests._statement_rows import a_bank_line, an_import
+from tests._statement_rows import CARD_PAYMENT, a_bank_line, an_import
 from tests._test_helpers import (
     create_loan_account,
     create_settled_transfer,
@@ -47,12 +45,10 @@ from tests._test_helpers import (
     LoanSpec,
 )
 
+from .._the_page import only_line, waiting
 
 #: What the owner planned for the movement the bank shows at $500.00.
 PLANNED = Decimal("450.00")
-
-#: What a SECU statement files a payment to a credit card under.
-CARD_PAYMENT = "Financial Services/Credit Card Payment"
 
 #: The loan case's dates (``test_into_a_loan``'s worked figures): January
 #: paid, $400.00 leaving Checking on February 19, three days before
@@ -89,17 +85,9 @@ def _press(seed_user, line, other, *, account=None, **answers):
     outcome = apply_reviewed(batch, a_scope(seed_user, account))
     db.session.commit()
     assert outcome.refused_count == 1, "each case presses a refused TRANSFER"
-    return FormEcho(refused_transfers=refused_transfers(batch, outcome))
-
-
-def _card(seed_user, line, echo, *, account=None, tab=Tab.TO_EXPLAIN):
-    """Return the card the page draws for *line* after the press *echo* carries."""
-    page = reconcile_page(a_scope(seed_user, account), None, tab, echo=echo)
-    [card] = [
-        card for section in page.sections for card in section.cards
-        if card.line.line_id == line.id
-    ]
-    return card
+    return FormEcho(
+        refused_transfers=refused_transfers(batch, outcome), reasons=refusal_reasons(outcome),
+    )
 
 
 def _planned(seed_user, destination, amount=PLANNED, period=None, due=None):
@@ -123,30 +111,26 @@ def _shown(seed_user, transfer):
     return as_reviewed(held.row)
 
 
-class TestTheCardComesBackAsItWasLeft:
-    """Open on TRANSFER, the account picked, what it asks drawn and answered."""
+class TestTheLineComesBackAsItWasLeft:
+    """Open, the account picked, what it asks drawn and answered."""
 
     def test_unanswered_it_opens_on_the_account_with_the_rows_listed(self, seed_user):
         """$450.00 planned to Savings, $500.00 shown: the press asked nothing.
 
         Drawn fresh the same line picks no account and asks nothing, so what
-        the card carries below is the refusal's doing.
+        the line carries below is the refusal's doing.
         """
         savings = a_savings(seed_user)
         planned = _planned(seed_user, savings)
         line = a_transfer_line(seed_user)
         db.session.commit()
-        fresh = _card(seed_user, line, FormEcho())
-        assert not fresh.came_back
-        assert fresh.panel.transfer.chosen is None
-        assert fresh.panel.transfer.question is None
+        fresh = only_line(seed_user).choices.transfer
+        assert (fresh.came_back, fresh.chosen, fresh.question) == (None, None, None)
 
-        card = _card(seed_user, line, _press(seed_user, line, savings))
+        drawn = only_line(seed_user, echo=_press(seed_user, line, savings))
 
-        assert card.came_back
-        assert card.opens_on is Verb.TRANSFER
-        assert not card.offers_ok
-        transfer = card.panel.transfer
+        assert drawn.is_open
+        transfer = drawn.choices.transfer
         assert (transfer.chosen.account_id, transfer.chosen.name) == (
             savings.id, savings.name,
         )
@@ -157,12 +141,8 @@ class TestTheCardComesBackAsItWasLeft:
         assert question.loan_month is None
         assert question.month_chosen is None
 
-    def test_a_card_payment_on_the_transfers_tab_comes_back_there(self, seed_user):
-        """Checking's line the bank files as paying the card, $450.00 planned to it.
-
-        A different builder draws it (``parked_card``), and it is handed its
-        line's TRANSFER as the inbox's cards are.
-        """
+    def test_a_payment_to_another_account_comes_back_in_its_own_list(self, seed_user):
+        """Checking's line the bank files as paying the card, $450.00 planned to it."""
         card_account = a_card(seed_user)
         planned = _planned(seed_user, card_account)
         line = a_bank_line(
@@ -172,18 +152,13 @@ class TestTheCardComesBackAsItWasLeft:
         )
         db.session.commit()
 
-        card = _card(
-            seed_user, line, _press(seed_user, line, card_account),
-            tab=Tab.TRANSFERS,
-        )
+        (drawn,) = waiting(
+            seed_user, echo=_press(seed_user, line, card_account),
+        ).pays_another
 
-        assert card.came_back
-        assert card.opens_on is Verb.TRANSFER
-        assert card.panel.transfer.chosen.account_id == card_account.id
-        assert [
-            row.transfer_id
-            for row in card.panel.transfer.question.held.rows
-        ] == [planned.id]
+        transfer = drawn.choices.transfer
+        assert transfer.chosen.account_id == card_account.id
+        assert [row.transfer_id for row in transfer.question.held.rows] == [planned.id]
 
 
 class TestALoansMonth:
@@ -195,7 +170,7 @@ class TestALoansMonth:
 
         The plan is a transfer from Checking to the loan due February 20 that
         the line could be, so the press is asked about it; at $300.00 against
-        the bank's $400.00 no tier proposes it, so TRANSFER stays open.
+        the bank's $400.00 no tier proposes it.
 
         Returns:
             ``(loan, planned, line)``.
@@ -225,17 +200,17 @@ class TestALoansMonth:
         """Refused for its month: the box is ticked, and February arrives chosen.
 
         The owner never saw the month asked (with scripting off it is drawn
-        only on a card that came back), so it is drawn as a fresh pane draws
-        it, the unpaid month chosen (ruling#5265).
+        only on a line that came back), so it is drawn as it is when the loan is
+        first picked, the unpaid month chosen (ruling#5265).
         """
         loan, planned, line = self._a_loan_and_a_planned_payment(
             seed_user, seed_periods,
         )
 
-        question = _card(seed_user, line, _press(
+        question = only_line(seed_user, echo=_press(
             seed_user, line, loan,
             separate_from=frozenset({_shown(seed_user, planned)}),
-        )).panel.transfer.question
+        )).choices.transfer.question
 
         assert question.held.is_answered_by(question.separate_from)
         assert question.month_chosen == LoanMonthAnswer(installment=FEBRUARY)
@@ -256,9 +231,9 @@ class TestALoansMonth:
             seed_user, seed_periods,
         )
 
-        question = _card(seed_user, line, _press(
+        question = only_line(seed_user, echo=_press(
             seed_user, line, loan, loan_month=answered,
-        )).panel.transfer.question
+        )).choices.transfer.question
 
         assert question.month_chosen == chosen
         assert not question.held.is_answered_by(question.separate_from)
@@ -278,38 +253,28 @@ class TestWhatComesBackWithNothingPicked:
         savings.is_active = False
         db.session.commit()
 
-        card = _card(seed_user, line, echo)
+        transfer = only_line(seed_user, echo=echo).choices.transfer
 
-        assert card.came_back
-        assert card.opens_on is Verb.TRANSFER
-        assert card.panel.transfer.chosen is None
-        assert card.panel.transfer.question is None
-        assert savings.id not in {
-            end.account_id for end in card.panel.transfer.accounts
-        }
+        assert transfer.came_back is not None
+        assert (transfer.chosen, transfer.question) == (None, None)
+        assert savings.id not in {end.account_id for end in transfer.accounts}
 
-    def test_a_line_whose_transfer_is_shut_is_drawn_as_a_fresh_page_draws_it(self, seed_user):
+    def test_a_line_that_may_be_no_transfer_comes_back_with_none(self, seed_user):
         """$50.00 leaving the card is a purchase on it: no transfer may leave a card.
 
-        The press is crafted, since the pane offers no TRANSFER there.  Asked
-        again, what Checking asks would be the door's own refusal, so the card
-        comes back as nothing was pressed.
+        The press is crafted, since the page offers no Transfer there.  The line
+        says why it was refused and offers no more than it did.
         """
         card_account = a_card(seed_user)
         line = a_transfer_line(seed_user, account=card_account, amount="-50.00")
         db.session.commit()
 
-        card = _card(
-            seed_user, line,
-            _press(
-                seed_user, line, seed_user["account"], account=card_account,
-            ),
-            account=card_account,
-        )
+        drawn = only_line(seed_user, card_account, _press(
+            seed_user, line, seed_user["account"], account=card_account,
+        ))
 
-        assert not card.came_back
-        assert card.panel.transfer is None
-        assert not card.panel.offer_for(Verb.TRANSFER).is_open
+        assert "Cannot transfer money out of a credit card" in drawn.refusal
+        assert drawn.choices.transfer is None
         assert transfers_of(seed_user) == EMPTY_LIST
 
 
@@ -319,22 +284,21 @@ class TestTheDoorsRefusalOfTheAccountComesBack:
     def test_an_account_whose_books_start_after_the_line_comes_back_refused(self, seed_user):
         """Rainy Day's books open the day after the line, and the press named it.
 
-        task#5698: the pane offers Rainy Day, since nothing about the line
+        task#5698: the page offers Rainy Day, since nothing about the line
         says which account the owner meant, and asks its books once it is
-        picked.  A press made before that answer came back is refused at
-        Apply, and the page drawn after it asks the same question of the
-        same account, so it draws the same refusal rather than raising.
+        picked.  A press made before that answer came back is refused, and the
+        line drawn after it asks the same question of the same account, so it
+        draws the same refusal rather than raising.
         """
         day = day_of(seed_user, 5)
         line = a_transfer_line(seed_user, posted_on=day)
         savings, opened = a_savings_opening_after(seed_user, day)
         db.session.commit()
 
-        card = _card(seed_user, line, _press(seed_user, line, savings))
+        transfer = only_line(
+            seed_user, echo=_press(seed_user, line, savings),
+        ).choices.transfer
 
-        assert card.came_back
-        assert card.opens_on is Verb.TRANSFER
-        transfer = card.panel.transfer
         assert transfer.chosen.account_id == savings.id
         assert transfer.question is None
         assert transfer.refusal == other_books_refusal(day, opened)

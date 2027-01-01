@@ -19,11 +19,9 @@ class TestAPassCarriesTheSKIPVerb:
     """Plan step ``bank_import:X-gj-4b``, ruling **bank_import:R-JG**.
 
     The fourth act class a reviewed pass can hold, and the only one that
-    writes no money at all.  What these cases hold is that the receipt tells
-    the truth about it: an act that moved nothing still CHANGED something, a
-    repeat changed nothing and says so, and the one sentence on this screen
-    that is easiest to misread -- *this closed no difference* -- is actually
-    on the receipt.
+    writes no money at all.  What these cases hold is that the outcome tells
+    the truth about it: an act that moved nothing is still an act, and a repeat
+    changed nothing and says so.
     """
 
     def test_it_records_the_decision_and_counts_it(self, seed_user):
@@ -40,37 +38,8 @@ class TestAPassCarriesTheSKIPVerb:
         assert outcome.refused_count == 0
         assert db.session.query(StatementLineSkip).count() == 1
 
-    def test_a_skip_only_pass_does_not_render_nothing_moved(self, seed_user):
-        """FIRING CONTROL for :attr:`BatchOutcome.moved_nothing`.
-
-        Drop ``skipped_count`` from that predicate and this fails: the receipt
-        renders *"Nothing moved.  Everything that was applied confirmed a day
-        you already had"*, whose second sentence is false of an act that
-        confirms no day at all.  The skip moved no MONEY, which is why the
-        arithmetic below asserts the difference is untouched -- the two facts
-        are both true and the receipt has to carry both.
-        """
-        an_envelope(seed_user)
-        line = an_unexplained_outflow(
-            seed_user, merchant="Kroger", amount="-41.18",
-        )
-        db.session.commit()
-
-        outcome = _batch(seed_user, skips=(SkipRequest(line_id=line.id),))
-
-        assert not outcome.moved_nothing
-        assert outcome.settled_count == 0
-        assert outcome.recorded_count == 0
-        assert outcome.deposited_count == 0
-        assert outcome.residual_total == Decimal("0.00")
-
-    def test_the_receipt_names_the_figure_the_day_and_what_it_did_not_do(self, seed_user):
-        """Ruling **R-GD(a)**: a consent naming a count and no figure is a
-        consent to an amount nobody stated.
-
-        The line is `-$41.18` on the bank's convention, so the sentence states
-        the magnitude and says the bank TOOK it.
-        """
+    def test_it_moves_no_money_and_keeps_the_banks_figure(self, seed_user):
+        """One act, named by its line with the bank's own `-$41.18`, and no money counted."""
         an_envelope(seed_user)
         line = an_unexplained_outflow(
             seed_user, merchant="Kroger", amount="-41.18",
@@ -80,16 +49,11 @@ class TestAPassCarriesTheSKIPVerb:
         outcome = _batch(seed_user, skips=(SkipRequest(line_id=line.id),))
 
         (item,) = outcome.applied
-        assert item.line_ids == (line.id,)
-        assert "$41.18" in item.summary
-        # The DAY, which this case's own name promises and an earlier draft
-        # did not grade (adversarial review 2026-09-04).
-        assert str(line.posted_on) in item.summary
-        assert "took" in item.summary
-        assert "closes no difference" in item.summary
-        # The BANK's own signed figure, unflipped: a skip has no app-side
-        # amount to convert from.
-        assert item.amount == Decimal("-41.18")
+        assert (item.line_ids, item.amount) == ((line.id,), Decimal("-41.18"))
+        assert outcome.settled_count == 0
+        assert outcome.recorded_count == 0
+        assert outcome.deposited_count == 0
+        assert outcome.residual_total == Decimal("0.00")
 
     def test_a_repeat_is_applied_reports_itself_and_counts_nothing(self, seed_user):
         """``was_already_skipped`` is a fact about a PRESS, not about a row.
@@ -111,13 +75,7 @@ class TestAPassCarriesTheSKIPVerb:
         assert again.applied_count == 1
         assert again.skipped_count == 0
         assert again.already_skipped_count == 1
-        assert "already recorded" in again.applied[0].summary
         assert db.session.query(StatementLineSkip).count() == 1
-        # FIRING CONTROL for the second counter (adversarial review
-        # 2026-09-04): with only ``skipped_count`` in ``moved_nothing`` this
-        # pass rendered *"Nothing moved.  Everything that was applied
-        # confirmed a day you already had"* over an act that confirmed no day.
-        assert not again.moved_nothing
 
     def test_a_line_the_door_refuses_is_one_refusal_and_the_rest_land(self, seed_user):
         """The savepoint policy, on the fourth act class.

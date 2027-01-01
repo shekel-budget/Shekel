@@ -138,7 +138,7 @@ class PassAccounts:
         """Return why *account_id* cannot take an envelope made for a line, or ``None``.
 
         An envelope put down for a line CLOSES on the day the bank posted it
-        (:func:`~._container._close_day`), and no row may close on or before the day its
+        (:func:`~._container.close_container`), and no row may close on or before the day its
         account's books open.  The account is not always the statement's (task#5051): a
         card's envelope goes on Checking, whose books can open after the card's.
 

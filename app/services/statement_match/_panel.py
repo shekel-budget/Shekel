@@ -1,66 +1,25 @@
-"""What the OPENED card discloses: four verb tabs, and what each one offers.
+"""What recording one line would do, and which of his items it could be matched to.
 
-Plan step ``bank_import:X-gj-1b``; rulings **bank_import:R-HR**, **R-HS**,
-**R-HW** and **R-HX**.  Ruling **R-HR** draws the boundary this module exists
-to state: *the card shows the DECISION; the disclosure is one click away*.  A
-:class:`~._cards.LineCard` carries what is printed on the card -- the bank's
-facts, the amount, one sentence and OK -- and a :class:`VerbPanel` carries
-everything the panel behind it renders.
+:class:`AddTab` says which act ADD performs for a line and what its controls open on, so no
+template asks a bank line's sign.  :class:`MatchCandidates` holds the items *On my grid already*
+lists for it.
 
-**It is two values rather than one wide one, and that is what deleted a
-fence.**  :class:`~._cards.LineCard` carried twelve attributes under a
-``too-many-instance-attributes`` disable, and plan step ``X-gj-1b`` needed two
-more: which act ADD would perform for this line, and the rows its MATCH tab
-offers.  Fourteen under a disable is a rule the linter states and nobody
-enforces; the split states the same boundary in the type system, so a template
-cannot print a panel fact beside the sentence and every value here is under
-the ceiling on its own.
+**The list opens on the line's own pay period and the SEARCH reaches further** (developer,
+2026-08-30); since ruling#7804 it opens with the items the line names too, wherever they are
+planned (:mod:`._named_rows`).  Both halves are load-bearing:
 
-**Each verb tab is its own value where it has anything to offer.**  ADD files
-a purchase into a container the owner picks between, or records an income row
-against no container at all -- two doors, two controls -- so
-:class:`AddTab` names WHICH, and no template asks a bank line's sign.  MATCH
-offers rows, which its pane asks for itself (:class:`MatchCandidates`), and
-:class:`MatchTab` holds what the card knows of it before then.
-TRANSFER offers the accounts the money may have moved to or from
-(:class:`~._transfer_ends.TransferTab`, task#5274 of step#5047).  SKIP has a
-door that takes no ARGUMENT (plan step ``bank_import:X-gj-4b``), so it carries
-no value here: an OPEN SKIP renders what the act does and what it does not do,
-because there is nothing for the owner to choose between.
+* the PERIOD is what he most often wants: measured 2026-08-30 on the developer's own account,
+  every payroll deposit finds its own components there, 6 to 15 items a line;
+* the SEARCH is over every item the line may be matched to (every one on the account that
+  records money, and every plan of a paycheck a recorded line is near,
+  :func:`~._reach.paychecks_in_reach`; but for cash back, task#6256), because a bound that
+  cannot be widened is the cap finding **N-374** refused: *the row that explains a line may be
+  number 51*.  All 9 of the 9 card payments measured had items to match that their own period
+  did NOT hold.
 
-**The MATCH tab opens on the line's own pay period and the SEARCH reaches
-further** (developer, 2026-08-30, on the measurement below); since ruling#7804
-it opens with the rows the card is asking about too, wherever they are planned
-(:mod:`._named_rows`).  Both halves are load-bearing:
-
-* the PERIOD is what the card renders with the page, so the group the owner
-  actually builds is one click deep and needs no JavaScript.  Measured
-  2026-08-30 on the developer's own account: 6 to 15 rows per card, 311 row
-  renders across all 27 cards -- and every payroll deposit finds its own
-  components there, ``2026-03-26``'s `$2,573.42` against
-  ``Health Insurance Allowance`` `$100.00` + ``Data Manager`` `$2,473.38`, a
-  difference of `$0.04` (finding **salary:N-391**, which is the bank half
-  of the retired **N-239**);
-* the SEARCH is over every unexplained row the line may be matched to (every
-  one on the account that records money, and every plan of a paycheck a
-  recorded line is near, :func:`~._reach.paychecks_in_reach`; but for cash
-  back, task#6256), because a bound
-  that cannot be widened is the cap finding **N-374** refused -- *the row that
-  explains a line may be number 51*.  Measured on the same data: all 9 of the
-  9 card payments had rows to match that their own period did NOT hold (CC
-  Payback rows, until step#1034), the worst
-  ``2026-04-10``'s `-$627.39` whose period held none at all.
-  Rendering every row in every card is what the widening replaces, and that
-  was measured out: 67 rows in 18 cards at the workbench's own 991 bytes a
-  row is ~1.2 MB.
-
-**No bound of the PROPOSER's is applied here** (:func:`~._pairing
-.within_window`).  That predicate answers *would the app OFFER this pairing*,
-and this list answers *what may the owner ASSERT* -- the question the
-retired hand-build workbench answered with no day test at all.  Narrowing by
-it would
-withdraw from the owner a pairing the accept door would take, which is the
-opposite of every bound this package applies.
+**No bound of the PROPOSER's is applied here** (:func:`~._pairing.within_window`).  That
+predicate answers *would the app OFFER this pairing*, and this list answers *what may the owner
+ASSERT*: narrowing by it would withdraw a pairing the accept door would take.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in,
 frozen dataclasses out, no Flask import, no clock read, no query -- the pass
@@ -74,26 +33,21 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from ._creations import NEW_ENVELOPE
-from ._rules import is_inflow
-from ._sentence import for_added_income
-from ._verbs import Verb, VerbOffer
+from ._sign import is_inflow
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from ._creations import (
         IncomeCreation,
         NewEnvelope,
         PurchaseCreation,
-        PurchaseDestination,
     )
-    from ._leftovers import CreatableLine
-    from ._offers import BankLine, MatchProposal
+    from ._leftovers import CreatableLine, RecordableInflow
+    from ._offers import BankLine
     from ._placement import Placement
     from ._reads import ReviewSet
     from ._scope import ReviewScope
-    from ._sentence import Span
     from ._subjects import CandidateRow
     from ._submission import ReviewedRow
-    from ._transfer_ends import TransferTab
 
 
 class AddAct(enum.Enum):
@@ -106,14 +60,12 @@ class AddAct(enum.Enum):
     container at all.  They take different submissions and offer different
     controls.
 
-    **It is a FIELD the builder states rather than a sign the reader tests.**
-    Every card builder already knows which of the pass's lists it drew its
-    line from, so it reads the answer off that mechanism -- the argument
-    :func:`~._verbs.offers_for` makes in as many words for ``add_waits``.  A
-    template (or this module) asking ``line.amount > 0`` would be a SECOND
-    spelling of :func:`~._leftovers._recordable_inflows`' own partition, and
-    the two would not even agree: a refund is money arriving and is filed as a
-    purchase (ruling **R-II**).
+    **It is a FIELD the builder states rather than a sign the reader tests**: it
+    knows which of the pass's lists it drew the line from.  A template asking
+    ``line.amount > 0`` would be a SECOND spelling of
+    :func:`~._leftovers._recordable_inflows`' own partition, and the two would
+    not even agree: a refund is money arriving and is filed as a purchase
+    (ruling **R-II**).
 
     **CARD_CREDIT is the income door's act on a CREDIT CARD**
     (task#5052, ruling#5048): the same submission and the same row, worded
@@ -125,7 +77,7 @@ class AddAct(enum.Enum):
     (step#1038, ruling#5568): the same submission, recorded as an entry under
     the card's Cash back item (:meth:`~._bars.CreationBars.redeems_cash_back`),
     money back on the item's spending and never income (ruling#5812), so the
-    pane names the item rather than a category a rule gave.
+    page names the item rather than a category a rule gave.
 
     **CASH_BACK_TAKEN_BACK is that act undone** (task#5679): the same
     submission and the same item, for a cash-back line the money went OUT on,
@@ -139,74 +91,34 @@ class AddAct(enum.Enum):
     CASH_BACK_TAKEN_BACK = "cash_back_taken_back"
 
 
-#: What :attr:`AddTab.separate_words` says for each act that is not a refund.
-_SEPARATE_WORDS: "dict[AddAct, str]" = {
-    AddAct.PURCHASE: "This is a separate purchase",
-    AddAct.INCOME: "This is separate income",
-    AddAct.CARD_CREDIT: "This is a separate credit",
-    AddAct.REDEMPTION: "This is a separate redemption",
-    AddAct.CASH_BACK_TAKEN_BACK: "This is separate cash back the card took back",
-}
-
-
 @dataclass(frozen=True)
 class AddTab:
-    """What the panel's ADD tab offers for one line.
+    """What recording one line would do, and what its controls open on.
 
     Attributes:
         act: Which act ADD performs here (:class:`AddAct`).
-        destinations: The budget lines this could become a purchase against,
-            in the line's own pay period.  **Empty is a real answer** -- a
-            period whose every envelope has closed at a fixed figure offers
-            none, and a NEW envelope is then the only arm -- and it is always
-            empty for the two acts of the income door, whose row is filed
-            against no container.
         placement: What a standing rule comes to for this line
             (:class:`~._placement.Placement`), or ``None`` where the owner has
             stated none.  Ruling **R-HS**: a destination a rule NAMES is a
             suggestion the app can justify, so the control opens on it.
-
-    **A card whose ADD has no act at all carries no** :class:`AddTab`: a
-    proposal's line has no destination worked out for it, and a line ruling
-    **R-GJ** bars may never become spending.  The tab still RENDERS on those
-    cards (**R-HW**) -- what it renders is its
-    :attr:`~._verbs.VerbOffer.waiting_for`, which is the whole of what a shut
-    verb has to say.
     """
 
     act: AddAct
-    destinations: "tuple[PurchaseDestination, ...]"
     placement: "Placement | None"
-    #: Whether the purchase this ADD would file is a REFUND -- money the bank
-    #: gave BACK, filed as a negative purchase into the container the owner's
-    #: rule names (ruling **R-II**, plan step ``bank_import:X-gj-2b``).
-    #:
-    #: **A FIELD the builder states, for the reason :class:`AddAct` is one.**
-    #: The card builder already knows the line's direction; a template asking
-    #: ``card.line.amount > 0`` would be a SECOND spelling of the partition
-    #: :func:`~._bars.line_pipeline` owns, which the paragraph above forbids.
-    #: Always ``False`` for the income door's two acts, which file no purchase.
-    # **No DEFAULT** (plan step ``bank_import:X-gj-2b-3``).  It carried
-    # ``= False``, and a defaulted direction flag silently means CHARGE --
-    # which is the sentence this field was added to stop printing over a
-    # refund.  ``CreatedPurchase.records_a_refund`` is required for the same
-    # reason, and ``create_purchase_from_line``'s own arguments record the
-    # rule: a default would silently mean something.
-    records_a_refund: bool
     #: What the row the income door writes would be filed under: the category a
     #: standing rule names for this merchant, which is what
     #: :func:`~._income.record_income_from_line` files it under, or ``None``
     #: where none reaches it and the row carries no category until the owner
     #: gives it one.  Always ``None`` for a purchase, whose category is its
-    #: envelope's.  Required, because the pane says *no category* for ``None``:
+    #: envelope's.  Required, because the page says *no category* for ``None``:
     #: it said so over a rule that named one until task#5115.
     income_category: "str | None"
-    #: The ADD this card was pressed on and refused, which the pane is drawn
-    #: from in place of the rule's suggestion (**R-BI3**,
-    #: :mod:`._came_back`), or ``None`` on a card nobody has pressed.
+    #: The ADD this line was pressed on and refused, which its controls open on
+    #: in place of the rule's suggestion (**R-BI3**, :mod:`._came_back`), or
+    #: ``None`` for a line nobody has pressed.
     refused: "PurchaseCreation | IncomeCreation | None" = None
     #: The name of the card's Cash back item a REDEMPTION, or one taken back, is
-    #: recorded under (step#1038), which the pane prints; else ``None``.  The
+    #: recorded under (step#1038), which the page prints; else ``None``.  The
     #: category it is filed under is :attr:`income_category`, as for the
     #: income door's other two acts.
     cash_back_item: "str | None" = None
@@ -218,11 +130,8 @@ class AddTab:
     ) -> "AddTab":
         """Return what ADD offers for one line it would file as a purchase.
 
-        The one builder of it, for the card and for the list its pane asks for
-        again when another envelope is picked.
-
         Args:
-            item: The line, its destinations and what a rule comes to for it.
+            item: The line, and what a rule comes to for it.
             refused: See :attr:`refused`.
 
         Returns:
@@ -230,24 +139,54 @@ class AddTab:
         """
         return cls(
             act=AddAct.PURCHASE,
-            destinations=item.destinations,
             placement=item.placement,
-            # Money ARRIVING that a rule files as a purchase is a REFUND
-            # (ruling **R-II**).  Stated here, where the line is in hand, so no
-            # template restates the partition -- and asked through
-            # :func:`~._rules.is_inflow`, which is the ONE statement of the
-            # bank's sign convention this package has.
-            records_a_refund=is_inflow(item.line.amount),
             income_category=None,
+            refused=refused,
+        )
+
+    @classmethod
+    def for_money_in(
+        cls, item: "RecordableInflow", *, on_a_card: bool,
+        refused: "IncomeCreation | None" = None,
+    ) -> "AddTab":
+        """Return what ADD offers for one line of money coming in, or a card's cash back.
+
+        **Such a row is filed against NO container** (ruling **R-GW**), so it carries no
+        placement, and :class:`AddAct` says which act this is instead of a template reading
+        the sign.
+
+        Args:
+            item: The :class:`~._leftovers.RecordableInflow`.
+            on_a_card: Whether the statement is a credit card's.
+            refused: The ADD the last press refused for this line, or ``None``.
+
+        Returns:
+            Its :class:`AddTab`.
+        """
+        placement, redemption = item.placement, item.redeemed_under
+        if redemption is not None:
+            return cls(
+                act=(
+                    AddAct.REDEMPTION if is_inflow(item.line.amount)
+                    else AddAct.CASH_BACK_TAKEN_BACK
+                ),
+                placement=None, income_category=redemption.category,
+                refused=refused, cash_back_item=redemption.item,
+            )
+        return cls(
+            act=AddAct.CARD_CREDIT if on_a_card else AddAct.INCOME,
+            placement=None,
+            # ``None`` where the rule names no category, or one he has archived.
+            income_category=None if placement is None else placement.category,
             refused=refused,
         )
 
     @property
     def chosen(self) -> "str | None":
-        """Return which option the purchase pane's destination control opens on.
+        """Return which of the places it could go is picked before anything is pressed.
 
         Returns:
-            What the owner had picked, on a card that came back; else what the
+            What the owner had picked, on a line that came back; else what the
             merchant's rule suggests; else ``None``, for none.
         """
         if self.refused is not None:
@@ -264,7 +203,7 @@ class AddTab:
         """Return what the new envelope's own two fields open filled with.
 
         Returns:
-            What the owner had typed, on a card that came back asking for one;
+            What the owner had typed, on a line that came back asking for one;
             else the envelope the merchant's rule would make; else ``None``.
         """
         if self.refused is not None and self.refused.new_envelope is not None:
@@ -276,32 +215,10 @@ class AddTab:
         """Return the rows the owner has already said this line is not.
 
         Returns:
-            Them, on a card that came back; else none.  The box is drawn ticked
-            only where they still answer for every row listed.
+            Them, on a line that came back; else none.  *None of these* is drawn
+            picked only where they still answer for every row listed.
         """
         return frozenset() if self.refused is None else self.refused.separate_from
-
-    @property
-    def separate_words(self) -> str:
-        """Return what the owner ticks to say none of the rows listed is this line.
-
-        Returns:
-            A sentence's opening that names what ADD would write, because one
-            wording over all four would call a refund a purchase.
-        """
-        if self.records_a_refund:
-            return "This is a separate refund"
-        return _SEPARATE_WORDS[self.act]
-
-    @property
-    def says(self) -> "tuple[Span, ...] | None":
-        """Return what the card says once ADD is its act and there is nothing to pick.
-
-        Returns:
-            The spans for money coming in; ``None`` for a purchase, whose sentence is
-            its envelope's (:func:`~._said.said_of_each_pick`).
-        """
-        return None if self.records_a_purchase else for_added_income(self)
 
     @property
     def records_a_purchase(self) -> bool:
@@ -317,21 +234,6 @@ class AddTab:
             added later renders nothing rather than the wrong control.
         """
         return self.act is AddAct.PURCHASE
-
-    @property
-    def records_a_charge(self) -> bool:
-        """Return whether ADD would file a purchase the bank TOOK money for.
-
-        The complement of :attr:`records_a_refund` INSIDE the purchase arm, so
-        the screen renders one sentence each with no ``else`` -- the same
-        no-else partition :attr:`records_a_purchase` exists for.  A template
-        that said *"spending your budget did not have"* on the bare purchase
-        arm described a refund as spending, which is what this pair fixes.
-
-        Returns:
-            Whether ADD files a purchase and that purchase is not a refund.
-        """
-        return self.records_a_purchase and not self.records_a_refund
 
     @property
     def records_income(self) -> bool:
@@ -375,104 +277,10 @@ class AddTab:
 
 
 @dataclass(frozen=True)
-class MatchTab:
-    """What the panel's MATCH tab holds for one line, before its rows are asked for.
-
-    **No ROW is here but a suggestion's.**  It carried every candidate until plan
-    step ``bank_import:X-gj-1b``: they were derived for all 248 of the developer's
-    cards and rendered on none, since the pane is fetched when its tab is first
-    shown and asks :class:`MatchCandidates` for itself.
-
-    Attributes:
-        proposal: The match a tier offers for this line
-            (:class:`~._offers.MatchProposal`), or ``None``.  Its rows arrive
-            TICKED, which is ruling **R-HS**'s justified pre-fill.
-        asks: Whether :attr:`proposal` pays a card and waits to be told whether
-            the card's balance already had it
-            (:func:`~._payment_asks.proposals_that_ask`, ruling#6760).
-        came_back: Whether the last press refused this line's MATCH and its pane
-            is drawn again as it was left (:mod:`._opened_panes`).
-    """
-
-    proposal: "MatchProposal | None" = None
-    asks: bool = False
-    came_back: bool = False
-
-
-@dataclass(frozen=True)
-class VerbPanel:
-    """The opened card: all four verbs, and what each of them offers.
-
-    Ruling **bank_import:R-HW**: all four render on every line whatever this
-    build can act on, and a verb whose door does not exist renders its
-    explanation and NO submitting control.
-
-    Attributes:
-        offers: All four verbs and whether each has a door
-            (:func:`~._verbs.offers_for`), in :class:`~._verbs.Verb`'s own
-            order, which is the order the tabs render.
-        notes: Every sentence this pass owes the reader about this line -- a
-            rule it withheld, a tier's refusal, a bar -- in reading order.
-            **Here and NOT on the card** (**R-HR**): printing them beside the
-            line is the grain that put two sentences on the review screen
-            sixteen times.
-        answer_door: The sentence naming where a standing answer that parks
-            this line is changed, or ``None`` where changing it would change
-            nothing (:attr:`~._bars.BarredLine.answer_door`).
-        add: What ADD offers (:class:`AddTab`), or ``None`` where this line's
-            mechanism offers no ADD act at all.
-        match: What MATCH holds (:class:`MatchTab`), which every line has.
-        transfer: What TRANSFER offers (:class:`~._transfer_ends.TransferTab`),
-            or ``None`` where the verb is shut for this line.
-    """
-
-    offers: "tuple[VerbOffer, ...]"
-    notes: "tuple[str, ...]"
-    answer_door: "str | None"
-    add: "AddTab | None"
-    match: MatchTab
-    transfer: "TransferTab | None"
-
-    def offer_for(self, verb: Verb) -> VerbOffer:
-        """Return this line's offer for one verb.
-
-        Args:
-            verb: Which of the four.
-
-        Returns:
-            Its :class:`~._verbs.VerbOffer`.  Total, because
-            :func:`~._verbs.offers_for` emits all four for every line
-            (**R-HW**) -- so this cannot answer ``None`` and no caller needs
-            an absence arm.
-
-        Raises:
-            StopIteration: Never in practice, and deliberately not defended
-                against: a panel missing a verb would mean
-                :func:`~._verbs.offers_for` had stopped being total, which is
-                a defect to see rather than to absorb.
-        """
-        return next(offer for offer in self.offers if offer.verb is verb)
-
-    @property
-    def open_verbs(self) -> "tuple[Verb, ...]":
-        """Return the verbs this line may actually end on, in tab order.
-
-        Returns:
-            The verbs whose door would accept this line.  Empty is reachable:
-            a parked card payment on an account whose every row is already
-            explained has no act at all, which is the holding state ruling
-            **R-HQ** names.
-        """
-        return tuple(
-            offer.verb for offer in self.offers if offer.is_open
-        )
-
-
-@dataclass(frozen=True)
 class MatchCandidates:
     """Every row one bank line may be matched against by hand.
 
-    Built for the one card whose pane is open, never for the whole page: which
+    Built for the one line whose list is open, never for the whole page: which
     rows a line may take is that line's own fact, because a row the app has
     suggested for another line is offered to the line whose merchant it names
     (:meth:`~._already_held.HeldRows.offered_to`, ruling#5151).
@@ -480,8 +288,8 @@ class MatchCandidates:
     Attributes:
         every: Every row offered, in the pass's own order: what the search
             reaches.
-        in_period: The ones in the line's own pay period, which the card opens
-            on before any search, beside the rows it is asking about
+        in_period: The ones in the line's own pay period, which the list opens
+            on before any search, beside the rows the line names
             (:func:`~._named_rows.named_rows`).
     """
 
@@ -492,7 +300,7 @@ class MatchCandidates:
     def of(
         cls, scope: "ReviewScope", review: "ReviewSet", line: "BankLine",
     ) -> "MatchCandidates":
-        """Return the rows *line*'s MATCH pane may offer.
+        """Return the rows *line*'s list may offer.
 
         **The period is the one the bank POSTED the line into**, and that is
         the MATCH clock rather than the ADD clock: accepting a match writes
@@ -510,19 +318,19 @@ class MatchCandidates:
         it.
 
         **A tax return's row is in every period of the year it is filed in, for
-        a line moving its way** (step#7648).  A charge's card would otherwise
+        a line moving its way** (step#7648).  A charge's list would otherwise
         list the year's refund from January until it came.  The search reaches
         it from any line, as it does every row.
 
         Args:
             scope: The pass's scope, for the calendar.
             review: The pass.
-            line: The bank line the card is about.
+            line: The bank line.
 
         Returns:
             The :class:`MatchCandidates`.  :attr:`in_period` is empty when no
             period covers the posting day -- which the pass's own calendar
-            split makes unreachable for a card, and is answered rather than
+            split makes unreachable for a waiting line, and is answered rather than
             raised so that a later reader cannot be surprised.
         """
         every = review.held_rows.offered_to(line)

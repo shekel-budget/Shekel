@@ -18,43 +18,19 @@ The public surface, and what each piece is for:
   derived the account again for itself, at 3.593 s a time over the 215 acts the
   developer's own statement offers -- 12.88 minutes of derivation to work one
   statement, against 5.80 s for the whole pass now.
-* :func:`review_set` -- everything the Reconcile page's INBOX shows for one
-  account: what the app proposes, what it could not explain, and what is out
-  of reach.  **It is the pass and nothing else** since plan step
-  ``bank_import:X-gf-2`` (ruling **bank_import:R-GX**) took the settled acts
-  off it.  *It said "the review screen" and "the EXCEPTION QUEUE" until plan
-  step ``bank_import:X-gi-3``: ``bank_import:X-gi-2`` deleted that screen and
-  this step deleted its MODEL.  It has FOUR readers, counted rather than
-  assumed (adversarial review 2026-09-06 measured a first draft of this
-  sentence claiming one): :func:`reconcile_page`, :func:`file_new_swipes` --
-  the import door, published in this same list -- and the Reconcile route's
-  Apply and MATCH doors.*
-* :func:`accepted_register` -- what has already been DECIDED: the acts
-  accepted, with the undo.  **It
-  needs no** :class:`ReviewScope`, which is the point of the split as much as
-  the page weight was: it was folded into the review screen's own derivation,
-  so rendering it valued all 221 of the developer's accepted acts and re-asked
-  29 answers he was not looking at -- 442,109 bytes of a 578,523-byte page.
-  *The ANSWERS half was ``_section.answered_merchants``, assembled beside this
-  one into ``_register.register_set`` for the register screen.  Plan step
-  ``bank_import:X-gi-3`` deleted the assembly AND that half with the screen's
-  model: :func:`merchant_directory` is the durable home for an answer
-  (**R-IC**), and the Reconcile page reads the acts on the tab that needs
-  them.*
+* :func:`review_set` -- one pass over an account's lines: what the app
+  proposes, what it could not explain, and what is out of reach.  **It holds
+  nothing already answered** (ruling **bank_import:R-GX**).  The Reconcile
+  page, the import's own filing and every door that answers a line read it.
 * :func:`merchant_directory` -- every merchant this account has ever seen and
   what the owner said about each, which is the DURABLE home for that answer
-  (plan step ``bank_import:X-gk``, ruling **bank_import:R-IC**).  The three
-  surfaces above it are each PARTIAL -- the INBOX asks only where a line is
-  waiting AND nobody has answered, the SETTLED TABS show only the answered, and
-  the receipt offers only what a pass just filed -- and measured on a clone of
-  the developer's own database 2026-08-31 that left **32 of his 62 merchants on
-  no surface at all**.  It needs no :class:`ReviewScope`, for the reason
-  :func:`accepted_register` needs none.
-* :func:`apply_reviewed` -- the batch door, and the one the screen posts to.
-  **It MOVES MONEY.**  It applies every act the owner ticked, each in its own
+  (plan step ``bank_import:X-gk``, ruling **bank_import:R-IC**).  It needs no
+  :class:`ReviewScope`.
+* :func:`apply_reviewed` -- the one door a press on the page goes through.
+  **It MOVES MONEY.**  It applies every act the press states, each in its own
   SAVEPOINT so a refused item leaves nothing behind and the rest still land,
-  and reports what each one did (:class:`BatchOutcome`).  It is not "accept
-  everything" (**R-FP**): nothing is applied that was not ticked.
+  and reports what each one did (:class:`BatchOutcome`).  Nothing is applied
+  that was not pressed (**R-FP**).
 * :func:`accept_match` -- one correspondence between things that already exist.
   Every member row reads the bank's posted day while they are matched.  A
   still-Projected row is settled on it; one recorded already keeps what the
@@ -73,7 +49,7 @@ The public surface, and what each piece is for:
   MONEY**, and it is the mirror of the door above on the direction that had
   none: a purchase had to be an expense, so that one refused EVERY inflow, and
   a match refuses an empty side -- between them they left eight of the
-  developer's own deposits, `$58.87`, with no act on the review screen at all.
+  developer's own deposits, `$58.87`, with no act at all.
   (The purchase door refuses only the inflows no container answer claims since
   ruling **bank_import:R-II**, which took part of this door's own case with it:
   measured 2026-09-01, all 5 of the developer's card refunds under `$39.54`
@@ -92,11 +68,9 @@ The public surface, and what each piece is for:
   calls the line a payment to that card, or a SOURCE files the
   merchant as a payment to a credit card and they have not answered for it at
   all.  A barred line is not offered a create control and is refused at the
-  door; it is listed as a :class:`BarredLine` beside the hand-build form, where
-  the group match this ruling leaves open is made.  Until this step *never a
-  purchase* only withheld a sweep value, and one YTD pass recorded
-  **`$7,412.94`** of card payments the app already held as ``CC Payback`` rows
-  through the select printed beneath the warning.
+  door; it is listed as a :class:`BarredLine`, and may still be matched to an
+  item of the owner's.  Until this step one YTD pass recorded **`$7,412.94`**
+  of card payments the app already held as ``CC Payback`` rows.
 * :func:`file_new_swipes` -- the door an IMPORT opens, and the only one in the
   app that MOVES MONEY without a press (ruling **R-GH**, plan step
   ``bank_import:X-ge``).  Consent splits by ACT CLASS: a standing merchant rule
@@ -105,25 +79,23 @@ The public surface, and what each piece is for:
   MODIFIES a row they made by hand keeps its tick, which is
   :func:`accept_match`'s door.  It files a SUBSET of what :func:`review_set`
   offers a create control for and can never widen it, and
-  :func:`import_filed_acts` is the receipt -- derived from what was stored
+  :func:`import_filed_acts` is the statements page's list of what imports
+  filed, a :class:`FiledAct` each -- derived from what was stored
   (``filed_at_import``, **R-GT**) rather than flashed, so every filed line
-  still carries :func:`release_match`'s one-click undo after a reload.
+  still carries :func:`release_match`'s undo after a reload.
 * :func:`destinations_for` -- the budget lines that door may write into, which
   is the SAME set the screen offers, and :func:`current_destinations`, which
   narrows it to the rows that still take a purchase as a pass has left them.
   **What this exports is what something outside the package imports.**  Whether a
   bank line already explains a record is not here: ``money_moved`` answers it
   (:func:`app.services.money_moved.explained`).
-* :func:`reconcile_page` and :class:`Tab` -- everything the RECONCILE screen
-  displays, for one of its five tabs (plan step ``bank_import:X-gj-1a``,
-  rulings **R-HP** and **R-HW**): one card per bank line carrying the verb it
-  ends on, which of the four verbs have a door, the sentence as spans, the
-  hero, the holding chips and the tab counts.  **Only these two are exported**,
-  because only the route imports anything: the card values are what the
-  template reads off the page it is handed, and a surface nobody imports is
-  one nobody asked for.
-* :func:`preview_hand_build` -- what the hand-build form's two sides come to
-  RIGHT NOW, so ruling **R-FN**'s *a difference is a transaction the user
+* :func:`reconcile_page` and :func:`lines_now` -- everything the RECONCILE page draws, and
+  any of its lines as the books hold them now, which is what a press answers with
+  (step#7759).  :class:`Listed` says which answered lines it lists,
+  :class:`FormEcho` what a refused press left on a line, and :func:`always_offers` which
+  rule a saved line could become.
+* :func:`preview_hand_build` -- what the rows ticked for a line come to RIGHT
+  NOW, so ruling **R-FN**'s *a difference is a transaction the user
   accepts* has a figure to accept.  It runs the accept door's own reads and
   refusals without the writes, so the screen and the door cannot state
   different totals (plan step ``bank_import:X-f6d-4``).
@@ -136,16 +108,13 @@ The public surface, and what each piece is for:
   what they were; what changes is that :func:`review_set` stops asking.  A
   line carries at most ONE answer, so :func:`skip_line` refuses a line an
   accepted match already explains and ABSORBS a repeat of the same decision.
-  **Where a recorded skip is FOUND and undone is the Reconcile page's Skipped
-  tab** (plan step ``bank_import:X-gj-4c-2``), which reads that store through
-  :func:`reconcile_page` -- so the reader is not exported either, for the
-  reason nothing else on that page is: only the route imports, and it imports
-  the page.
+  **Where a recorded skip is FOUND and undone is the Reconcile page's Done
+  list**, which :func:`reconcile_page` reads.
 * :func:`awaiting_review_count` -- how many bank lines the review is still
   asking the owner about, which is the figure the GRID's bank control renders.
   Since plan step ``bank_import:X-gm`` it is ``len`` over
   :func:`~._undisposed.inbox_partition`, the SAME walk the Reconcile page draws
-  its inbox cards from -- so a badge and the screen it links to cannot answer
+  its waiting lines from -- so a badge and the screen it links to cannot answer
   different questions.  It applied four predicates of its own until then, two
   of them SQL restatements of the pass's Python and one the pass did not have,
   and it read **27** where the page read **18**.
@@ -164,16 +133,16 @@ The public surface, and what each piece is for:
   :class:`CandidateRow`,
   :class:`BankLine`,
   :class:`RowKind`,
-  :class:`AcceptedMatch`, :class:`AcceptedGroup`,
+  :class:`AcceptedMatch`,
   :class:`ReviewedBatch`, :class:`BatchOutcome`, :class:`ReviewSet`, and
   ruling **bank_import:R-GW**'s :class:`IncomeCreation`, :class:`RecordedIncome` and
   :class:`RecordableInflow`, and step#5047's :class:`TransferCreation`,
   :class:`LoanMonthAnswer` and :class:`MadeTransfer`, with
   :func:`loan_month_question`'s :class:`LoanMonthQuestion`, which month a
   payment into a loan pays, and :func:`transfer_question`'s
-  :class:`TransferQuestion`, what the Transfer pane asks once an account is
+  :class:`TransferQuestion`, what a transfer asks once an account is
   picked, beside :class:`TransferEnds`, the accounts it may name (task#5274),
-  and :func:`transfer_waits`, why a line has no Transfer pane, which the
+  and :func:`may_transfer`, whether a line may be made one, which the
   route drawing the question asks first (task#5698).
 
 **Three rules this package is built on, each of them the developer's ruling of
@@ -205,7 +174,6 @@ from ._bars import (
     MerchantAnswers,
 )
 from ._release import release_match, release_matches
-from ._sentence import listed
 from ._became import Became, ShownBy, what_became
 from ._undone import (
     Afterwards,
@@ -219,6 +187,7 @@ from ._undone import (
 from ._batch import Consent, ReviewedBatch, apply_reviewed
 from ._came_back import (
     FormEcho,
+    refusal_reasons,
     refused_adds,
     refused_matches,
     refused_transfers,
@@ -245,9 +214,8 @@ from ._creations import (
 from ._destinations import current_destinations, destinations_for
 from ._income import record_income_from_line
 from ._loan_month import LoanMonthQuestion, loan_month_question
-from ._card_offers import transfer_waits
 from ._transfer import TransferQuestion, make_transfer_from_line, transfer_question
-from ._transfer_ends import TransferEnds
+from ._transfer_ends import TransferEnds, may_transfer
 from ._leftovers import CreatableLine, RecordableInflow
 from ._offers import (
     BankLine,
@@ -256,12 +224,7 @@ from ._offers import (
     corrected_purchase_day,
     merchant_label,
 )
-from ._offered_rules import (
-    OfferedAnswer,
-    RuleDoorAccepts,
-    RuleOffer,
-    rules_worth_offering,
-)
+from ._offered_rules import AlwaysOffer, always_offers
 from ._outcome import BatchOutcome
 from ._subjects import CandidateRow, Candidates, RowKind
 from ._submission import (
@@ -277,12 +240,6 @@ from ._submission import (
 from ._near import NEAR_MISS_BOUND
 from ._pairing import DAY_WINDOW
 from ._propose import ProposedMatches, propose
-from ._accepted_view import (
-    REGISTER_LIMIT,
-    AcceptedGroup,
-    AcceptedRegister,
-    accepted_register,
-)
 from ._placement import Placement, PlacementKind
 from ._preview import DifferenceOption, HandTotals, preview_hand_build
 from ._rules import (
@@ -308,10 +265,9 @@ from ._reads import (
     review_set,
 )
 from ._verdict import RuleVerdict
+from ._sign import bank_figure
 from ._section import (
-    MerchantSection,
     MerchantSummary,
-    WaitingMerchant,
 )
 from ._directory import (
     DIRECTORY_LIMIT,
@@ -328,7 +284,7 @@ from ._skipping import (
     unskip_line,
 )
 from ._undisposed import awaiting_review_count
-from ._panel import AddAct, AddTab, MatchCandidates, MatchTab, VerbPanel
+from ._panel import AddAct, AddTab, MatchCandidates
 from ._named_rows import CardPicks
 from ._opened import (
     MatchAsk,
@@ -339,15 +295,16 @@ from ._opened import (
     proposed_submission,
     refused_match,
 )
-from ._verbs import Verb, VerbOffer
+from ._verbs import Verb
 from ._vocabulary import SOURCE_WORDS
-from ._reconcile import Tab, reconcile_page
+from ._words import listed
+from ._done import Listed
+from ._page import LinesNow, ReconcilePage, lines_now, reconcile_page
+from ._filed_acts import RECEIPT_LIMIT, FiledAct, import_filed_acts
 from ._filing import (
-    RECEIPT_LIMIT,
     ImportFiling,
     WithheldLine,
     file_new_swipes,
-    import_filed_acts,
 )
 
 __all__ = [
@@ -365,9 +322,7 @@ __all__ = [
     "RECORD_AS_INCOME",
     "SOURCE_WORDS",
     "DIRECTORY_LIMIT",
-    "REGISTER_LIMIT",
-    "AcceptedGroup",
-    "AcceptedRegister",
+    "FiledAct",
     "AcceptedMatch",
     "AddPass",
     "BankLine",
@@ -389,10 +344,8 @@ __all__ = [
     "NEAR_MISS_BOUND",
     "MatchDays",
     "StandingRule",
-    "MerchantSection",
     "MintedEnvelopes",
     "MerchantSummary",
-    "WaitingMerchant",
     "MatchProposal",
     "MatchSubmission",
     "NewEnvelope",
@@ -429,46 +382,41 @@ __all__ = [
     "DirectoryAsk",
     "MerchantDirectory",
     "MerchantWanted",
-    "Tab",
     "AddAct",
     "AddTab",
     "MatchCandidates",
-    "MatchTab",
     "MatchAsk",
     "CardPicks",
     "MatchReach",
     "OpenedAsk",
     "OpenedMatch",
-    "VerbPanel",
     "Verb",
-    "VerbOffer",
     "RowKind",
-    "OfferedAnswer",
-    "RuleDoorAccepts",
-    "RuleOffer",
+    "AlwaysOffer",
     "StatedRules",
     "WithheldLine",
     "accept_match",
     "account_merchants",
-    "accepted_register",
     "apply_reviewed",
     "FormEcho",
+    "refusal_reasons",
     "refused_adds",
     "refused_matches",
     "refused_transfers",
     "as_reviewed",
     "as_reviewed_line",
+    "bank_figure",
     "awaiting_review_count",
     "candidates_for",
     "corrected_purchase_day",
-    "rules_worth_offering",
+    "always_offers",
     "create_purchase_from_line",
     "record_income_from_line",
     "make_transfer_from_line",
     "transfer_question",
-    "transfer_waits",
     "listed",
     "loan_month_question",
+    "may_transfer",
     "current_destinations",
     "destinations_for",
     "parse_item_token",
@@ -483,6 +431,10 @@ __all__ = [
     "refused_match",
     "propose",
     "reconcile_page",
+    "ReconcilePage",
+    "lines_now",
+    "LinesNow",
+    "Listed",
     "release_match",
     "release_matches",
     "review_set",

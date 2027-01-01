@@ -48,8 +48,8 @@ from app.services.statement_match import (
     review_set,
     state_rules,
     RuleView,
-    Tab,
 )
+from app.services.statement_match._words import text_of
 from tests._cards import give_it_its_payment
 from tests._empty import EMPTY_DICT, EMPTY_LIST, EMPTY_TUPLE
 from tests._events import Plan, all_events, event, purchases_of
@@ -66,7 +66,7 @@ from tests._test_helpers import (
     set_default_grid_account,
 )
 from tests.test_services.test_statement_match._builders import the_accounts
-from tests.test_services.test_statement_match._reconcile_page import a_tab, cards_on
+from tests.test_services.test_statement_match._the_page import only_line
 
 #: What the Groceries envelope plans, and what the card is opened owing.
 _BUDGET = Decimal("200.00")
@@ -490,12 +490,31 @@ class TestCheckingOpensItsBooksAfterTheCharge:
 
         assert "would go on Checking, whose books open on" in told
 
-    def _drawn(self, seed_user, card):
-        """The one card the card's Reconcile page draws, and what its answer comes to."""
-        (drawn,) = cards_on(a_tab(seed_user, Tab.TO_EXPLAIN, account=card))
-        return drawn, drawn.panel.add.placement
+    @pytest.mark.parametrize(("opens_after", "listed"), [
+        (-1, ["Weekly Shop"]), (0, EMPTY_LIST),
+    ])
+    def test_another_envelope_lists_it_only_where_it_could_be_put(
+        self, seed_user, card, opens_after, listed,
+    ):
+        """One he could not put there is not offered: no press of it would be taken."""
+        a_one_off_envelope(seed_user, name="Weekly Shop")
+        later = a_later_period(seed_user).start_date + timedelta(days=2)
+        _charge(seed_user, card, posted_on=later)
+        restate_account_opening(
+            db.session, seed_user["account"], later + timedelta(days=opens_after),
+        )
+        db.session.commit()
 
-    def test_an_answer_that_would_make_a_new_one_says_so_and_offers_no_ok(
+        adding = only_line(seed_user, card).choices.adding
+
+        assert [one.name for one in adding.elsewhere] == listed
+
+    def _drawn(self, seed_user, card):
+        """The one line on the card's Reconcile page, and what its answer comes to."""
+        drawn = only_line(seed_user, card)
+        return drawn, drawn.choices.adding.tab.placement
+
+    def test_an_answer_that_would_make_a_new_one_says_so_and_has_no_yes(
         self, seed_user, card, line,
     ):
         """The page draws the door's own sentence, before any press."""
@@ -509,12 +528,12 @@ class TestCheckingOpensItsBooksAfterTheCharge:
         drawn, placement = self._drawn(seed_user, card)
 
         assert placement.kind is PlacementKind.UNRESOLVED
-        assert not drawn.offers_ok
+        assert drawn.by_rule is None
         told = self._refused(
             seed_user, card, line,
             new_envelope=NewEnvelope(name="Weekly Shop", category_id=category),
         )
-        assert drawn.panel.notes == (
+        assert drawn.choices.reasons == (
             "You file Corner Market in Weekly Shop, and this pay period has none "
             f"yet.  {told.removesuffix('  Nothing was changed.')}",
         )
@@ -545,10 +564,10 @@ class TestCheckingOpensItsBooksAfterTheCharge:
 
         assert placement.kind is placed
         assert placement.definition_id == one_off.template_id
-        assert drawn.offers_ok is (placed is PlacementKind.PLACE)
+        assert (drawn.by_rule is not None) is (placed is PlacementKind.PLACE)
         assert [
-            "would go on Checking, whose books open on" in note
-            for note in drawn.panel.notes
+            "would go on Checking, whose books open on" in reason
+            for reason in drawn.choices.reasons
         ] == ([True] if placed is PlacementKind.UNRESOLVED else EMPTY_LIST)
 
     @pytest.mark.parametrize(("opens_late", "refused"), [
@@ -575,11 +594,11 @@ class TestCheckingOpensItsBooksAfterTheCharge:
 
         drawn, placement = self._drawn(seed_user, card)
 
-        assert drawn.offers_ok is placement.places is not refused
+        assert (drawn.by_rule is not None) is placement.places is not refused
         if refused:
             told = self._refused(seed_user, card, line, template_id=one_off.template_id)
             assert f"would go on {opens_late}, whose books open on {later}" in told
-            assert drawn.panel.notes[0].endswith(told.removesuffix("  Nothing was changed."))
+            assert drawn.choices.reasons[0].endswith(told.removesuffix("  Nothing was changed."))
         else:
             created = _file(seed_user, card, line, template_id=one_off.template_id)
             assert _planned_on(event(created.entry_id)) == savings.id
@@ -598,7 +617,8 @@ class TestCheckingOpensItsBooksAfterTheCharge:
         drawn, placement = self._drawn(seed_user, card)
 
         assert placement.kind is PlacementKind.RECORD_IN
-        assert (drawn.offers_ok, drawn.panel.notes) == (True, EMPTY_TUPLE)
+        assert text_of(drawn.by_rule) == "add it to Groceries, your rule for this store"
+        assert drawn.choices.reasons == EMPTY_TUPLE
         _file(seed_user, card, line, transaction_id=envelope.id)
         assert _left_in(envelope.id) == Decimal("160.00")
 
@@ -661,7 +681,7 @@ class TestANewEnvelopeAnswerJoinsOneWhereANewOneWouldGo:
         line = _charge(seed_user, card)
 
         placement = self._placed(seed_user, card, line)
-        assert placement.records_in
+        assert placement.kind is PlacementKind.RECORD_IN
         assert placement.destination.transaction_id == on_checking.id
         _file(seed_user, card, line, transaction_id=on_checking.id)
 
@@ -678,27 +698,32 @@ class TestANewEnvelopeAnswerJoinsOneWhereANewOneWouldGo:
         assert self._answer() == (None, "Vacation")
         assert self._placed(seed_user, card, following).creates
 
-    def test_the_next_paychecks_charge_joins_what_this_one_does(self, seed_user, card):
-        """The first joins Checking's Vacation, which settles where the answer goes."""
-        a_one_off_envelope(seed_user, name="Vacation")
+    def test_the_next_paychecks_charge_goes_where_this_one_did(self, seed_user, card):
+        """Both go in Checking's Vacation: the first here, the next put in its paycheck."""
+        vacation = a_one_off_envelope(seed_user, name="Vacation")
         first = _charge(seed_user, card)
         following = _charge(
             seed_user, card, posted_on=a_later_period(seed_user).start_date,
         )
 
-        assert self._placed(seed_user, card, first).records_in
-        placement = self._placed(seed_user, card, following)
-        assert (placement.creates, placement.joins_new) == (True, True)
+        def _next_goes_in():
+            placement = self._placed(seed_user, card, following)
+            assert placement.kind is PlacementKind.PLACE
+            return placement.definition_id
+
+        assert self._placed(seed_user, card, first).kind is PlacementKind.RECORD_IN
+        assert _next_goes_in() == vacation.template_id
+        _file(seed_user, card, first, transaction_id=vacation.id)
+
+        assert _next_goes_in() == vacation.template_id
 
     def test_another_merchants_charge_in_savings_own_is_none_to_join(
         self, seed_user, card, savings,
     ):
         """It makes none on Checking, so the charge after it is the one that does."""
+        on_savings = a_one_off_envelope(seed_user, name="Vacation", account=savings)
         a_rule(
-            seed_user, "Harbor Inn", account=card,
-            template_id=a_one_off_envelope(
-                seed_user, name="Vacation", account=savings,
-            ).template_id,
+            seed_user, "Harbor Inn", account=card, template_id=on_savings.template_id,
         )
         other = a_bank_line(
             seed_user, an_import(seed_user, card), amount="-75.00",
@@ -706,9 +731,10 @@ class TestANewEnvelopeAnswerJoinsOneWhereANewOneWouldGo:
         )
         following = _charge(seed_user, card, posted_on=_day(seed_user, 6))
 
-        assert self._placed(seed_user, card, other).records_in
-        placement = self._placed(seed_user, card, following)
-        assert (placement.creates, placement.joins_new) == (True, False)
+        assert self._placed(seed_user, card, other).kind is PlacementKind.RECORD_IN
+        _file(seed_user, card, other, transaction_id=on_savings.id)
+
+        assert self._placed(seed_user, card, following).creates
 
 
 class TestAnArchivedCardsStatementAddsNothing:
@@ -852,10 +878,10 @@ class TestACardsMerchantNamesAnEnvelopeElsewhere:
         ), NO_GOALS)
         _charge(seed_user, hsa, posted_on=a_later_period(seed_user).start_date)
 
-        (drawn,) = cards_on(a_tab(seed_user, Tab.TO_EXPLAIN, account=hsa))
+        drawn = only_line(seed_user, hsa)
 
-        assert not drawn.offers_ok
-        assert drawn.panel.notes == (
+        assert drawn.by_rule is None
+        assert drawn.choices.reasons == (
             "You file Corner Market in Groceries, and this pay period has none that can take "
             "a purchase -- it may not have been generated here, it may have closed at a fixed "
             "figure, or it may be on an account this statement's lines cannot go in.",

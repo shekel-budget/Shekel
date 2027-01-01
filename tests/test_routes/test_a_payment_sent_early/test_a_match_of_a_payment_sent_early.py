@@ -24,7 +24,6 @@ from tests._card_charges import groceries_envelope, swipe_card
 from tests._card_payments import checking_and_card
 from tests._cards import tick_the_purchases
 from tests._events import event_of, events_of, side_on
-from tests._statement_forms import card_markup, consent_options, reconcile_offerable
 from tests._statement_rows import a_bank_line, an_import
 from tests.test_routes._reconcile_page import ReconcilePage
 from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import _says
@@ -65,13 +64,17 @@ def _line(seed_user, amount, on=_JAN_28, account=None, **line):
 
 
 def _answer(page, line, payment, already_in):
-    """What choosing Yes or No on *line*'s card posts, as the page draws it."""
+    """What choosing Yes or No on *line* sends, as the page draws it."""
     name, says = f"balance_answer-{line.id}-{payment.id}", "in-" if already_in else "out-"
-    (value,) = [
-        value for field, value in reconcile_offerable(page.page)
-        if field == name and value.startswith(says)
-    ]
-    return {name.replace("-", "__"): value}
+    return {name: [
+        value for value in page.page.choices(line.id, name) if value.startswith(says)
+    ]}
+
+
+def _takes_the_banks(page, line):
+    """What choosing to write the bank's amount over the payment's sends, the first offered."""
+    consent = f"consent-{line.id}"
+    return {consent: page.page.boxes(line.id, consent)[:1]}
 
 
 class TestTheBanksAmount:
@@ -95,15 +98,13 @@ class TestTheBanksAmount:
         )
         page = ReconcilePage(client, card if on_card else seed_user["account"])
         page.picks(line, "250.00" if on_card else "-250.00")
-        assert _ASKS in page.pane(line)
-        assert "You sent" not in page.pane(line)
-        writes = {f"consent__{line.id}": consent_options(page.page, line.id)[0]}
-        assert _UNANSWERED in page.applies(line, **writes)
+        assert _ASKS in page.says(line)
+        assert "You sent" not in page.says(line)
+        assert _UNANSWERED in page.is_refused(line, **_takes_the_banks(page, line))
         assert is_projected(sent) and not events_of(sent)
 
-        said = page.applies(line, **writes, **_answer(page, line, sent, already_in))
+        page.matches(line, **_answer(page, line, sent, already_in))
 
-        assert "1 applied" in said
         moved = event_of(sent)
         assert moved.amount == Decimal("600.00")
         side = side_on(moved, card)
@@ -115,13 +116,10 @@ class TestTheBanksAmount:
         """Checking's own Jan 27 is before the Jan 28 typed, so nothing is asked."""
         line = _line(seed_user, "-600.00", on=_JAN_27)
         page = ReconcilePage(client, seed_user["account"]).picks(line, "-250.00")
-        assert "Is this payment already in" not in page.pane(line)
+        assert "Is this payment already in" not in page.says(line)
 
-        said = page.applies(
-            line, **{f"consent__{line.id}": consent_options(page.page, line.id)[0]},
-        )
+        page.matches(line, **_takes_the_banks(page, line))
 
-        assert "1 applied" in said
         assert event_of(sent).amount == Decimal("600.00")
         assert _ends_at(seed_user, card) == (Decimal("150.00"), Decimal("0.00"))
 
@@ -130,13 +128,13 @@ class TestAtTheAmountItAsks:
     """``test_the_cards_page_asks_about_a_payment``'s example: Jan 30's payment, asking $250.00."""
 
     @pytest.mark.usefixtures("typed")
-    def test_before_the_ticks_it_is_one_click(self, client, seed_user, payment):
+    def test_before_the_ticks_it_has_a_yes(self, client, seed_user, payment):
         """Nothing is unexplained: it asks for the $250.00 and the $650.00 not ticked, $900.00."""
         line = _line(seed_user, "-900.00")
         page = ReconcilePage(client, seed_user["account"])
 
-        assert "data-rec-one-click" in card_markup(page.page, line.id)
-        assert "Is this payment already in" not in page.picks(line, "-900.00").pane(line)
+        assert "Yes" in page.page.buttons(line.id)
+        assert "Is this payment already in" not in page.says(line)
         assert is_projected(payment)
 
     @pytest.mark.usefixtures("ticked")
@@ -144,13 +142,13 @@ class TestAtTheAmountItAsks:
         """The bank's $250.00 is what it asks to the cent, so before this it asked nothing."""
         line = _line(seed_user, "-250.00")
         page = ReconcilePage(client, seed_user["account"])
-        assert "data-rec-one-click" not in card_markup(page.page, line.id)
+        assert "Yes" not in page.page.buttons(line.id)
         page.picks(line, "-250.00")
-        assert _ASKS in page.pane(line)
+        assert _ASKS in page.says(line)
 
-        assert _UNANSWERED in page.applies(line)
+        assert _UNANSWERED in page.is_refused(line)
         assert is_projected(payment)
-        assert "1 applied" in page.applies(line, **_answer(page, line, payment, False))
+        page.matches(line, **_answer(page, line, payment, False))
 
         assert event_of(payment).amount == Decimal("250.00")
         assert side_on(event_of(payment), card).after_balance_id == _last_balance(card)
@@ -160,11 +158,13 @@ class TestAtTheAmountItAsks:
 def test_a_match_beside_it_that_changes_what_is_unexplained(
     client, seed_user, seed_periods, card, sent,
 ):
-    """The card's statement shows a $50.00 purchase of Jan 10 too, and one Apply records both.
+    """The card's statement shows a $50.00 purchase of Jan 10 too, and he says Yes to that first.
 
-    The purchase is recorded first.  $650.00 is then unexplained, all of it what this payment was
-    set to pay, where the page asked about $600.00.  His Yes is still about this balance and the
-    bank's $600.00, so it is taken, and the card's page asks about the $50.00 left:
+    The payment's line still stands as it was drawn before, at $300.00: the $250.00 it asks and the
+    $50.00 not posted yet.  Posted, the payment asks $250.00, so his press is refused with that
+    figure and he makes it again.  $650.00 is then unexplained, all of it what this payment was set
+    to pay, where the page asked about $600.00.  His Yes is still about this balance and the bank's
+    $600.00, so it is taken, and the card's page asks about the $50.00 left:
     1,000 - 600 - 250 = $150.00.
     """
     swipe_card(
@@ -176,15 +176,17 @@ def test_a_match_beside_it_that_changes_what_is_unexplained(
         description="CAPITAL ONE MOBILE PYMT",
     )
     page = ReconcilePage(client, card)
-    # The $50.00 is not posted yet, so it stands on top of the $250.00 the payment asks.
-    page.picks(bought, "-50.00").picks(line, "300.00")
+    page.picks(line, "300.00")
+    page.redraws(line, **_takes_the_banks(page, line))
+    assert page.page.press("Yes", bought.id).ids("done") == [bought.id]
 
-    said = page.applies(
-        bought, line, **{f"consent__{line.id}": consent_options(page.page, line.id)[0]},
-        **_answer(page, line, sent, True),
-    )
+    refused = page.is_refused(line, **_answer(page, line, sent, True))
+    assert "was reviewed at +$300.00 and is now +$250.00. Nothing was changed." in refused
+    assert is_projected(sent) and not events_of(sent)
+    page.picks(line, "250.00")
+    page.redraws(line, **_takes_the_banks(page, line))
+    page.matches(line, **_answer(page, line, sent, True))
 
-    assert "2 applied" in said
     assert event_of(sent).amount == Decimal("600.00")
     assert _ends_at(seed_user, card) == (Decimal("150.00"), Decimal("0.00"))
     assert "That is $50.00 less than your records come to" in _says(_box(_page(client, card)))

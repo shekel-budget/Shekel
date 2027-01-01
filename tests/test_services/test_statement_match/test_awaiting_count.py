@@ -392,18 +392,17 @@ class TestTheCountAgreesWithTheScreenItLinksTo:
     re-derivation of it.**  This class asserted ``proposals | unmatched``,
     which is the union the badge used to be compared against -- and that union
     is exactly what parted the two: it holds the parked card payments, which
-    are on the Transfers tab and are not work.  A case that kept it would be
+    the page lists apart and are not work.  A case that kept it would be
     grading the old disagreement as the invariant.
     """
 
     def test_the_badge_equals_the_page_it_links_to(self, seed_user):
-        """The number the grid shows IS the number the inbox shows.
+        """The number the grid shows IS the number the page's top line says.
 
-        Compared against ``page.hero.to_explain`` -- which is the count of the
-        cards the inbox tab renders -- rather than against a sum this case
-        works out for itself.  A case that re-derived the right-hand side
-        would be a third spelling of the value under test, which is the shape
-        this step exists to delete.
+        Compared against ``page.waiting.count`` -- which is what the page prints
+        -- rather than against a sum this case works out for itself.  A case
+        that re-derived the right-hand side would be a third spelling of the
+        value under test, which is the shape this step exists to delete.
 
         **The fixture stages all three terms**, and each is asserted present:
         an ordinary unexplained line, a line a tier PROPOSES a match for, and a
@@ -424,40 +423,32 @@ class TestTheCountAgreesWithTheScreenItLinksTo:
 
         scope = a_scope(seed_user)
         review = statement_match.review_set(scope)
-        page = statement_match.reconcile_page(
-            scope, None, statement_match.Tab.TO_EXPLAIN,
-        )
+        page = statement_match.reconcile_page(scope, None)
 
         assert review.proposals, "no proposal staged: one term of three"
         assert review.parked, "no parked line staged: the term that DIFFERED"
-        assert page.hero.to_explain == 2
+        assert page.waiting.count == 2
         assert awaiting_review_count(
             seed_user["account"].id, scope.ctx,
-        ) == page.hero.to_explain
+        ) == page.waiting.count
 
     def test_the_parked_line_is_on_the_page_and_out_of_the_count(self, seed_user):
         """The other side, so the equality above is not agreeing about nothing.
 
         Without it a badge and a page that BOTH dropped the parked line -- or
-        both counted it -- would satisfy the equality while getting the
-        Transfers tab wrong.  The line has to be absent from the figure and
-        present on the page.
+        both counted it -- would satisfy the equality while losing the line.
+        It has to be absent from the figure and present on the page.
         """
-        a_bank_line(
+        line = a_bank_line(
             seed_user, an_import(seed_user), amount="-793.23",
             merchant="Capital One Credit Card",
             source_category="Financial Services/Credit Card Payment",
         )
 
         scope = a_scope(seed_user)
-        page = statement_match.reconcile_page(
-            scope, None, statement_match.Tab.TRANSFERS,
-        )
+        page = statement_match.reconcile_page(scope, None)
 
         assert awaiting_review_count(
             seed_user["account"].id, scope.ctx,
         ) == 0
-        assert [
-            count.count for count in page.counts
-            if count.tab is statement_match.Tab.TRANSFERS
-        ] == [1]
+        assert [one.line.line_id for one in page.waiting.pays_another] == [line.id]

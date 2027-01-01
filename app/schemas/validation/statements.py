@@ -110,8 +110,8 @@ class StatementUploadSchema(BaseSchema):
 #:
 #: **A bound that fires is REFUSED and said, never silently truncated.**  An
 #: import may carry ``_payload.MAX_LINES`` = 20,000 lines, so an account can
-#: in principle offer more acts than this; the owner is told to apply the pass
-#: in two rather than having half of what they ticked dropped without a word.
+#: in principle offer more acts than this; the owner is told so rather than
+#: having half of what they pressed dropped without a word.
 MAX_BATCH_ITEMS: int = 500
 
 #: What the destination select submits when the owner picks "a new envelope".
@@ -411,7 +411,7 @@ class StatementMatchSchema(BaseSchema):
     #:   :data:`MAX_BATCH_ITEMS` beside them bounds the ACTS.
     #:
     #: **And it had started to contradict the screen.**  Since plan step
-    #: ``bank_import:X-gi-1`` the scriptless MATCH pane offers EVERY unexplained
+    #: ``bank_import:X-gi-1`` the scriptless match list offers EVERY unexplained
     #: row on the account as a tickbox
     #: (:class:`~app.services.statement_match.MatchReach`), bounded only by the
     #: days near the recorded lines -- so an account holding more than 100 of
@@ -503,7 +503,7 @@ class StatementMatchSchema(BaseSchema):
     #: (``app.services.statement_match._variance._reject_unaccepted_difference``).
     #: A ``required=True`` here would turn a scriptless owner's balanced
     #: hand-built group into a 400 over the whole pass; and a value naming NO
-    #: member is what every surface but the Reconcile card's MATCH pane
+    #: member is what every surface but the Reconcile page's match list
     #: sends, meaning what an absent attribution always meant -- a match
     #: naming ONE row is answered by ruling **R-GD(a)**'s determinacy, and a
     #: group naming no member mints **R-FN**'s ordinary row.
@@ -835,12 +835,12 @@ class StatementSkipSchema(BaseSchema):
 
 
 class StatementBatchSchema(Schema):
-    """Validate ONE reviewed pass: every match ticked, every line named.
+    """Validate ONE press: every line it answers, and how.
 
-    Plan step ``bank_import:X-f6a-3c-2``.  The review screen posts what the
-    owner reviewed in one request rather than 215, so the payload is a LIST of
-    acts and each act is validated by the schema that already owned it -- there
-    is no second statement here of what a match or a purchase submission is.
+    Plan step ``bank_import:X-f6a-3c-2``.  One press can answer several lines,
+    so the payload is a LIST of acts and each act is validated by the schema
+    that already owned it -- there is no second statement here of what a match
+    or a purchase submission is.
 
     **It is a plain :class:`marshmallow.Schema`, not a
     :class:`~app.schemas.validation._helpers.BaseSchema`.**  That base exists to
@@ -856,8 +856,7 @@ class StatementBatchSchema(Schema):
     A per-list ``Length`` beside it was a second statement of one rule and the
     WRONG one: two lists with their own ceilings admit twice the work either
     allows, and marshmallow's generic "Longer than maximum length 500" fired
-    first and named no remedy -- on a bound whose whole point is to tell the
-    owner to apply the pass in two goes.
+    first and named no remedy.
     """
 
     matches = fields.List(
@@ -926,9 +925,9 @@ class StatementBatchSchema(Schema):
         )
         if total > MAX_BATCH_ITEMS:
             raise ValidationError(
-                f"That is {total:,} things to apply at once, and this page "
-                f"applies at most {MAX_BATCH_ITEMS:,} in one pass.  Untick "
-                f"some and apply them in two goes -- nothing was changed.",
+                f"That is {total:,} answers at once, and this page saves at "
+                f"most {MAX_BATCH_ITEMS:,} in one press.  Nothing was saved. "
+                f"Answer some of the lines one at a time first.",
                 field_name="matches",
             )
 
@@ -938,16 +937,7 @@ class StatementBatchSchema(Schema):
 #: LINE, and paired arrays would depend on the browser submitting several lists
 #: of equal length -- which a crafted body need not do.
 #:
-#: **It had TWO readers and now has ONE**, and the placement argument that put
-#: it here is spent: it was stated here rather than twice because the review
-#: queue's ``_creation_items`` read it beside the Reconcile page's
-#: :func:`~.statement_reconcile.reconcile_payload`, and plan step
-#: ``bank_import:X-gi-3`` deleted the first.  These three constants now have
-#: exactly one consumer and it is the OTHER module, so rule 14's *move the
-#: leaf* says they belong beside it.  **Not moved here**, because a constant
-#: move is a change to two modules' surfaces and this step is a deletion --
-#: adversarial review 2026-09-06 named it, and it is recorded rather than
-#: silently left.
+#: Read by :func:`~.statement_reconcile.reconcile_payload`.
 DESTINATION_PREFIX = "destination-"
 ENVELOPE_NAME_PREFIX = "envelope_name-"
 CATEGORY_PREFIX = "category_id-"

@@ -38,11 +38,8 @@ _CASH_BACK = "CASH BACK"
 #: The store a rule of the owner's files.
 _STORE = "Corner Market"
 
-#: Where the receipt sends the owner, the list's one name on both pages.
-_WHERE = (
-    "  The most recent are under 'Filed at import' below, each with an undo; "
-    "every one of them is on the Filed at import tab of the Reconcile screen."
-)
+#: Where the receipt sends the owner: down the page the import lands on (step#7759).
+_WHERE = "  Each is under Done on this page, with an Undo."
 
 
 @pytest.fixture(name="card")

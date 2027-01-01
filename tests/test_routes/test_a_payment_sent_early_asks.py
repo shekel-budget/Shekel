@@ -656,9 +656,9 @@ class TestTheBankShowsIt:
         )
         db.session.commit()
         page = ReconcilePage(client, seed_user["account"]).picks(line, "-300.00")
-        assert _asks(typed) in page.pane(line)
+        assert _asks(typed) in page.says(line)
 
-        assert "1 applied" in page.applies(line, **card_answer(line, payment, balance, already_in))
+        page.matches(line, **card_answer(line, payment, balance, already_in))
 
         _is_paid(payment)
         ends_right()
@@ -673,10 +673,10 @@ class TestTheBankShowsIt:
             seed_user, an_import(seed_user), amount="-300.00", posted_on=_JAN_27,
         )
         db.session.commit()
-        page = ReconcilePage(client, seed_user["account"]).picks(line, "-300.00")
-        assert "Is this payment already in" not in page.pane(line)
+        page = ReconcilePage(client, seed_user["account"])
+        assert "Is this payment already in" not in page.says(line)
 
-        assert "1 applied" in page.applies(line)
+        page.agrees_to(line)
 
         _is_paid(payment)
         ends_right()
@@ -699,9 +699,9 @@ class TestTheBankShowsIt:
         )
         db.session.commit()
         page = ReconcilePage(client, card).picks(line, "300.00")
-        assert _asks(typed) in page.pane(line)
+        assert _asks(typed) in page.says(line)
 
-        assert "1 applied" in page.applies(line, **card_answer(line, payment, balance, already_in))
+        page.matches(line, **card_answer(line, payment, balance, already_in))
 
         _is_paid(payment)
         ends_right()

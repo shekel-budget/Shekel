@@ -51,14 +51,14 @@ from app.services import (
 )
 from app.services.balance_at import BalanceContext
 from app.services.money_moved import moved_on
-from app.services.statement_match import RowKind, accepted_register
+from app.services.statement_match import RowKind
 from app.services.statement_match._valuation import repriced
 from app.services.transfer_legs import preload_side_records, transfer_side_leg
 from app.utils.dates import display_today
 from tests._empty import EMPTY_LIST
 from tests._match_submission import a_submission
 from tests._reconcile_ticks import panel_typed_for
-from tests._review_pass import a_scope
+from tests._review_pass import a_scope, answered
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import outstanding_set_of
 from tests._test_helpers import (
@@ -470,16 +470,15 @@ class TestNoReaderLoadsOneTransfersMoney:
             assert all(row is not None for row in repriced_rows)
             assert alone == EMPTY_LIST
 
-    def test_the_register_reads_the_accepted_legs_records_it_built_them_from(
+    def test_done_reads_the_matched_legs_records_it_built_them_from(
         self, app, seed_user, seed_periods_today,
     ):
-        """The statement register resolves each accepted movement's leg and fills its event.
+        """The Reconcile page's Done resolves each matched movement's leg and fills its event.
 
-        Two planned transfers out of Checking, each accepted against a bank
-        line.  The register (``statement_match.accepted_register``) resolves
-        each matched record's parent by ``transfer_legs.movement_parent``,
-        which fills the transfer's event with that record's; without the fill
-        the register loads each alone.
+        Two planned transfers out of Checking, each matched to a bank line.
+        Done resolves each matched record's parent by
+        ``transfer_legs.movement_parent``, which fills the transfer's event with
+        that record's; without the fill the page loads each alone.
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -505,11 +504,9 @@ class TestNoReaderLoadsOneTransfersMoney:
             db.session.expire_all()
 
             with _loaded_alone() as alone:
-                register = accepted_register(
-                    seed_user["user"].id, checking.id, limit=None,
-                )
+                done = answered(seed_user)
 
-            assert register
+            assert [one.where for one in done] == [f"Transfer to {savings.name}"] * 2
             assert alone == EMPTY_LIST
 
 

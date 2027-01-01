@@ -302,7 +302,7 @@ class TestWhatItRefuses:
 
         self._refused(
             seed_user, line, loan, None,
-            r"your records already hold \$531\.94",
+            r"it could be the \$531\.94 item you already have",
         )
 
     def test_extra_on_or_after_the_unpaid_due_day_is_refused(self, seed_user, seed_periods):

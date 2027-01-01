@@ -1,0 +1,8 @@
+{% from "accounts/_statement_line_macros.html" import waiting_line, done_line, gone_line with context %}
+{# WHAT ONE PRESS ANSWERS WITH: the lines it pressed, each as Shekel now holds it (step#7759, a
+   recorded Decision).  No figure of the page is here: the line is the unit of saving, so it is
+   the unit of the answer.  statement_reconcile.js finds each by its id and puts it in the list
+   `data-list` names.  Context: now (a LinesNow), and what the line macros read. #}
+{% for one in now.done %}{{ done_line(one) }}{% endfor %}
+{% for one in now.waiting.lines %}{{ waiting_line(one, now.opened.of(one.line.line_id)) }}{% endfor %}
+{% for line_id in now.gone %}{{ gone_line(line_id) }}{% endfor %}

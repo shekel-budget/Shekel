@@ -1,34 +1,23 @@
-"""The UNDO's route half, stated once for the two surfaces that render it.
+"""The UNDO's route half, stated once for the two pages that render it.
 
-Plan step ``bank_import:X-gf-2``.  Releasing a match is ONE act with one
-refusal story, and it is offered from two places: the RECONCILE page's two
-settled tabs, where every applied act is listed (plan step
-``bank_import:X-gj-1c``, ruling **R-HU**); and the bank-statements page, where
-the acts a standing rule filed at import are receipted (ruling **R-GH**).  What
+Plan step ``bank_import:X-gf-2``.  Undoing a match is ONE act with one
+refusal story, and it is offered from two places: the RECONCILE page's Done,
+where every answered line is listed (ruling#7756); and the bank-statements
+page, which lists what imports filed (ruling **R-GH**).  What
 differs between them is only WHERE THE OWNER WAS -- so the target is the
-parameter and the door is written once.  *It said THREE until plan step
-``bank_import:X-gi-2`` deleted the register, and the count matters below rather
-than being decoration.*
+parameter and the door is written once.
 
 **A door returns the owner to the page they pressed it on**, which is why the
-target is a parameter at all rather than a constant.  Both surfaces used to
-post to one route that redirected to the review screen, so undoing an act from
-the import receipt threw the reader onto a different page mid-receipt -- and
-after this step that page does not list accepted matches at all, which would
-have made the redirect land nowhere near the act.
+target is a parameter at all rather than a constant.
 
 **The URL is what says which surface**, and nothing on the wire does.  A hidden
 field naming a destination would be a client-chosen redirect and an allowlist
 to keep; the routes over this one function make the routing table the closed
-set, whatever their number.  **The ARGUMENT is the closure and not the
-count** -- it was written as *three routes* and survived the deletion that made
-it two only because no submitter can spell a target at all: every call site
-passes an endpoint as a literal.  A premise quoted for a SECURITY property is
-the one to state so it cannot go stale.
+set, whatever their number: no submitter can spell a target at all, since
+every call site passes an endpoint as a literal.
 What a caller may add is which VIEW of its own page to come back to
-(``**target_args``), and it hands those over already graded -- the Reconcile
-page's tab is a :class:`~app.services.statement_match.Tab` member or a 404,
-never the string it arrived as.
+(``**target_args``), and it hands those over already graded
+(:func:`~._reconcile_query.asked_view`), never as the string that arrived.
 
 **It asks before it undoes** (step#7253, ruling#7558): the door is
 :mod:`._undo_doors`', which the statement page's Delete and one bank line's
@@ -89,9 +78,8 @@ def release_and_return(account, target_endpoint: str, **target_args):
             does.
         **target_args: What else names the VIEW the owner was looking at, for
             a target that has more than one (plan step ``bank_import:X-gj-1c``).
-            The Reconcile page passes which tab is open and whether the bound
-            on settled acts is lifted; the import receipt passes nothing and
-            gets the URL it always got.  **Route-supplied and never read off
+            The Reconcile page passes which answered lines its Done lists;
+            the bank-statements page passes nothing.  **Route-supplied and never read off
             the wire here**: the caller has already graded whatever it took
             from the request, so nothing a submitter can spell reaches
             ``url_for`` through this -- which is the property the module

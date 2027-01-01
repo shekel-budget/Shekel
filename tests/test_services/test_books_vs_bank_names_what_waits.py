@@ -6,8 +6,8 @@ half of what task#5378 set apart in a day's facts: a card purchase the bank has 
 posted yet is waiting to post, never a day the books and the bank disagree.  So the day
 it was bought sets what the books recorded against the bank's lines and names the rest
 as waiting; the level keeps its whole gap and says how much of it waits; and what reads
-the level as a verdict (the Reconcile hero's off by and Done, the standing gap and the
-constant offset) reads the gap less what waits.
+the level as a verdict (how far apart the Reconcile page says the two are, the standing gap and
+the constant offset) reads the gap less what waits.
 
 **The one example** is the ruling's: a card whose books open Jan 14, owing nothing; a
 $250.00 bill on it dated Jan 17; $55.00 bought on it Jan 18 and not posted; $250.00 typed
@@ -23,11 +23,11 @@ a row Credit put on the card and not ticked (ruling#5061): the same either way.
   sides and nothing waits.
 
 **The failing control** is the tree before the task: Jan 18's recorded held the $55.00,
-so the day disagreed by -$55.00, the hero read off by -$55.00 and was never Done, and the
+so the day disagreed by -$55.00, Reconcile read off by -$55.00 and was never Done, and the
 Outstanding difference card's footer counted one day disagreeing.
 
 **Paydays are Jan 2, Jan 16, Jan 30 and Feb 13.**  Every read is held at Jan 22 but the
-hero's, which is read where the Reconcile page reads it, on the suite's frozen today.
+Reconcile page's, which is read on the suite's frozen today, as its route reads it.
 """
 
 from datetime import date
@@ -39,11 +39,10 @@ from app.extensions import db
 from app.services import bank_agreement
 from app.services.balance_at import BalanceContext
 from app.services.outstanding_difference import outstanding_difference
-from app.services.statement_match import Tab, reconcile_page
 from tests._books_and_bank import bank_line_on, charge_the_bank_has_not_shown
 from tests._empty import EMPTY_LIST
 from tests._events import matched
-from tests._review_pass import a_scope
+from tests._review_pass import the_page_over
 from tests._statement_rows import seed_import
 
 _JAN_15 = date(2026, 1, 15)
@@ -152,12 +151,12 @@ class TestTheLevel:
         assert (agreement.standing_gap, agreement.constant_offset) == (_ZERO, _ZERO)
 
 
-class TestTheReconcileHero:
-    """Off by nothing with $55.00 waiting, and Done."""
+class TestTheReconcilePage:
+    """Nothing apart with $55.00 waiting, and all caught up."""
 
     @_HOW
-    def test_it_is_done_with_the_purchase_waiting(self, seed_user, seed_periods, how):
-        """Jan 21: bank -$250.00, books -$305.00, off by $0.00, -$55.00 waiting, Done.
+    def test_it_is_caught_up_with_the_purchase_waiting(self, seed_user, seed_periods, how):
+        """Jan 21: the bank says $250.00 owed, the books $305.00, all $55.00 of it waiting.
 
         The bill's line is matched to the bill, so nothing is left to explain.
         """
@@ -168,15 +167,15 @@ class TestTheReconcileHero:
             card, BalanceContext.build(seed_user["user"].id),
         )
 
-        page = reconcile_page(a_scope(seed_user, card), agreement, Tab.TO_EXPLAIN)
+        page = the_page_over(seed_user, agreement, card)
 
-        assert (
-            page.hero.day, page.hero.bank, page.hero.books, page.hero.off_by,
-            page.hero.waiting, page.hero.to_explain, page.hero.unpriced_after,
-        ) == (
-            _JAN_21, Decimal("-250.00"), Decimal("-305.00"), _ZERO, _WAITING, 0, 0,
+        said = page.compared
+        assert (said.day, said.bank.text, said.shekel.text) == (
+            _JAN_21, "$250.00 owed", "$305.00 owed",
         )
-        assert page.is_done is True
+        assert (said.apart, said.not_posted, said.later_days) == (_ZERO, Decimal("55.00"), 0)
+        assert page.waiting.count == 0
+        assert page.is_caught_up is True
 
 
 class TestTheOutstandingDifference:

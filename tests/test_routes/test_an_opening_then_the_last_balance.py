@@ -38,7 +38,6 @@ from tests._card_payments import one_off_payment
 from tests._card_terms import a_visa
 from tests._form_controls import BrowserHoldsThePress, press
 from tests._held_clock import held_at
-from tests._statement_forms import reconcile_form_fields
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import create_account_via_service, left_unexplained
 from tests.test_routes._reconcile_page import ReconcilePage
@@ -144,14 +143,15 @@ class _Spare:
         }
 
     def on_line(self, line, first=None, second=None, card=None):
-        """What they post on *line*'s card, as :class:`ReconcilePage` takes them."""
-        mine = f"{line.id}__{self.row.id}"
+        """What they send on *line*, as :class:`ReconcilePage` takes them."""
+        mine = f"{line.id}-{self.row.id}"
         said = {} if card is None else {
-            f"balance_answer__{mine}": BalanceAnswer(self.cards, card).posted,
+            f"balance_answer-{mine}": BalanceAnswer(self.cards, card).posted,
         }
-        return {**said, **self.says(first, second, named=(
-            f"opening_answer__{mine}__{self.first}", f"paying_balance_answer__{mine}",
-        ))}
+        said.update(self.says(first, second, named=(
+            f"opening_answer-{mine}-{self.first}", f"paying_balance_answer-{mine}",
+        )))
+        return {name: [value] for name, value in said.items()}
 
     def drawn(self, query=""):
         """The payment's popup."""
@@ -164,7 +164,7 @@ class _Spare:
         return self
 
     def line(self, account, amount):
-        """The $200.00 on *account*'s own statement of Jan 15, and its page with it ticked."""
+        """The $200.00 on *account*'s own statement of Jan 15, and its page, the payment ticked."""
         file = {} if account is self.account else {
             "source": StatementSourceEnum.CAPITAL_ONE_CARD_OFX,
         }
@@ -194,8 +194,8 @@ def test_the_words_tell_the_two_apart(spare, place):
     if place == "window":
         page = _window(spare.client, spare.card, "800.00")
     elif place == "line":
-        line, reconcile = spare.has_it().line(spare.account, "-200.00")
-        page = reconcile.pane(line)
+        _, reconcile = spare.has_it().line(spare.account, "-200.00")
+        page = reconcile.page.html
     else:
         spare.has_it()
         if place == "popup once paid":
@@ -382,26 +382,24 @@ class TestOnABankLine:
 
         if second is not None:
             assert "already out of the balance you typed for Spare for Jan 15." in (
-                page.applies(line)
+                page.is_refused(line)
             )
             assert is_projected(db.session.get(Transfer, spare.row.id))
-        said = page.applies(line, **spare.on_line(line, None, second))
+        page.matches(line, **spare.on_line(line, None, second))
 
-        assert "1 applied" in said
         assert spare.comes_to == comes_to
 
     def test_the_second_is_shut_until_both_lead_to_it(self, spare):
-        """Drawn beside the first's No, it posts under that and a Yes about the card alone."""
+        """Drawn beside the first's No, it is his to answer under that and a Yes about the card
+        alone."""
         line, page = spare.has_it().line(spare.account, "-200.00")
         name = f"paying_balance_answer-{line.id}-{spare.row.id}"
         read = []
         for first, card in [(True, True), (False, False), (False, True)]:
-            page.redraws(line, **spare.on_line(line, first, True, card=card))
-            read.append((
-                name in dict(reconcile_form_fields(page.page)), _drawn_open(page.page),
-            ))
+            page.redraws(line, **spare.on_line(line, first, card=card))
+            read.append((len(page.page.boxes(line.id, name)), _drawn_open(page.page.html)))
 
-        assert read == [(False, False), (False, False), (True, True)]
+        assert read == [(0, False), (0, False), (2, True)]
 
     def test_two_payments_the_bank_took_as_one(self, spare):
         """$200.00 and $50.00 on one line of $250.00: each one's second stands by its own first."""
@@ -420,7 +418,7 @@ class TestOnABankLine:
 
         drawn = [
             int(name.rsplit("-", 1)[1]) for name in re.findall(
-                r'name="(paying_balance_answer-[^"]+)"[^>]*value="[^"]*"', page.page,
+                r'name="(paying_balance_answer-[^"]+)"[^>]*value="[^"]*"', page.page.html,
             )
         ]
         assert sorted(drawn) == [spare.row.id] * 2 + [other.id] * 2
@@ -429,9 +427,9 @@ class TestOnABankLine:
         """The first is not asked again, so the second stands under the Yes about the card."""
         spare.not_yet().has_it()
         line, page = spare.line(spare.account, "-200.00")
-        assert "you opened Spare with" not in page.pane(line)
+        assert "you opened Spare with" not in page.says(line)
 
-        said = page.applies(line, **spare.on_line(line, None, False, card=True))
+        page.redraws(line, **spare.on_line(line, card=True))
+        page.matches(line, **spare.on_line(line, None, False))
 
-        assert "1 applied" in said
         assert spare.comes_to == _STILL_TO_GO

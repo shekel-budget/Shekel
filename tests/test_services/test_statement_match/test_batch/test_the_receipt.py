@@ -1,4 +1,4 @@
-"""The pass's receipt: what happened, each effect counted, and which way the money went."""
+"""What a pass says it did: each effect counted, and which way the money went."""
 
 from datetime import timedelta
 from decimal import Decimal
@@ -16,7 +16,7 @@ from tests._statement_rows import a_bank_line, a_rule, an_import, the_merchant_i
 from ._helpers import _batch, _match, _creation
 
 
-class TestTheReceiptSaysWhatHappened:
+class TestEachEffectIsCounted:
     """A pass that reports only "done" is a pass nobody can check."""
 
     def test_it_counts_each_effect_separately(self, app, seed_user):
@@ -73,13 +73,12 @@ class TestTheReceiptSaysWhatHappened:
             assert outcome.corrected_count == 1
             assert outcome.recorded_count == 1
             assert outcome.envelopes_created == 1
-            assert outcome.moved_nothing is False
 
     def test_only_the_create_arm_names_the_merchant_it_filed_for(self, app, seed_user):
         """``AppliedItem.merchant`` is the create door's fact and nobody else's.
 
-        Plan step ``bank_import:X-gx``, finding **BI-495**: the receipt's
-        standing-rule offer is a filter over the items that name a merchant,
+        Plan step ``bank_import:X-gx``, finding **BI-495**: the page's offer
+        to remember a store is a filter over the items that name a merchant,
         so a match, an income or a skip that named one would be asked about
         as spending.  Four arms, one merchant-bearing creation, one
         merchant-less creation: exactly one item carries a
@@ -143,12 +142,13 @@ class TestTheReceiptSaysWhatHappened:
                 (to_skip.id,): None,
             }
 
-    def test_a_pass_that_only_confirms_says_it_moved_nothing(self, app, seed_user):
+    def test_a_pass_that_only_confirms_counts_no_change(self, app, seed_user):
         """An applied item is not the same as a changed record.
 
         A match on a row already carrying the bank's own day writes no column,
-        so a receipt counting applied items would claim work that did not
-        happen -- the distinction ``AcceptedMatch`` already draws for one act.
+        so an outcome that called each applied item a change would claim work
+        that did not happen -- the distinction ``AcceptedMatch`` already draws
+        for one act.
         """
         with app.app_context():
             statement = an_import(seed_user)
@@ -166,18 +166,18 @@ class TestTheReceiptSaysWhatHappened:
             ])
 
             assert outcome.applied_count == 1
-            assert outcome.moved_nothing is True
+            assert (outcome.settled_count, outcome.corrected_count) == (0, 0)
+            assert (outcome.redated_count, outcome.repriced_count) == (0, 0)
 
-    def test_a_pass_that_only_reprices_does_not_say_it_moved_nothing(self, app, seed_user):
-        """The receipt was not merely silent about an amount -- it was FALSE.
+    def test_a_pass_that_only_reprices_counts_the_figure_it_moved(self, app, seed_user):
+        """A pass that rewrites what a payment cost says so.
 
         Plan step **bank_import:X-f6d-1**, found by adversarial design review
         2026-08-22.  ``_apply_day`` decides its outcome on the DAY, so a
         repricing whose row ALREADY carries the bank's day reports
         ``"unchanged"`` and lands in neither the settled nor the corrected
-        tally.  With no count of its own, this pass rewrote what a payment cost
-        and the panel rendered *"Nothing moved. Everything that was applied
-        confirmed a day you already had."*
+        tally.  With no count of its own, the pass would say it had only
+        confirmed a day.
 
         The fixture is the case above with ONE difference -- the figures
         disagree by four cents -- which is what makes it a control on the
@@ -210,49 +210,36 @@ class TestTheReceiptSaysWhatHappened:
             assert outcome.corrected_count == 0
             assert outcome.redated_count == 0
             assert outcome.repriced_count == 1
-            assert outcome.moved_nothing is False
-            assert "corrected the amount on 1 row(s)" in (
-                outcome.applied[0].summary
-            )
             db.session.expire_all()
             assert settled_figure(row) == Decimal("180.04")
 
     def test_an_empty_pass_is_not_an_error(self, app, seed_user):
-        """Ticking nothing and pressing Apply is an ordinary thing to do."""
+        """A pass with no act in it is an outcome like any other."""
         with app.app_context():
             outcome = _batch(seed_user)
 
             assert outcome.applied_count == 0
             assert outcome.refused_count == 0
-            assert outcome.moved_nothing is True
 
 
-class TestTheReceiptSaysWhichWayTheMoneyWENT:
-    """A refund's receipt must not say the bank TOOK it.
+class TestAnActSaysWhichWayTheMoneyWENT:
+    """An act's amount is the bank's own, and a refund is counted as one.
 
-    Plan step ``bank_import:X-gj-2b``, ruling **R-II**.  Under ruling **R-GH**
-    the pass receipt is the ONLY notice the owner gets for money an act moved,
-    so a sentence that inverts the direction is the mis-describing-text-over-a-
-    real-movement shape this package has already paid for once.
+    Plan step ``bank_import:X-gj-2b``, ruling **R-II**.  A purchase is stored
+    signed the other way from the bank's line, so an act that took the
+    purchase's sign would say the bank TOOK the money it gave back, and an
+    import's total would add two directions at once.
 
-    **Measured wrong before the fix**: ``Recorded $-42.00 your bank took on
-    ...`` -- the wrong SIGN and the wrong VERB in one sentence, and it
-    contradicted ``AppliedItem.amount`` on the same item, which negates onto
-    the bank's convention. Nothing caught it because ``_story()`` in
-    ``test_filing/_helpers.py`` captures counts and reasons and never the
-    summary.
-
-    **Both directions, because the verb is derived from the sign** -- a fix
-    that hard-coded *gave back* would pass a refund-only case.
+    **Both directions**, so a figure with a fixed sign fails one of them.
     """
 
     def _applied(self, seed_user, line, envelope):
-        """Apply one creation and return its single AppliedItem."""
+        """Apply one creation and return what the pass did."""
         outcome = _batch(seed_user, creations=[
             _creation(line, transaction_id=envelope.id),
         ])
         assert outcome.applied_count == 1, outcome.refused
-        return outcome.applied[0]
+        return outcome
 
     def test_a_refund_reads_as_money_the_bank_gave_back(self, app, seed_user):
         """The line the merchant credit arrives on."""
@@ -268,19 +255,13 @@ class TestTheReceiptSaysWhichWayTheMoneyWENT:
             )
             db.session.commit()
 
-            item = self._applied(seed_user, line, envelope)
+            outcome = self._applied(seed_user, line, envelope)
 
-            assert "gave back" in item.summary
-            assert "took" not in item.summary
-            # The FIGURE agrees with the verb, and with the bank's own sign
-            # on the same item.
-            assert "$42.00" in item.summary
-            assert "$-42.00" not in item.summary
-            assert item.amount == Decimal("42.00")
-            assert item.summary.endswith(" as a refund in Amazon.")
+            assert outcome.applied[0].amount == Decimal("42.00")
+            assert (outcome.refunded_count, outcome.recorded_count) == (1, 0)
 
     def test_an_ordinary_swipe_still_reads_as_money_the_bank_took(self, app, seed_user):
-        """The control, so the verb is derived and not hard-coded."""
+        """The control, so the direction is read off the line and not fixed."""
         with app.app_context():
             envelope = a_transaction(
                 seed_user, name="Groceries", amount="60.00", is_envelope=True,
@@ -291,10 +272,7 @@ class TestTheReceiptSaysWhichWayTheMoneyWENT:
             )
             db.session.commit()
 
-            item = self._applied(seed_user, line, envelope)
+            outcome = self._applied(seed_user, line, envelope)
 
-            assert "took" in item.summary
-            assert "gave back" not in item.summary
-            assert "$10.89" in item.summary
-            assert item.amount == Decimal("-10.89")
-            assert item.summary.endswith(" as a purchase in Groceries.")
+            assert outcome.applied[0].amount == Decimal("-10.89")
+            assert (outcome.refunded_count, outcome.recorded_count) == (0, 1)

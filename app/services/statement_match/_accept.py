@@ -267,8 +267,8 @@ def _reject_empty_side(
     """
     if line is None or not rows:
         raise ValidationError(
-            "A match needs at least one statement line and at least one row "
-            "from your budget.  Nothing was changed."
+            "A match needs a line of your bank's and at least one of your "
+            "items.  Nothing was changed."
         )
 
 
@@ -333,7 +333,7 @@ def _reject_paid_otherwise(
 ) -> None:
     """Refuse a match that paid a plan at another amount than was reviewed for it.
 
-    **Paying one item can move another's price.**  One Apply matches a bill on the card at the
+    **Paying one item can move another's price.**  One press matches a bill on the card at the
     bank's figure and, after it, the card's worked-out payment, which the bill's new figure
     raised (task#2859; ``_scope`` says why the pass cannot see it).  The settle booked the new
     price, and the record keeps what it booked, so an undo would show an amount neither the
@@ -857,7 +857,7 @@ def accept_match(
             openings=submission.openings,
         ),
         # A TICK, always: this door exists because a person reviewed a proposal
-        # and pressed Apply (ruling **R-FP**, amended by **R-GH** for the
+        # and pressed Yes (ruling **R-FP**, amended by **R-GH** for the
         # CREATE class only).  No import reaches it.
         filed_at_import=False,
     )

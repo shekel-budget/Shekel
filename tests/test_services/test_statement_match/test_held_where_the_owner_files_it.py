@@ -11,12 +11,10 @@ from decimal import Decimal
 import pytest
 
 from app.services.statement_match import (
-    AddTab,
     NewEnvelope,
     PurchaseCreation,
     as_reviewed,
     review_set,
-    AddAct,
 )
 from tests._filed_lines import a_one_off_envelope, an_envelope
 from tests._ledger_rows import a_purchase
@@ -52,7 +50,7 @@ def _household(seed_user):
 
 
 def _labels(held):
-    """Return what *held* names, in the order the pane lists it."""
+    """Return what *held* names, in the order the page lists it."""
     return [row.label for row in held.rows]
 
 
@@ -91,7 +89,7 @@ class TestThePickedEnvelopeIsSearched:
         assert sorted(_labels(held)) == ["Groceries: Aldi", "Household: Target"]
 
     @pytest.mark.usefixtures("charge", "groceries", "household")
-    def test_the_rules_own_envelope_picked_finds_what_the_card_was_drawn_with(
+    def test_the_rules_own_envelope_picked_finds_what_the_line_was_drawn_with(
         self, seed_user, charge, groceries,
     ):
         """Picking what was already selected changes nothing."""
@@ -151,7 +149,7 @@ class TestThePickedEnvelopeIsSearched:
 
 
 class TestWhatCountsAsAnAnswer:
-    """The box says something about the rows it was shown beside, and no others."""
+    """*None of these* answers for the items it was shown under, and no others."""
 
     @pytest.fixture(name="held")
     def _held(self, seed_user, charge, household):
@@ -176,7 +174,7 @@ class TestWhatCountsAsAnAnswer:
         )
 
     def test_nothing_ticked_is_not(self, held):
-        """Every unticked card."""
+        """A line nothing was said of."""
         assert not held.is_answered_by(frozenset())
 
     def test_a_row_that_has_moved_since_is_not(self, held):
@@ -188,30 +186,3 @@ class TestWhatCountsAsAnAnswer:
         )
 
         assert not held.is_answered_by(frozenset({moved, second}))
-
-
-class TestWhatTheBoxSays:
-    """One opening per thing ADD would write."""
-
-    @pytest.mark.parametrize(("act", "refund", "said"), [
-        (AddAct.PURCHASE, False, "This is a separate purchase"),
-        (AddAct.PURCHASE, True, "This is a separate refund"),
-        (AddAct.INCOME, False, "This is separate income"),
-        (AddAct.CARD_CREDIT, False, "This is a separate credit"),
-    ])
-    def test_it_names_what_would_be_written(self, act, refund, said):
-        """A refund called a purchase is the wording this screen had to fix once."""
-        add = AddTab(
-            act=act, destinations=(), placement=None,
-            records_a_refund=refund, income_category=None,
-        )
-
-        assert add.separate_words == said
-
-    def test_every_act_has_words(self):
-        """An act added later without them would raise on the page."""
-        for act in AddAct:
-            assert AddTab(
-                act=act, destinations=(), placement=None,
-                records_a_refund=False, income_category=None,
-            ).separate_words

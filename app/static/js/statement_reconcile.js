@@ -1,479 +1,400 @@
-// The Reconcile page's conveniences: an edit that states its card's act, the
-// sentence that says it, the per-class sweeps, the new-envelope reveal, the
-// dismissable legend, the count on Apply and the keyboard moves.
+// The Reconcile page's script (step#7759, ruling#7756).  A press is an answer saved.  Its line
+// goes to the top of Done as it is pressed, saying it is saving; presses are sent one after
+// another, in the order made; each is answered with exactly the lines it pressed.  Once he
+// pauses, the page is read again as a reload would draw it, and every line he is not in the
+// middle of is drawn from that.
 //
-// Plan step bank_import:X-gj-1b, rulings bank_import:R-FZ(c), R-HD and R-HR;
-// step#1928, ruling#7666.
-//
-// **EVERY BEHAVIOUR HERE IS A CONVENIENCE OVER A CONTROL THAT WORKS WITHOUT
-// IT**, and that is structural rather than a courtesy.  With scripting off:
-// each card's panel still opens (it is a <details>), its four verb tabs still
-// switch (they are a radio group, styled by CSS), the OK and the panel's
-// buttons still state what Apply does with the card (they are labels for
-// another radio group), the destination select and the income arm are still
-// submitted, and Apply is still a submit button.  What is lost is that an edit
-// states its act by itself, the sentence following it, the bulk click, the
-// hidden new-envelope fields, the legend toggle, the running count and the
-// keyboard -- and the MATCH tab's live difference, whose absence leaves the
-// accept door refusing an unbalanced group and naming both sums.  Its rows are
-// reached by the card's scriptless link, which opens `?open=<line_id>` (ruling
-// R-KA).
-//
-// **NO MONEY IS COMPUTED HERE**, which is the project's coding rule.  The
-// difference a group comes to is rendered by the server
-// (`accounts/_statement_reconcile_match.html`, driven by plain htmx
-// attributes), so the figure on screen and the figure the accept door checks
-// are one derivation rather than two in two languages with two rounding
-// modes.
-//
-// Delegated from the document rather than bound per element, because Apply
-// swaps the whole body through htmx: handlers bound at load would be attached
-// to nodes that no longer exist after the first press.
+// Every press is a form that works without this file: the server then answers with the page.
+// No money is worked out here, and none is guessed: the sentence on top is dimmed from a press
+// until the page has been read again.  All this counts is lines.
 
 (function () {
   "use strict";
 
-  const LEGEND_KEY = "shekel.reconcile.legend";
+  // How long after the last answer he is taken to have paused.
+  const PAUSE_MS = 500;
+  // A press this soon after the lines moved was meant for the one that stood there: the second
+  // half of a double click, on the line that came up in its place.
+  const MOVED_MS = 400;
+  // How long a press or a read may go unanswered.
+  const LONGEST_WAIT_MS = 60000;
 
-  // Everything that only works when THIS FILE RUNS carries `data-rec-scripted`
-  // and is rendered `hidden` by the server, so an affordance that could not
-  // succeed is never printed -- the same rule this package applies to a verb
-  // whose door does not exist.  **One MARKER rather than a list of selectors**:
-  // a list here is a second place the set is written down, and a control added
-  // to the markup but not to the list ships visible and dead.  The set IS the
-  // markup.  Today its members are the footer's keyboard hints and the panel's
-  // Close (a disclosure element is closed by its own summary with nothing
-  // running, so the control that works without this file is the summary).
-  const SCRIPTED_ONLY = "[data-rec-scripted]";
+  const WAITING = ".bank-list:not(.bank-list-done) > .bank-line";
+  const IS_ONE_OF_SEVERAL = '[type="checkbox"], [type="radio"]';
 
-  // ── What Apply does with a card ────────────────────────────────────────
-  //
-  // ONE control says it: the card's radio group, whose blank member is no act
-  // (ruling#7666).  Everything on the card that shows the act is CSS over that
-  // group, so nothing here keeps a second copy of it.
-  const ACT = "[data-rec-act]";
-  const NO_ACT = "";
+  const page = document.querySelector(".bank-page");
+  const sums = document.getElementById("bank-sums");
+  const done = page.querySelector(".bank-list-done");
 
-  function actOf(card) {
-    const checked = card.querySelector(ACT + ":checked");
-    return checked ? checked.value : NO_ACT;
+  // The presses not sent yet, each with where it goes, what its form held as it was pressed,
+  // and its lines with the list each came from.
+  const unsent = [];
+  let isSending = false;
+  let pause = 0;
+  // What stops the read under way, or null.
+  let reading = null;
+  let movedAt = -Infinity;
+
+  // --- The lines and their lists ---
+
+  function waitingLines() {
+    return Array.from(page.querySelectorAll(WAITING));
   }
 
-  // A card with no such member is one that verb has no door for: its pane holds
-  // no control, so nothing asks for it.
-  function tell(card, verb) {
-    const member = card.querySelector(ACT + '[value="' + verb + '"]');
-    if (member) {
-      member.checked = true;
-    }
+  function listNamed(name) {
+    return page.querySelector('.bank-list[data-list="' + name + '"]');
   }
 
-  // Whether a pane holds nothing to act on: an ADD with nowhere picked, a
-  // TRANSFER with no account, a MATCH with no row ticked.  An ADD that takes no
-  // pick always has its act.
-  function isBlank(pane) {
-    if (pane.dataset.verb === "match") {
-      return !pane.querySelector("input[type=checkbox][data-reprices]:checked");
-    }
-    const pick = pane.querySelector("[data-rec-pick]");
-    return pick !== null && pick.value === "";
+  function words(id) {
+    return document.getElementById(id).content.firstElementChild.cloneNode(true);
   }
 
-  // **AN EDIT IS THE ACT** (ruling#1932: "It should default to add if a user
-  // clicks in the row to edit it").  Putting a pane back to nothing takes the
-  // act back, but only where it is that pane's: emptying MATCH leaves an ADD
-  // the owner has already stated.  A TAB is not an edit, so looking at one
-  // changes nothing.
-  function edited(card, pane) {
-    card.dataset.recEdited = "";
-    if (!isBlank(pane)) {
-      tell(card, pane.dataset.verb);
-    } else if (actOf(card) === pane.dataset.verb) {
-      tell(card, NO_ACT);
-    }
-    decided(card);
-  }
-
-  // The owner has said what becomes of this card, by an edit, a press or a key,
-  // putting it in or taking it out.  "OK all" leaves it alone from then on.
-  function decided(card) {
-    card.dataset.recDecided = "";
-    say(card);
-    count(card.closest("[data-rec-form]"));
-  }
-
-  // ── The card's sentence ────────────────────────────────────────────────
-  //
-  // **IT SAYS WHAT THE CARD'S ONE CONTROL STANDS FOR** (ruling#7666): the act
-  // Apply will do, or, where there is none, what the card's OK would do.  Drawn,
-  // that is what the card suggests, and it stays that until the owner edits the
-  // card or states another act.  Every word is the server's: the page carries
-  // the sentence of each pick it offers, and a pane no pick names carries its
-  // own.  A MATCH's own names its rows, so an edit that re-prices them drops it
-  // and the card says "the rows you ticked" until the answer brings the next.
-  function say(card) {
-    const ok = card.querySelector("[data-rec-one-click]");
-    const suggested = ok ? ok.control.value : NO_ACT;
-    const verb = actOf(card) || suggested;
-    const changed = verb !== NO_ACT
-      && (verb !== suggested || "recEdited" in card.dataset);
-    card.querySelector("[data-rec-suggests]").hidden = changed;
-    card
-      .querySelector("[data-rec-told]")
-      .replaceChildren(...(changed ? sentenceOf(card, verb) : []));
-  }
-
-  function sentenceOf(card, verb) {
-    const pane = card.querySelector('.rec-pane[data-verb="' + verb + '"]');
-    const own = pane.querySelector("[data-rec-says]");
-    if (own) {
-      return own.content.cloneNode(true).childNodes;
-    }
-    const pick = pane.querySelector("[data-rec-pick]");
-    const key = pick
-      ? pick.dataset.recPick + ":" + pick.value + lacking(pane, pick)
-      : verb + ":" + (verb === "match" && !isBlank(pane) ? "ticked" : "");
-    const said = document
-      .querySelector("[data-rec-picks-said]")
-      .content.querySelector('[data-rec-pick-said="' + key + '"]')
-      .cloneNode(true);
-    const typed = said.querySelector(".rec-ink-typed");
-    if (typed) {
-      typed.textContent = pane.querySelector('[data-rec-part="name"]').value.trim();
-    }
-    return said.childNodes;
-  }
-
-  // Which part of a new envelope is still blank, as its sentence is named: the
-  // name or the category, and the name first.
-  function lacking(pane, pick) {
-    if (pick.value !== "new") {
-      return "";
-    }
-    const parts = Array.from(pane.querySelectorAll("[data-rec-part]"));
-    const blank = parts.find(function (part) {
-      return part.value.trim() === "";
+  /** Put a waiting line where a page drawn afresh has it, by the order the server gave it. */
+  function putIn(list, line) {
+    const next = Array.from(list.children).find(function (one) {
+      return one.dataset.order < line.dataset.order;
     });
-    return blank ? "-no-" + blank.dataset.recPart : "";
+    list.insertBefore(line, next || null);
   }
 
-  // ── The per-class sweep ────────────────────────────────────────────────
-  //
-  // PER CLASS and never one "tick all" (R-FZ(c)): filing into a budget line
-  // still open is absorbed by what it reserved, raising what a CLOSED one
-  // recorded changes a figure the owner had finished with, and an undo can
-  // leave a minted envelope standing and never puts a purchase's own date
-  // back.
-  //
-  // **THE REACH IS THE SERVER'S PREDICATE, not a shape read off the markup**
-  // (R-HD).  A card carries `data-sweep-class` only when
-  // `LineCard.sweep_class` answered -- a working verb, no withheld sentence
-  // and no money at risk -- and the caption's count is derived over exactly
-  // that predicate.  So the click cannot reach a card the same screen has
-  // just questioned.
-  //
-  // **It sets what each card SUGGESTS, so it leaves a card its owner has
-  // decided** (step#1928): one they edited holds another pick than the one the
-  // caption describes, and one they pressed or left out has its answer.  Any
-  // other card has an act only where a sweep gave it one, so unticking clears
-  // those same cards and takes back nothing the owner did.
-  function sweep(form, group, wanted) {
-    form
-      .querySelectorAll('[data-rec-card][data-sweep-class="' + group + '"]')
-      .forEach(function (card) {
-        if ("recDecided" in card.dataset) {
-          return;
-        }
-        if (wanted) {
-          card.querySelector("[data-rec-one-click]").control.checked = true;
-        } else {
-          tell(card, NO_ACT);
-        }
+  /** Say of each list what is true of the lines in it now: whether it is there, and how many. */
+  function tidy() {
+    page.querySelectorAll(".bank-section").forEach(function (section) {
+      const count = section.querySelectorAll(".bank-line").length;
+      section.hidden = count === 0;
+      const heading = section.querySelector("h2[data-many]");
+      if (heading) heading.textContent = count > 1 ? heading.dataset.many : heading.dataset.one;
+    });
+    if (!sums) return;
+    const saved = done.querySelectorAll(".bank-line:not(.bank-saving)").length;
+    page.querySelector("#bank-done small").textContent = saved || "";
+
+    const shared = sharedTicks();
+    const others = shared.filter(function (tick) { return tick.checked; }).length;
+    const yes = page.querySelector(".bank-yes-all");
+    yes.hidden = shared.length === 0;
+    yes.querySelector(".bank-all").hidden = shared.length === 1;
+    yes.querySelector(".bank-count").textContent = shared.length;
+    yes.querySelector(".bank-the-others").textContent = ", the other "
+      + (others === 1 ? "one" : others);
+  }
+
+  /** The ticks the one Yes sends, one for each line it covers. */
+  function sharedTicks() {
+    return Array.from(page.querySelectorAll(WAITING + ' .bank-tick[form="bank-yes"]'));
+  }
+
+  /** Where each waiting line stands, to tell whether any moved. */
+  function places() {
+    return waitingLines().map(function (line) { return line.id + "@" + line.offsetTop; }).join();
+  }
+
+  /** Make one change to the lines, with what must be right of them after it. */
+  function rearrange(change) {
+    const before = places();
+    const at = document.activeElement;
+    change();
+    tidy();
+    if (places() !== before) movedAt = performance.now();
+    if (at.matches(".bank-line") && !at.isConnected) stand(document.getElementById(at.id));
+  }
+
+  // --- A press ---
+
+  page.addEventListener("submit", function (event) {
+    const form = event.target;
+    if (!("press" in form.dataset)) return;
+    event.preventDefault();
+    press(form, new FormData(form, event.submitter));
+  });
+
+  function press(form, held) {
+    const own = form.closest(".bank-line");
+    const lines = own ? [own] : sharedTicks()
+      .filter(function (tick) { return tick.checked; })
+      .map(function (tick) { return tick.closest(".bank-line"); });
+    const next = lineAfter(lines);
+    stopReading();
+    if (sums) sums.classList.add("bank-stale");
+    unsent.push({
+      address: form.action,
+      held: new URLSearchParams(held),
+      lines: lines.map(function (line) { return { line: line, list: line.parentElement }; }),
+    });
+    rearrange(function () { lines.toReversed().forEach(showSaving); });
+    stand(next);
+    sendInTurn();
+  }
+
+  /** The line a key goes on from once *lines* have left: the next one still waiting. */
+  function lineAfter(lines) {
+    const all = waitingLines();
+    const at = all.indexOf(lines[0]);
+    // The question under a line that is answered already moves nothing.
+    if (at < 0) return lines[0];
+    const rest = all.filter(function (line) { return !lines.includes(line); });
+    return all.slice(at).find(function (line) { return rest.includes(line); }) || rest.at(-1);
+  }
+
+  function showSaving(line) {
+    hold(line, true);
+    line.querySelector(".bank-answer").append(words("bank-is-saving"));
+    if (line.parentElement !== done) done.prepend(line);
+  }
+
+  /** Mark a line as saving, or as saving no longer.  The one Yes sends nothing of one that is. */
+  function hold(line, isSaving) {
+    line.classList.toggle("bank-saving", isSaving);
+    line.querySelectorAll('[form="bank-yes"]').forEach(function (control) {
+      control.disabled = isSaving;
+    });
+  }
+
+  async function sendInTurn() {
+    if (isSending) return;
+    isSending = true;
+    while (unsent.length) {
+      const sent = unsent.shift();
+      const answer = await ask(sent.address, new AbortController(), {
+        method: "POST", headers: { "HX-Request": "true" }, body: sent.held,
       });
-    count(form);
+      rearrange(function () {
+        sent.lines.forEach(function (one) { settle(one.line, one.list, answer); });
+      });
+    }
+    isSending = false;
+    pause = setTimeout(read, PAUSE_MS);
   }
 
-  // ── The new-envelope reveal ────────────────────────────────────────────
-  //
-  // The name and category inputs are PARAMETERS OF ONE OPTION of the
-  // destination select, not a destination of their own -- reading them as one
-  // is the defect that made the existing-envelope arm unreachable from a
-  // browser at plan step bank_import:X-f6a-3b.  Hiding them until that option
-  // is chosen says so on screen; the service still refuses a new envelope
-  // stated by halves, so the rule does not live here.
-  function revealNewEnvelope(select) {
-    const arm = select.closest("[data-rec-add]");
-    if (!arm) {
+  /** Ask the server, and return what it answered as a page, or null where no answer came. */
+  function ask(address, stop, options) {
+    const longest = setTimeout(function () { stop.abort(); }, LONGEST_WAIT_MS);
+    return fetch(address, { ...options, signal: stop.signal })
+      .then(function (answer) { return answer.text(); })
+      .then(function (html) { return new DOMParser().parseFromString(html, "text/html"); })
+      .catch(function () { return null; })
+      .finally(function () { clearTimeout(longest); });
+  }
+
+  /** Draw a pressed line as it was answered: saved, or back in a list with the reason. */
+  function settle(line, list, answer) {
+    const now = answer && answer.getElementById(line.id);
+    if (!now) {
+      giveBack(line, list);
       return;
     }
-    const wanted = select.value === "new";
-    arm.querySelectorAll("[data-new-envelope-field]").forEach(function (field) {
-      field.hidden = !wanted;
-    });
-  }
-
-  // ── The Apply button's count ───────────────────────────────────────────
-  //
-  // It counts the cards that state an act, which is exactly what the door will
-  // read: the button may not promise a number the submission does not carry.
-  // The words it replaces are the server's, and come back where none does.
-  function count(form) {
-    const slot = form.querySelector("[data-rec-count]");
-    if (!slot) {
-      return;
-    }
-    const told = form.querySelectorAll(
-      ACT + ':checked:not([value=""])',
-    ).length;
-    slot.textContent = told
-      ? String(told) + (told === 1 ? " card" : " cards")
-      : slot.dataset.none;
-  }
-
-  // ── The legend ─────────────────────────────────────────────────────────
-  //
-  // Remembered per browser, which is what the locked direction asks for.  A
-  // browser that refuses storage (a private window, blocked site data) throws
-  // on access, so both halves are guarded and the legend simply starts shown.
-  function legendDismissed() {
-    try {
-      return window.localStorage.getItem(LEGEND_KEY) === "1";
-    } catch (err) {
-      return false;
-    }
-  }
-
-  function rememberLegend(dismissed) {
-    try {
-      window.localStorage.setItem(LEGEND_KEY, dismissed ? "1" : "0");
-    } catch (err) {
-      // Nothing to do: the legend still works for this page view.
-    }
-  }
-
-  function showLegend(shown) {
-    document.querySelectorAll("[data-rec-legend]").forEach(function (legend) {
-      legend.hidden = !shown;
-    });
-  }
-
-  // ── The keyboard ───────────────────────────────────────────────────────
-  //
-  // The footer's hints are rendered `hidden` by the server and revealed here,
-  // so a hint for a key nothing binds is never printed -- which is the same
-  // rule this package applies to a control whose door does not exist.
-  function cards() {
-    return Array.prototype.slice.call(
-      document.querySelectorAll("[data-rec-card]"),
-    );
-  }
-
-  function currentIndex(all) {
-    for (let i = 0; i < all.length; i += 1) {
-      if (all[i].classList.contains("rec-current")) {
-        return i;
-      }
-    }
-    return -1;
-  }
-
-  function mark(all, card) {
-    all.forEach(function (one) {
-      one.classList.toggle("rec-current", one === card);
-    });
-  }
-
-  function moveTo(all, index) {
-    const card = all[Math.max(0, Math.min(index, all.length - 1))];
-    mark(all, card);
-    card.scrollIntoView({ block: "nearest" });
-  }
-
-  // Whether a key belongs to what it was pressed in.  Enter presses a button and
-  // follows a link.  A box, a list or an answer keeps every key, and the radios
-  // of a card's act and of its tabs, which take the arrows alone, keep none.
-  function isItsOwn(key, target) {
-    if (key === "Enter" && target?.closest?.("button, a")) {
-      return true;
-    }
-    return Boolean(target?.matches?.("input, select, textarea"))
-      && !target.matches(ACT + ", .rec-verb");
-  }
-
-  // Enter presses the control the card is SHOWING (ruling#7666): an open
-  // panel's own button, which never takes the card out, or on a shut card its
-  // OK, or the pressed control that stands there once it has an act.  A shut
-  // card with neither is opened instead, because what it still needs is in
-  // there.
-  function press(card) {
-    const act = actOf(card);
-    if (card.open) {
-      tell(card, card.querySelector(".rec-verb:checked").value);
-    } else if (act !== NO_ACT) {
-      tell(card, NO_ACT);
+    const home = listNamed(now.dataset.list) || list;
+    if (home === done) {
+      now.classList.add("bank-line-new");
+      line.replaceWith(now);
     } else {
-      const ok = card.querySelector("[data-rec-one-click]");
-      if (!ok) {
-        card.open = true;
-        return;
-      }
-      ok.control.checked = true;
+      // The old one first: of two open panels with one name a browser shuts the newcomer.
+      line.remove();
+      now.dataset.order = line.dataset.order;
+      putIn(home, now);
     }
-    decided(card);
+    htmx.process(now);
   }
 
-  document.addEventListener("change", function (event) {
-    const target = event.target;
-    if (!target || !target.matches) {
-      return;
-    }
-    if (target.matches("[data-rec-sweep]")) {
-      const form = target.closest("[data-rec-form]");
-      if (form) {
-        sweep(form, target.getAttribute("data-rec-sweep"), target.checked);
-      }
-      return;
-    }
-    if (target.matches("select[data-destination]")) {
-      revealNewEnvelope(target);
-    }
+  /** Put a line back whose press got no answer: the connection, the server or his sign-in. */
+  function giveBack(line, list) {
+    hold(line, false);
+    line.querySelector(".bank-state").remove();
+    sayWhyNot(line, "bank-no-answer");
+    if (list === done) return;
+    line.dataset.unsure = "";
+    putIn(list, line);
+  }
+
+  function sayWhyNot(line, id) {
+    line.querySelectorAll(":scope > .bank-refusal").forEach(function (old) { old.remove(); });
+    line.querySelector(".bank-row").after(words(id));
+  }
+
+  // A press still unsent goes nowhere once he leaves, so the browser asks him first.
+  window.addEventListener("beforeunload", function (event) {
+    if (unsent.length) event.preventDefault();
   });
 
-  // `input` and not `change`: every control raises it as it is edited, where a
-  // text box holds its `change` until it is left, and its card would go on
-  // showing the act it had while a name is typed.
-  //
-  // THE SEARCH IS NOT AN EDIT: it asks which rows to list and changes none of
-  // what Apply would send.  A change to it stops the read in flight for that
-  // card, whose answer was asked before it and would draw the box again without
-  // it (step#7148).  The pane asks again when the typing pauses, with every
-  // letter and every tick: its `hx-trigger` listens for this same event on this
-  // same box, so no read is stopped that is not asked for again.  The pane's
-  // `hx-sync` holds its reads on the card, so the card is what is told to stop.
-  document.addEventListener("input", function (event) {
-    const target = event.target;
-    const pane = target.closest?.(".rec-pane");
-    if (!pane) {
-      return;
+  // --- The page catches up ---
+
+  function stopReading() {
+    clearTimeout(pause);
+    if (reading) reading.abort();
+    reading = null;
+  }
+
+  async function read() {
+    const stop = new AbortController();
+    reading = stop;
+    const fresh = await ask(page.dataset.again, stop);
+    if (reading !== stop) return;
+    reading = null;
+    if (fresh && fresh.getElementById("bank-sums")) {
+      rearrange(function () { catchUp(fresh); });
+    } else if (!sums.querySelector(".bank-old")) {
+      sums.append(words("bank-out-of-date"));
     }
-    const card = pane.closest("[data-rec-card]");
-    if (target.matches('input[type="search"]')) {
-      htmx.trigger(card, "htmx:abort");
-      return;
-    }
-    if (target.matches("[data-reprices]")) {
-      pane.querySelector("[data-rec-says]")?.remove();
-    }
-    edited(card, pane);
+  }
+
+  function catchUp(fresh) {
+    sums.classList.remove("bank-stale");
+    sums.replaceChildren(...fresh.getElementById("bank-sums").childNodes);
+    // A form is good for an hour from when it was drawn, and the lines he is in stay as drawn.
+    const token = fresh.querySelector('[name="csrf_token"]').value;
+    page.querySelectorAll('[name="csrf_token"]').forEach(function (held) { held.value = token; });
+
+    page.querySelectorAll("[data-unsure]").forEach(function (line) {
+      const now = fresh.getElementById(line.id);
+      if (now && now.dataset.list === "done") {
+        line.remove();
+        done.prepend(now);
+        htmx.process(now);
+      } else {
+        delete line.dataset.unsure;
+        sayWhyNot(line, "bank-not-saved");
+      }
+    });
+    waitingLines().forEach(function (line) { if (!isHis(line)) line.remove(); });
+    fresh.querySelectorAll(WAITING).forEach(function (line) {
+      if (document.getElementById(line.id)) return;
+      putIn(listNamed(line.dataset.list), line);
+      htmx.process(line);
+    });
+  }
+
+  /**
+   * Whether he is in the middle of a line, so that nothing draws over it: he has its choices
+   * open, has typed or ticked something in it, or has a key in it, or it says why its last
+   * press was not saved.
+   */
+  function isHis(line) {
+    const tick = line.querySelector(".bank-tick");
+    const isOpen = tick ? !tick.checked
+      : line.querySelector("details[open], .bank-item-lists") !== null;
+    const at = document.activeElement;
+    return isOpen || "typed" in line.dataset || line.dataset.list === "gone"
+      || line.querySelector(".bank-refusal") !== null || (at !== line && line.contains(at));
+  }
+
+  // A page the browser kept while he was elsewhere is of before.
+  window.addEventListener("pageshow", function (event) {
+    tidy();
+    if (event.persisted && sums) read();
   });
 
-  document.addEventListener("click", function (event) {
-    const target = event.target;
-    if (!target || !target.closest) {
-      return;
-    }
-    // A PRESS OF A CARD'S RADIO, by its label or by an arrow key: the browser
-    // sends the radio this event for both, and for a press of the one already
-    // on, which raises no `change` and is still its owner's answer.
-    //
-    // **ONE PRESSED WITH THE MOUSE GIVES UP THE FOCUS** its label gave it: the
-    // next arrow key would pick another act, or flip an answer, where its owner
-    // meant to scroll.  `detail` counts a mouse's clicks and is 0 for a key's,
-    // so a radio reached with Tab keeps its arrows.
-    if (target.matches('[data-rec-card] input[type="radio"]')) {
-      if (event.detail > 0) {
-        target.blur();
-      }
-      if (target.matches(ACT)) {
-        decided(target.closest("[data-rec-card]"));
-      }
-      return;
-    }
-    if (target.closest("[data-rec-legend-toggle]")) {
-      const legend = document.querySelector("[data-rec-legend]");
-      const shown = legend ? legend.hidden : false;
-      showLegend(shown);
-      rememberLegend(!shown);
-      return;
-    }
-    if (target.closest("[data-rec-legend-close]")) {
-      showLegend(false);
-      rememberLegend(true);
-      return;
-    }
-    // Closing the PANEL is closing the card: the panel is the disclosure's
-    // content, so there is nothing else to collapse.
-    //
-    // **FOCUS MOVES TO THE SUMMARY, and that is not a courtesy.**  The Close
-    // button is `document.activeElement` when a keyboard reaches it, and it
-    // lives INSIDE the element being collapsed -- so once the card closes the
-    // browser drops focus to <body> and the next Tab restarts from the top of
-    // a page this arc measures at 248 cards and 537 KB.  The summary is where
-    // the reader was and is the control that reopens the card.
-    if (target.closest("[data-rec-close]")) {
-      const card = target.closest("[data-rec-card]");
-      if (card) {
-        const summary = card.querySelector("summary");
-        card.open = false;
-        if (summary) {
-          summary.focus();
-        }
-      }
-    }
+  // --- What he opens, types in and presses ---
+
+  page.addEventListener("click", function (event) {
+    if (event.detail === 0 || !event.target.closest(".bank-section")) return;
+    if (performance.now() - movedAt >= MOVED_MS) return;
+    event.preventDefault();
+    event.stopPropagation();
+  }, true);
+
+  page.addEventListener("click", function (event) {
+    const summary = event.target.closest("summary");
+    if (!summary) return;
+    // The panel opens once every listener has heard the press.
+    requestAnimationFrame(function () {
+      if (summary.parentElement.open) show(summary.nextElementSibling, summary);
+    });
   });
 
-  // THE MARK FOLLOWS ITS OWNER into the card they work in next, by mouse or by
-  // Tab, so the card a key acts on is the one in front of them.  Nothing is
-  // marked until a key has asked for it.
-  document.addEventListener("focusin", function (event) {
-    const card = event.target.closest?.("[data-rec-card]");
-    const all = cards();
-    if (card && currentIndex(all) >= 0) {
-      mark(all, card);
-    }
+  page.addEventListener("change", function (event) {
+    const box = event.target;
+    const opens = box.matches(".bank-tick") ? ".bank-choices"
+      : box.matches(".bank-held-is") ? ".bank-held-match"
+        : box.matches(".bank-held-none") ? ".bank-adds" : null;
+    if (!opens) return;
+    tidy();
+    // A tick opens its line's choices as it is taken off.
+    if (box.checked && box.matches(".bank-tick")) return;
+    show(box.closest(".bank-line").querySelector(opens), box.nextElementSibling);
+  });
+
+  page.addEventListener("input", function (event) {
+    const box = event.target;
+    if (!box.matches(".bank-tick")) box.closest(".bank-line").dataset.typed = "";
+    // A list asked for before this letter would draw the search again without it (step#7148).
+    // What was typed asks for its own once the typing pauses.
+    if (box.matches('[type="search"]')) htmx.trigger(box.form, "htmx:abort");
+  });
+
+  // A list of his items is fetched when it is first looked at, and is longer than what stood in
+  // its place.  One that no press opened, or whose press he has scrolled away from, stays put.
+  document.body.addEventListener("htmx:afterSettle", function (event) {
+    if (!event.detail.requestConfig.elt.matches(".bank-items-waiting")) return;
+    const opener = event.target.closest(".bank-line")
+      .querySelector("details[open] > summary, .bank-held-is:checked + .bank-choice");
+    if (!opener) return;
+    const at = opener.getBoundingClientRect();
+    if (at.bottom > 0 && at.top < window.innerHeight) show(event.target, opener);
+  });
+
+  /** Bring what a press opened into view, and what was pressed where there is no room for both. */
+  function show(part, pressed) {
+    bring(part);
+    bring(pressed);
+  }
+
+  // At once: the pages' smooth scrolling would have the second begin where the first did.
+  function bring(part) {
+    part.scrollIntoView({ block: "nearest", behavior: "instant" });
+  }
+
+  // --- The keys ---
+
+  /**
+   * Put the key on a line.  A letter that moves it says so with *byLetter*, since Firefox marks
+   * where the key is only once Tab has been used.
+   */
+  function stand(line, byLetter) {
+    if (!line) return;
+    line.tabIndex = -1;
+    line.focus({ preventScroll: true, focusVisible: byLetter });
+  }
+
+  /** Open a line's choices, or shut them again, and put the key on the first of them. */
+  function open(line) {
+    const tick = line.querySelector(".bank-tick");
+    if (tick) tick.click();
+    if (tick && tick.checked) return;
+    const choices = line.querySelector(".bank-choices") || line;
+    const first = Array.from(choices.querySelectorAll("button, summary, input, select"))
+      .find(function (one) { return one.checkVisibility(); });
+    if (first) first.focus({ focusVisible: true });
+  }
+
+  // Enter on a tick would press the first button of its form, and a No is a tick of the form
+  // that says Yes to them all: it does what a click there does.  In a search it does nothing,
+  // since the search is made as he types.
+  page.addEventListener("keydown", function (event) {
+    if (event.key !== "Enter") return;
+    const isTick = event.target.matches(IS_ONE_OF_SEVERAL);
+    if (!isTick && !event.target.matches('[type="search"]')) return;
+    event.preventDefault();
+    if (isTick && !event.repeat) event.target.click();
   });
 
   document.addEventListener("keydown", function (event) {
-    if (
-      isItsOwn(event.key, event.target)
-      || event.metaKey || event.ctrlKey || event.altKey
-    ) {
+    const at = event.target;
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (at !== document.body && !page.contains(at)) return;
+    if (at.matches("input, select, textarea") && !at.matches(IS_ONE_OF_SEVERAL)) return;
+    const lines = Array.from(page.querySelectorAll(".bank-line"));
+    const on = lines.indexOf(at.closest(".bank-line"));
+    if (event.key === "j" || event.key === "k") {
+      const to = event.key === "j" ? Math.min(on + 1, lines.length - 1) : Math.max(on - 1, 0);
+      stand(lines[to], true);
+      if (lines[to]) bring(lines[to]);
+    } else if (event.key === "o" && on >= 0) {
+      open(lines[on]);
+    } else {
       return;
     }
-    const all = cards();
-    if (!all.length) {
-      return;
-    }
-    const at = currentIndex(all);
-    if (event.key === "j") {
-      moveTo(all, at + 1);
-      event.preventDefault();
-    } else if (event.key === "k") {
-      moveTo(all, at < 0 ? 0 : at - 1);
-      event.preventDefault();
-    } else if (event.key === "o" && at >= 0) {
-      all[at].open = !all[at].open;
-      event.preventDefault();
-    } else if (event.key === "Enter" && at >= 0) {
-      press(all[at]);
-      event.preventDefault();
-    }
+    event.preventDefault();
   });
 
-  function sync() {
-    document
-      .querySelectorAll("select[data-destination]")
-      .forEach(revealNewEnvelope);
-    // A MATCH's rows arrive with the sentence they make, so the cards say theirs
-    // again.
-    cards().forEach(say);
-    document.querySelectorAll("[data-rec-form]").forEach(count);
-    document.querySelectorAll(SCRIPTED_ONLY).forEach(function (control) {
-      control.hidden = false;
-    });
-    showLegend(!legendDismissed());
-  }
-
-  document.addEventListener("DOMContentLoaded", sync);
-  document.body.addEventListener("htmx:afterSwap", sync);
+  page.querySelector(".bank-keys").hidden = false;
 })();

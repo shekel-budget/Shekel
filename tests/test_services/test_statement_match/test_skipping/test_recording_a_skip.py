@@ -10,7 +10,6 @@ from app.models.statement_line_skip import StatementLineSkip
 from app.services import statement_match
 from app.services.statement_match import (
     PurchaseCreation,
-    Tab,
     reconcile_page,
     skip_line,
     unskip_line,
@@ -168,14 +167,12 @@ class TestALinePayingAnAccountTheyHoldIsNotExplainedByNothing:
 
     **It is a door and not a shut tab**, which is ruling **R-GJ**'s lesson one
     verb over -- that ruling cost `$7,412.94` to learn that a warning paragraph
-    above a working control is not a refusal.  ``X-gj-4b`` renders SKIP shut
-    for these lines; without this the shut tab would sit over an open door.
+    above a working control is not a refusal.  The page offers no Skip for
+    these lines; without this the page's silence would sit over an open door.
 
-    **And it moves a rendered MONEY figure**, which is what makes it this
-    leaf's business rather than the tab's: such a line is counted on the
-    Reconcile hero's *waiting for the account they paid* chip, whose label
-    carries a magnitude, so skipping one drops the chip's count AND its dollar
-    total.  Named by adversarial review 2026-09-02.
+    **And the page would lose the money**: such a line is listed apart, as a
+    payment to another account whose own statement has yet to answer it, so
+    skipping one would take it off that list.
     """
 
     #: What SECU files a card payment under, verbatim, which is the one string
@@ -199,13 +196,11 @@ class TestALinePayingAnAccountTheyHoldIsNotExplainedByNothing:
         assert "another account you hold" in str(caught.value)
         assert db.session.query(StatementLineSkip).count() == 0
 
-    def test_the_transfers_chips_money_figure_is_unmoved(self, seed_user):
-        """The consequence, asserted as the FIGURE rather than as the refusal.
+    def test_the_page_still_lists_the_payment(self, seed_user):
+        """The consequence, asserted as what the page lists rather than as the refusal.
 
-        Arithmetic: one parked card payment of `-$793.23` gives a chip
-        reading 1 and `$793.23` -- a MAGNITUDE, because every parked line is
-        an outflow and the label supplies the direction.  A door that admitted
-        the skip would take both to zero and delete the chip.
+        One parked card payment of `-$793.23`: the page lists it apart, with its amount, before
+        the refused press and after it.  A door that admitted the skip would take it away.
         """
         an_envelope(seed_user)
         line = an_unexplained_outflow(
@@ -214,21 +209,15 @@ class TestALinePayingAnAccountTheyHoldIsNotExplainedByNothing:
         )
         db.session.commit()
         owner_id, account_id = _owner(seed_user)
-        chip = reconcile_page(
-            a_scope(seed_user), None, Tab.TO_EXPLAIN,
-        ).chips[0]
-        assert chip.count == 1
-        assert chip.amount == Decimal("793.23")
+        (listed,) = reconcile_page(a_scope(seed_user), None).waiting.pays_another
+        assert listed.line.amount == Decimal("-793.23")
 
         with pytest.raises(ValidationError):
             skip_line(line.id, owner_id, account_id)
         db.session.commit()
 
-        after = reconcile_page(
-            a_scope(seed_user), None, Tab.TO_EXPLAIN,
-        ).chips[0]
-        assert after.count == 1
-        assert after.amount == Decimal("793.23")
+        (after,) = reconcile_page(a_scope(seed_user), None).waiting.pays_another
+        assert (after.line.line_id, after.line.amount) == (line.id, Decimal("-793.23"))
 
     def test_a_line_whose_source_names_no_such_category_is_skippable(self, seed_user):
         """The refusal is about the BANK's filing, not about every outflow.
@@ -258,9 +247,9 @@ class TestTheExclusivityRunsBOTHWays:
     has skipped may not then be MATCHED.
 
     **Without the mirror the exclusivity is one-directional and the state it
-    admits is silent**: the line carries a match AND a skip, renders a card on
-    the Explained tab and another on the Skipped tab, is absent from the inbox
-    for two independent reasons, and nothing raises.  It is refused in
+    admits is silent**: the line carries a match AND a skip, is
+    listed twice under *Done*, is absent from the inbox for two independent
+    reasons, and nothing raises.  It is refused in
     :func:`~app.services.statement_match._resolve.load_lines`, which is the ONE
     place all three match doors resolve a submitted line, so a fourth door
     inherits it by calling that function.

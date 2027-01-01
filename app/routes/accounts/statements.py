@@ -27,7 +27,7 @@ the destination that rule names, dated by the bank, receipted on this page with
 the one-click undo ruling **R-GG** built.  **Consent for that was given when
 the rule was stated**, which is R-GH's whole sentence; every act that would
 MODIFY a row the owner made by hand -- re-date, re-price, settle, group-match
--- is still a proposal on the review screen (``X-f6a-2``) needing its tick.
+-- is still a suggestion on the Reconcile page needing its press.
 
 **The page says which of the two it is doing**, and that is part of the design
 rather than a caveat: it said "This records what your bank said. It changes no
@@ -107,7 +107,6 @@ from app.services.statement_match import (
     RECEIPT_LIMIT,
     ReviewScope,
     ImportFiling,
-    Tab,
     file_new_swipes,
     import_filed_acts,
 )
@@ -212,11 +211,6 @@ def statements(account_id):
         # comes back tomorrow to check what their imports have been doing sees
         # the same list.
         filed_at_import=import_filed_acts(current_user.id, account_id),
-        # **The list's NAME, the Reconcile tab's own label** (ruling#5726):
-        # one list, one name on both pages, so it is rendered from the tab
-        # rather than spelled a second time in the markup -- the reason the
-        # bound beside it is.
-        filed_label=Tab.FILED_AT_IMPORT.label,
         # The BOUND, stated once (in the service) and rendered rather than
         # spelled a second time in the markup: the card says how many it
         # shows, and a template literal would be a second copy of a number
@@ -248,7 +242,7 @@ def import_statement(account_id):
     purchases in the destinations those rules name.  Consent was given when the
     rule was stated, every application is receipted with the one-click undo
     ruling **R-GG** built, and every act that would MODIFY a row the owner made
-    by hand is still a proposal on the review screen needing its tick.
+    by hand is still a suggestion on the Reconcile page needing its press.
 
     **TWO acts, ONE unit of work, in this order.**  The scope is derived AFTER
     the import has staged its lines -- a pass built before them cannot see the
@@ -271,17 +265,19 @@ def import_statement(account_id):
     (step#1241, :class:`~app.services.statement_import.StatementLineInTheWay`):
     the page of the lines posted on its day, each with the imports that show
     it and its own Remove, which is the repair the refusal's sentence names.
-    Every other outcome comes back to the statements page.
+    **A file that is recorded leads to Reconcile** (step#7759, ruling#7757), where its lines
+    are waiting to be answered.  Every other outcome comes back to the statements page.
 
     Args:
         account_id: The account to import into.
 
     Returns:
-        A redirect back to the statements page, with a flash saying what
-        happened, or to the page of the recorded line's day for a refusal a
-        recorded line stands behind.  The filed lines themselves are on the
-        statements page, listed with their undo controls, rather than in the
-        flash: a flash cannot carry a form, and it is gone on the next load.
+        A redirect to the Reconcile page once the file is recorded, back to
+        the statements page for a refusal, or to the page of the recorded
+        line's day for a refusal a recorded line stands behind; each with a
+        flash saying what happened.  The lines a rule filed are in
+        Reconcile's Done, each with its Undo, rather than in the flash: a
+        flash cannot carry a form, and it is gone on the next load.
     """
     account = load_cash_account_or_404(account_id)
     target = url_for("accounts.statements", account_id=account_id)
@@ -441,10 +437,12 @@ def import_statement(account_id):
                 once the file is recorded.
 
         Returns:
-            The page of bank lines posted on the recorded line's day, for a
-            refusal a recorded line stands behind; the statements page for
-            every other outcome.
+            The Reconcile page once the file is recorded; the page of bank
+            lines posted on the recorded line's day, for a refusal a recorded
+            line stands behind; the statements page for any other refusal.
         """
+        if refusal is None:
+            return url_for("accounts.statement_reconcile", account_id=account_id)
         if isinstance(refusal, StatementLineInTheWay):
             return url_for(
                 "accounts.statement_lines", account_id=account_id,
@@ -659,23 +657,20 @@ def delete_statement_import(account_id):
 )
 @require_owner
 def release_filed_match(account_id):
-    """Ask before one match on this page's receipt is undone, or undo it.
+    """Ask before one match this page lists is undone, or undo it.
 
-    Plan step ``bank_import:X-gf-2``.  The receipt above lists what an
+    Plan step ``bank_import:X-gf-2``.  The page lists what an
     import filed with no press (ruling **R-GH**; a card's cash back too,
-    ruling#5675), each act carrying the same undo
-    the register offers -- and the owner reading a receipt of twenty acts
-    belongs on the receipt afterwards.  It posted to the review screen's own
-    release door until this step, which redirected there: a different page,
-    mid-receipt, and after the split a page that lists no accepted match at
-    all.
+    ruling#5675), each act carrying the same undo the Reconcile page's Done
+    offers -- and the owner reading twenty of them belongs on this page
+    afterwards.
 
     The act, its refusals and its wording are
     :func:`~._statement_release.release_and_return`'s; what this route owns is
     the ownership proof and the page to return to.
 
     Args:
-        account_id: The account whose import receipt this is.
+        account_id: The account whose statements these are.
 
     Returns:
         The question, or a redirect back to the bank statements page.

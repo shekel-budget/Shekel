@@ -395,7 +395,10 @@ class TestConvergingMovesTheSameMoneyAsNotConverging:
     """
 
     def _facts(self, seed_user, days):
-        """Return the money facts both paths must agree on."""
+        """Return the money facts both paths must agree on.
+
+        Each event is without what its envelope is called, which is what the two paths differ by.
+        """
         account = seed_user["account"]
         ctx = balance_at.BalanceContext.build(seed_user["user"].id)
         return {
@@ -405,15 +408,32 @@ class TestConvergingMovesTheSameMoneyAsNotConverging:
                 )
                 for day in days
             },
-            "events": _what_moved(),
+            "events": sorted(moved[1:] for moved in _what_moved()),
             "ledger": nets_by_key_and_day(db.session, seed_user["scenario"].id),
         }
+
+    @staticmethod
+    def _each_in_its_own(seed_user, lines, category):
+        """Record each line as a press of its own, each in a new envelope of its own name.
+
+        Two NAMES, which is what it takes to have two envelopes: one press after another under
+        one name converge too (step#7759, a recorded Decision;
+        ``test_two_presses_record_what_one_did``).
+        """
+        names = ("Home Improvement", "The Garden")
+        for line, name in zip(lines, names, strict=True):
+            add_purchase(seed_user, _creation(line, new_envelope=NewEnvelope(
+                name=name, category_id=category.id,
+            )))
+            db.session.flush()
+        assert db.session.query(Transaction).filter(
+            Transaction.name.in_(names),
+        ).count() == 2, "the un-converged path did not make two envelopes"
 
     def test_the_two_paths_book_the_same_money(self, seed_user):
         """FIRING CONTROL for the money claim, on a fixture that converges."""
         statement = an_import(seed_user)
         category = seed_user["categories"]["Groceries"]
-        answer = NewEnvelope(name="Home Improvement", category_id=category.id)
         day = seed_user["bootstrap_period"].start_date + timedelta(days=2)
         later = day + timedelta(days=3)
         lines = [
@@ -426,14 +446,15 @@ class TestConvergingMovesTheSameMoneyAsNotConverging:
                 description="LOWES TWO",
             ),
         ]
-        creations = [
-            _creation(line, new_envelope=answer) for line in lines
-        ]
         days = [day, later, later + timedelta(days=7)]
         db.session.flush()
 
         converged_run = db.session.begin_nested()
-        outcome = _batch(seed_user, creations=creations)
+        outcome = _batch(seed_user, creations=[
+            _creation(line, new_envelope=NewEnvelope(
+                name="Home Improvement", category_id=category.id,
+            )) for line in lines
+        ])
         db.session.flush()
         assert outcome.envelopes_created == 1, "the fixture did not converge"
         converged = self._facts(seed_user, days)
@@ -441,13 +462,7 @@ class TestConvergingMovesTheSameMoneyAsNotConverging:
         db.session.expire_all()
 
         separate_run = db.session.begin_nested()
-        for creation in creations:
-            add_purchase(seed_user, creation)
-            db.session.flush()
-        assert db.session.execute(db.text(
-            "SELECT count(*) FROM budget.transactions"
-            " WHERE name = 'Home Improvement'"
-        )).scalar() == 2, "the un-converged path did not make two envelopes"
+        self._each_in_its_own(seed_user, lines, category)
         separate = self._facts(seed_user, days)
         separate_run.rollback()
         db.session.expire_all()

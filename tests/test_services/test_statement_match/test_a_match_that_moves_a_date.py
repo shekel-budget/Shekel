@@ -3,9 +3,8 @@
 finding#4861, built by step#4856.  Matching a bank line to a purchase dated
 after the bank posted that line moves the purchase's own date back (ruling
 **R-FW**), undoing the match does not put it back, and only the receipt said
-so.  Three things say it now and each is graded here: the card's one sentence,
-the row in the MATCH pane, and the caption of the bulk control the match
-answers to.
+so.  Two things say it now and each is graded here: the line itself, under a Yes
+of its own, and the item in the list of what the line could be.
 
 **The promise is graded against the WRITE** in
 :class:`TestThePageAndTheDoorAgree`, which reads what the page says, accepts
@@ -28,17 +27,16 @@ from app.services.statement_match import (
     MatchProposal,
     MatchSubmission,
     RowKind,
-    Tab,
 )
 from app.services.statement_match._dating import row_days
-from app.services.statement_match._reconcile import SWEEP_LABELS
-from app.services.statement_match._sentence import Ink, for_proposal
-
+from app.services.statement_match._waiting import Standing
+from app.services.statement_match._words import would_change
+from tests._empty import EMPTY_DICT, EMPTY_TUPLE
 from tests._events import event
-from tests._ledger_rows import a_purchase, a_transaction, the_bank_day
+from tests._ledger_rows import a_purchase, a_transaction
 from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, an_import
-from tests.test_services.test_statement_match._reconcile_page import a_tab, cards_on
+from tests.test_services.test_statement_match._the_page import only_line
 
 #: The paycheck the purchases here are budgeted in.
 _PERIOD = DerivedPeriod(
@@ -69,138 +67,97 @@ def _purchase(purchased_on, row_id=10, amount="-25.00", period=_PERIOD):
     )
 
 
-def _proposal(rows, line=None, day_gap=None):
-    """Return a match of one line to *rows*, as a tier would offer it."""
-    return MatchProposal(
+def _changes(rows, line=None):
+    """Return what a Yes to a match of one line to *rows* changes, as the line says it.
+
+    Nobody typed a day the money moved, so nothing is said of one.
+    """
+    return would_change(MatchProposal(
         line=line if line is not None else _line(), rows=tuple(rows),
-        day_gap=day_gap,
-    )
+    ), EMPTY_DICT)
 
 
-def _said(proposal):
-    """Return the card's sentence as the template joins it, figures left out."""
-    return " ".join(
-        span.text for span in for_proposal(proposal) if span.text is not None
-    )
-
-
-class TestTheCardSaysItBesideItsOneClickOK:
-    """The card's one sentence (ruling **R-HR**), which the OK sits beside."""
+class TestTheLineSaysItAboveItsYes:
+    """What a Yes would change, which keeps the match out of the shared one."""
 
     def test_it_says_from_which_day_to_which(self):
-        """Dated 07-23, posted 07-20: it moves back to the day it posted."""
-        spans = for_proposal(_proposal([_purchase(date(2026, 7, 23))]))
-
-        assert [(span.text, span.ink) for span in spans] == [
-            ("Match", Ink.VERB),
-            ("Groceries: Food Lion 10", Ink.STRONG),
-            ("moving its purchase date from", Ink.MUTED),
-            ("2026-07-23 to 2026-07-20", Ink.STRONG),
-        ]
+        """Dated Jul 23, posted Jul 20: it moves back to the day it posted."""
+        assert _changes([_purchase(date(2026, 7, 23))]) == (
+            "moves the day you bought it, Jul 23, to Jul 20",
+        )
 
     def test_it_names_the_day_the_bank_stated_where_it_states_one(self):
-        """The swipe day 07-18, not the 07-20 it cleared: what the door writes."""
-        said = _said(_proposal(
-            [_purchase(date(2026, 7, 23))],
-            line=_line(transaction_on=date(2026, 7, 18)),
-        ))
-
-        assert said.endswith("from 2026-07-23 to 2026-07-18")
+        """The swipe day Jul 18, not the Jul 20 it cleared: what the door writes."""
+        assert _changes(
+            [_purchase(date(2026, 7, 23))], line=_line(transaction_on=date(2026, 7, 18)),
+        ) == ("moves the day you bought it, Jul 23, to Jul 18",)
 
     @pytest.mark.parametrize(
         "purchased_on", [date(2026, 7, 20), date(2026, 7, 17)],
         ids=["the-day-it-posted", "before-it-posted"],
     )
-    def test_it_says_nothing_where_the_bank_contradicts_nothing(
-        self, purchased_on,
-    ):
+    def test_it_says_nothing_where_the_bank_contradicts_nothing(self, purchased_on):
         """The control: a date on or before the posting day stands."""
-        said = _said(_proposal([_purchase(purchased_on)]))
-
-        assert said == "Match Groceries: Food Lion 10"
+        assert _changes([_purchase(purchased_on)]) == EMPTY_TUPLE
 
     def test_it_says_where_the_new_day_leaves_the_envelopes_paycheck(self):
-        """Budgeted 07-16 to 07-29 and moved to 07-15, one day before it opens."""
-        said = _said(_proposal(
-            [_purchase(date(2026, 7, 17))], line=_line(date(2026, 7, 15)),
-        ))
-
-        assert said.endswith(
-            "from 2026-07-17 to 2026-07-15 (outside its envelope's paycheck)"
+        """Budgeted Jul 16 to 29 and moved to Jul 15, one day before it opens."""
+        assert _changes([_purchase(date(2026, 7, 17))], line=_line(date(2026, 7, 15))) == (
+            "moves the day you bought it, Jul 17, to Jul 15, outside its envelope's paycheck",
         )
 
     def test_the_first_day_of_that_paycheck_is_still_in_it(self):
-        """The boundary: 07-16 opens the paycheck, so nothing is said of it."""
-        said = _said(_proposal(
-            [_purchase(date(2026, 7, 17))], line=_line(date(2026, 7, 16)),
-        ))
+        """The boundary: Jul 16 opens the paycheck, so nothing is said of it."""
+        assert _changes([_purchase(date(2026, 7, 17))], line=_line(date(2026, 7, 16))) == (
+            "moves the day you bought it, Jul 17, to Jul 16",
+        )
 
-        assert said.endswith("from 2026-07-17 to 2026-07-16")
-
-    def test_a_row_whose_paycheck_nothing_names_claims_nothing_about_it(self):
+    def test_an_item_whose_paycheck_nothing_names_claims_nothing_about_it(self):
         """Unreachable through the offer set, and stated rather than raised."""
-        said = _said(_proposal([_purchase(date(2026, 7, 23), period=None)]))
+        assert _changes([_purchase(date(2026, 7, 23), period=None)]) == (
+            "moves the day you bought it, Jul 23, to Jul 20",
+        )
 
-        assert said.endswith("from 2026-07-23 to 2026-07-20")
+    def test_a_group_says_how_many_move(self):
+        """Three purchases, $10.00 and $8.00 and $7.00, for the $25.00 line.
 
-    def test_a_group_says_how_many_move_and_from_which_days(self):
-        """Three purchases, -10.00 and -8.00 and -7.00 for the -25.00 line.
-
-        One was made the day before it posted and stays; the others go to the
-        day it posted.
+        One was made the day before it posted and stays; the others go to the day it posted.
         """
-        said = _said(_proposal([
+        assert _changes([
             _purchase(date(2026, 7, 24), row_id=10, amount="-10.00"),
             _purchase(date(2026, 7, 19), row_id=11, amount="-8.00"),
             _purchase(date(2026, 7, 22), row_id=12, amount="-7.00"),
-        ]))
+        ]) == ("moves the day you bought it to Jul 20 for 2 of them",)
 
-        assert said.endswith(
-            "moving 2 purchase date(s) from 2026-07-22 and 2026-07-24 "
-            "to 2026-07-20"
-        )
-
-    def test_a_group_counts_the_ones_that_leave_their_paycheck(self):
-        """Posted 07-15: both move there, and only one is budgeted from 07-16."""
+    def test_a_group_says_it_where_one_leaves_its_paycheck(self):
+        """Posted Jul 15: both move there, and only one is budgeted from Jul 16."""
         earlier = DerivedPeriod(
             period_id=8, period_index=7,
             start_date=date(2026, 7, 2), end_date=date(2026, 7, 15),
             end_is_projected=False,
         )
 
-        said = _said(_proposal(
-            [
-                _purchase(date(2026, 7, 17), row_id=10, amount="-15.00"),
-                _purchase(
-                    date(2026, 7, 17), row_id=11, amount="-10.00",
-                    period=earlier,
-                ),
-            ],
-            line=_line(date(2026, 7, 15)),
-        ))
-
-        assert said.endswith(
-            "moving 2 purchase date(s) from 2026-07-17 to 2026-07-15 "
-            "(outside its envelope's paycheck for 1 of them)"
+        assert _changes([
+            _purchase(date(2026, 7, 17), row_id=10, amount="-15.00"),
+            _purchase(date(2026, 7, 17), row_id=11, amount="-10.00", period=earlier),
+        ], line=_line(date(2026, 7, 15))) == (
+            "moves the day you bought it to Jul 15 for 2 of them, outside its envelope's"
+            " paycheck",
         )
 
     def test_a_near_miss_says_both_things_it_changes(self):
-        """The amount, off by -$0.05, and the date."""
-        spans = for_proposal(_proposal(
-            [_purchase(date(2026, 7, 23), amount="-24.95")],
-        ))
-
-        assert [span.money for span in spans if span.money is not None] == [
-            Decimal("-0.05"),
-        ]
-        assert spans[-1].text == "2026-07-23 to 2026-07-20"
+        """The amount, $24.95 against the bank's $25.00, and the date."""
+        assert _changes([_purchase(date(2026, 7, 23), amount="-24.95")]) == (
+            "changes your amount from $24.95 to $25.00",
+            "moves the day you bought it, Jul 23, to Jul 20",
+        )
 
 
 class TestEachRowSaysItWhetherTickedOrNot:
-    """The MATCH pane, whose rows the owner can tick by hand."""
+    """The list of his items, which he can tick by hand."""
 
     def test_the_row_says_from_which_day_to_which(self):
-        """In the pane's own register, beside ``purchased 07/23``."""
+        """In the list's own words, beside ``purchased 07/23``."""
         days = row_days(_purchase(date(2026, 7, 23)), _line())
 
         assert days.moves == (
@@ -257,54 +214,6 @@ class TestEachRowSaysItWhetherTickedOrNot:
         assert days.moves is None
 
 
-class TestNoBulkControlMovesADateUnannounced:
-    """Ruling **R-FZ(c)**'s classes, asked about the purchase's own date."""
-
-    @pytest.mark.parametrize(
-        "purchased_on, amount, expected",
-        [
-            (date(2026, 7, 19), "-25.00", "settle"),
-            (date(2026, 7, 23), "-25.00", "redate"),
-            (date(2026, 7, 19), "-24.95", "reprice"),
-            (date(2026, 7, 23), "-24.95", "reprice_redate"),
-        ],
-        ids=["neither", "the-date", "the-amount", "both"],
-    )
-    def test_the_two_effects_make_four_classes(
-        self, purchased_on, amount, expected,
-    ):
-        """One purchase, unsettled, over the two facts that decide its class."""
-        proposal = _proposal([_purchase(purchased_on, amount=amount)])
-
-        assert proposal.review_class == expected
-
-    def test_a_purchase_the_panel_had_settled_is_not_swept_as_a_day_move(self):
-        """Its posting day moves too, which was all its old class said.
-
-        Settled 07-25 against a line posted 07-20, a gap of 5 days, which
-        ``"correct"`` captions *move a day onto the bank's*.
-        """
-        settled = CandidateRow(
-            version_id=1, kind=RowKind.PURCHASE, row_id=10, name="Food Lion",
-            cash_amount=Decimal("-25.00"), bank_day=the_bank_day(date(2026, 7, 25)),
-            parent_id=900,
-            purchased_on=date(2026, 7, 23), period=_PERIOD,
-        )
-
-        assert _proposal([settled], day_gap=5).review_class == "redate"
-
-    def test_every_class_that_moves_a_date_says_so(self):
-        """A class with no caption has no control, and these two have both."""
-        labels = dict(SWEEP_LABELS)
-
-        assert labels["redate"] == (
-            "that change the date you recorded for a purchase"
-        )
-        assert labels["reprice_redate"] == (
-            "that change an amount and the date you recorded for a purchase"
-        )
-
-
 class TestThePageAndTheDoorAgree:
     """What the page says will happen, against what accepting then writes."""
 
@@ -350,30 +259,33 @@ class TestThePageAndTheDoorAgree:
     @pytest.mark.parametrize(
         "transaction_on", [None, -2], ids=["posted-only", "swipe-stated"],
     )
-    def test_the_card_the_row_and_the_write_name_one_day(self, seed_user, transaction_on):
-        """Through the page's producer, then through the accept door."""
+    def test_the_line_the_item_and_the_write_name_one_day(self, seed_user, transaction_on):
+        """Through the page's producer, then through the accept door.
+
+        The line has a Yes of its own, since it changes a date he gave.
+        """
         purchase, line = self._staged(seed_user, transaction_on)
         typed = event(purchase.ref).happened_on
-        page = a_tab(seed_user, Tab.TO_EXPLAIN)
-        [card] = [
-            card for card in cards_on(page) if card.line.line_id == line.id
-        ]
-        [row] = card.panel.match.proposal.rows
-        in_the_pane = row_days(row, card.line).moves
+        waits = only_line(seed_user)
+        [row] = waits.suggested.proposal.rows
+        in_the_list = row_days(row, waits.line).moves
 
-        accepted = self._accept(seed_user, [row], card.line)
+        accepted = self._accept(seed_user, [row], waits.line)
 
         assert accepted.redated_count == 1
         written = event(purchase.ref).happened_on
         assert written == line.posted_on + timedelta(days=transaction_on or 0)
-        assert card.sentence[-1].text == f"{typed} to {written}"
-        assert in_the_pane == (
+        assert waits.standing is Standing.ALONE
+        assert waits.suggested.changes == (
+            f"moves the day you bought it, {typed:%b %-d}, to {written:%b %-d}",
+        )
+        assert in_the_list == (
             f"a match moves its purchase date from {typed:%m/%d} "
             f"to {written:%m/%d}"
         )
 
     def test_a_line_the_bank_dates_impossibly_is_refused_whole(self, seed_user):
-        """Made a day after it posted: the pane promises no move, and none lands."""
+        """Made a day after it posted: the list promises no move, and none lands."""
         purchase, line = self._staged(seed_user, transaction_on=1)
         typed = event(purchase.ref).happened_on
         review = statement_match.review_set(a_scope(seed_user))
@@ -388,16 +300,6 @@ class TestThePageAndTheDoorAgree:
         db.session.rollback()
 
         assert event(purchase.ref).happened_on == typed
-
-    def test_the_inbox_offers_it_under_its_own_control(self, seed_user):
-        """One line, one bulk control, and its caption names the date."""
-        self._staged(seed_user)
-
-        page = a_tab(seed_user, Tab.TO_EXPLAIN)
-
-        assert [(s.css_class, s.count, s.label) for s in page.sweeps] == [
-            ("redate", 1, "that change the date you recorded for a purchase"),
-        ]
 
     def test_undoing_the_match_gives_his_own_date_back(self, seed_user):
         """The match wrote nothing over it (step#7252's Decision, comment 6444)."""

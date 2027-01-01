@@ -11,7 +11,6 @@ from app.extensions import db
 from app.services.statement_match import (
     DAY_WINDOW,
     BankLine,
-    MerchantSection,
     ReviewBounds,
     ReviewSet,
     TransferEnds,
@@ -23,7 +22,9 @@ from app.services.statement_match._already_held import (
 from tests._empty import EMPTY_LIST
 from tests._ledger_rows import a_purchase
 from tests._statement_rows import a_rule, an_import
-from tests.test_services.test_statement_match._builders import no_cash_back, nothing_said
+from tests.test_services.test_statement_match._builders import (
+    no_cash_back, nothing_said, nothing_to_turn_down,
+)
 
 from ._helpers import MERCHANT, _groceries, _swipe, _file, _purchases_in
 
@@ -82,7 +83,7 @@ class TestAPassThatCouldNotFinishLookingWITHHOLDS:
                 item.line.amount: item.reason for item in filing.withheld
             }
             assert set(withheld) == {Decimal("-178.29"), Decimal("-10.89")}
-            assert "close enough" in withheld[Decimal("-178.29")]
+            assert "it could go with more than one line or item" in withheld[Decimal("-178.29")]
             assert withheld[Decimal("-10.89")] == (
                 "your records already hold $356.62 leaving that no bank line "
                 "explains, named for Food Lion or inside Groceries, so "
@@ -134,7 +135,7 @@ class TestAPassThatCouldNotFinishLookingWITHHOLDS:
             assert [item.line.amount for item in filing.withheld] == [
                 Decimal("-10.89"),
             ]
-            assert "makes that match impossible to accept" in filing.withheld[0].reason
+            assert "the two can't be matched" in filing.withheld[0].reason
             assert _purchases_in(envelope) == EMPTY_LIST
 
 
@@ -167,9 +168,7 @@ class TestEveryBoundThePassPublishesWITHHOLDS:
             ),
             creatable=(), parked=(), add_shut=(),
             recordable_inflows=(),
-            merchants=MerchantSection(merchants=(), templates=()),
             bounds=ReviewBounds(
-                calendar_opens=None,
                 before_calendar_count=0,
                 before_calendar_last_day=None,
                 crowded_days=bounds.get("crowded_days", ()),
@@ -179,11 +178,13 @@ class TestEveryBoundThePassPublishesWITHHOLDS:
                 ),
             ),
             declined_lines=bounds.get("declined", {}),
+            # No proposal, so no line to turn one down for (step#7759).
+            if_turned_down=nothing_to_turn_down(),
             # No account a transfer may name (task#5274): these cases
             # exercise no TRANSFER.
             transfer_ends=TransferEnds(
-                out_of_here=None, sources=(), destinations=(),
-                day_refusals={},
+                may_leave=True, sources=(), destinations=(),
+                takes_day={},
             ),
         )
 
@@ -233,7 +234,7 @@ class TestEveryBoundThePassPublishesWITHHOLDS:
             self._a_line(day),
         )
 
-        assert gap is not None and str(crowded) in gap
+        assert gap is not None and f"{crowded:%b %-d}" in gap
 
     def test_a_crowded_day_beyond_the_window_reports_nothing(self):
         """...and one the line could never have paired across does not.
@@ -264,7 +265,7 @@ class TestEveryBoundThePassPublishesWITHHOLDS:
             self._a_line(day),
         )
 
-        assert gap is not None and "could not be priced" in gap
+        assert gap is not None and "can't work out the amount of 2" in gap
 
     def test_an_unpriceable_row_on_another_account_withholds_every_line(self):
         """A line here could be its money too, and the sentence says where it is."""
@@ -275,8 +276,8 @@ class TestEveryBoundThePassPublishesWITHHOLDS:
         )
 
         assert gap == (
-            "3 row(s) on your other accounts could not be priced, so the app "
-            "could not compare them against this line"
+            "Shekel can't work out the amount of 3 of the items on your other "
+            "accounts, so it couldn't compare them with this line"
         )
 
     def test_the_two_counts_are_never_added(self):
@@ -292,6 +293,6 @@ class TestEveryBoundThePassPublishesWITHHOLDS:
         ).search_gap_for(self._a_line(day))
 
         assert gap == (
-            "1 row(s) on this account could not be priced, so the app could "
-            "not compare them against this line"
+            "Shekel can't work out the amount of 1 of your items on this "
+            "account, so it couldn't compare it with this line"
         )

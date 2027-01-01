@@ -2,9 +2,9 @@
 
 Split out of :mod:`._stating` at step#1247, whose module is the door that
 records one.  This holds the value the door takes, and the answer each place a
-line can go would STATE: the Reconcile receipt offers *always, for this
-merchant* beside what the owner just did, so something has to say which of
-ruling **R-GI**'s answers that is.
+line can go would STATE: the Reconcile page asks *Always put La Cocina there?*
+under the line just answered (:mod:`._offered_rules`), so something has to say
+which of ruling **R-GI**'s answers that is.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in,
 frozen dataclasses out, no Flask import, no query, no clock read.
@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 from app.enums import CardItemKindEnum
 
-from ._creations import NewEnvelope, PurchaseDestination
+from ._creations import NewEnvelope
 from ._rules import RuleAnswer
 
 
@@ -78,55 +78,18 @@ class RuleSubmission:
     card_item: "CardItemKindEnum | None" = None
 
 
-def rule_naming(
-    merchant_id: int, destination: PurchaseDestination,
-) -> RuleSubmission:
-    """Return the standing rule that names *destination*, for *merchant_id*.
+def rule_naming(merchant_id: int, template_id: int) -> RuleSubmission:
+    """Return the standing rule that sends *merchant_id*'s money to one envelope.
 
-    Plan step ``bank_import:X-gj-1b``.  **The INVERSE of**
-    :attr:`~._placement.Placement.select_value`, and the one statement of it:
-    the Reconcile card's ADD tab offers *always, for this merchant* beside the
-    destination the owner just chose, so something has to say which of ruling
-    **R-GI**'s answers that destination IS.
-
-    **Every destination a line can be filed into names a DEFINITION since the
-    one-definition cutover** (plan step ``balance:X-bi-7d-2``): a
-    :class:`~._creations.PurchaseDestination` is built from a row that
-    ``tracks_purchases``, which is the definition's flag and ``False`` for a
-    row with none, so the answer is :attr:`RuleAnswer.TEMPLATE` -- generated
-    by a recurring definition or placed by a rule-less one (a grid one-off's,
-    a bank-born envelope's) -- which
-    :func:`~._placement._template_placement` resolves to that definition's
-    row in whatever period the line falls in, PLACING one where the paycheck
-    holds none of a rule-less definition (ruling **R-BAL24**, leaf 7b-3 of
-    ``balance:X-bi-7b``): the identity across periods ruling **R-GA** says a
-    rule needs.
-
-    It carried a second arm until that cutover: a LEGACY link-less row --
-    no definition to name -- was named by :attr:`RuleAnswer.NEW_ENVELOPE`
-    with its own name and category, which
-    :func:`~._placement._new_envelope_placement` then converged on (measured
-    2026-08-30 on the developer's own account: 223 of his 256 offerable
-    destinations carried a template and 33 did not, every one of the 33
-    minted by a new-envelope answer).  The cutover minted each of those a
-    definition and the arm went with them; ``PurchaseDestination.template_id``
-    is ``int`` since, so the shape cannot be spelled.  A NEW envelope is
-    :func:`rule_creating`'s answer, from a :class:`~._creations.NewEnvelope`
-    rather than a destination row.
-
-    **It was keyed on ``recurs`` from leaf 7b-1 to leaf 7b-2**, because a
-    TEMPLATE answer naming a definition that generates nothing resolved
-    UNRESOLVED in every other paycheck until 7b-3 made such a definition a
-    rule's destination in its own right; the key went with that.
-
-    So there is no refusal arm here, and a card need not withhold the control
-    for some destinations and offer it for others -- which is the shape this
-    package refuses to render.
+    Every envelope a line can go in has a definition, its template (plan step
+    ``balance:X-bi-7d-2``), and the rule names that rather than one paycheck's row of it: it
+    is what a line of any later paycheck is filed into, and a definition that repeats by no
+    rule of its own has a row placed where the paycheck holds none
+    (:func:`~._placement._template_placement`, ruling **R-BAL24**).
 
     Args:
         merchant_id: The merchant the rule answers for.
-        destination: The budget line the owner chose
-            (:class:`~._creations.PurchaseDestination`).
+        template_id: The envelope's template.
 
     Returns:
         The :class:`RuleSubmission`.  It is not recorded here:
@@ -136,7 +99,7 @@ def rule_naming(
     return RuleSubmission(
         merchant_id=merchant_id,
         answer=RuleAnswer.TEMPLATE,
-        template_id=destination.template_id,
+        template_id=template_id,
     )
 
 
@@ -145,8 +108,7 @@ def rule_creating(merchant_id: int, envelope: NewEnvelope) -> RuleSubmission:
 
     Plan step ``bank_import:X-gj-1b``.  The other half of
     :func:`rule_naming`, for the arm where the owner picked *a new envelope*
-    rather than one this period already holds -- the same answer, stated from
-    what they typed rather than from a row.
+    rather than one this period already holds, stated from what they typed.
 
     Args:
         merchant_id: The merchant the rule answers for.

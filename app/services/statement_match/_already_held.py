@@ -77,8 +77,15 @@ deposit was counted twice with no warning.
 :mod:`._cash_back_lines`), so any other row that is the same money is one to
 delete.  One the search paired it with and may not suggest counts too.
 
-**A row the app has suggested for ANOTHER line** counts only where it names
-this line's merchant and not that line's (ruling#5151).  An exact figure is
+**A line whose own suggestion was turned down is asked about every other row at
+exactly its amount** (:meth:`HeldRows.at_exactly`, step#7759, a recorded
+Decision), one suggested for another line included and whatever either is
+called.  An exact amount is what the search went by, so *not that one* leaves
+the next one like it to ask about: with two $50.00 purchases written down and one
+$50.00 line, the second would otherwise be counted twice unasked.
+
+**A row the app has suggested for ANOTHER line** counts otherwise only where it
+names this line's merchant and not that line's (ruling#5151).  An exact figure is
 paired on the amount and the day alone, so a ``$50.00`` Shell charge takes the
 ``$50.00`` purchase written down for Food Lion, and Food Lion's ``$54.12`` was
 then recorded beside it unasked.
@@ -91,13 +98,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import TYPE_CHECKING, ClassVar
+from functools import cached_property
+from typing import TYPE_CHECKING
 
 from ._near import names_the_merchant
 from ._pairing import within_window
-from ._rules import is_inflow
-from ._sentence import listed
+from ._sign import is_inflow
 from ._submission import as_reviewed
+from ._words import listed
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from ._cash_back_lines import CashBackLines
@@ -177,7 +185,7 @@ class HeldRows:
     """Every row the books hold that no accepted match claims, in offer order.
 
     Built once per pass (:func:`~._reads._held_rows`), so the rows a card
-    names, the rows its MATCH pane lists and the rows a rule withholds on come
+    names, the rows its match list holds and the rows a rule withholds on come
     from one list.
 
     **Two fields, because MATCH and the double-count question read different
@@ -246,21 +254,67 @@ class HeldRows:
             if (row.kind, row.row_id) not in listed_already
         )
 
+    @cached_property
+    def _suggested_lines(self) -> "frozenset[int]":
+        """Return the ids of the lines a suggestion names a row for."""
+        return frozenset(
+            held.suggested_for.line_id for held in self.rows
+            if held.suggested_for is not None
+        )
+
+    def _is_at_exactly(self, held: HeldRow, line: "BankLine") -> bool:
+        """Return whether one row is another at the amount of a line that has a suggestion.
+
+        Args:
+            held: One of :attr:`rows`.
+            line: The bank line being asked about.
+
+        Returns:
+            Whether *line* has a suggestion of its own, and the row is not in
+            it, could be the line at all and is at exactly its amount.
+        """
+        other = held.suggested_for
+        return (
+            line.line_id in self._suggested_lines
+            and (other is None or other.line_id != line.line_id)
+            and held.row.cash_amount == line.amount
+            and _could_be(held.row, line)
+        )
+
+    def at_exactly(self, line: "BankLine") -> "tuple[HeldRow, ...]":
+        """Return the other rows at the amount of a line whose suggestion is turned down.
+
+        Args:
+            line: The bank line being asked about.
+
+        Returns:
+            Each :class:`HeldRow` that :meth:`_is_at_exactly` answers for, in
+            offer order.  Empty for a line with no suggestion: the search has
+            found it no row at its amount, or two it could not tell between,
+            and says so.
+        """
+        return tuple(
+            held for held in self.rows if self._is_at_exactly(held, line)
+        )
+
     def _offers(self, held: HeldRow, line: "BankLine") -> bool:
         """Return whether the owner may match *line* against one row by hand.
 
         Args:
             held: One of :attr:`rows`.
-            line: The bank line whose MATCH pane it is.
+            line: The bank line whose match list it is.
 
         Returns:
             Whether no suggestion names the row, or another line's took it
-            from this one, and the line may be matched to it at all.
+            from this one, or it is another at the amount of a line that has a
+            suggestion, and the line may be matched to it at all.
             ``False`` for a row *line*'s own suggestion names: the pane draws
             those ticked, from the suggestion.
         """
         return (
-            held.suggested_for is None or self._was_taken_from(held, line)
+            held.suggested_for is None
+            or self._was_taken_from(held, line)
+            or self._is_at_exactly(held, line)
         ) and self.cash_back.may_match(line, held.row)
 
     def _was_taken_from(self, held: HeldRow, line: "BankLine") -> bool:
@@ -308,7 +362,7 @@ class HeldRows:
         """Return every row the owner may match *line* against by hand.
 
         Args:
-            line: The bank line whose MATCH pane is being drawn.
+            line: The bank line whose match list is being drawn.
 
         Returns:
             Each row :meth:`_offers` answers for, in offer order.
@@ -336,7 +390,7 @@ class HeldRows:
         card names (item 4 of the card).  **A transfer that fits THIS line**:
         one side of a transfer, moving the line's way near its day
         (:func:`_could_be`, the test TRANSFER's own question asks), that the
-        line's MATCH pane offers.
+        line's match list offers.
 
         **One only planned must be planned in the line's own paycheck** (a
         Decision on step#5198).  A card is paid once a paycheck, so every
@@ -386,8 +440,9 @@ class AlreadyHeld:
     """The rows that could be one bank line, and the words that say so.
 
     **Every sentence about them is written here** (task#6030): the card's
-    alert and its warning mark, the note and the receipt of a rule that waits,
-    and the ADD and TRANSFER refusals.  What to do depends on where the rows
+    alert and its warning mark, and the note and the receipt of a rule that
+    waits.  The ADD and TRANSFER refusals say how much the rows come to and
+    leave the rest to the question.  What to do depends on where the rows
     are, and one answer cannot serve both.  A row on the statement's own
     account can be matched.  One on another account cannot be, as it stands:
     the owner puts it on this account and matches it, or deletes it and records
@@ -411,9 +466,13 @@ class AlreadyHeld:
             merchant (:func:`~._near.names_the_merchant`), at any figure.
         inside_destination: The unexplained rows :attr:`home` holds.  A row
             found both ways is in both.
-        suggested_elsewhere: The rows named for this merchant, and for cash
-            back the redemptions, that the app has suggested for another line
-            (:meth:`HeldRows.suggested_away_from`).
+        others_here: The other rows on the statement's own account that count,
+            each with the line it is suggested for, if any: the ones named for
+            this merchant, and for cash back the redemptions, that the app has
+            suggested for another line (:meth:`HeldRows.suggested_away_from`),
+            and for a line whose own suggestion is turned down the ones at
+            exactly its amount (:meth:`HeldRows.at_exactly`).  A row in
+            either of the two above is not in this too.
         on_other_accounts: The rows on the owner's other accounts that could
             be this line, each with what its account is called.  They are
             counted in :attr:`rows` and :attr:`total` and the owner's one
@@ -426,13 +485,15 @@ class AlreadyHeld:
     account_name: str
     named_for_merchant: "tuple[CandidateRow, ...]"
     inside_destination: "tuple[CandidateRow, ...]"
-    suggested_elsewhere: "tuple[HeldRow, ...]"
+    others_here: "tuple[HeldRow, ...]"
     on_other_accounts: "tuple[RowOnAnotherAccount, ...]"
 
-    #: Whose records these are, which opens the card's alert
-    #: (``books_already_hold``).  The template sets the count, the total and
-    #: the rows around it and chooses no word itself.
-    who_holds: ClassVar[str] = "Your records already hold"
+    @property
+    def suggested_elsewhere(self) -> "tuple[HeldRow, ...]":
+        """Return the rows the app has suggested for another line, in offer order."""
+        return tuple(
+            held for held in self.others_here if held.suggested_for is not None
+        )
 
     @property
     def _on_this_account(self) -> "tuple[CandidateRow, ...]":
@@ -440,8 +501,7 @@ class AlreadyHeld:
 
         Returns:
             The rows named for the merchant, then the ones only the home
-            holds, then the ones suggested for another line, each run in offer
-            order.
+            holds, then the others, each run in offer order.
         """
         named = {(row.kind, row.row_id) for row in self.named_for_merchant}
         return (
@@ -450,7 +510,7 @@ class AlreadyHeld:
                 row for row in self.inside_destination
                 if (row.kind, row.row_id) not in named
             )
-            + tuple(held.row for held in self.suggested_elsewhere)
+            + tuple(held.row for held in self.others_here)
         )
 
     @property
@@ -530,30 +590,18 @@ class AlreadyHeld:
         ]
 
     @property
+    def has_one_to_match(self) -> bool:
+        """Return whether the line may be matched to any row found, as it stands.
+
+        What says whether *It's one of these* has a list to open: a row on another account is
+        in no list of what this line could be matched to.
+        """
+        return bool(self._to_match)
+
+    @property
     def _all_to_match(self) -> bool:
         """Return whether the line may be matched to every row found."""
         return len(self._to_match) == len(self.rows)
-
-    @property
-    def glyph_title(self) -> str:
-        """Return the warning glyph's title on the card's summary.
-
-        Returns:
-            One sentence, naming no figure: the opened card has those.  It says
-            how the rows were found, or, where any is on another account, which
-            accounts they are on: one there can be found by its amount alone.
-        """
-        what = "money arriving" if is_inflow(self.line.amount) else "spending"
-        where = self.home.glyph_where
-        if self.on_other_accounts:
-            places = dict.fromkeys(
-                place for _, place in self._placed_here + self._placed_elsewhere
-            )
-            where = f", {' or '.join(places)}"
-        return (
-            f"{self.who_holds} {what} near this line "
-            f"{self._nothing_explains}{where}."
-        )
 
     @property
     def why_it_could_double_count(self) -> str:
@@ -605,7 +653,7 @@ class AlreadyHeld:
             One sentence.
         """
         act = "Match it against" if self._all_to_match else "Check"
-        return f"{act} those rows before recording it as something new."
+        return f"{act} those items before recording it as something new."
 
     @property
     def listed_rows(self) -> "tuple[CandidateRow, ...]":
@@ -627,12 +675,16 @@ class AlreadyHeld:
             each followed by what to do if the line is one of them.
         """
         if self._all_to_match:
+            is_it, to_it = (
+                ("that money", "that item") if len(self.rows) == 1
+                else ("any of those", "them")
+            )
             return (
-                "If this line is those, match it against them instead of "
-                "recording it here."
+                f"If this line is {is_it}, match it to {to_it} instead of "
+                f"recording it here."
             )
         matched = self._if_it_is(
-            self._to_match, "match it to that row instead of recording it here",
+            self._to_match, "match it to that item instead of recording it here",
         )
         rule = self.home.cash_back
         if rule is not None:
@@ -644,7 +696,7 @@ class AlreadyHeld:
                         in self._placed_here + self._placed_elsewhere
                         if not rule.is_a_redemption(row)
                     ],
-                    "delete that row, and then record this line here",
+                    "delete that item, and then record this line here",
                 ),
                 f"This card's statement calls this line cash back, so it can "
                 f"be matched {rule.only_to}.",
@@ -723,28 +775,9 @@ class AlreadyHeld:
         """
         here = self.account_name
         return (
-            f"Change that row on the grid so it is on {here}, and you can "
-            f"match it here.  If the row gives you no way to change its "
+            f"Change that item on the grid so it is on {here}, and you can "
+            f"match it here.  If the item gives you no way to change its "
             f"account, delete it and record it once on {here}."
-        )
-
-    def what_to_do_when_refused(self, again: str) -> str:
-        """Return what ends a refusal to record the line.
-
-        Args:
-            again: The act to press again, as a clause (:class:`~._adding.Act`).
-
-        Returns:
-            What to do about the rows, and how to say it is none of them.
-        """
-        if self._all_to_match:
-            return (
-                "Match it to the row it is, or say it is separate from all "
-                f"of them, then {again}."
-            )
-        return (
-            f"{self.what_to_do}  If this line is separate, say so, then "
-            f"{again}."
         )
 
     @property
@@ -767,13 +800,13 @@ class AlreadyHeld:
         if rule is not None:
             return (
                 f"If a cash back line is one you have already recorded as "
-                f"cash back, match it to that row.  If it is money you wrote "
-                f"down as something else, delete that row, and then add the "
+                f"cash back, match it to that item.  If it is money you wrote "
+                f"down as something else, delete that item, and then add the "
                 f"line: it can be matched {rule.only_to}.  If it is "
                 f"separate, say so when you add it.",
             )
         matched = (
-            f"If a line is a row on {self.account_name}, match it to that row.",
+            f"If a line is an item on {self.account_name}, match it to that item.",
         )
         return (
             *(matched if self._on_this_account else ()),
@@ -834,7 +867,12 @@ def already_held(
     near = held.could_be(line)
     named = tuple(row for row in near if names_the_merchant(line, row))
     inside = tuple(row for row in near if home.holds(row, line))
-    suggested_elsewhere = held.suggested_away_from(line)
+    found = {(row.kind, row.row_id) for row in (*named, *inside)}
+    others_here = tuple({
+        (one.row.kind, one.row.row_id): one
+        for one in (*held.suggested_away_from(line), *held.at_exactly(line))
+        if (one.row.kind, one.row.row_id) not in found
+    }.values())
     on_other_accounts = tuple(
         one for one in held.on_other_accounts
         if _could_be(one.row, line) and (
@@ -845,7 +883,7 @@ def already_held(
             )
         )
     )
-    if not (named or inside or suggested_elsewhere or on_other_accounts):
+    if not (named or inside or others_here or on_other_accounts):
         return None
     return AlreadyHeld(
         line=line,
@@ -853,6 +891,6 @@ def already_held(
         account_name=held.account_name,
         named_for_merchant=named,
         inside_destination=inside,
-        suggested_elsewhere=suggested_elsewhere,
+        others_here=others_here,
         on_other_accounts=on_other_accounts,
     )

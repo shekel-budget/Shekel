@@ -1,100 +1,35 @@
-"""The MATCH pane of ONE card: the rows it offers, and what the ticked ones come to.
+"""The items one bank line could be, and what the ticked ones come to.
 
-Plan step ``bank_import:X-gi-1``, ruling **bank_import:R-KA**.  **One producer
-for a pane two surfaces render**: the live fragment
-(``accounts.statement_reconcile_match``) re-derives it on every tick and every
-keystroke of the search, and the Reconcile PAGE derives it for the one card a
-scriptless request named with ``?open=<line_id>``.  A second assembly would be
-two places for a ticked row to be dropped on the way to a door that MOVES
-MONEY.
+What a line's *On my grid already* shows (ruling **bank_import:R-KA**).  **One producer for the
+two places that draw it**: the list htmx fetches and draws again on every tick and every word
+typed in its search (``accounts.statement_reconcile_match``), and the page, which draws it in the
+document for the line ``?open=`` names and for a match a press refused (:mod:`._opened_panes`).
+A second assembly would be two places for a ticked row to be dropped on the way to a door that
+MOVES MONEY.
 
-**HOW FAR IT REACHES IS THE CALLER'S FACT** (:class:`MatchReach`), and ruling
-**R-BI1** is what decides it (developer, 2026-09-05).  It SUPERSEDES **R-KA**'s
-row-set half rather than filling a gap R-KA left: that ruling DID settle the
-reach, at the line's own pay period -- *one card is at most 15 rows* -- and
-this is the override rather than an answer to an open question.
+**How far it looks is the caller's fact** (:class:`MatchReach`, ruling **R-BI1**).  The fetched
+list opens on the line's own pay period, with the items the line names wherever they are planned
+(ruling#7804, :mod:`._named_rows`), and its search reaches the rest.  With no script there is no
+search, so the page lists every item: a list bounded by the period is one its owner could not
+widen (finding **N-374**), and on 2026-08-30 all 9 of the 9 card payments on his Checking had
+items to match that their own period did not hold.
 
-The scripted pane opens on the line's own pay period, with the rows the card is
-asking about wherever they are planned (ruling#7804, :mod:`._named_rows`), and the
-SEARCH reaches the rest, which is what keeps a 27-card page off finding
-**N-374**; the scriptless render has no search at all, so a period-bounded list
-is a bound the owner cannot widen -- which is the cap **N-374** refused.  The
-measurement that decided it is :mod:`._panel`'s own (2026-08-30): all 9 of the
-9 card payments on the developer's Checking had rows to match that their own
-period did NOT hold (CC Payback rows, until step#1034), so the class **R-KA**
-exists to give an act back was exactly the
-class a period-bounded list could not serve.  The cost is bounded: rendering
-this pane's own candidate-row loop body
-2026-09-05 gave **570 bytes** for a row with a 30-character label (about
-**760** for a CC Payback's, whose badge went with it).
-So 67 unexplained rows on ONE card is roughly **40 KB**,
-against the 143,298 bytes **R-KA** rejected for every card's period rows -- and
-paid only on a request that exists because the owner asked for that card.
-*Plan step ``bank_import:X-gz`` put the row's labelled dates and a gap
-sentence under its name, re-measured 2026-09-16 on the macro alone: 529 bytes
-to 739 for the same 30-character unbadged row, so the 67-row figure is nearer
-**50 KB** now and the argument against R-KA's 143,298 stands unchanged.*
+**Every ticked row the pass still offers is drawn, whatever else the list shows**, because a box
+that is not in the document is not submitted: tick one search's result, search again, and the
+first would leave the act unsaid.  A submitted row the pass no longer offers, one another act
+claimed since or a crafted id, is in no list this walks; :func:`~._resolve.resolve_rows` refuses
+that body by name and :attr:`OpenedMatch.totals` carries the sentence.
 
-*A first draft of this paragraph quoted one figure and then "reconciled" it
-against R-KA's by dividing 143,298 by that render's 311 row renders.  That
-arithmetic is wrong and the agreement it manufactured was worth nothing: the
-143,298 is the byte total of the PANES, each of which also carries a trigger
-wrapper, a search box, a sums block and a consent block, so the quotient is not
-a per-row rate at all.  Adversarial review 2026-09-05.*
-
-**EVERY TICKED ROW THE PASS STILL OFFERS IS RENDERED, whatever list this
-render is otherwise showing**, and that is not a courtesy: a checkbox that is
-not in the document is not submitted.  Without it, ticking a search result and
-then searching again takes the first pick silently out of the act -- so a line
-could not be grouped against two rows found by two searches, which
-is the very act this module exists to make reachable.  The same hole is what
-would make :attr:`MatchReach.EVERY_ROW` unsafe on a browser that DOES have
-scripting: it would render all 67, and the first re-price would swap in the
-period's 15 and drop whatever the owner had ticked outside them.
-
-**The qualifier is exact and the residue is answered rather than hidden.**  A
-submitted row the pass no longer offers -- one another act claimed between two
-renders, or a crafted id -- is in no list this walks, so it renders nowhere;
-:func:`~._resolve.resolve_rows` refuses that body by name and
-:attr:`OpenedMatch.totals` carries the sentence, which is the door's own answer
-rather than a silent drop.
-
-**A CLAIM ELSEWHERE USED TO REST ON A MECHANISM THIS MODULE REMOVES, and plan
-step ``bank_import:X-gp`` made it structural instead** (ruling **R-BI2**,
-superseding **R-IV**).  Until then
-:func:`~._variance._reject_unaccepted_difference` argued that a consent ticked
-against one remedy and submitted under another was unconstructible BECAUSE the
-attribution select's change re-rendered the box unticked -- and nothing swaps
-anything on the ``?open=`` render, so this pane held it only on the narrower
-ground that no proposal a tier offers is a group with a difference, which
-``bank_import:X-gn`` would have re-armed.  The consent is ONE value now, the
-figure and the member together (:class:`~._submission.ReviewedDifference`), so
-there is no second field for any render to pair differently and X-gn owes the
-guard nothing.  **What scripting off cannot do is consent to a set the render
-never priced, and the PRESS is what prices it** (plan step
-``bank_import:X-gi-2a``, finding **BI-478**).  The ``?open=`` render prices
-the proposal's rows and draws the one act for them, so a tier's near miss IS
-corrected from this page; a group the owner builds by hand here is priced only
-when Apply is pressed, and the door refuses a difference nothing has consented
-to.  Until X-gi-2a that refusal re-drew the pane from the PROPOSAL -- the
-page's builder handed it the line id and nothing else -- so every tick the
-owner had made was gone and, on a card no tier proposed, the pane came back at
-`$0.00`.  It is drawn from the SUBMITTED form now (:class:`OpenedAsk`), so the
-refusal comes back with the rows ticked, both totals, and the acts the
-difference can become; the second press carries the consent.  That is what
-this pane's copy says.
-
-**THE RE-DRAWN FORM ECHOES WHAT WAS SUBMITTED, FOR EVERY CONTROL WHOSE VALUE
-IS STILL ON OFFER** (ruling **bank_import:R-BI3**, developer 2026-09-11).  A
-submitted row renders ticked where the pass still offers it, and a submitted
-consent renders picked where an option's WHOLE value -- the figure and the
-member's reviewed row token -- equals it (:attr:`OpenedMatch.consent`).  That
-is not the pre-selection ruling **R-IU** forbids: the app picks nothing, it
-echoes the owner's own tick, and the value it echoes is one the server
-spelled.  A row tick that moves the difference leaves no option carrying the
-old value, so the pick clears exactly when the act it consented to is no
-longer the act on offer -- and survives a search keystroke, which changes no
-act at all.
+**The list comes back as it was submitted, wherever a value is still on offer** (ruling
+**bank_import:R-BI3**).  A submitted row is drawn ticked where the pass still offers it, and what
+was agreed about a difference is drawn picked where an option's WHOLE value, the figure and the
+member's reviewed row token, equals it (:attr:`OpenedMatch.consent`).  The app picks nothing: it
+echoes his own tick.  A tick that moves the difference leaves no option carrying the old value,
+so the pick clears exactly when the act it agreed to is no longer the act on offer.  What he
+agrees to is ONE value (:class:`~._submission.ReviewedDifference`), so no render can pair a
+figure with another member.  **With no script he cannot agree to a set the page never priced**:
+the press prices it, is refused, and the line comes back with the rows ticked, both totals and
+what the difference can become.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in, a
 frozen dataclass out, no Flask import.  It READS and never writes --
@@ -110,10 +45,8 @@ from typing import TYPE_CHECKING
 
 from ._dating import row_days
 from ._named_rows import CardPicks, named_rows
-from ._offers import Correspondence
 from ._panel import MatchCandidates
 from ._preview import preview_hand_build
-from ._sentence import for_proposal
 from ._submission import MatchSubmission, as_reviewed, as_reviewed_line
 from ._variance import difference_refusal
 
@@ -124,13 +57,12 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from ._preview import DifferenceOption, HandTotals
     from ._reads import CardSubject, ReviewSet
     from ._scope import ReviewScope
-    from ._sentence import Span
     from ._subjects import CandidateRow, RowKind
     from ._submission import ReviewedDifference
 
 
 class MatchReach(enum.Enum):
-    """How far one render of the MATCH pane may offer rows.
+    """How far one drawing of a line's items may look for them.
 
     **A property of the RENDER and not of the line**, which is why it is a
     parameter rather than a fact on the pass: the same card reaches one list
@@ -153,7 +85,7 @@ class MatchReach(enum.Enum):
 
 @dataclass(frozen=True)
 class OpenedMatch:
-    """What one card's MATCH pane renders.
+    """What one line's *On my grid already* draws.
 
     Attributes:
         subject: The line the card is about, and the
@@ -192,7 +124,7 @@ class OpenedMatch:
             copy has to say what the door will do at the press rather than
             promise a difference that "appears here".  Adversarial review
             2026-09-05 found the template asserting both.
-        totals: What the ticked rows come to and what Apply would do
+        totals: What the ticked rows come to and what the press would do
             (:class:`~._preview.HandTotals`), or ``None`` on a render the
             schema refused before anything could be priced.
         is_cash_back: Whether the line is the card's cash back, which is
@@ -234,26 +166,6 @@ class OpenedMatch:
             them.
         """
         return frozenset(self.submitted.subjects)
-
-    @property
-    def says(self) -> "tuple[Span, ...] | None":
-        """Return what the card says once MATCH is its act: the rows drawn ticked.
-
-        By the sentence a tier's own proposal has (:func:`~._sentence.for_proposal`),
-        so a card says one match one way whoever paired it.
-
-        Returns:
-            The spans, or ``None`` where no row is ticked, which is a sentence every
-            card has in common (:func:`~._said.said_of_each_pick`).
-        """
-        offered = () if self.proposal is None else self.proposal.rows
-        ticked = tuple(
-            row for row in (*offered, *self.rows)
-            if (row.kind, row.row_id) in self.ticked
-        )
-        if not ticked:
-            return None
-        return for_proposal(Correspondence(line=self.line, rows=ticked))
 
     def days_of(self, row: "CandidateRow") -> "RowDays":
         """Return what the pane prints about WHEN for *row*, against this line.
@@ -317,7 +229,7 @@ class OpenedMatch:
 
     @property
     def owes_an_answer(self) -> bool:
-        """Return whether Apply would refuse this for want of an answer.
+        """Return whether the press would be refused for want of an answer.
 
         By the door's own rule (:meth:`~app.services.transfer_service.LineAsks
         .refusal`), of the questions open as the form stands.
@@ -331,7 +243,7 @@ class OpenedMatch:
 
     @property
     def owes_an_agreement(self) -> bool:
-        """Return whether Apply would refuse this for what was agreed to about its difference.
+        """Return whether the press would be refused for what was agreed about its difference.
 
         By the door's own rule (:func:`~._variance.difference_refusal`): nothing was
         agreed to, or a figure the ticked rows no longer come to was.
@@ -376,12 +288,11 @@ class OpenedMatch:
 
 
 def proposed_submission(subject: "CardSubject") -> MatchSubmission:
-    """Return the submission a card carries before the owner touches it.
+    """Return the submission a line carries before the owner touches it.
 
-    **The value twin of the hidden fields an unopened card renders**: a tier's
-    own rows arrive ticked (**R-HS**), so the pane a scriptless request opens
-    has to be priced against exactly them or it would report `$0.00` for a
-    proposal the card is already offering to apply.
+    A tier's own rows arrive ticked (**R-HS**), so the list a scriptless
+    request opens has to be priced against exactly them or it would report
+    `$0.00` for a proposal the line is already offering.
 
     Args:
         subject: The :class:`~._reads.CardSubject` the page drew this card
@@ -409,7 +320,7 @@ def proposed_submission(subject: "CardSubject") -> MatchSubmission:
 
 @dataclass(frozen=True)
 class OpenedAsk:
-    """Which card the Reconcile PAGE opens, and what the request's form holds
+    """Which line's list the page opens, and what the request's form holds
     for it.
 
     Plan step ``bank_import:X-gi-2a``, finding **BI-478**.  **The page's half
@@ -417,24 +328,19 @@ class OpenedAsk:
     what the body submitted for it, and nothing else -- the subject is
     resolved from the pass the page itself derives, and the reach is fixed at
     :attr:`MatchReach.EVERY_ROW` because that render has no search
-    (**R-BI1**).  Until this step :func:`~._reconcile.reconcile_page` took
-    the line id alone and priced the pane from
-    :func:`proposed_submission` on every render, including the one that
-    answers a refused Apply, which is how a refusal came to discard every
-    tick the owner had made.
+    (**R-BI1**).  What was submitted is carried so that a refused press keeps
+    every tick the owner had made.
 
     Attributes:
-        line_id: The bank line whose MATCH pane renders in the document
+        line_id: The bank line whose match list renders in the document
             (:func:`~app.routes.accounts._reconcile_query.asked_to_open`).
         submitted: What the request's form holds for that card, as the door
             would be given it (:class:`~._submission.MatchSubmission`) -- read
             through the same reader and the same schema the live fragment's
             body is -- or ``None`` where the request carries no form holding
-            this card at all: the page's GET, and the receipt's own rule form,
-            which posts no card.  ``None`` prices the pane against
-            :func:`proposed_submission`, the value twin of the hidden fields
-            an unopened card renders.  **An empty submission is not
-            ``None``**: a body whose every box for this card is unticked
+            this line at all, as the page's GET does not.  ``None`` prices
+            the list against :func:`proposed_submission`.  **An empty
+            submission is not ``None``**: a body whose every box for this line is unticked
             submits no ``rows-<line>`` field, and that is the owner's answer
             -- nothing ticked -- rather than an absence to fall back from.
             The page reads its rows and its consent, and prices them against
@@ -452,7 +358,7 @@ class OpenedAsk:
 
 @dataclass(frozen=True)
 class MatchAsk:
-    """What ONE render asks of one card's MATCH pane.
+    """What ONE render asks of one card's match list.
 
     A parameter object rather than five more arguments, which is this
     project's remedy where a PUBLIC function goes over the argument ceiling --
@@ -475,10 +381,10 @@ class MatchAsk:
         reach: How far this render may offer rows (:class:`MatchReach`).
             Ignored while :attr:`query` holds a search, which is over every
             unexplained row on the account whoever asked.
-        picks: What the card's ADD and TRANSFER tabs hold, which says what the
-            card is asking about (:func:`~._named_rows.named_rows`).  **No
+        picks: What the line's ADD and TRANSFER hold, which says what the
+            line is asking about (:func:`~._named_rows.named_rows`).  **No
             default**: a pane drawn for no pick lists none of the rows a pick
-            made the card name.
+            made the line name.
     """
 
     subject: "CardSubject"
@@ -491,7 +397,7 @@ class MatchAsk:
 def opened_match(
     scope: "ReviewScope", review: "ReviewSet", ask: MatchAsk,
 ) -> OpenedMatch:
-    """Return everything one card's MATCH pane renders.
+    """Return everything one card's match list renders.
 
     Args:
         scope: The pass's derived offer set

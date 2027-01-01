@@ -25,8 +25,7 @@ SUBJECT, not the import graph -- a review screen is about both.
 ruling **balance:R-IR**), on the same argument: a :class:`CandidateRow` is
 one of the app's three matchable subjects as the app holds it, and knows no
 bank line; what stays here is the bank's side (:class:`BankLine`) and the
-correspondence itself (:class:`MatchDays`, :class:`Correspondence`,
-:class:`MatchProposal`).
+correspondence itself (:class:`MatchDays`, :class:`MatchProposal`).
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): frozen dataclasses,
 no Flask import, no query, no clock read.
@@ -205,10 +204,9 @@ def as_bank_line(row: "BankStatementLine") -> BankLine:
 
     **PUBLIC since plan step ``bank_import:X-gj-4c-2``, and the promotion is
     ``CLAUDE.md`` rule 14 rather than a widening for its own sake.**  A second
-    reader needs it -- :func:`~._skipping.skipped_acts`, which lists the
-    recorded skips the Skipped tab renders -- and every one of its eight fields
-    would otherwise be spelled a second time, including the ``Decimal(str(...))``
-    that keeps a float off a money value.
+    reader needs it -- the skip door, which says what it skipped -- and every
+    one of its eight fields would otherwise be spelled a second time, including
+    the ``Decimal(str(...))`` that keeps a float off a money value.
 
     **Beside** :class:`BankLine` **since task#5273**, where rule 14 places it
     first.  It stood in :mod:`._reads` while this module was at 996 lines of
@@ -351,11 +349,13 @@ def corrected_purchase_day(
 
 
 @dataclass(frozen=True)
-class Correspondence:
-    """A bank line and app rows said to be one movement, and what recording that would do.
+class MatchProposal:
+    """A bank line and app rows the app OFFERS as one movement, never applies.
 
-    What a proposal and the rows an owner has ticked have in common, so a card's
-    sentence (:func:`~._sentence.for_proposal`) says the one as it says the other.
+    Ruling **R-FP**: *a match is a PROPOSAL, never a silent apply*.  Nothing
+    here is written anywhere; :func:`~._accept.accept_match` takes a
+    :class:`~._submission.MatchSubmission` built from the owner's own
+    choice.
 
     Attributes:
         line: The bank line this explains.
@@ -414,10 +414,8 @@ class Correspondence:
     def reprices(self) -> bool:
         """Return whether accepting would change an AMOUNT and not only a day.
 
-        The template's own question, answered here rather than as a
-        ``difference != 0`` test in a Jinja condition -- the rule
-        :attr:`MatchProposal.review_class` states for the partition it heads,
-        applied to the term that partition now turns on.
+        Asked for the words that say so before the press
+        (:func:`~._words.would_change`), and by a card payment's question.
         """
         return self.difference != 0
 
@@ -434,10 +432,8 @@ class Correspondence:
     def redated_purchases(self) -> "tuple[CandidateRow, ...]":
         """Return the member purchases whose PURCHASE day accepting would move.
 
-        Asked by the card's sentence (:func:`~._sentence.for_proposal`), which
-        says the move before the press, and by
-        :attr:`MatchProposal.review_class`, which keeps it out of a sweep that
-        does not (finding#4861).  Answered by
+        Asked for the words that say the move before the press (finding#4861).
+        Answered by
         :func:`corrected_purchase_day`, the rule a matched purchase is read
         by, so the page before the press and the pages after it cannot part.
 
@@ -458,93 +454,6 @@ class Correspondence:
         Meaningful only when :attr:`redated_purchases` is non-empty.
         """
         return self.days.happened_on
-
-
-@dataclass(frozen=True)
-class MatchProposal(Correspondence):
-    """A candidate correspondence the app OFFERS, never applies.
-
-    Ruling **R-FP**: *a match is a PROPOSAL, never a silent apply*.  Nothing
-    here is written anywhere; :func:`~._accept.accept_match` takes a
-    :class:`~._submission.MatchSubmission` built from the owner's own
-    choice.
-
-    Attributes:
-        day_gap: The distance in days between the member rows' recorded
-            bank day and the day this proposal would move them to, or
-            ``None`` when no member carries a day at all.  It is the field a
-            reviewer scans: 0 confirms what the app already held, 8 corrects
-            it, and ``None`` says the app never recorded the money as having
-            moved -- three different acts, and a first draft collapsed the
-            third into the first by reading "no distance" as "no difference".
-    """
-
-    day_gap: "int | None"
-
-    @property
-    def confirms(self) -> bool:
-        """Return whether this proposal changes no member's recorded day.
-
-        The template's own question, answered here rather than as a truth test
-        on :attr:`day_gap` -- where ``None`` reads falsy and an unsettled row
-        would be captioned as confirming a day it never had.
-        """
-        return self.day_gap == 0
-
-    @property
-    def review_class(self) -> str:
-        """Return which of six things accepting this proposal would DO.
-
-        ``"reprice"`` when the two sides state different figures,
-        ``"redate"`` when it moves a purchase's own date, and
-        ``"reprice_redate"`` when it does both; otherwise ``"confirm"`` when
-        it changes no recorded day, ``"correct"`` when it moves one the app
-        had wrong, ``"settle"`` when no member carries a day at all and the
-        match is what marks the money as having moved.
-
-        **A PARTITION, and that is what the review screen's sweep controls
-        rest on** (plan step ``bank_import:X-f6a-3c-2``, developer ruling
-        2026-08-19).  R-FP's *reviewed before it commits* survives 124
-        proposals only if the sweep is per class rather than one "tick all":
-        the classes are different acts with different consequences, so the
-        riskiest is never swept by the same click as the safest.  Measured on
-        the developer's own statement, the three day classes came to
-        27 / 46 / 51 of 124 and they sum -- which is the property a caption
-        counting them has to be able to rely on.
-
-        **``"reprice"`` takes PRECEDENCE over the day classes, on ruling
-        R-FZ(c)'s own criterion** (plan step ``bank_import:X-f6d-1``,
-        developer decision 2026-08-22).  A near miss moves an AMOUNT as well
-        as a day, which is the only act on this card that changes what money
-        was spent; classing it by its day effect alone would put it on the
-        same "tick all" checkbox as 104 day-only corrections, and *the
-        riskiest class may not ride the same click as the safest* is the
-        sentence that rules out exactly that.  The day effect is still printed
-        per row, so nothing is hidden by the reclassification -- what changes
-        is which sweep the proposal answers to.
-
-        **A match that moves a purchase's own date is never under a caption
-        that does not say so** (finding#4861).  That date is the one the owner
-        typed, undoing the match does not put it back, and until step#4856
-        such a match was swept as ``"settle"`` or ``"correct"``, whose
-        captions speak only of the day the money moved.  Both facts can be
-        true of one near miss, so the pair has a class rather than either
-        caption being silent about the other.
-
-        It is derived HERE rather than as a Jinja condition for the reason
-        :attr:`confirms` is: ``day_gap`` is three-valued, and a template
-        reading ``None`` as falsy would sweep the settle class in with the
-        confirm class -- the exact collapse that caption was made three-valued
-        to stop.
-        """
-        redates = bool(self.redated_purchases)
-        if self.reprices:
-            return "reprice_redate" if redates else "reprice"
-        if redates:
-            return "redate"
-        if self.day_gap is None:
-            return "settle"
-        return "confirm" if self.day_gap == 0 else "correct"
 
     @property
     def posts_on(self) -> date:

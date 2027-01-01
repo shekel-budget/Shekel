@@ -19,9 +19,11 @@ from app.services import statement_match
 from app.services.statement_match import review_set
 from app.services.ledger_lines import linked_key, owner_bucket_key
 from tests._empty import EMPTY_TUPLE
-from tests._events import BankDay, HowKnown, Plan, made_by, matches, payment_of
+from tests._events import (
+    BankDay, HowKnown, Plan, made_by, matches, payment_of, undone_by,
+)
 from tests._ledger_reads import budgeted_nets_by_key, ledger_net
-from tests._review_pass import a_scope, accepted_acts
+from tests._review_pass import a_scope
 from tests._test_helpers import a_later_period, last_covered_day, resolved_amount
 from tests._definition_price import newest_price
 
@@ -230,8 +232,7 @@ class TestTheLineStopsBeingUnexplained:
         assert match.line_ids == {line.id}
         row = db.session.get(Transaction, recorded.transaction_id)
         assert match.event_refs == {payment_of(row).ref}
-        (accepted,) = accepted_acts(seed_user)
-        assert accepted.match_id == recorded.match_id
+        assert undone_by(match) == recorded.match_id
 
     def test_the_awaiting_count_falls(self, seed_user):
         """The figure the grid badge renders, measured on both sides.

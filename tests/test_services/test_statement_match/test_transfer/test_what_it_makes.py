@@ -16,7 +16,7 @@ from app.extensions import db
 from app.services import statement_match
 from app.services.amount_ownership import derived_ownership
 from app.services.template_amount_service import amount_versions
-from tests._events import BankDay, HowKnown, Match, Plan, made_by, matches
+from tests._events import BankDay, HowKnown, Match, Plan, made_by, matches, undone_by
 from tests._ledger_rows import an_assertion
 from tests._made_transfers import (
     MOVED,
@@ -28,7 +28,7 @@ from tests._made_transfers import (
 )
 from tests._match_submission import a_submission
 from tests._plans import day_of
-from tests._review_pass import a_scope, accepted_acts
+from tests._review_pass import a_scope
 from tests._test_helpers import make_its_typed_balance_set_it, transfer_amount
 
 from ._helpers import balance_of, bank_day_on, definitions_of
@@ -219,15 +219,15 @@ class TestTheMatchAndItsRecord:
         db.session.commit()
 
         (transfer,) = transfers_of(seed_user)
-        assert matches() == (Match(
+        (match,) = matches()
+        assert match == Match(
             account_id=seed_user["account"].id,
             line_ids=frozenset({line.id}),
             event_refs=frozenset(),
             transfer_ids=frozenset({transfer.id}),
             filed_at_import=False,
-        ),)
-        (accepted,) = accepted_acts(seed_user)
-        assert accepted.match_id == made.match_id
+        )
+        assert undone_by(match) == made.match_id
 
     def test_the_act_records_the_transfer_as_changed_by_nobody(self, seed_user):
         """task#5267's record: paying it is the press's own write."""

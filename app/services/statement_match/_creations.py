@@ -233,13 +233,10 @@ def envelope_answer_key(new_envelope: NewEnvelope) -> "tuple[str, int]":
     **The one spelling of "the same envelope this answer means"**, and it lives
     here beside :class:`NewEnvelope` because its callers are in different
     modules: :class:`~._container.MintedEnvelopes` writes it as a press mints
-    definitions, :func:`~._leftovers._marked_joining` reads it to say which
-    line CREATES and which JOINS, and a row or a definition already on the
+    definitions, and a row or a definition already on the
     books is compared with it (:meth:`PurchaseDestination.is_the_envelope`,
-    :meth:`~._placement.NamedDefinition.is_the_envelope`).  A first version
-    spelled the tuple twice, in the first two, which is exactly the silent
-    drift a key stated once prevents -- a mismatch converges nothing and raises
-    nothing.
+    :func:`envelope_like`).  A key spelled twice can drift, and a mismatch
+    converges nothing and raises nothing.
 
     Both terms are load-bearing: the NAME and the CATEGORY are what the
     owner's answer states, and two answers spelling one word under two
@@ -258,6 +255,22 @@ def envelope_answer_key(new_envelope: NewEnvelope) -> "tuple[str, int]":
         ``(name, category_id)``.
     """
     return (new_envelope.name, new_envelope.category_id)
+
+
+def envelope_like(
+    wanted: NewEnvelope, accounts: "PassAccounts",
+) -> "tuple[str, int, int]":
+    """Return what *wanted* would be, as the envelopes he has made are keyed.
+
+    One name, category and account is one envelope in every paycheck
+    (:meth:`~._rules.RuleView.placeable_in`), so one he has of these three is
+    the one a new envelope would be a second of.
+
+    Args:
+        wanted: The envelope asked for.
+        accounts: The pass's accounts, for where a new one goes.
+    """
+    return (*envelope_answer_key(wanted), accounts.new_envelope_id)
 
 
 #: What the destination select submits for the create-a-new-envelope arm, and
@@ -321,7 +334,7 @@ class PlaceIn:
 #: **bank_import:R-GW**.
 #:
 #: **A NAMED arm rather than an absence**, which is plan step X-f6a-3c-2's own
-#: correction applied to the second ADD door: the Reconcile card's ADD tab
+#: correction applied to the second ADD door: a bank line's ADD form
 #: submits one field naming which of four things the owner meant -- leave it
 #: alone, an existing envelope, a new one, or an income row filed against no
 #: container at all -- and an arm read from a MISSING field is the shape that
@@ -502,7 +515,7 @@ class CreatedPurchase:  # pylint: disable=too-many-instance-attributes
             **bank_import:R-II**).  **A FIELD the door states rather than a
             sign a consumer tests**, which is the rule
             :class:`~._panel.AddAct` states in as many words: the door holds
-            the bank line and asks :func:`~._rules.is_inflow`, this package's
+            the bank line and asks :func:`~._sign.is_inflow`, this package's
             one statement of the bank's sign convention, so nothing downstream
             re-derives a direction from :attr:`amount`.  The receipt is what
             needs it -- *recorded as a purchase your records did not have* is
@@ -545,15 +558,6 @@ class CreatedPurchase:  # pylint: disable=too-many-instance-attributes
     #: registry on the definition the act minted or placed under (leaf 7b-3
     #: of ``balance:X-bi-7b``, ruling **R-BAL24**).
     template_id: int
-    #: The NEW-ENVELOPE answer this act made TEMPLATE -- the merchant's
-    #: stored answer, when it named exactly the envelope filed into
-    #: (:func:`~._naming.name_the_filed_definition`) -- or ``None``.
-    #: Carried out so the registry learns a definition the first firing
-    #: CONVERGED on as well as one it minted: without it a second line of
-    #: that answer in another paycheck of the same press minted a second
-    #: definition and re-flipped the rule onto it (found by both of 7b-3's
-    #: adversarial reviews).
-    answer_named: "NewEnvelope | None" = None
     #: Which of the card's items the line was recorded under (step#1247), or
     #: ``None`` for one in an envelope.  The receipt says so and counts these
     #: apart: *a purchase your records did not have* is false of a charge.
@@ -577,8 +581,8 @@ class IncomeCreation:
     Ruling **R-HT(a)** lets a standing rule say what a DEPOSIT is, and the
     first build put that answer here -- set by
     :meth:`~._placement.InflowPlacement.creation_for`, which the import-time
-    rule pass reaches and no route does.  The Reconcile card therefore said
-    *Add as Interest income* and its OK wrote an UNCATEGORIZED row: two
+    rule pass reaches and no route does.  The page therefore said
+    *Add as Interest income* and its press wrote an UNCATEGORIZED row: two
     answers to one question, on the door that moves money.  The classification
     is derived by :func:`~._income.record_income_from_line` from the stored
     rule now, so both consents reach ONE derivation and this value names no
@@ -590,7 +594,7 @@ class IncomeCreation:
     this is, is the :class:`~._scope.ReviewScope`'s -- one statement, which the
     route proved once.
 
-    **The Reconcile card renders no category picker, and that is a developer
+    **The Reconcile page renders no category picker, and that is a developer
     ruling of 2026-08-31 rather than an omission.**  The rule is the answer, so
     the form names no category and the door reads the rule.  A picker was considered
     and refused because a category typed at the card is a fact the app does not

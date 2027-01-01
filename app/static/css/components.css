@@ -754,6 +754,23 @@
 }
 
 /* =============================================
+   WHAT IS THIS PAGE? (step#7759)
+   What a page is for, opened in place under its top line by the last entry
+   of its three dots (_page_note_macros.html).
+   ============================================= */
+.page-note {
+  margin-bottom: 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--shekel-border-subtle);
+  border-radius: 12px;
+  background: var(--shekel-surface);
+  color: var(--shekel-text-secondary);
+}
+
+.page-note p { margin: 0 0 0.4rem; }
+.page-note p:last-child { margin: 0; }
+
+/* =============================================
    GOALS WITH MORE THAN THEIR ACCOUNT HOLDS (step#7072)
    One line over the goals, on /savings and in the dashboard's position
    tier: the caution role, since no money is wrong and nothing is late.

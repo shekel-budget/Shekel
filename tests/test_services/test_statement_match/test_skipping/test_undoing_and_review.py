@@ -10,7 +10,7 @@ from app.models.account_opening import AccountOpening
 from app.models.statement_line_skip import StatementLineSkip
 from app.models.statement_import import BankStatementLine
 from app.services import account_service
-from app.services.statement_match import Tab, reconcile_page, review_set, skip_line, unskip_line
+from app.services.statement_match import reconcile_page, review_set, skip_line, unskip_line
 from app.services.statement_match._undisposed import undisposed_lines
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._filed_lines import an_envelope, an_unexplained_outflow
@@ -22,7 +22,7 @@ from tests._test_helpers import open_books_before_the_first_assertion
 from ._helpers import (
     _real_agreement,
     _day_of,
-    _real_hero,
+    _the_page,
     _owner,
     _skip,
     _money_snapshot,
@@ -198,26 +198,17 @@ class TestTheReviewPassStopsAsking:
     # header carries the predicate count.  Named by adversarial design review
     # 2026-09-02.
 
-    def test_the_reconcile_pages_to_explain_count_drops(self, seed_user):
-        """The hero's own figure, which is what the owner reads.
-
-        The Skipped TAB is plan step ``bank_import:X-gj-4c``'s, so this
-        asserts only the count the inbox claims -- the line is gone from To
-        explain and, until that leaf ships, is on no tab at all.
-        """
+    def test_the_reconcile_page_counts_one_less(self, seed_user):
+        """The page's own count of the lines that need him."""
         an_envelope(seed_user)
         line = an_unexplained_outflow(seed_user)
         db.session.commit()
-        assert reconcile_page(
-            a_scope(seed_user), None, Tab.TO_EXPLAIN,
-        ).hero.to_explain == 1
+        assert reconcile_page(a_scope(seed_user), None).waiting.count == 1
 
         _skip(seed_user, line)
         db.session.commit()
 
-        assert reconcile_page(
-            a_scope(seed_user), None, Tab.TO_EXPLAIN,
-        ).hero.to_explain == 0
+        assert reconcile_page(a_scope(seed_user), None).waiting.count == 0
 
     def test_another_accounts_skip_does_not_hide_this_accounts_line(
         self, seed_user, seed_second_user,
@@ -288,7 +279,7 @@ class TestASkipMovesNoMoney:
         the line's full amount -- and the one way this claim fails in future is
         somebody teaching
         :func:`~app.services.statement_import.bank_record`'s sum to honour
-        skips, which would quietly close the gap and let the hero say the two
+        skips, which would quietly close the gap and let the page say the two
         records agree.  Add a skip filter to that query and this case fails.
 
         Arithmetic: the import states two lines on the anchor day, ``-25.00``
@@ -326,20 +317,20 @@ class TestASkipMovesNoMoney:
         Two adversarial reviews found it independently on 2026-09-02.
 
         What it now grades: the whole chain from ``budget.bank_statement_lines``
-        and the cash walk through to ``Hero.off_by``, re-run after the skip.
+        and the cash walk through to ``Comparison.apart``, re-run after the skip.
 
         Arithmetic: the seeded account is asserted at `$1,000.00` on its
         bootstrap day, and the import states the bank held `$960.00` on the
         same day.  ``off_by`` is the books LESS the bank
         (:attr:`~app.services.bank_agreement.AgreementDay.gap`), so
         `1000.00 - 960.00 = +40.00` -- **before and after**, while
-        ``to_explain`` goes 1 -> 0.  The figure is asserted as an exact
+        the lines that need him go 1 -> 0.  The figure is asserted as an exact
         NON-ZERO value rather than as "unchanged", so the case cannot pass by
         both sides being an absence or by both being zero.
 
         **What it grades and what it does NOT**, stated because a
         neutrality claim is the easiest kind to overstate.  It grades the LEVEL
-        half: the whole hero chain re-derived from the database after the skip.
+        half: the whole chain re-derived from the database after the skip.
         It does NOT grade the MOVEMENT half -- this fixture anchors the bank
         balance to the import's own stated figure ON the compared day, so a
         producer taught to drop skipped lines from the bank's movements leaves
@@ -356,16 +347,17 @@ class TestASkipMovesNoMoney:
         )
         db.session.commit()
         line = db.session.query(BankStatementLine).one()
-        before = _real_hero(seed_user)
-        assert before.off_by == Decimal("40.00")
-        assert before.to_explain == 1
+        before = _the_page(seed_user)
+        assert before.compared.apart == Decimal("40.00")
+        assert before.waiting.count == 1
 
         _skip(seed_user, line)
         db.session.commit()
 
-        after = _real_hero(seed_user)
-        assert after.off_by == Decimal("40.00")
-        assert after.to_explain == 0
+        after = _the_page(seed_user)
+        assert after.compared.apart == Decimal("40.00")
+        assert after.waiting.count == 0
+
     def test_it_does_not_touch_the_accounts_opening(self, seed_user):
         """The books' own starting figure, which nothing here may restate.
 

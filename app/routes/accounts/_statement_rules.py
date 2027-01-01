@@ -1,13 +1,11 @@
 """One reading of the merchant-rule form, and one door behind both surfaces.
 
 Plan step ``bank_import:X-gf-2``.  Two surfaces render the rule control -- the
-RECONCILE receipt, which offers a rule for a merchant the pass just filed
-spending for (ruling **bank_import:R-IB**), and the MERCHANTS list, where any
+RECONCILE page, which offers a rule for a line just filed
+(ruling **bank_import:R-IB**), and the MERCHANTS list, where any
 answer is given or changed (ruling **bank_import:R-IC**) -- and they
-submit the identical form to two doors that differ only in which screen they
-answer with.  *The two were the review QUEUE and the REGISTER when this module
-was written; plan step ``bank_import:X-gi-2`` deleted both, and the count is
-still two.*  What the wire means is therefore stated once, here, rather than
+submit the identical form to two doors that differ only in which page they
+answer with.  What the wire means is therefore stated once, here, rather than
 in whichever door was written first.
 
 **The DOOR is here too, and pylint's cross-file ``duplicate-code`` is what
@@ -129,11 +127,6 @@ def record_submitted_rules(
 
 def submitted_rules(submitted) -> "tuple[RuleSubmission, ...]":
     """Return the loaded payload as the statements the service records.
-
-    **PUBLIC because two route modules read it** -- the queue's door and the
-    register's -- which is this project's rule for a name reached from another
-    module rather than borrowed through an underscore (finding **N-33**'s
-    shape).
 
     **Each of the wire's values becomes one of the service's answers, and *I
     have not said* becomes NOTHING** (ruling **R-GS**, plan step ``bank_import:X-gd-2``).  The

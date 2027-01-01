@@ -70,7 +70,6 @@ from app.services.statement_match import (
     PlaceIn,
     PurchaseCreation,
     ReviewedBatch,
-    ReviewScope,
     SkipRequest,
     TransferCreation,
 )
@@ -259,7 +258,7 @@ class StatementFragmentDoorContext:
     is what dissolved the ``duplicate-code`` this class was created in response
     to.  Constructing it inline left the two doors with nine byte-identical
     lines of configuration -- ``logger=``, the refusal lambda, the log-args
-    tuple, the fresh-scope render -- because two doors that differ only in
+    tuple, the fresh-read render -- because two doors that differ only in
     their payload and their surface CONFIGURE identically.  Extracting the
     helper made the invariant half invariant in one place; what is left at each
     call site is the two facts that genuinely differ.
@@ -267,17 +266,19 @@ class StatementFragmentDoorContext:
     Attributes:
         logger: The calling module's logger, so a database error is logged
             under the module that owns the door rather than under this one.
-        render: ``(scope, *, outcome=None, error=None) -> response``.  This
-            door's own surface.  **One callable for all three outcomes**, where
+        render: ``(ctx, *, outcome=None, error=None) -> response``.  This
+            door's own surface.  **One callable for both outcomes**, where
             each door used to carry a ``_refused`` beside the success render
             and state "answer with this door's body" twice: the designed 400
-            and the 200 carrying the receipt are the same page with a different
-            thing to say.
-        reread: ``() -> scope``.  A FRESH pass, which every answer is drawn
-            from.  A saved act settled rows and moved days, so the pass it was
-            applied against describes a state that no longer exists; a refused one
-            let its lock go with its rollback, so another tab may have paid a bill
-            that pass still offers as unpaid.
+            and the 200 are the same lines with a different thing to say.
+        reread: ``() -> BalanceContext``.  A FRESH read of the records, which
+            every answer is drawn from.  A saved act settled rows and moved
+            days, so what it was applied against describes a state that no
+            longer exists; a refused one let its lock go with its rollback, so
+            another tab may have paid a bill that read still offers as unpaid.
+            **The records alone and not the review of them** (step#7759): most
+            presses save every line they answer, and a saved line is drawn
+            without one.
         log_message: The ``%``-style message for a database error.
         log_args: Its arguments.
         db_error_message: What to tell the owner when the database refused.  It
@@ -318,7 +319,7 @@ def fragment_door(
     **The invariant configuration, stated once.**  Both doors that apply a
     statement money pass report a database failure the same way -- same logger
     call, same ``user_id``/``account_id`` arguments, same rollback-then-render
-    -- and derive the same fresh scope to answer from.  Written at the call
+    -- and make the same fresh read to answer from.  Written at the call
     sites, that was nine identical lines apiece and pylint's cross-file
     ``duplicate-code`` reported it correctly: two doors differing only in their
     payload and their surface configure identically, so the configuration
@@ -326,7 +327,7 @@ def fragment_door(
 
     Args:
         logger: The calling module's logger.
-        render: ``(scope, *, outcome=None, error=None) -> response`` -- this
+        render: ``(ctx, *, outcome=None, error=None) -> response`` -- this
             door's own surface.
         account_id: The account, for the fresh read and the log arguments.
         act: What this door was doing, as an infinitive phrase, e.g.
@@ -342,9 +343,7 @@ def fragment_door(
         logger=logger,
         render=render,
         # A thunk, since it is read AFTER the act's commit or rollback.
-        reread=lambda: ReviewScope.build(
-            BalanceContext.build(current_user.id), account_id,
-        ),
+        reread=lambda: BalanceContext.build(current_user.id),
         log_message=f"user_id=%d failed to {act} on account %d",
         log_args=(current_user.id, account_id),
         db_error_message=db_error_message,
@@ -377,9 +376,9 @@ def run_statement_fragment_door(
     door called it, which is the caller-sniffing this package refuses.
 
     **It owns the ANSWER as well as the failure**, unlike its sibling, and that
-    is what makes the fresh-scope rule structural: a door cannot accidentally
+    is what makes the fresh-read rule structural: a door cannot accidentally
     report a pass against the state that pass replaced, because it no longer
-    chooses which scope to render from.
+    chooses which read to render from.
 
     The unit of work is the REQUEST: this function owns the commit, so a
     failure outside a designed refusal writes nothing at all -- which is what
@@ -426,8 +425,8 @@ def submitted_match(submitted) -> MatchSubmission:
     """Return one loaded match payload as the value the door applies.
 
     **One construction for every surface that submits a match**, which is the
-    same rule the schema beside it keeps: a hand-built group, a ticked
-    proposal and a Reconcile card's MATCH tab are the SAME act reaching the
+    same rule the schema beside it keeps: a suggested match and one the owner
+    ticked for themselves are the SAME act reaching the
     same door (``_accept.record_match``), so a second construction would be a
     second place for a member to be dropped on the way to it.  It moved here
     at plan step ``bank_import:X-gj-1b``, when the Reconcile page became the
@@ -542,7 +541,7 @@ def submitted_batch(submitted) -> ReviewedBatch:
     be priced against one account and written against another.
 
     **The consent is a LITERAL and never a wire value** (ruling
-    **bank_import:R-GH**): a person read a screen and pressed Apply.  It is a
+    **bank_import:R-GH**): a person read a page and pressed.  It is a
     fact about the DOOR rather than about the payload, and the only other
     consent belongs to an import filing under a standing rule.
 
@@ -635,8 +634,8 @@ def purchase_creation(item: dict) -> PurchaseCreation:
     Args:
         item: What
             :class:`~app.schemas.validation.statements.StatementPurchaseSchema`
-            loaded: one item of a pass, or the one card whose held rows are
-            being listed again (:func:`~._reconcile_query.read_creation`).
+            loaded: one line pressed, or the one whose match list is being
+            drawn (:func:`~._reconcile_query.read_creation`).
 
     Returns:
         The creation.

@@ -111,7 +111,8 @@ from ._creations import (
 from ._offers import as_bank_line, merchant_label
 from ._outcome import FiledMerchant
 from ._naming import name_the_filed_definition
-from ._rules import LinePipeline, is_inflow
+from ._rules import LinePipeline
+from ._sign import is_inflow
 from ._scope import ReviewScope, reject_impossible_days
 from ._valuation import recorded_row
 
@@ -215,7 +216,7 @@ def _load_line(
         raise ValidationError(
             "That line is money coming IN, and you have not said where this "
             "merchant's spending goes -- so it is not a refund this app can "
-            "file. Record it as income, or match it to the row it belongs to, "
+            "file. Record it as income, or match it to the item it belongs to, "
             "instead. Nothing was changed."
         )
     return line
@@ -224,10 +225,11 @@ def _load_line(
 def _observed(line: BankStatementLine) -> SettleDay:
     """Return *line*'s posting day as a day a bank statement SHOWED.
 
-    One statement of the basis this module writes, for the three places that
-    write it -- the purchase born from the line, and :func:`_close_day`'s two
-    arms -- because a second spelling of "what kind of day is a bank line's
-    posting day" is the shape finding **N-332** is about one tier down.
+    One statement of the basis this module writes, for the two places that
+    write it -- the purchase born from the line, and the envelope made for it
+    (:func:`~._container.close_container`) -- because a second spelling of
+    "what kind of day is a bank line's posting day" is the shape finding
+    **N-332** is about one tier down.
 
     Args:
         line: The bank line being recorded.
@@ -372,9 +374,11 @@ def create_purchase_from_line(
 ) -> CreatedPurchase:
     """Record one bank line as a purchase, and match the line to it.
 
-    The whole act, in the order its refusals have to happen: the line is
-    checked, the merchant is checked against ruling **R-GJ**'s bars, what the
-    owner was shown is checked against what the books hold now
+    The whole act, in the order its refusals have to happen: the destination
+    is what it has become since the page was drawn
+    (:meth:`~._adding.AddPass.aimed`), the line is checked, the merchant is
+    checked against ruling **R-GJ**'s bars, what the owner was shown is
+    checked against what the books hold now
     (:meth:`~._adding.AddPass.reject_unreviewed`), the destination is resolved
     against the set the screen may offer, and only then is anything staged.  The
     match itself goes through
@@ -430,6 +434,7 @@ def create_purchase_from_line(
     """
     reject_ambiguous_destination(creation)
     reject_incomplete_new_envelope(creation)
+    creation = adds.aimed(creation)
     # The destination refusal re-asks the row itself
     # (``_destinations.current_destinations``).
     scope, answers = adds.scope, adds.review.answers
@@ -464,7 +469,7 @@ def create_purchase_from_line(
     # are answered in the same words.  **The BankLine is built rather than the
     # comparison re-spelled**: the predicate is
     # :attr:`~._offers.BankLine.states_impossible_days` and this door asks it
-    # through the same view model :func:`~._skipping.skipped_acts` builds.
+    # through the view model the page reads.
     reject_impossible_days(as_bank_line(line))
     # The day the bank says it was MADE, by the package's one spelling
     # (:attr:`~app.utils.bank_line_days.BankDays.made_on`).  SECU states one
@@ -496,7 +501,7 @@ def create_purchase_from_line(
     # owner has not answered for it as it now stands.  It comes before
     # ``resolve_destination``, which refuses a destination the pass does not
     # offer and otherwise may write the envelope.
-    adds.reject_unreviewed(creation, line, minted)
+    adds.reject_unreviewed(creation, line)
     envelope, created = resolve_destination(
         creation, period,
         ActReads(
@@ -507,7 +512,7 @@ def create_purchase_from_line(
     )
 
     entry = _born_purchase(line, envelope, made_on, observed, scope)
-    close_container(creation, observed, envelope, created)
+    close_container(creation, observed, envelope, created, entry)
 
     # **The act's own writes are FLUSHED before its creation records are
     # read** (plan step ``bank_import:X-f6f``).  A container this door creates
@@ -529,6 +534,13 @@ def create_purchase_from_line(
         # of being read off anything here.
         filed_at_import=adds.filed_at_import,
     )
+    # The merchant's NEW-ENVELOPE answer coming to NAME the definition filed
+    # into (leaf 7b-3 of balance:X-bi-7b): a rule write in this act's own
+    # transaction, which nothing here reads.  Never asked of one of the card's
+    # items: an answer asking for a new envelope called "Interest" must not
+    # come to name the item the owner filed this one line under.
+    if creation.card_item is None:
+        name_the_filed_definition(line, envelope, answers)
 
     recorded = CreatedPurchase(
         entry_id=entry.side.id,
@@ -542,17 +554,6 @@ def create_purchase_from_line(
         ),
         envelope_created=created,
         template_id=envelope.template_id,
-        # The merchant's NEW-ENVELOPE answer coming to NAME the definition
-        # filed into (leaf 7b-3 of balance:X-bi-7b): a rule write in this
-        # act's own transaction, ordered after the match only because the
-        # purchase and the match are what the rest of this constructor
-        # reads; nothing above reads the rule.  Never asked of one of the
-        # card's items: an answer asking for a new envelope called "Interest"
-        # must not come to name the item the owner filed this one line under.
-        answer_named=(
-            None if creation.card_item is not None
-            else name_the_filed_definition(line, envelope, answers)
-        ),
         card_item=creation.card_item,
         # **From the ROW, not from a second copy of the arithmetic.**
         # :func:`_born_purchase` computed the figure from the line and
@@ -565,11 +566,10 @@ def create_purchase_from_line(
         pay_period_id=period.period_id,
         # **The DIRECTION, stated where the line is in hand** (ruling
         # **bank_import:R-II**, plan step ``bank_import:X-gj-2b-3``).  Asked
-        # through :func:`~._rules.is_inflow`, this package's one statement of
+        # through :func:`~._sign.is_inflow`, this package's one statement of
         # the bank's sign convention, so the receipt reads a fact this door
         # established rather than re-deriving a direction from the purchase's
-        # own sign -- the rule ``_panel.AddAct`` states for the card and
-        # ``_cards.creatable_card`` already follows.
+        # own sign -- the rule ``_panel.AddAct`` states for the page.
         records_a_refund=is_inflow(line.amount),
         # **The MERCHANT, off the row this door holds locked** (plan step
         # ``bank_import:X-gx``, finding **BI-495**).  ``merchant_name`` is

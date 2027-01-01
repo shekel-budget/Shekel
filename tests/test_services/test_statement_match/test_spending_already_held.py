@@ -372,7 +372,7 @@ class TestARecordCountsOnADayTheStatementsDoNotReach:
     def test_a_purchase_dated_outside_the_span_is_held_and_offered(
         self, seed_user, days_from_the_line,
     ):
-        """After the newest line and before the first one.  The MATCH pane
+        """After the newest line and before the first one.  The match list
         offers the row too, since that is where the warning sends the owner."""
         day = seed_user["bootstrap_period"].start_date + timedelta(days=5)
         groceries = an_envelope(seed_user)

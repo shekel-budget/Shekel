@@ -107,7 +107,7 @@ class Group:
 
 @dataclass(frozen=True)
 class LineShown:
-    """One bank line that goes back among the lines to explain."""
+    """One bank line that needs its owner again."""
 
     day: str
     amount: str
@@ -121,7 +121,7 @@ class Question:
     Attributes:
         title: The question.
         button: What the button that does it says.
-        lines: The bank lines that go back among the lines to explain, for one match.
+        lines: The bank lines that need him again, for one match.
         facts: What the act does besides, said before the list.
         groups: The list.
         also: What else goes, said after it.
@@ -251,15 +251,15 @@ def import_question(removal: ImportRemoval, became: Sequence[Became]) -> Questio
 
 
 def lines_are_back(lines: Sequence[FreedLine]) -> str:
-    """Return the receipt's sentence for the lines waiting to be explained again.
+    """Return the receipt's sentence for the lines that need an answer again.
 
     Args:
         lines: At least one.
     """
     if len(lines) > 1:
-        return f"The bank's {len(lines)} lines are back among the lines to explain."
+        return f"The bank's {len(lines)} lines need you again."
     day = day_with_year_if_not_this(lines[0].posted_on)
-    return f"The bank's {day} line is back among the lines to explain."
+    return f"The bank's {day} line needs you again."
 
 
 def came_to(question: Question, removed_cash: Decimal) -> str:

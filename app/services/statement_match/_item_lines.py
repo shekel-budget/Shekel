@@ -2,11 +2,11 @@
 
 step#1247, ruling#6720: *"Add two choices to that list, "Interest" and "Fee".
 Neither uses an envelope or earns cash back, and a real interest charge
-replaces the app's own figure."*  The list is the Reconcile page's "Where does
-it go?".
+replaces the app's own figure."*  The list is the envelopes a line of the
+Reconcile page may go in.
 
-A line recorded under one is a purchase from a line like any other (the ADD
-tab's own act), but the row that takes it is the card's item for that paycheck
+A line recorded under one is a purchase from a line like any other, but the
+row that takes it is the card's item for that paycheck
 (:mod:`app.services.card_item_row`) and no envelope of the owner's.  What the
 entry is then follows from the item it is under: it earns no cash back, and
 interest a statement shows takes the place of the app's own figure for that

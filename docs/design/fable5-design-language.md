@@ -63,11 +63,14 @@ Josh asked for every screen to show what matters first, with fewer words and not
    before.
 6. **What was done is said in one short sentence**, with an Undo where one press takes it back
    whole.
-7. **An explanation is behind one shared "?"**, never standing on the page. None is built yet: the
-   window below needed none, and the first screen that does builds it for the rest.
+7. **An explanation is behind "What is this page?"**, never standing on the page: the last entry of
+   the page's three dots, which opens the one shared note box under the page's top line
+   (`app/templates/_page_note_macros.html`, `opens_the_note` and `note_box`; `.page-note` in
+   `components.css`). Each page brings only its own few sentences.
 
 The first screen built to it is the window a grid item opens (`grid_audit.md`, "The one small
-window").
+window"); the first page is Reconcile (`bank_import_audit.md`, "The page as built"), which built the
+note box.
 
 ## Hard constraints (non-negotiable)
 

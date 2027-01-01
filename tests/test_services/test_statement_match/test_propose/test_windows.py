@@ -143,8 +143,8 @@ class TestAnUndatedPurchaseIsBoundedByTheDayItWasMADE:
     **Ruling R-FW removed the only bound an undated purchase had.**  Until
     X-f6a-3a a line posted before the purchase was made could never be
     accepted, so the proposer declined it; R-FW makes that pairing legal by
-    CORRECTING the purchase day, and ``_day_distance`` answers ``None`` for a
-    row with no ``settled_on`` -- so nothing bounded the pairing at all.
+    CORRECTING the purchase day, and a row with no ``settled_on`` had no day to
+    measure from -- so nothing bounded the pairing at all.
     Measured on the developer's own statement, the three worst then re-dated a
     purchase by 39, 40 and 59 days on an exact-amount coincidence, rewriting
     the one piece of evidence that would have exposed the mis-pairing.
@@ -264,10 +264,7 @@ class TestAnUnsettledBillIsBoundedByItsPayPeriod:
         )
 
         assert len(proposals) == 1
-        assert proposals[0].day_gap is None, (
-            "the app recorded no day, so the distance is UNKNOWN rather "
-            "than zero"
-        )
+        assert proposals[0].rows[0].row_id == 10
 
     def test_the_line_takes_the_nearest_legal_bill_not_the_lowest_id(self):
         """A monthly commitment has an instance in every paycheck.

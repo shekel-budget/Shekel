@@ -7,7 +7,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import bank_agreement
 from app.services.balance_at import BalanceContext
-from app.services.statement_match import Tab, reconcile_page, skip_line
+from app.services.statement_match import reconcile_page, skip_line
 from tests._events import all_events
 from tests._ledger_reads import nets_by_key_and_day
 from tests._review_pass import a_scope
@@ -45,18 +45,16 @@ def _day_of(agreement, on):
     return next(row for row in agreement.days if row.day == on)
 
 
-def _real_hero(seed_user):
-    """Return the Reconcile hero over a REAL agreement and a fresh pass.
+def _the_page(seed_user):
+    """Return the Reconcile page over a REAL agreement and a fresh pass.
 
     Args:
         seed_user: The seeded user bundle.
 
     Returns:
-        The :class:`~app.services.statement_match._hero.Hero`.
+        The :class:`~app.services.statement_match.ReconcilePage`.
     """
-    return reconcile_page(
-        a_scope(seed_user), _real_agreement(seed_user), Tab.TO_EXPLAIN,
-    ).hero
+    return reconcile_page(a_scope(seed_user), _real_agreement(seed_user))
 
 
 def _owner(seed_user):

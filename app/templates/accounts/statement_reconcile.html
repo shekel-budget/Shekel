@@ -1,57 +1,120 @@
 {% extends "base.html" %}
-{% from "_acct_macros.html" import acct_glyph, detail_endpoint %}
-{% from "_nav_macros.html" import back_link %}
+{% from "_acct_macros.html" import detail_endpoint %}
+{% from "_money_macros.html" import money, worded %}
+{% from "_page_note_macros.html" import opens_the_note, note_box %}
+{% from "accounts/_statement_line_macros.html" import waiting_line, done_line, why_not with context %}
 {% block title %}{{ account.name }} -- Reconcile -- Shekel{% endblock title %}
 
-{# What each bank line IS -- plan step bank_import:X-gj-1b, rulings
-   bank_import:R-HP..R-HX.  One page on four verbs.
+{# WHAT EACH BANK LINE WAS (step#7759; the picture is ruling#7757's, that a press is an answer
+   saved is ruling#7756's).  How many lines need him and how far apart the bank and Shekel are,
+   the lines with a match, the lines with none, then what has an answer, each with an Undo.
 
-   THIS PAGE MOVES MONEY, through doors that already exist: OK'ing a card and
-   pressing Apply settles rows onto the bank's day, re-prices one the bank
-   contradicts, and records spending or income the books did not have.  It
-   says so on the cards rather than in a banner -- the locked direction
-   carries NO alert banner on this page or on any of the statement pages.
+   statement_reconcile.js sends each press and moves its line.  Every list is in the page whether
+   or not it holds a line, folded away while it holds none, so a line can move to the list it is
+   in now (`data-list`), and a heading carries what it says over one line and over several.
 
-   THE PAGE IS THE HEADER; the whole reconcilable surface is
-   _statement_reconcile_body.html, which the Apply POST re-renders on its own
-   so its answer IS the screen carrying its receipt.  The split is the one all
-   three sibling statement surfaces keep, and for the same reason: a per-item
-   receipt overflows the 4 KB a browser stores for the signed session cookie a
-   flash rides in.
+   Context (_reconcile_answer.page): page (a ReconcilePage), account, view, categories, and what
+   the last press's lines are told: offers, said. #}
 
-   Context (accounts.statement_reconcile): account, page, show_all, chips,
-   categories, outcome/rules/error/unacted (all None on a plain render). #}
+{# One list of waiting lines under its heading. #}
+{% macro waiting_list(name, heading, lines, many=none) %}
+<section class="bank-section" id="bank-{{ name }}"{% if not lines %} hidden{% endif %}>
+  <div class="bank-head"><h2{% if many %} data-one="{{ heading }}" data-many="{{ many }}"{% endif %}>{{ many if many and lines | length > 1 else heading }}</h2>{% if caller %}{{ caller() }}{% endif %}</div>
+  <ul class="bank-list" data-list="{{ name }}">
+    {% for one in lines %}{{ waiting_line(one, page.opened.of(one.line.line_id), shares=name == "together" and lines | length > 1) }}{% endfor %}
+  </ul>
+</section>
+{% endmacro %}
+
+{# How far apart the two are, on the last day both have a balance for. #}
+{% macro how_far_apart(compared) %}
+{% if not compared %}
+No day can be compared with your bank yet. Import a statement that says your balance.
+{% elif compared.apart > 0 %}
+<span class="bank-apart">{{ money(compared.apart) }} apart</span> on {{ compared.day | day_with_year_if_not_this }}. Your bank has <b class="font-mono">{{ worded(compared.bank) }}</b>, Shekel <b class="font-mono">{{ worded(compared.shekel) }}</b>
+{%- if compared.not_posted > 0 %}, with {{ money(compared.not_posted) }} not posted at your bank yet{% endif %}.
+{% else %}
+<i class="bi bi-check-circle-fill" aria-hidden="true"></i> {{ account.name }} matches your bank, <b class="font-mono">{{ worded(compared.bank) }}</b> on {{ compared.day | day_with_year_if_not_this }}
+{%- if compared.not_posted > 0 %}, with {{ money(compared.not_posted) }} not posted there yet{% endif %}
+{% endif %}
+{% endmacro %}
 
 {% block content %}
-<div class="d-flex justify-content-between align-items-center gap-2 mb-3 flex-wrap">
-  <div class="d-flex align-items-center gap-2">
-    <h4 class="mb-0"><i class="bi {{ acct_glyph(account) }}"></i> {{ account.name }}</h4>
-    <span class="acctd-type-tag">Reconcile</span>
+{% set done = page.done %}
+{% set waiting = page.waiting %}
+{% set home = url_for('accounts.statement_reconcile', account_id=account.id) %}
+<div class="bank-page" data-again="{{ home }}">
+  <div class="bank-top">
+    <div>
+      {% if done.is_the_skipped %}
+      <a class="bank-back" href="{{ home }}"><i class="bi bi-chevron-left" aria-hidden="true"></i>Reconcile</a>
+      <h1>{% if done.lines %}{{ done.lines | length }} skipped line{{ '' if done.lines | length == 1 else 's' }}{% else %}No skipped lines{% endif %}</h1>
+      <p class="bank-sub">Money your bank moved that you said goes with nothing here.</p>
+      {% else %}
+      <a class="bank-back" href="{{ url_for(detail_endpoint(account) | trim, account_id=account.id) }}"><i class="bi bi-chevron-left" aria-hidden="true"></i>{{ account.name }}</a>
+      <div id="bank-sums" aria-live="polite">
+        <h1>{% if page.is_caught_up %}All caught up{% elif waiting.count == 0 %}No lines need you{% elif waiting.count == 1 %}1 line needs you{% else %}{{ waiting.count }} lines need you{% endif %}</h1>
+        <p class="bank-sub">{{ how_far_apart(page.compared) }}</p>
+      </div>
+      {% endif %}
+    </div>
+    <div class="bank-tools">
+      <a class="btn btn-sm btn-primary" href="{{ url_for('accounts.statements', account_id=account.id) }}" aria-label="Import a statement"><i class="bi bi-upload" aria-hidden="true"></i><span class="bank-wide"> Import</span></a>
+      <div class="dropdown">
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="dropdown" aria-expanded="false" aria-label="More"><i class="bi bi-three-dots" aria-hidden="true"></i></button>
+        <ul class="dropdown-menu dropdown-menu-end">
+          <li><a class="dropdown-item" href="{{ url_for('accounts.statement_merchants', account_id=account.id) }}">Stores you have rules for</a></li>
+          <li><a class="dropdown-item" href="{{ url_for('accounts.statement_agreement', account_id=account.id) }}">Compare day by day</a></li>
+          <li><a class="dropdown-item" href="{{ url_for('accounts.statements', account_id=account.id) }}">Past imports</a></li>
+          <li><a class="dropdown-item" href="{{ url_for('accounts.statement_reconcile', account_id=account.id, skipped=1) }}">Skipped lines</a></li>
+          <li><hr class="dropdown-divider"></li>
+          <li><button type="button" class="dropdown-item" {{ opens_the_note() }}>What is this page?</button></li>
+        </ul>
+      </div>
+    </div>
   </div>
-  <div class="d-flex align-items-center gap-2 flex-wrap">
-    <a class="btn btn-sm btn-outline-secondary"
-       href="{{ url_for('accounts.statements', account_id=account.id) }}">
-      <i class="bi bi-upload"></i> Import a statement
-    </a>
-    {# WHERE YOUR MERCHANTS GO (plan step bank_import:X-gk, ruling
-       bank_import:R-IC).  It pointed at the REGISTER until that step, and the
-       register shows only the merchants already ANSWERED for -- so a button
-       labelled "Merchant rules" led to a page that could not show 32 of this
-       account's 62 merchants, and could not be used to answer for any of
-       them. #}
-    <a class="btn btn-sm btn-outline-secondary"
-       href="{{ url_for('accounts.statement_merchants', account_id=account.id) }}">
-      <i class="bi bi-signpost-split"></i> Merchant rules
-    </a>
-    <a class="btn btn-sm btn-outline-secondary"
-       href="{{ url_for('accounts.statement_agreement', account_id=account.id) }}">
-      <i class="bi bi-columns-gap"></i> Books vs bank
-    </a>
-    {{ back_link(url_for(detail_endpoint(account) | trim, account_id=account.id), 'Account') }}
-  </div>
-</div>
 
-{% include "accounts/_statement_reconcile_body.html" %}
+  {% call note_box() %}
+    <p>Each line is money your bank says moved. Tell Shekel which of your items it was, and the two agree.</p>
+    <p>Pressing an answer saves it. Undo puts the line back.</p>
+    {% for fact in page.facts %}
+    <p>{{ fact.text }}{% if fact.is_the_opening %} <a href="{{ url_for('accounts.edit_account', account_id=account.id, _anchor='books-opening') }}">Change what it started with</a>{% endif %}</p>
+    {% endfor %}
+    <p class="bank-keys" hidden><kbd>j</kbd> and <kbd>k</kbd> move from line to line, <kbd>o</kbd> opens one.</p>
+  {% endcall %}
+
+  {% if not done.is_the_skipped %}
+  <form method="post" action="{{ url_for('accounts.answer_statement_lines', account_id=account.id, **view.args) }}" data-press id="bank-yes">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  </form>
+  {% call waiting_list("together", "Is this right?", waiting.together, many="Are these right?") %}
+    {% set several = waiting.together | length %}
+    <button type="submit" form="bank-yes" class="bank-yes bank-yes-all"{% if several < 2 %} hidden{% endif %}>Yes<span class="bank-all">, all <span class="bank-count">{{ several }}</span></span><span class="bank-the-others">, the others</span></button>
+  {% endcall %}
+  {{ waiting_list("alone", "Check this one", waiting.alone, many="Check each of these") }}
+  {{ waiting_list("unanswered", "What was this?", waiting.unanswered, many="What were these?") }}
+  {{ waiting_list("pays_another", "Paid to another account of yours", waiting.pays_another) }}
+  {% endif %}
+
+  <section class="bank-section" id="bank-done"{% if not done.lines %} hidden{% endif %}>
+    {% if not done.is_the_skipped %}<div class="bank-head"><h2>Done <small>{{ done.lines | length }}</small></h2></div>{% endif %}
+    <ul class="bank-list bank-list-done" data-list="done">
+      {% for one in done.lines %}{{ done_line(one) }}{% endfor %}
+    </ul>
+  </section>
+  {% if done.is_everything %}
+  <p class="bank-rest"><a href="{{ home }}">Only what you've answered since your last import</a></p>
+  {% elif not done.is_the_skipped and done.left_out_count %}
+  <p class="bank-rest"><a href="{{ url_for('accounts.statement_reconcile', account_id=account.id, all=1, _anchor='bank-done') }}">Everything you've answered</a> ({{ done.left_out_count }} more)</p>
+  {% endif %}
+
+  {# What a line says between its press and its answer, and when none comes; and what the
+     sentence on top does when the page could not be read again. #}
+  <template id="bank-is-saving"><span class="bank-state" role="status">Saving...</span></template>
+  <template id="bank-no-answer">{{ why_not("No answer came back, so this may not be saved.") }}</template>
+  <template id="bank-not-saved">{{ why_not("That wasn't saved. Press it again.") }}</template>
+  <template id="bank-out-of-date"><p class="bank-sub bank-old">This may be out of date. <a href="{{ home }}">Load the page again</a></p></template>
+</div>
 {% endblock content %}
 
 {% block scripts %}

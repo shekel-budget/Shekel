@@ -29,8 +29,6 @@ from app.services.statement_match import (
     AddAct,
     LinePipeline,
 )
-from app.services.statement_match._card_sections import to_explain_sections
-from app.services.statement_match._receipt_sentences import income_summary
 from app.utils.dates import display_today
 from tests._card_items import held_cash_back_item
 from tests._empty import EMPTY_TUPLE
@@ -39,8 +37,9 @@ from tests._filed_lines import add_income, add_purchase
 from tests._ledger_rows import a_transaction
 from tests._review_pass import a_scope, an_answers
 from tests._statement_rows import a_bank_line, a_rule, an_import
-from tests._the_only import the_only
 from tests._test_helpers import create_account_of_type
+
+from ._the_page import only_line
 
 #: Capital One's two names for cash back, off the real files.
 _CASH_BACK = ("CASH BACK", "CREDIT-CASH BACK REWARD")
@@ -111,10 +110,9 @@ def _balance(seed_user, account):
     )
 
 
-def _one_card(seed_user, account):
-    """Return the inbox's only card, as the Reconcile page builds it."""
-    section = the_only(to_explain_sections(review_set(a_scope(seed_user, account))))
-    return the_only(section.cards)
+def _adding(seed_user, account):
+    """Return what the one line waiting on *account* may be recorded as."""
+    return only_line(seed_user, account).choices.adding.tab
 
 
 class TestTheImportRecordsItWithNoPress:
@@ -252,13 +250,10 @@ class TestNothingOffersItAsAPurchase:
         assert an_answers(seed_user, card).pipeline_of(line) is (
             LinePipeline.INCOME
         )
-        add = _one_card(seed_user, card).panel.add
+        add = _adding(seed_user, card)
         assert add.act is AddAct.CASH_BACK_TAKEN_BACK
         assert (add.takes_back_cash_back, add.redeems_cash_back) == (True, False)
         assert add.cash_back_item == "Cash back"
-        assert add.separate_words == (
-            "This is separate cash back the card took back"
-        )
 
     def test_the_purchase_door_refuses_it_and_says_what_it_is(self, seed_user, card):
         """A crafted or stale press: no purchase, and no word of money coming in."""
@@ -294,25 +289,18 @@ class TestNothingOffersItAsAPurchase:
         assert an_answers(seed_user, checking).pipeline_of(line) is (
             LinePipeline.PURCHASE
         )
-        assert _one_card(seed_user, checking).panel.add.act is AddAct.PURCHASE
+        assert _adding(seed_user, checking).act is AddAct.PURCHASE
 
 
-class TestTheReceiptSaysWhichWayItWent:
-    """One sentence for the act, on the bank's own direction."""
+def test_the_act_reads_as_money_the_bank_took(seed_user, card):
+    """The figure is the bank's own, below zero, under the card's Cash back item."""
+    _, (line,) = _import(
+        seed_user, card, (_CASH_BACK[0], "-25.00", _day(seed_user)),
+    )
 
-    def test_the_act_reads_as_money_the_bank_took(self, seed_user, card):
-        """No minus sign and no *paid in*: the card took the cash back back."""
-        _, (line,) = _import(
-            seed_user, card, (_CASH_BACK[0], "-25.00", _day(seed_user)),
-        )
+    recorded = add_income(
+        seed_user, IncomeCreation(line_id=line.id), account=card,
+    )
 
-        recorded = add_income(
-            seed_user, IncomeCreation(line_id=line.id), account=card,
-        )
-
-        assert recorded.amount == Decimal("-25.00")
-        assert income_summary(recorded) == (
-            f"Recorded $25.00 your bank took on {line.posted_on} as cash back "
-            f"this card took back, under its Cash back item, with no category "
-            f"yet."
-        )
+    assert recorded.amount == Decimal("-25.00")
+    assert recorded.filed_under.cash_back_item == "Cash back"

@@ -440,8 +440,9 @@ class AlreadyHeld:
     """The rows that could be one bank line, and the words that say so.
 
     **Every sentence about them is written here** (task#6030): the card's
-    alert and its warning mark, the note and the receipt of a rule that waits,
-    and the ADD and TRANSFER refusals.  What to do depends on where the rows
+    alert and its warning mark, and the note and the receipt of a rule that
+    waits.  The ADD and TRANSFER refusals say how much the rows come to and
+    leave the rest to the question.  What to do depends on where the rows
     are, and one answer cannot serve both.  A row on the statement's own
     account can be matched.  One on another account cannot be, as it stands:
     the owner puts it on this account and matches it, or deletes it and records
@@ -777,25 +778,6 @@ class AlreadyHeld:
             f"Change that item on the grid so it is on {here}, and you can "
             f"match it here.  If the item gives you no way to change its "
             f"account, delete it and record it once on {here}."
-        )
-
-    def what_to_do_when_refused(self, again: str) -> str:
-        """Return what ends a refusal to record the line.
-
-        Args:
-            again: The act to press again, as a clause (:class:`~._adding.Act`).
-
-        Returns:
-            What to do about the rows, and how to say it is none of them.
-        """
-        if self._all_to_match:
-            return (
-                "Match it to the item it is, or say it is separate from all "
-                f"of them, then {again}."
-            )
-        return (
-            f"{self.what_to_do}  If this line is separate, say so, then "
-            f"{again}."
         )
 
     @property

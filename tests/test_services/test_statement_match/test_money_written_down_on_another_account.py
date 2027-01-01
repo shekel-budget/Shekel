@@ -130,7 +130,7 @@ class TestOneShopOnTwoAccounts:
         assert _found(held) == [(logged.ref, Decimal("-50.00"), other.name)]
         assert held.named_for_merchant == held.inside_destination == EMPTY_TUPLE
         assert (len(held.rows), held.total) == (1, Decimal("-50.00"))
-        assert "your records already hold $50.00 leaving" in reason
+        assert "it could be the $50.00 item you already have" in reason
         assert _spent_in(groceries) == written
 
         separate = answered(a_scope(seed_user, own), into(groceries, line))
@@ -226,7 +226,7 @@ class TestOneShopOnTwoAccounts:
 
         reason = refusal_of(press(seed_user, card, sent))
 
-        assert "your records now hold" in reason
+        assert "the page you answered on was out of date" in reason
         assert _spent_in(groceries) == before
         again = answered(a_scope(seed_user, card), sent)
         assert press(seed_user, card, *again).recorded_count == 1
@@ -525,7 +525,7 @@ class TestWhatCountsForADeposit:
         reason = refusal_of(
             press(seed_user, seed_user["account"], incomes=(deposit,)),
         )
-        assert "already hold $300.00 arriving" in reason
+        assert "it could be the $300.00 item you already have" in reason
         separate = answered(a_scope(seed_user), deposit)
         assert press(
             seed_user, seed_user["account"], incomes=separate,
@@ -553,7 +553,9 @@ class TestWhatCountsForATransfer:
         )
 
         assert _found(held) == [(paid.ref, Decimal("-480.00"), savings.name)]
-        with pytest.raises(ValidationError, match=r"already hold \$480\.00 leaving"):
+        with pytest.raises(
+            ValidationError, match=r"it could be the \$480\.00 item you already have",
+        ):
             make_transfer(seed_user, line, card)
         db.session.rollback()
         assert transfers_of(seed_user) == EMPTY_LIST

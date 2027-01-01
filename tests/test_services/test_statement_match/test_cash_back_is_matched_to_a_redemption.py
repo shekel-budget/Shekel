@@ -534,10 +534,10 @@ class TestWhatTheOwnerIsTold:
         )
         assert held.said_once == EMPTY_TUPLE
 
-    def test_the_add_refusal_says_the_same_and_how_to_say_it_is_separate(
+    def test_an_add_that_answered_for_nothing_is_sent_to_the_question(
         self, seed_user, card,
     ):
-        """An ADD that answered for nothing is told what the card said."""
+        """$25.00 of income on the card, which the line's question says to delete."""
         _income(seed_user, card)
         line = _line(seed_user, card)
 
@@ -549,11 +549,11 @@ class TestWhatTheOwnerIsTold:
             ),),
         ))
 
-        assert (
+        assert "it could be the $25.00 item you already have" in reason
+        assert held_as(seed_user, card, line).what_to_do == (
             "Rewards ($25.00) is on Visa.  If this line is that money, delete "
-            f"that item, and then record this line here.  {_WHY}  If this line "
-            "is separate, say so, then "
-        ) in reason
+            f"that item, and then record this line here.  {_WHY}"
+        )
 
 
 class TestNothingHeldBackIsFiledInstead:

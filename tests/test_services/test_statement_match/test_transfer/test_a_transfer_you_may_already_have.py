@@ -248,11 +248,9 @@ class TestTransferAsksFirst:
         db.session.rollback()
 
         assert str(caught.value) == (
-            f"ONLINE TRANSFER, $500.00 on {line.posted_on}, was not made a "
-            "transfer: your records already hold $450.00 leaving that no bank "
-            "line explains, and this line could be that money.  Nothing was "
-            "changed.  Match it to the item it is, or say it is separate from "
-            "all of them, then press Transfer again."
+            f"ONLINE TRANSFER, $500.00 on {line.posted_on:%b %-d, %Y}, was not made a "
+            "transfer: it could be the $450.00 item you already have.  Nothing was changed.  "
+            "Say first whether it is that item."
         )
         assert transfers_of(seed_user) == [transfer]
         assert not matches()
@@ -288,7 +286,10 @@ class TestTransferAsksFirst:
             make_transfer(seed_user, line, card, separate_from=frozenset({shown}))
         db.session.rollback()
 
-        assert "your records now hold $450.00 leaving" in str(caught.value)
+        assert (
+            "it could be the $450.00 item you already have, and the page you answered on was "
+            "out of date"
+        ) in str(caught.value)
         assert transfers_of(seed_user) == [transfer]
 
     def test_a_settled_transfer_is_asked_about_too(self, seed_user):
@@ -298,7 +299,9 @@ class TestTransferAsksFirst:
         _settle(seed_user, transfer, offset=6)
         line = a_transfer_line(seed_user)
 
-        with pytest.raises(ValidationError, match=r"already hold \$450\.00 leaving"):
+        with pytest.raises(
+            ValidationError, match=r"it could be the \$450\.00 item you already have",
+        ):
             make_transfer(seed_user, line, card)
         db.session.rollback()
 
@@ -321,7 +324,9 @@ class TestTransferAsksFirst:
             make_transfer(seed_user, line, card, separate_from=frozenset({one}))
         db.session.rollback()
 
-        assert "your records now hold $490.00 leaving" in str(caught.value)
+        assert (
+            "it could be one of 2 items you already have, $490.00 in all"
+        ) in str(caught.value)
         both = frozenset({one, as_reviewed(_held_side(seed_user, second))})
         make_transfer(seed_user, line, card, separate_from=both)
         db.session.commit()
@@ -341,10 +346,7 @@ class TestItIsAddsQuestion:
             make_transfer(seed_user, line, card)
         db.session.rollback()
 
-        assert (
-            "your records already hold $480.00 leaving that no bank line "
-            "explains, and this line could be that money"
-        ) in str(caught.value)
+        assert "it could be the $480.00 item you already have" in str(caught.value)
         assert transfers_of(seed_user) == EMPTY_LIST
 
     def test_a_line_the_app_suggests_a_transfer_for_is_refused(self, seed_user):
@@ -358,7 +360,7 @@ class TestItIsAddsQuestion:
         db.session.rollback()
 
         assert str(caught.value) == (
-            f"ONLINE TRANSFER, $500.00 on {line.posted_on}, was not made a "
+            f"ONLINE TRANSFER, $500.00 on {line.posted_on:%b %-d, %Y}, was not made a "
             "transfer: the app now suggests this line is Transfer to Everyday "
             "Card (transfer leg) ($500.00), which your records already hold, "
             "so making a transfer of it could count the same money twice.  "

@@ -2,7 +2,8 @@
 
 Which rows count is ``test_money_written_down_on_another_account``'s subject.
 Here is what is SAID of them: what to do about one, a line's own note, the ADD
-and TRANSFER refusals, and what an import whose rules waited says.
+and TRANSFER refusals, which send the owner to the first of these, and what an
+import whose rules waited says.
 
 **A row on another account cannot be matched to this account's line as it
 stands**, and every one of those sentences ended by saying to match it.  The
@@ -24,7 +25,7 @@ import pytest
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.services.statement_match import file_new_swipes, review_set
+from app.services.statement_match import file_new_swipes, review_set, transfer_question
 from app.services.transaction_service import settle_transaction
 from tests._cards import add_card, add_savings
 from tests._empty import EMPTY_TUPLE
@@ -81,7 +82,7 @@ def _a_shop(seed_user, groceries, *, amount="50.00", account=None,
 
 
 class TestWhatToDoAboutIt:
-    """The sentences a refusal ends with."""
+    """The sentences the line's question is made of."""
 
     def test_one_row_is_named_with_its_account(self, seed_user, card, groceries):
         """$50.00 on Checking for the card's $54.12: the Decision's own words."""
@@ -206,10 +207,10 @@ class TestWhatToDoAboutIt:
 
 
 class TestARefusal:
-    """ADD and TRANSFER: which row, on which account, and how to answer."""
+    """ADD and TRANSFER say how much is already there, and the line's question says the rest."""
 
-    def test_add_names_the_row_and_says_what_to_do(self, seed_user, card, groceries):
-        """The whole refusal, for the shop on Checking."""
+    def test_add_says_what_it_could_be(self, seed_user, card, groceries):
+        """The whole refusal, for the shop on Checking (the act is the question's, above)."""
         _a_shop(seed_user, groceries)
         line = a_line(seed_user, card)
         db.session.commit()
@@ -217,15 +218,11 @@ class TestARefusal:
         reason = refusal_of(press(seed_user, card, into(groceries, line)))
 
         assert reason == (
-            "Food Lion, $54.12 on 2024-01-10, was not added: your records "
-            "already hold $50.00 leaving that you have matched to no bank "
-            "line, and this line could be that money.  Nothing was changed.  "
-            "Groceries: Food Lion ($50.00) is on Checking.  If this line is "
-            f"that money, do not add it too.  {_CHANGE_IT}  If this line is "
-            "separate, say so, then add it again."
+            "Food Lion, $54.12 on Jan 10, 2024, was not added: it could be the $50.00 item "
+            "you already have.  Nothing was changed.  Say first whether it is that item."
         )
 
-    def test_transfer_says_not_to_make_a_transfer_of_it_too(self, seed_user, card):
+    def test_transfer_asks_not_to_make_a_transfer_of_it_too(self, seed_user, card):
         """$480.00 "Capital One payment" on Rainy Day, $500.00 leaving Checking."""
         a_transaction(
             seed_user, name="Capital One payment", amount="480.00",
@@ -243,15 +240,18 @@ class TestARefusal:
         db.session.rollback()
 
         assert str(caught.value) == (
-            "Capital One, $500.00 on 2024-01-10, was not made a transfer: "
-            "your records already hold $480.00 leaving that you have matched "
-            "to no bank line, and this line could be that money.  Nothing was "
-            "changed.  Capital One payment ($480.00) is on Rainy Day.  If this "
-            "line is that money, do not make a transfer of it too.  Change "
-            "that item on the grid so it is on Checking, and you can match it "
-            "here.  If the item gives you no way to change its account, delete "
-            "it and record it once on Checking.  If this line is separate, say "
-            "so, then press Transfer again."
+            "Capital One, $500.00 on Jan 10, 2024, was not made a transfer: it could be "
+            "the $480.00 item you already have.  Nothing was changed.  Say first whether it is "
+            "that item."
+        )
+        scope = a_scope(seed_user, seed_user["account"])
+        review = review_set(scope)
+        asked = transfer_question(
+            scope, review, review.card_subject(line.id).line, card.id,
+        )
+        assert asked.held.what_to_do == (
+            "Capital One payment ($480.00) is on Rainy Day.  If this line is that money, do "
+            f"not make a transfer of it too.  {_change_it_to('Checking')}"
         )
 
 

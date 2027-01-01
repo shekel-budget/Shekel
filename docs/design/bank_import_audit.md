@@ -542,8 +542,9 @@ On copies of production, on 2026-12-30 and 2026-12-31.
 | | the old page | this page |
 | --- | --- | --- |
 | to answer ten lines he had already entered nine of | about 13 presses | 2 presses |
-| one answer, saved | 1.7 s, the whole page drawn again each time | 0.4 to 0.8 s, its own line drawn; the rest of the page about a second after he stops |
+| one answer, saved | 1.7 s, the whole page drawn again each time | 0.3 to 0.8 s, its own line drawn; the rest of the page 1.0 to 1.4 s after he stops |
 | sixteen matches | 16 OKs or a sweep, then Apply | one Yes, 0.9 s |
+| what the page says with those ten lines waiting | 323 words, 55 things to press | 130 words, 14 things to press |
 
 The 1.7 seconds were not the drawing. Working the page out took them: which items each line could be
 is 0.6 to 1.1 s, and how far apart the bank and Shekel are is 0.2 to 0.4 s. That is why the answer
@@ -554,6 +555,16 @@ put in a new envelope of a name the paycheck already has joins that envelope, wh
 remembered and two presses could not. And a line whose match he turns down is asked about every
 other item of his at exactly its amount before it can be added, so that "not that one" never hides a
 second.
+
+**The same answers store the same records.** The answers to the last three imports that held a line
+were taken back on a copy, and the same fourteen given again through this page, in Chromium: every
+row of every table is the same as his own answers made through Apply, but for its number, its times
+and who was signed in. On another copy a line was skipped, put in another envelope and made a
+transfer, each undone before the next, and every row is the same as on a copy nobody touched. The
+last six imports, 152 lines, were answered too: one Yes answered sixty-five of them, and the page
+had caught up 3.4 seconds later. Presses by kind: one for a Yes, an envelope or cash back, two for
+an Undo, three where a line first asks whether it is an item he has, four for another envelope, a
+transfer or a match whose amount changes, and five for a new envelope.
 
 ## Hard constraints (unchanged, from the design language)
 

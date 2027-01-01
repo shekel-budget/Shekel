@@ -48,6 +48,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from app.exceptions import ValidationError
+from app.utils.dates import day_with_year_if_not_this
 
 from ._aiming import reject_two_of_one_name
 from ._offers import merchant_label
@@ -266,28 +267,31 @@ def reject_unanswered_rows(
     if held is None or held.is_answered_by(separate_from):
         return
     raise ValidationError(_refused(
-        line, act,
-        f"your records {_as_now(separate_from)}hold "
-        f"${abs(held.total):,.2f} {held.which}, and this line could be "
-        f"that money",
-        held.what_to_do_when_refused(act.again),
+        line, act, _could_be_held(held, answered=bool(separate_from)),
+        f"Say first whether it is {'that item' if len(held.rows) == 1 else 'one of them'}.",
     ))
 
 
-def _as_now(separate_from: "frozenset[ReviewedRow]") -> str:
-    """Return how the refusal opens on what the records hold.
+def _could_be_held(held: "AlreadyHeld", *, answered: bool) -> str:
+    """Return why a line that could be money already recorded was not recorded again.
 
-    An owner who did tick the box is told the rows are not the ones they ticked
-    it for; the same words over a box nobody ticked would describe a change that
-    did not happen.
+    **It names none of the items and says nothing of what to do about each** (step#7759, a
+    recorded Decision).  The line comes back asking about them by name, with what each can be
+    answered with, and that question stands under this sentence.
 
     Args:
-        separate_from: The rows the owner said the line is not.
+        held: The items the line could be.
+        answered: Whether the owner said it is none of some items.  They are not these, then,
+            or have changed since the page showed them.
 
     Returns:
-        The adverb and its space.
+        The clause.
     """
-    return "now " if separate_from else "already "
+    count, figure = len(held.rows), f"${abs(held.total):,.2f}"
+    return (
+        f"it could be the {figure} item you already have" if count == 1
+        else f"it could be one of {count} items you already have, {figure} in all"
+    ) + (", and the page you answered on was out of date" if answered else "")
 
 
 def _reject_another_day(
@@ -329,7 +333,7 @@ def _refused(
 ) -> str:
     """Return one refusal's sentence, naming the line as its card heads it.
 
-    The receipt can quote several refusals at once, away from the cards they are
+    An import's own message can quote several refusals at once, away from the lines they are
     about, so each names its own.
 
     Args:
@@ -343,6 +347,7 @@ def _refused(
     """
     merchant = merchant_label(line.merchant_name, line.description)
     return (
-        f"{merchant}, ${abs(line.amount):,.2f} on {line.posted_on}, was not "
-        f"{act.done}: {why}.  Nothing was changed.  {then}"
+        f"{merchant}, ${abs(line.amount):,.2f} on "
+        f"{day_with_year_if_not_this(line.posted_on)}, was not {act.done}: {why}.  "
+        f"Nothing was changed.  {then}"
     )

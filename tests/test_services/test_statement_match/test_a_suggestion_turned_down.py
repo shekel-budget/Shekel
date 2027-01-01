@@ -195,7 +195,7 @@ class TestAnotherRowAtItsAmount:
 
         alone, said = self._refused_over_the_other(seed_user, line, pets)
 
-        assert "your records now hold $50.00 leaving" in said
+        assert "it could be the $50.00 item you already have" in said
         assert _amounts() == [FIFTY, FIFTY]
         held = review_set(a_scope(seed_user)).held_if_added(alone)
         assert {row.row_id for row in held.rows} == both - {suggested.row_id}
@@ -217,7 +217,7 @@ class TestAnotherRowAtItsAmount:
 
         alone, said = self._refused_over_the_other(seed_user, line, pets)
 
-        assert "your records now hold $50.00 leaving that you have matched to no bank line" in said
+        assert "it could be the $50.00 item you already have" in said
         review = review_set(a_scope(seed_user))
         held = review.held_if_added(alone)
         assert [row.row_id for row in held.rows] == [theirs.row_id]
@@ -277,7 +277,9 @@ class TestTheOtherDoors:
         scope = a_scope(seed_user)
         no = turned_down(scope, TransferCreation(line_id=line.id, other_account_id=card.id))
 
-        with pytest.raises(ValidationError, match="your records now hold \\$500.00 leaving"):
+        with pytest.raises(
+            ValidationError, match="it could be the \\$500.00 item you already have",
+        ):
             make_transfer_from_line(no, scope, review_set(scope))
         db.session.rollback()
 

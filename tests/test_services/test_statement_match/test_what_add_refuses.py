@@ -135,11 +135,9 @@ class TestARowNobodyAnsweredFor:
         assert _on_the_books() == before
         assert refusal.line_ids == (line.id,)
         assert refusal.reason == (
-            f"Food Lion, $54.12 on {line.posted_on}, was not added: your "
-            f"records already hold $50.00 leaving that no bank line "
-            f"explains, and this line could be that money.  Nothing was "
-            f"changed.  Match it to the item it is, or say it is separate from "
-            f"all of them, then add it again."
+            f"Food Lion, $54.12 on {line.posted_on:%b %-d, %Y}, was not added: it could be "
+            f"the $50.00 item you already have.  Nothing was changed.  Say first whether it "
+            f"is that item."
         )
 
     @pytest.mark.usefixtures("logged")
@@ -190,7 +188,7 @@ class TestARowNobodyAnsweredFor:
         pets = an_envelope(seed_user, name="Pets")
         line = _a_charge(seed_user, statement)
 
-        assert "$50.00 leaving" in _refused(
+        assert "it could be the $50.00 item you already have" in _refused(
             _press(seed_user, _into(groceries, line)),
         ).reason
         assert _press(seed_user, _into(pets, line)).recorded_count == 1, (
@@ -206,7 +204,7 @@ class TestARowNobodyAnsweredFor:
 
         refusal = _refused(_press(seed_user, _into(pets, line)))
 
-        assert "$50.00 leaving" in refusal.reason
+        assert "it could be the $50.00 item you already have" in refusal.reason
 
 
 class TestMoneyComingIn:
@@ -226,7 +224,7 @@ class TestMoneyComingIn:
         refusal = _refused(_press(seed_user, incomes=(deposit,)))
 
         assert _on_the_books() == before
-        assert "already hold $2,473.38 arriving" in refusal.reason
+        assert "it could be the $2,473.38 item you already have" in refusal.reason
 
         separate = answered(a_scope(seed_user), deposit)
         assert _press(seed_user, incomes=separate).deposited_count == 1
@@ -247,7 +245,7 @@ class TestMoneyComingIn:
         refusal = _refused(_press(seed_user, _into(groceries, line)))
 
         assert _on_the_books() == before
-        assert "already hold $18.06 arriving" in refusal.reason
+        assert "it could be the $18.06 item you already have" in refusal.reason
 
         separate = answered(a_scope(seed_user), _into(groceries, line))
         assert _press(seed_user, *separate).refunded_count == 1
@@ -269,8 +267,11 @@ class TestWhatChangedSinceThePageWasDrawn:
         refusal = _refused(_press(seed_user, sent))
 
         assert _on_the_books() == before
-        # 50.00 + 12.00, and "now" because a box WAS ticked.
-        assert "your records now hold $62.00 leaving" in refusal.reason
+        # 50.00 + 12.00, and out of date because a box WAS ticked.
+        assert (
+            "it could be one of 2 items you already have, $62.00 in all, and the page you "
+            "answered on was out of date"
+        ) in refusal.reason
 
     @pytest.mark.usefixtures("logged")
     def test_a_row_logged_at_the_exact_amount_is_offered_instead(
@@ -318,7 +319,7 @@ class TestWhatChangedSinceThePageWasDrawn:
         refusal = _refused(_press(seed_user, sent))
 
         assert _on_the_books() == before
-        assert "your records now hold" in refusal.reason
+        assert "the page you answered on was out of date" in refusal.reason
         assert _press(
             seed_user, *answered(a_scope(seed_user), sent),
         ).recorded_count == 1
@@ -350,7 +351,10 @@ class TestWhatChangedSinceThePageWasDrawn:
         refusal = _refused(_press(seed_user, sent))
 
         assert _on_the_books() == before
-        assert "your records now hold $35.00 leaving" in refusal.reason
+        assert (
+            "it could be the $35.00 item you already have, and the page you answered on was "
+            "out of date"
+        ) in refusal.reason
         assert _press(
             seed_user, *answered(a_scope(seed_user), sent),
         ).recorded_count == 1
@@ -511,7 +515,7 @@ class TestOnePress:
         assert [item.line_ids for item in outcome.refused] == [
             (exact.id,), (sent.line_id,),
         ]
-        assert "$50.00 leaving" in outcome.refused[1].reason
+        assert "it could be the $50.00 item you already have" in outcome.refused[1].reason
 
     def test_two_charges_from_one_store_are_not_each_other(self, seed_user, groceries, statement):
         """The first ADD writes a Food Lion purchase the second never meets.
@@ -607,7 +611,7 @@ class TestAnEnvelopeThisPressSettled:
 
         reason = self._second_of(seed_user, _into(shop, first), joining)
 
-        assert "already hold $50.00 leaving" in reason
+        assert "it could be the $50.00 item you already have" in reason
         [separate] = answered(a_scope(seed_user), PurchaseCreation(
             line_id=second.id, template_id=shop.template_id,
         ))
@@ -624,7 +628,7 @@ class TestAnEnvelopeThisPressSettled:
             seed_user, _into(shop, first), _into(pets, second),
         )
 
-        assert "already hold $50.00 leaving" in reason
+        assert "it could be the $50.00 item you already have" in reason
 
     @staticmethod
     def _another_store_wanting(seed_user, statement, charges, wanted):
@@ -652,7 +656,7 @@ class TestAnEnvelopeThisPressSettled:
 
         reason = self._second_of(seed_user, _into(shop, charges[0]), elsewhere)
 
-        assert "already hold $50.00 leaving" in reason
+        assert "it could be the $50.00 item you already have" in reason
 
     def test_a_new_envelope_of_another_category_is_another_envelope(
         self, seed_user, statement, shop, charges,
@@ -694,7 +698,7 @@ class TestAnEnvelopeThisPressSettled:
         ]
         [refusal] = filing.outcome.refused
         assert refusal.line_ids == (second.id,)
-        assert "already hold $50.00 leaving" in refusal.reason
+        assert "it could be the $50.00 item you already have" in refusal.reason
 
 
 class TestARulesOwnFiling:
@@ -749,7 +753,7 @@ class TestARulesOwnFiling:
         ))
 
         assert _on_the_books() == before
-        assert "$50.00 leaving" in refusal.reason
+        assert "it could be the $50.00 item you already have" in refusal.reason
 
 
 class TestAReviewThatNeverSawTheLine:

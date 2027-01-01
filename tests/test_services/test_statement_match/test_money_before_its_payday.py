@@ -190,7 +190,7 @@ class TestPayThatLandsEarly:
             ),),
         ))
 
-        assert "your records already hold $2,473.38 arriving" in reason
+        assert "it could be the $2,473.38 item you already have" in reason
         assert not all_events()
 
     @pytest.mark.usefixtures("pay")
@@ -288,7 +288,7 @@ class TestATransferPlannedForTheNextPaycheck:
         db.session.commit()
 
         with pytest.raises(
-            ValidationError, match=r"your records already hold \$450\.00 leaving",
+            ValidationError, match=r"it could be the \$450\.00 item you already have",
         ):
             make_transfer(seed_user, line, card)
         db.session.rollback()

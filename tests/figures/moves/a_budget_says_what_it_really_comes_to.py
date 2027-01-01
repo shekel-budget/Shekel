@@ -11,8 +11,8 @@ expenses in it, with an amount suggested), ruling#7922 and the step's Decisions.
 2. **The average on the forms that set money aside for one-time expenses**, and what it is made
    of: a paycheck counts once every bank file reaches 5 days past its end, not as it ends.
 
-What a round came to is what the version before says of its rows: what was spent on each, less
-what it was carried, plus what it carried on.
+What a round came to is what the version before says was spent on each of its rows, and where
+money is topped up each time, less what it was carried, plus what it carried on.
 
 Not stated here, so a run on a dump holding one fails on that page: a repeating transfer cancelled
 twice in a row; a schedule that is not by paychecks, months or years, ends after so many times or
@@ -178,7 +178,8 @@ class _Round(NamedTuple):
     series: int
     first_in: int
     last_in: int
-    came_to: Decimal
+    spent: Decimal
+    saved: Decimal
     given: Decimal
     is_open: bool
     is_skipped: bool
@@ -362,7 +363,7 @@ def _rounds(rows, money):
 
 
 def _round(rows, money, live):
-    """The round *rows* are: spent, less what was carried in, plus what was carried on."""
+    """The round *rows* are: what was spent, and what was carried on less what was carried in."""
     own = [row for row in rows if row.id in live]
     ids = {row.id for row in rows}
     spent = sum((money.spent[row.id] for row in own), _NOTHING)
@@ -376,7 +377,7 @@ def _round(rows, money, live):
     is_open = any(row.is_open for row in own)
     return _Round(
         rows[0].due, rows[0].series, rows[0].paycheck, rows[-1].paycheck,
-        spent - carried_in + carried_on, sum((money.given[row.id] for row in own), _NOTHING),
+        spent, carried_on - carried_in, sum((money.given[row.id] for row in own), _NOTHING),
         is_open, is_skipped=not own or not (spent or is_open or carried_on),
         is_empty=not spent and is_open,
     )
@@ -397,8 +398,8 @@ def _line(item, planned, known):
     if item.kind == "bill":
         counted = known.held(item)
         said = [one for one in said if one.series == series and (not since or one.due >= since)]
-        if len(said) > 1 and said[-1].came_to == said[-2].came_to:
-            price = said[-1].came_to
+        if len(said) > 1 and said[-1].spent == said[-2].spent:
+            price = said[-1].spent
     elif item.kind == "topped up":
         said = [one for one in said if one.given == amount]
     those, recent = ({one.id for one in some} for some in (
@@ -406,7 +407,10 @@ def _line(item, planned, known):
     ))
     return [_Line(
         item.name, item.kind, amount, item.a_year,
-        [one.came_to for one in said if one.last_in in those], price,
+        [
+            one.spent + (one.saved if item.kind == "topped up" else _NOTHING)
+            for one in said if one.last_in in those
+        ], price,
         same_name=tuple(
             known.money.spent[row.id] for row in known.rows
             if row.name == item.name and not row.repeats and row.paycheck in recent

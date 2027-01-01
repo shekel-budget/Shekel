@@ -6,6 +6,7 @@ file they have finished.  An item that comes every paycheck comes 26 times a yea
 
 from datetime import timedelta
 from decimal import Decimal
+from itertools import pairwise
 
 import pytest
 
@@ -34,9 +35,10 @@ from tests._budgets import (
     line_of,
     transfer_cancelled,
 )
-from tests._cadences import ANNUAL
+from tests._cadences import ANNUAL, EVERY_N_PERIODS
 from tests._card_payments import cancel_payment
 from tests._cards import add_card_with_its_payoff, add_savings
+from tests._carried_envelopes import answer_from, press_carry_forward, spend_on_payday
 from tests._empty import EMPTY_TUPLE
 from tests._events import paid
 from tests._statement_rows import an_import
@@ -344,6 +346,70 @@ class TestWhichRoundsCount:
         assert line_of(seed_user, "Hers").is_off is False
         assert line_of(seed_user, "His").average == Decimal("60.00")
         assert line_of(seed_user, "His").is_off is True
+
+    def test_what_was_saved_counts_only_where_money_builds_up(
+        self, seed_user, seed_schedule_at_cadence,
+    ):
+        """$300.00 of clothes every five paychecks, 80.00 and then 120.00 spent, the rest kept.
+
+        100.00 on average, 200.00 under in 2 of 2, though 220.00 and 400.00 went to the next.
+        A third, with nothing spent and its 700.00 kept, is 0.00: 200 / 3 = 66.67.
+
+        Hers, every paycheck: 20.00 and then 80.00 of $50.00, 30.00 saved in between, is 50.00
+        each, as planned.
+        """
+        periods = seed_schedule_at_cadence(14, num_periods=40, periods_before=25)
+        clothes = a_budget(
+            seed_user, "Clothes", "300.00", cadence=EVERY_N_PERIODS, interval_n=5,
+            starts_on=periods[0].start_date, **_KEEPS,
+        )
+        due = periods[:20:5]
+        rows = [generate_row_of(clothes, period) for period in due]
+        db.session.commit()
+        for row, spent in zip(rows, ("80.00", "120.00"), strict=False):
+            spend_on_payday(row, spent)
+        for period, after in pairwise(due[:3]):
+            press_carry_forward(seed_user, period, after)
+        hers = a_budget(seed_user, "Hers", "50.00", **_KEEPS)
+        for period, spent in zip(periods, ("20.00", "80.00"), strict=False):
+            spend_on_payday(generate_row_of(hers, period), spent)
+        for period, after in pairwise(periods[:3]):
+            press_carry_forward(seed_user, period, after)
+
+        line = line_of(seed_user, "Clothes")
+
+        assert line.kind is BudgetKind.BOUGHT
+        assert _amounts(line) == [Decimal("80.00"), Decimal("120.00")]
+        assert (line.average, line.is_off, line.same_side) == (Decimal("100.00"), True, 2)
+        assert _amounts(line_of(seed_user, "Hers")) == [Decimal("50.00"), Decimal("50.00")]
+
+        press_carry_forward(seed_user, due[2], due[3])
+
+        assert line_of(seed_user, "Clothes").average == Decimal("66.67")
+
+    def test_what_was_saved_is_no_spending_once_the_rest_goes_back(
+        self, seed_user, seed_periods_today,
+    ):
+        """$20.00 spent and 30.00 saved of $50.00 each time, then cut to $25.00 and sent back.
+
+        20.00 is what it costs.  Counting what it saved would call $25.00 half of what it takes.
+        """
+        lunch = a_budget(seed_user, "Lunch", "50.00", **_KEEPS)
+        rows = [generate_row_of(lunch, period) for period in seed_periods_today[:4]]
+        db.session.commit()
+        for row, (period, after) in zip(rows, pairwise(seed_periods_today[:4]), strict=False):
+            spend_on_payday(row, "20.00")
+            press_carry_forward(seed_user, period, after)
+        assert _amounts(line_of(seed_user, "Lunch")) == [Decimal("50.00")] * 3
+
+        answer_from(lunch, LeftoverAnswerEnum.BACK_TO_CHECKING, seed_periods_today[4])
+        set_amount(lunch, Decimal("25.00"), effective_on=seed_periods_today[4].start_date)
+        db.session.commit()
+
+        line = line_of(seed_user, "Lunch")
+        assert line.kind is BudgetKind.BOUGHT
+        assert _amounts(line) == [Decimal("20.00")] * 3
+        assert (line.gap, line.is_over) == (Decimal("-5.00"), False)
 
     def test_one_that_comes_seldom_is_no_top_up(self, seed_user, two_years):
         """Once a year, carried over: 30.00 of $90.00 is under, and still is at $80.00."""

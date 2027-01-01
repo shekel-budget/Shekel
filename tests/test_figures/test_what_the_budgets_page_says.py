@@ -7,6 +7,7 @@ and then against the page itself.  An item that comes every paycheck comes 26 ti
 import json
 from datetime import timedelta
 from decimal import Decimal
+from itertools import pairwise
 
 import pytest
 
@@ -15,7 +16,7 @@ from app.extensions import db
 from app.services.template_amount_service import set_amount
 from app.utils.dates import add_months
 from tests._budgets import a_budget, came_round, cancelled, charged
-from tests._cadences import ANNUAL, MONTHLY
+from tests._cadences import ANNUAL, EVERY_N_PERIODS, MONTHLY
 from tests._carried_envelopes import press_carry_forward, spend_on_payday
 from tests._statement_rows import an_import
 from tests._test_helpers import generate_row_of, last_covered_day
@@ -180,6 +181,31 @@ def test_what_comes_seldom_and_an_amount_to_come(auth_client, seed_user, two_yea
 
     assert _both_say(tmp_path, auth_client) == amounts(
         "60.00, 55.00, 5.00, 60.00, 60.00, 60.00, 60.00, 55.00, 55.00", "950.00",
+    )
+
+
+def test_what_comes_seldom_did_not_spend_what_it_kept(
+    auth_client, seed_user, two_years, tmp_path,
+):
+    """Clothes, 300.00 every fifth paycheck: 80.00 and then 120.00 spent, the rest kept.
+
+    100.00 on average, 200.00 under.  A third is still open.
+    """
+    clothes = a_budget(
+        seed_user, "Clothes", "300.00", cadence=EVERY_N_PERIODS, interval_n=5,
+        starts_on=two_years[10].start_date, **_KEEPS,
+    )
+    each = two_years[10:25:5]
+    rows = [generate_row_of(clothes, period) for period in each]
+    db.session.commit()
+    for row, spent, (period, after) in zip(
+        rows, ("80.00", "120.00"), pairwise(each), strict=False,
+    ):
+        spend_on_payday(row, spent)
+        press_carry_forward(seed_user, period, after)
+
+    assert _both_say(tmp_path, auth_client) == amounts(
+        "100.00, 300.00, 300.00, 80.00, 120.00, 80.00, 120.00",
     )
 
 

@@ -1,17 +1,18 @@
 """
-Shekel Budget App -- what a repeating item came to, each time it came round
+Shekel Budget App -- what was spent on a repeating item, each time it came round
 
 Groceries comes round every paycheck, a birthday once a year.  **A round is one scheduled
 occurrence**, whichever paycheck it was moved to, with the ``$0.00`` rows Carry Forward made to
 hold what it left (step#7650): ``$300.00`` with ``$80.00`` spent, whose ``$220.00`` waited in two
 more paychecks, is one round.
 
-    what a round came to = spent, less what was carried in, plus what was carried on
+    what a round saved = what was carried on to the next, less what was carried in
 
-**Money saved for the next round is part of this one.**  Of ``$50.00`` a paycheck with ``$20.00``
-spent and ``$30.00`` carried on, this one came to ``$50.00``; the next, spending ``$80.00`` with
-the ``$30.00`` in it, came to ``$50.00`` too.  Money counts as carried on only while the row it
-went to still holds it: one cancelled since let it go.
+**What was saved stands beside what was spent**, and is no part of it: whether it counts is
+:mod:`app.services.budget_check`'s to say.  Of ``$50.00`` a paycheck with ``$20.00`` spent and
+``$30.00`` carried on, this one saved ``$30.00``; the next, spending ``$80.00`` with the
+``$30.00`` in it, saved ``$30.00`` less than nothing.  Money counts as carried on only while the
+row it went to still holds it: one cancelled since let it go.
 
 **A round nothing came of is skipped, and is no ``$0.00``**: each of its rows cancelled, or closed
 with nothing bought and nothing carried on.  One still open with nothing bought is waited for.
@@ -52,11 +53,13 @@ from app.utils.money import ZERO
 class RoundState(Enum):
     """What became of a round.
 
-    Something was bought or paid, or money was carried on; it is open with nothing bought yet;
-    its owner cancelled it; or it was closed with nothing bought and nothing carried on.
+    Something was bought or paid, or money was carried on, and it is over; something was bought
+    and a row of it is still to be closed; it is open with nothing bought yet; its owner
+    cancelled it; or it was closed with nothing bought and nothing carried on.
     """
 
     CAME = "came"
+    UNDERWAY = "underway"
     WAITING = "waiting"
     CANCELLED = "cancelled"
     UNUSED = "unused"
@@ -75,18 +78,19 @@ class Round:
         day: The day it was due, which its price is read on.
         series_number: Which of its item's price series priced it.
         last_paycheck_id: The saved paycheck its last row is in: it is over when that one is.
-        came_to: What it came to (module docstring).
+        spent: What was spent on it, refunds taken off.
+        saved: What it saved, below zero where it spent what an earlier one had (module
+            docstring).
         given: What its own amount was, money carried in aside.
-        is_open: Whether a row of it is still to be closed or paid.
         state: What became of it.
     """
 
     day: date
     series_number: int
     last_paycheck_id: int
-    came_to: Decimal
+    spent: Decimal
+    saved: Decimal
     given: Decimal
-    is_open: bool
     state: RoundState
 
 
@@ -192,10 +196,10 @@ def skipped_in_a_row(states: Sequence[RoundState]) -> tuple[RoundState, ...]:
     """Return those of *states*, oldest first, that end it as skipped, one waited for aside."""
     run = []
     for state in reversed(states):
-        if state is RoundState.CAME:
-            break
         if state.is_skipped:
             run.append(state)
+        elif state is not RoundState.WAITING:
+            break
     return tuple(reversed(run))
 
 
@@ -276,17 +280,17 @@ def _round_of(rows: Sequence[Transaction], money: _Money) -> Round:
     state = RoundState.CAME
     if not live:
         state = RoundState.CANCELLED
-    elif spent == ZERO and is_open:
-        state = RoundState.WAITING
+    elif is_open:
+        state = RoundState.WAITING if spent == ZERO else RoundState.UNDERWAY
     elif spent == ZERO and carried_on == ZERO:
         state = RoundState.UNUSED
     return Round(
         day=rows[0].due_date,
         series_number=rows[0].series_number,
         last_paycheck_id=rows[-1].pay_period_id,
-        came_to=spent - carried_in + carried_on,
+        spent=spent,
+        saved=carried_on - carried_in,
         given=sum((money.given[row.id] for row in live), ZERO),
-        is_open=is_open,
         state=state,
     )
 

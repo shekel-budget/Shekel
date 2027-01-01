@@ -9,14 +9,20 @@ itself.
 
 **Which rounds count** is a matter of what the figure depends on:
 
-* bought things (groceries): those of the last 12 months, since what they cost does not turn on
-  what was planned;
+* bought things (groceries): those of the last 12 months, since what they cost says what they
+  will cost, whatever was planned then;
 * a bill: those since its amount was last set, and of the last 12 months, since an old price says
   nothing of the new one;
 * **money topped up every round** (it carries over, and comes six or more times a year): those
-  given the amount planned now.  What such a round came to is mostly what it was given, so a
-  year of ``$50.00`` rounds would call a new ``$75.00`` too high the day it was typed.  And it is
-  off only when it runs over: saving some of it is what it is for.
+  given the amount planned now.
+
+**What a round came to is what was spent on it, and for money topped up every round what was
+saved too.**  ``$20.00`` of ``$50.00`` spent and the rest kept is ``$50.00``: saving some of it is
+what it is for.  That makes it mostly what the round was given, so a year of ``$50.00`` rounds
+would call a new ``$75.00`` too high the day it was typed, which is why only those given the
+amount planned now count, and why it is off only when it runs over.  Anywhere else, money kept is
+money not spent: clothes at ``$300.00`` twice a year with ``$80.00`` spent each time are too high,
+wherever the rest went.
 
 **Off** is 5% or more from the amount planned now.  **A bill charged the same twice running has a
 price, and is off where its amount is any other**: its average holds older prices, so it would
@@ -417,12 +423,13 @@ def _line_of(
     }
     said = [
         one for one in rounds
-        if one.state is RoundState.CAME and not one.is_open
-        and _says_something_of(one, item, planned, kind)
+        if one.state is RoundState.CAME and _says_something_of(one, item, planned, kind)
     ]
     return BudgetLine(
         item=item, kind=kind, planned=planned,
-        came=tuple(Came(one.day, one.came_to) for one in said if one.last_paycheck_id in ended),
+        came=tuple(
+            Came(one.day, _came_to(one, kind)) for one in said if one.last_paycheck_id in ended
+        ),
         price=_same_again(said) if kind is BudgetKind.BILL else None,
         skips=Skips(
             in_the_year=sum(
@@ -481,12 +488,17 @@ def _says_something_of(
     return kind is not BudgetKind.TOPPED_UP or one.given == planned.amount
 
 
+def _came_to(one: Round, kind: BudgetKind) -> Decimal:
+    """Return what a round came to: spent, and of money topped up saved too (module docstring)."""
+    return one.spent + one.saved if kind is BudgetKind.TOPPED_UP else one.spent
+
+
 def _same_again(charges: Sequence[Round]) -> Decimal | None:
     """Return what the last two of a bill's *charges* were, or ``None`` where they differ.
 
     However long ago the earlier one was: a yearly bill's are a year apart.
     """
-    newest = [one.came_to for one in charges[-_SAME_AGAIN:]]
+    newest = [one.spent for one in charges[-_SAME_AGAIN:]]
     if len(newest) < _SAME_AGAIN or len(set(newest)) > 1:
         return None
     return newest[0]

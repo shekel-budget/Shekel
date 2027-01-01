@@ -84,6 +84,18 @@ class TransactionTemplate(ArchivedOnMixin, OptimisticLockMixin, db.Model):
             "version_id > 0",
             name="ck_transaction_templates_version_id_positive",
         ),
+        db.CheckConstraint(
+            "amount_turned_down >= 0",
+            name="ck_transaction_templates_nonneg_amount_turned_down",
+        ),
+        db.CheckConstraint(
+            "amount_kept >= 0", name="ck_transaction_templates_nonneg_amount_kept",
+        ),
+        # An amount turned down says nothing without the one it was turned down for.
+        db.CheckConstraint(
+            "(amount_turned_down IS NULL) = (amount_kept IS NULL)",
+            name="ck_transaction_templates_turned_down_beside_kept",
+        ),
         # An owner has one Unplanned item at a time (ruling#7566), an archived one not
         # counted: a one-time expense says only that it takes from Unplanned, so with two
         # nothing would say which.
@@ -197,6 +209,12 @@ class TransactionTemplate(ArchivedOnMixin, OptimisticLockMixin, db.Model):
         ),
         nullable=True,
     )
+    # THE AMOUNT SHEKEL SUGGESTED AND ITS OWNER TURNED DOWN, AND THE ONE HE KEPT (step#7650):
+    # the Budgets tab does not suggest it again while the item still has the amount he kept, so
+    # the two lapse by themselves when he changes it (:mod:`app.services.budget_offer`, their
+    # one reader and writer).  NULL, both, until he turns one down.
+    amount_turned_down = db.Column(db.Numeric(12, 2), nullable=True)
+    amount_kept = db.Column(db.Numeric(12, 2), nullable=True)
     # archived_on: from ArchivedOnMixin.
     # version_id + its version_id_col mapper config: from OptimisticLockMixin.
 

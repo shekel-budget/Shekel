@@ -122,11 +122,13 @@ points the other way: those are reasons to recommend. One you are not sure is ba
 Wording and how the code is built are in neither. A card with nothing for either part sends none.
 
 **The card waits for the answers to its questions** (item 8), **and never for a line**: a message of
-lines alone is sent, and the build goes on. A line he says is wrong is settled by his words, filed
-as a ruling, and what was built on it is built again before the card lands. A choice met once the
-build is under way goes to him the same way, before the piece that rests on it. Each line is a
-decision of yours, so it is recorded by item 6 as well: the board's list of decisions is no
-substitute for the message, since he reads that after the work is done.
+lines alone is sent, and the build goes on. It alerts his phone once all the same (a
+PushNotification saying that nothing waits on him), so that he can put a line right before much is
+built on it (ruling#7956). A line he says is wrong is settled by his words, filed as a ruling, and
+what was built on it is built again before the card lands. A choice met once the build is under way
+goes to him the same way, before the piece that rests on it. Each line is a decision of yours, so it
+is recorded by item 6 as well: the board's list of decisions is no substitute for the message, since
+he reads that after the work is done.
 
 ## Asking (the four kinds only)
 

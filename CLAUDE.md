@@ -183,7 +183,8 @@ of rule 8's four kinds with `/design-forks`, and stop with `/handoff` when a sto
 - **A session that stops to wait on the developer's answer alerts first**: a PushNotification naming
   the session and the question, in a call of its own, then the question in a later call (calls in
   one block run in no set order). An enqueue the auto-mode classifier refuses is such a question,
-  never something to route around.
+  never something to route around. A message that holds only lines (rule 8) alerts once too, saying
+  that nothing waits on him, and the session goes on (ruling#7956).
 - **Never `pkill` shared tooling**: kill by PID after reading `/proc/<pid>/cwd` to confirm whose
   process it is.
 - **The main checkout, `~/projects/Shekel`, stays clean on `main`, and only `/release` moves it**:

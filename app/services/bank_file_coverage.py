@@ -51,7 +51,7 @@ _ONE_DAY = timedelta(days=1)
 #: The most days from the day money was spent to the day the bank posted it, over every line
 #: that states both (``docs/design/envelopes.md`` section 6, measured 2026-12-31: three bought
 #: on Dec 23 posted on Dec 28).
-_LONGEST_TO_POST = timedelta(days=5)
+LONGEST_TO_POST = timedelta(days=5)
 
 
 @dataclass(frozen=True)
@@ -391,7 +391,7 @@ class SpendingShown:
             Whether nothing spent on them is still to be shown.  ``True`` where no account has
             a file: nothing is waited for.
         """
-        through = last + _LONGEST_TO_POST
+        through = last + LONGEST_TO_POST
         return all(
             runs[0][0] > through or any(
                 start <= max(first, runs[0][0]) and through <= end for start, end in runs
@@ -418,6 +418,7 @@ def spending_shown(account_ids: "Iterable[int]") -> SpendingShown:
 
 
 __all__ = [
+    "LONGEST_TO_POST",
     "ChargesShown",
     "ImportCoverage",
     "SpendingShown",

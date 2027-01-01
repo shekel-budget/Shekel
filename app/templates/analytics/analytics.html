@@ -6,8 +6,8 @@
    already marks Analytics active and each pill names its surface, so the
    old h4 was the redundant middle title of a five-deep stack. #}
 
-{# Five pills: Calendar, Spending, Statements, Taxes (Slice-4 shell collapse)
-   and How close (step#7101).  Each pill pushes its own URL (D13: hx-push-url) so a tab is a real,
+{# Six pills: Calendar, Spending, Statements, Taxes (Slice-4 shell collapse),
+   How close (step#7101) and Budgets (step#7650).  Each pill pushes its own URL (D13: hx-push-url) so a tab is a real,
    refreshable address, and ``active_tab`` (set by the route) marks the active
    pill.  The Statements pill loads the Income Statement by default; its own
    internal toggle swaps to the Balance Sheet (both target #tab-content), so
@@ -21,6 +21,7 @@
 {% set tabs = [
   {"key": "calendar", "label": "Calendar", "endpoint": "analytics.calendar_tab"},
   {"key": "spending", "label": "Spending", "endpoint": "analytics.spending_tab"},
+  {"key": "budgets", "label": "Budgets", "endpoint": "analytics.budgets_tab"},
   {"key": "statements", "label": "Statements", "endpoint": "analytics.income_statement_tab"},
   {"key": "taxes", "label": "Taxes", "endpoint": "analytics.taxes_tab"},
   {"key": "how_close", "label": "How close", "endpoint": "analytics.how_close_tab"},

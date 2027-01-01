@@ -388,7 +388,7 @@ class TestRoundsNothingCameOf:
         line = line_of(seed_user, "Food")
 
         assert (line.average, len(line.came)) == (Decimal("90.00"), 2)
-        assert line.skips == (2, 0, RoundState.CAME)
+        assert line.skips == (2, (), RoundState.CAME)
 
     def test_the_last_two_name_it(self, seed_user, seed_periods_today):
         """One cancelled is a line of its own still, and the second names it, at its amount."""
@@ -396,14 +396,18 @@ class TestRoundsNothingCameOf:
         cancelled(came_round(item, seed_periods_today[2], closed=False))
 
         assert checked(seed_user).cancelled == EMPTY_TUPLE
-        assert line_of(seed_user, "Food").skips == (1, 1, RoundState.CANCELLED)
+        assert line_of(seed_user, "Food").skips == (
+            1, (RoundState.CANCELLED,), RoundState.CANCELLED,
+        )
 
         came_round(item, seed_periods_today[3])
         found = checked(seed_user)
 
         [named] = found.cancelled
         assert (named.item.name, named.schedule) == ("Food", "Every paycheck")
-        assert (named.amount, named.in_a_row) == (Decimal("100.00"), 2)
+        assert (named.amount, named.in_a_row) == (
+            Decimal("100.00"), (RoundState.CANCELLED, RoundState.UNUSED),
+        )
         assert found.off + found.rest == EMPTY_TUPLE
 
     def test_two_years_running_name_a_yearly_one(self, seed_user, two_years):
@@ -415,7 +419,9 @@ class TestRoundsNothingCameOf:
 
         found = checked(seed_user, as_of=add_months(began, 12) + timedelta(days=1))
 
-        assert [(one.item.name, one.in_a_row) for one in found.cancelled] == [("Gift", 2)]
+        assert [(one.item.name, one.in_a_row) for one in found.cancelled] == [
+            ("Gift", (RoundState.CANCELLED,) * 2),
+        ]
 
     def test_one_from_before_the_last_year_is_not_counted_in_it(self, seed_user, two_years):
         """A yearly gift cancelled over a year ago, and waited for this time."""
@@ -425,7 +431,7 @@ class TestRoundsNothingCameOf:
 
         line = line_of(seed_user, "Gift", as_of=add_months(began, 12) + timedelta(days=1))
 
-        assert line.skips == (0, 1, RoundState.CANCELLED)
+        assert line.skips == (0, (RoundState.CANCELLED,), RoundState.CANCELLED)
 
     def test_a_transfer_is_named_too(self, seed_user, seed_periods_today):
         """$200.00 to savings, cancelled twice running; once says nothing."""
@@ -438,7 +444,7 @@ class TestRoundsNothingCameOf:
 
         [named] = checked(seed_user).cancelled
         assert (named.item, named.amount, named.in_a_row, named.same_name) == (
-            saved, Decimal("200.00"), 2, None,
+            saved, Decimal("200.00"), (RoundState.CANCELLED,) * 2, None,
         )
 
     def test_a_cards_payment_is_not(self, seed_user, seed_periods_today):
@@ -586,7 +592,7 @@ class TestWhatIsListed:
         line = line_of(seed_user, "Food")
 
         assert (line.came, line.average, line.gap) == ((), None, Decimal("0"))
-        assert line.skips == (0, 0, RoundState.WAITING)
+        assert line.skips == (0, (), RoundState.WAITING)
 
 
 def test_more_budgets_cost_no_more_reads(seed_user, seed_periods_today):

@@ -227,17 +227,17 @@ class TestWhichRows:
         ]
 
 
-@pytest.mark.parametrize("states, times", [
-    ([], 0),
-    ([_CANCELLED, _CAME], 0),
-    ([_CAME, _CANCELLED], 1),
-    ([_CANCELLED, _CAME, _UNUSED, _CANCELLED], 2),
-    ([_CAME, _CANCELLED, _CANCELLED, _WAITING], 2),
-    ([_CANCELLED, _WAITING, _CANCELLED], 2),
+@pytest.mark.parametrize("states, run", [
+    ((), ()),
+    ((_CANCELLED, _CAME), ()),
+    ((_CAME, _CANCELLED), (_CANCELLED,)),
+    ((_CANCELLED, _CAME, _UNUSED, _CANCELLED), (_UNUSED, _CANCELLED)),
+    ((_CAME, _CANCELLED, _CANCELLED, _WAITING), (_CANCELLED, _CANCELLED)),
+    ((_CANCELLED, _WAITING, _UNUSED), (_CANCELLED, _UNUSED)),
 ])
-def test_how_many_in_a_row_were_skipped(states, times):
+def test_which_in_a_row_were_skipped(states, run):
     """Up to now, one still open with nothing bought neither ending the run nor joining it."""
-    assert skipped_in_a_row(states) == times
+    assert skipped_in_a_row(states) == run
 
 
 def test_a_transfer_cancelled_again_and_again(seed_user, seed_periods_today):
@@ -251,9 +251,9 @@ def test_a_transfer_cancelled_again_and_again(seed_user, seed_periods_today):
     def times():
         """How many in a row, read afresh."""
         db.session.expire_all()
-        return transfers_skipped_in_a_row(
+        return len(transfers_skipped_in_a_row(
             _asked(saved, seed_periods_today), BalanceContext.build(seed_user["user"].id),
-        )[saved.id]
+        )[saved.id])
 
     assert times() == 3
 

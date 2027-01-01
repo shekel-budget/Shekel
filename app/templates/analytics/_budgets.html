@@ -1,0 +1,133 @@
+{% from "_money_macros.html" import money %}
+{# Budgets tab -- HTMX partial (step#7650, ruling#7920): every budget whose amount is not what
+   it has really come to, the one that matters most in a year first, with an amount to use
+   where its own record says one; the items cancelled again and again; the rest folded away.
+
+   Context contract (analytics.budgets_tab):
+     shown -- _budgets_view.BudgetsShown: every figure, word and bar below, worked out.
+
+   Use and Leave are one form with two doors (templates.use_suggested, templates.leave_as_it_is):
+   both say what was suggested here, and each is held to it still being what is suggested.  Both
+   are plain posts, since a Use can answer with the page that asks about rows changed by hand. #}
+
+{# Each round up from the line of the amount planned, or down from it.  A pointer finds a round
+   by its whole strip, and who cannot see it hears them all from the label. #}
+{% macro rounds(chart) -%}
+  <svg class="bc-rounds" viewBox="0 0 {{ chart.wide }} {{ chart.high }}" role="img" aria-label="{{ chart.says }}">
+    {%- for bar in chart.bars %}
+    <g data-bs-toggle="tooltip" data-bs-title="{{ bar.says }}">
+      <rect class="bc-rounds__strip" x="{{ bar.slot }}" y="0" width="{{ chart.step }}" height="{{ chart.high }}"></rect>
+      <rect class="bc-rounds__bar{{ ' bc-rounds__bar--over' if bar.is_over }}" x="{{ bar.left }}" y="{{ bar.top }}" width="{{ chart.bar_wide }}" height="{{ bar.high }}" rx="1.5"></rect>
+    </g>
+    {%- endfor %}
+    <line x1="0" x2="{{ chart.reach }}" y1="{{ chart.middle }}" y2="{{ chart.middle }}"></line>
+  </svg>
+{%- endmacro %}
+
+{% macro notes(lines) -%}
+  {%- for line in lines %} <span class="bc-cap">{{ line }}</span>{% endfor -%}
+{%- endmacro %}
+
+{% macro change(url, name, words="Change", icon="bi-pencil") -%}
+  <a class="btn btn-outline-secondary btn-sm" href="{{ url }}" aria-label="{{ words }}: {{ name }}"><i class="bi {{ icon }}" aria-hidden="true"></i> {{ words }}</a>
+{%- endmacro %}
+
+<section class="card bc" aria-labelledby="budgets-title">
+  <div class="bc-head">
+    <h5 id="budgets-title">Budgets to look at</h5>
+    <button class="bc-help collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#budgets-how"
+            aria-expanded="false" aria-controls="budgets-how" aria-label="How this is worked out">?</button>
+  </div>
+  <div class="collapse" id="budgets-how">
+    <div class="bc-how">
+      <p>Each budget's amount is compared with what it really came to over the last 12 months. A bill counts only since you last changed its amount. Money saved for next time counts as part of the budget.</p>
+      <p>A budget is listed when it is 5% or more off, or when a bill has a new price. Money you let build up is listed only when it runs over. The ones that matter most in a year come first.</p>
+      <p>A new amount is suggested once 8 times have been counted and the gap is too big to be chance, or when a bill is charged the same new price twice in a row.</p>
+    </div>
+  </div>
+
+  {% for line in shown.off %}
+  <div class="bc-line">
+    <div class="bc-name">{{ line.item.name }} <span class="bc-cap">{{ line.caption }}</span></div>
+    <div class="bc-money">
+      <span class="bc-fig font-mono">{{ money(line.figure) }} <small>{{ line.unit }}</small></span>
+      <span class="bc-cap">{{ line.planned_word }} <span class="font-mono">{{ money(line.planned) }}</span></span>
+    </div>
+    <div class="bc-came">
+      {% if line.chart is not none %}{{ rounds(line.chart) }}{% endif %}
+      <span class="bc-cap{{ ' bc-' ~ line.side if line.side is not none }}">{{ line.counts }}</span>
+      {{ notes(line.notes) }}
+    </div>
+    <div class="bc-acts">
+      {% if line.use is not none %}
+      <form method="POST" action="{{ url_for('templates.use_suggested', template_id=line.item.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="version_id" value="{{ line.item.version_id }}">
+        <input type="hidden" name="amount" value="{{ line.use }}">
+        <input type="hidden" name="effective_from" value="{{ line.starts_on.isoformat() }}">
+        <button type="submit" class="btn btn-primary btn-sm" aria-label="Use {{ money(line.use) }} for {{ line.item.name }}">Use {{ money(line.use) }}</button>
+        <button type="submit" class="btn btn-outline-secondary btn-sm" formaction="{{ url_for('templates.leave_as_it_is', template_id=line.item.id) }}" aria-label="Leave {{ line.item.name }} at {{ money(line.planned) }}">Leave at {{ money(line.planned) }}</button>
+      </form>
+      {% elif line.was_left %}
+      <span class="bc-cap">Left at {{ money(line.planned) }}</span>
+      {% endif %}
+      {% if line.is_one_time %}
+      {{ change(url_for('templates.edit_template', template_id=line.item.id), line.item.name, "What's in it", "bi-list-ul") }}
+      {% elif line.use is none %}
+      {{ change(url_for('templates.edit_template', template_id=line.item.id), line.item.name) }}
+      {% endif %}
+    </div>
+  </div>
+  {% endfor %}
+
+  {% for line in shown.cancelled %}
+  {% set noun = "transfer" if line.is_transfer else "transaction" %}
+  <div class="bc-line">
+    <div class="bc-name">{{ line.item.name }} <span class="bc-cap">{{ line.caption }}</span></div>
+    <div class="bc-money">
+      <span class="bc-fig font-mono">{{ money(line.planned) }}</span>
+      <span class="bc-cap">still planned</span>
+    </div>
+    <div class="bc-came">
+      <span class="bc-cap"><i class="bi bi-x-circle" aria-hidden="true"></i> {{ line.counts }}</span>
+      {{ notes(line.notes) }}
+    </div>
+    <div class="bc-acts">
+      {{ change(
+           url_for('transfers.edit_transfer_template', template_id=line.item.id) if line.is_transfer
+           else url_for('templates.edit_template', template_id=line.item.id),
+           line.item.name) }}
+      <form method="POST" data-confirm="Archive this recurring {{ noun }}? All projected {{ noun }}s will be removed."
+            action="{{ url_for('transfers.archive_transfer_template', template_id=line.item.id) if line.is_transfer
+                       else url_for('templates.archive_template', template_id=line.item.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-outline-warning btn-sm" aria-label="Archive {{ line.item.name }}"><i class="bi bi-archive" aria-hidden="true"></i> Archive</button>
+      </form>
+    </div>
+  </div>
+  {% endfor %}
+
+  {% if shown.nothing_to_look_at is not none %}
+  <p class="bc-nothing">{{ shown.nothing_to_look_at }}</p>
+  {% endif %}
+
+  {% if shown.rest %}
+  <button class="bc-fold collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#budgets-rest"
+          aria-expanded="false" aria-controls="budgets-rest">
+    <i class="bi bi-chevron-right" aria-hidden="true"></i> {{ shown.rest_says }}
+  </button>
+  <div class="collapse" id="budgets-rest">
+    <div class="bc-rest bc-rest--head" aria-hidden="true"><span class="bc-rest__figure">came to</span> <span class="bc-rest__figure">planned</span></div>
+    {% for line in shown.rest %}
+    <div class="bc-rest">
+      <span>{{ line.item.name }} {{ notes(line.notes) }}</span>
+      <span class="bc-rest__counts">{{ line.counts }}</span>
+      <span class="bc-rest__figure font-mono">{% if line.figure is not none %}<span class="visually-hidden">came to </span>{{ money(line.figure) }}{% endif %}</span>
+      <span class="bc-rest__figure bc-rest__planned font-mono"><span class="visually-hidden">planned </span>{{ money(line.planned) }}</span>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <div class="bc-foot">{% if shown.counted_through is not none %}Counted through {{ shown.counted_through }}. {% endif %}A paycheck counts once it has ended and your bank files reach {{ shown.days_to_post }} days past it. A bill counts as soon as it's paid.</div>
+</section>

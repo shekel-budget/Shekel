@@ -26,11 +26,15 @@ caller commits.
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 from statistics import variance
+from typing import NamedTuple
 
 from app.exceptions import ValidationError
-from app.services.budget_check import BudgetKind, BudgetLine, is_far_from
+from app.models.transaction_template import TransactionTemplate
+from app.services.balance_at import BalanceContext
+from app.services.budget_check import BudgetKind, BudgetLine, budget_check, is_far_from
 from app.utils.money import ZERO, round_money_to_dollar
 
 #: How many rounds an average is of before it says an amount.
@@ -41,6 +45,25 @@ _PAST_CHANCE = Decimal("3")
 
 #: The same for one-time expenses, which swing from nothing to a month's pay (module docstring).
 _PAST_CHANCE_ONE_TIME = Decimal("1.5")
+
+#: What an answer to a line that no longer stands is told.
+HAS_CHANGED = (
+    "What Shekel suggests for {name} has changed since this page was drawn. Look at it again."
+)
+
+
+class Shown(NamedTuple):
+    """What a page said of a budget, which an answer to it is held to.
+
+    Attributes:
+        amount: The amount suggested.
+        starts_on: The first day it would be used.
+        version_id: The item's version when the page was drawn.
+    """
+
+    amount: Decimal
+    starts_on: date
+    version_id: int
 
 
 def suggested(line: BudgetLine) -> Decimal | None:
@@ -56,22 +79,38 @@ def suggested(line: BudgetLine) -> Decimal | None:
     return None if amount is None or _was_turned_down(line) else amount
 
 
-def turn_down(line: BudgetLine, amount: Decimal) -> None:
-    """Keep *amount* as one *line*'s owner turned down for the amount it has now.
+def was_turned_down(line: BudgetLine) -> bool:
+    """Return whether *line* says an amount that its owner has said no to."""
+    return _what_it_says(line) is not None and _was_turned_down(line)
+
+
+def line_as_shown(item: TransactionTemplate, shown: Shown, ctx: BalanceContext) -> BudgetLine:
+    """Return *item*'s line, held to being the one its owner was shown.
 
     Args:
-        line: The budget, as it stands now.
-        amount: The amount he was shown.
+        item: The budget, the owner's own.
+        shown: What the page he pressed on said.
+        ctx: The read pass.
 
     Raises:
-        ValidationError: It is no longer what is suggested, so he turned down another figure.
+        ValidationError: Something else is suggested now, or nothing, or it would start another
+            day, or the item was saved again: he answered a line that no longer stands.
     """
-    if suggested(line) != amount:
-        raise ValidationError(
-            f"What Shekel suggests for {line.item.name} has changed since this page was drawn. "
-            "Look at it again."
-        )
-    line.item.amount_turned_down = amount
+    for line in budget_check(ctx).off:
+        if line.item.id == item.id and (suggested(line), line.planned.due) == (
+            shown.amount, shown.starts_on,
+        ) and not item.changed_since(shown.version_id):
+            return line
+    raise ValidationError(HAS_CHANGED.format(name=item.name))
+
+
+def turn_down(line: BudgetLine) -> None:
+    """Keep the amount *line* suggests as one its owner turned down for the amount it has now.
+
+    Args:
+        line: The budget, suggesting an amount (:func:`line_as_shown`).
+    """
+    line.item.amount_turned_down = suggested(line)
     line.item.amount_kept = line.planned.amount
 
 
@@ -110,4 +149,11 @@ def _was_turned_down(line: BudgetLine) -> bool:
     return not (has_gone_past and _is_clearly_past(line, refused))
 
 
-__all__ = ["suggested", "turn_down"]
+__all__ = [
+    "HAS_CHANGED",
+    "Shown",
+    "line_as_shown",
+    "suggested",
+    "turn_down",
+    "was_turned_down",
+]

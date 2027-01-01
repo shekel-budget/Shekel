@@ -2,14 +2,24 @@
 (step#7650).
 """
 
+from datetime import date, timedelta
 from decimal import Decimal
 
 from app import ref_cache
 from app.enums import LeftoverAnswerEnum, StatusEnum
 from app.extensions import db
+from app.models.transaction_template import TransactionTemplate
 from app.services import transaction_service, transfer_service
 from app.services.balance_at import BalanceContext
-from app.services.budget_check import budget_check
+from app.services.budget_check import (
+    BudgetKind,
+    BudgetLine,
+    Came,
+    NextRound,
+    Skips,
+    budget_check,
+)
+from app.services.budget_rounds import RoundState
 from tests._cadences import EVERY_PERIOD
 from tests._carried_envelopes import spend_on_payday
 from tests._events import paid
@@ -20,6 +30,42 @@ from tests._test_helpers import (
     make_cadence_rule,
     make_expense_template,
 )
+
+#: The day the first round of a line made by hand was due; the others follow every two weeks.
+_FIRST_DAY = date(2026, 1, 8)
+
+
+def a_line(planned, *came, kind=BudgetKind.BOUGHT, price=None, said_no=None, **said):
+    """A budget called Food, planned at *planned*, whose rounds came to *came*; nothing stored.
+
+    Args:
+        planned: The amount its next round will use.
+        *came: What each round came to, oldest first.
+        kind: What its rounds are compared as.
+        price: What a bill was charged both of its last two times.
+        said_no: ``(the amount turned down, the amount kept)``.
+        **said: What else the line says: ``a_year``, how often it comes round, 26 by default;
+            ``set_on``, the day its amount started; ``skips``; ``same_name``.
+    """
+    refused, kept = said_no or (None, None)
+    return BudgetLine(
+        item=TransactionTemplate(
+            name="Food",
+            amount_turned_down=refused and Decimal(refused), amount_kept=kept and Decimal(kept),
+        ),
+        kind=kind,
+        planned=NextRound(
+            Decimal(planned), _FIRST_DAY + timedelta(weeks=52), said.get("set_on"),
+            "Every paycheck", Decimal(said.get("a_year", "26")),
+        ),
+        came=tuple(
+            Came(_FIRST_DAY + timedelta(weeks=2 * at), Decimal(amount))
+            for at, amount in enumerate(came)
+        ),
+        price=price and Decimal(price),
+        skips=said.get("skips", Skips(0, (), RoundState.CAME)),
+        same_name=said.get("same_name"),
+    )
 
 
 def a_budget(

@@ -120,13 +120,13 @@ class SameName(NamedTuple):
 
 
 class Skips(NamedTuple):
-    """The rounds nothing came of: how many of the last year, and how many in a row up to now.
+    """The rounds nothing came of: how many of the last year, and those in a row up to now.
 
-    With what became of the newest round, which says how the last of them was skipped.
+    With what became of the newest round, which may be one still waited for.
     """
 
     in_the_year: int
-    in_a_row: int
+    in_a_row: tuple[RoundState, ...]
     newest: RoundState
 
 
@@ -239,14 +239,14 @@ class Cancelled:
         item: The item.
         schedule: How often it repeats, in words.
         amount: What each round is planned at.
-        in_a_row: How many of its last rounds were skipped.
+        in_a_row: Its last rounds, each cancelled or closed with nothing bought.
         same_name: As :attr:`BudgetLine.same_name`; ``None`` for a transfer.
     """
 
     item: RecurringTemplate
     schedule: str
     amount: Decimal
-    in_a_row: int
+    in_a_row: tuple[RoundState, ...]
     same_name: SameName | None
 
 
@@ -314,7 +314,7 @@ def budget_check(ctx: BalanceContext) -> BudgetCheck:
         ),
     ]
     lines.sort(key=lambda line: (-line.effect_in_a_year, line.item.name))
-    still_coming = [line for line in lines if line.skips.in_a_row < _SKIPPED_AGAIN]
+    still_coming = [line for line in lines if len(line.skips.in_a_row) < _SKIPPED_AGAIN]
     return BudgetCheck(
         off=tuple(line for line in still_coming if line.is_off),
         cancelled=tuple(sorted(
@@ -324,7 +324,7 @@ def budget_check(ctx: BalanceContext) -> BudgetCheck:
                         line.item, line.planned.schedule, line.planned.amount,
                         line.skips.in_a_row, line.same_name,
                     )
-                    for line in lines if line.skips.in_a_row >= _SKIPPED_AGAIN
+                    for line in lines if len(line.skips.in_a_row) >= _SKIPPED_AGAIN
                 ),
                 *_cancelled_transfers(ctx),
             ],
@@ -503,7 +503,7 @@ def _one_time_line(
             Came(paycheck.start_date, total) for paycheck, total in average.by_paycheck
         ),
         price=None,
-        skips=Skips(0, 0, RoundState.CAME),
+        skips=Skips(0, (), RoundState.CAME),
         same_name=None,
     )
 
@@ -545,7 +545,7 @@ def _cancelled_transfers(ctx: BalanceContext) -> list[Cancelled]:
     his = [item for item in transfers if not is_card_payment_definition(item)]
     skipped = transfers_skipped_in_a_row(_asked(his, ctx), ctx)
     schedules = _schedules(
-        [item for item in his if skipped.get(item.id, 0) >= _SKIPPED_AGAIN], ctx,
+        [item for item in his if len(skipped.get(item.id, ())) >= _SKIPPED_AGAIN], ctx,
     )
     prices = todays_price(schedules, ctx)
     return [

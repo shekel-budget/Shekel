@@ -1,10 +1,11 @@
 """
 Shekel Budget App -- Analytics Routes
 
-Analytics dashboard whose five nav pills lazy-load one HTMX partial each:
-Calendar, Spending, Statements, Taxes (the Slice-4 shell collapse) and How
+Analytics dashboard whose six nav pills lazy-load one HTMX partial each:
+Calendar, Spending, Statements, Taxes (the Slice-4 shell collapse), How
 close (step#7101, ruling#7896), which a finished paycheck's end balance on
-Budget opens too.  The Statements pill groups the two confirmed-ledger reports
+Budget opens too, and Budgets (step#7650, ruling#7920), which a line on
+Recurring opens.  The Statements pill groups the two confirmed-ledger reports
 (Income Statement and Balance Sheet, Build-Order Step 5, via
 ``ledger_report_service``) behind one internal toggle.  The Spending pill
 (Slice 3) replaced the Variance and Trends pills and the Taxes pill (Slice 2)
@@ -25,7 +26,12 @@ from flask import (
 from flask_login import current_user
 from marshmallow import ValidationError
 
-from app.routes import _how_close_view, _tax_returns_view, analytics_view
+from app.routes import (
+    _budgets_view,
+    _how_close_view,
+    _tax_returns_view,
+    analytics_view,
+)
 from app.routes._low_balance import low_balance_threshold
 from app.utils.auth_helpers import full_page_redirect, get_or_404, require_owner
 from app.utils.dates import display_today, to_display_date
@@ -48,6 +54,7 @@ from app.services import (
 )
 from app.services.account_resolver import resolve_grid_account
 from app.services.balance_at import BalanceContext
+from app.services.budget_check import budget_check
 from app.services.calendar_service import CalendarAccountNotResolvableError
 from app.services.how_close_report import how_close_report, still_to_come
 
@@ -130,7 +137,7 @@ def _tab_shell_if_not_htmx(active_tab: str, **asked: int | None):
     Args:
         active_tab: The shell's active-tab discriminator -- one of
             ``"calendar"``, ``"spending"``, ``"statements"``, ``"taxes"``,
-            ``"how_close"``.
+            ``"how_close"``, ``"budgets"``.
             A display-only string (no business logic keys off it), matching
             the ``active_statement`` idiom the Statements toggle already uses.
         **asked: What the address asked of the tab, by query parameter, which
@@ -440,6 +447,29 @@ def how_close_tab():
         after=report.after,
         at=at,
         **_how_close_view.settings_said(current_user.settings),
+    )
+
+
+@analytics_bp.route("/analytics/budgets")
+@require_owner
+def budgets_tab():
+    """HTMX partial: which budgets are not what they really come to (step#7650, ruling#7920).
+
+    Each repeating expense's amount, and the money set aside for one-time expenses, beside what
+    its finished rounds came to (:func:`app.services.budget_check.budget_check`), with an
+    amount to use where they say one; and what the owner keeps cancelling.
+
+    A direct (non-HTMX) request renders the shell with this tab active.
+    """
+    shell = _tab_shell_if_not_htmx("budgets")
+    if shell is not None:
+        return shell
+    ctx = BalanceContext.build(current_user.id, as_of=display_today())
+    return render_template(
+        "analytics/_budgets.html",
+        shown=_budgets_view.budgets_shown(
+            budget_check(ctx), ctx.calendar().cadence.periods_per_year,
+        ),
     )
 
 

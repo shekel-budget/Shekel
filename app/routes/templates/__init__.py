@@ -30,10 +30,12 @@ Module map:
   recurrence-preview fragment endpoint.
 * :mod:`app.routes.templates.unplanned` -- the form that sets money aside for one-time
   expenses, and the ticks in the average shown beside its amount.
+* :mod:`app.routes.templates.budgets` -- Use and Leave, the two answers to an amount
+  Analytics' Budgets tab suggests, and the line on the Recurring page that opens it.
 * :mod:`app.routes.templates._create` -- the one act that adds an item, which both forms
   that make one call.
 * :mod:`app.routes.templates._edit` -- the one act that saves a change to an item,
-  which the edit form and the Recurring page's words both call.
+  which the edit form, the Recurring page's words and a press of Use all call.
 """
 
 # Re-export ``templates_bp`` from the leaf declaration module so consumers that
@@ -48,6 +50,7 @@ from app.routes.templates._bp import templates_bp
 from app.routes.templates import surface  # noqa: F401, E402
 from app.routes.templates import crud  # noqa: F401, E402
 from app.routes.templates import unplanned  # noqa: F401, E402
+from app.routes.templates import budgets  # noqa: F401, E402
 
 
 __all__ = ["templates_bp"]

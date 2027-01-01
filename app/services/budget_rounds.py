@@ -160,15 +160,18 @@ def rounds_by_item(asked: RoundsAsked, ctx: BalanceContext) -> dict[int, tuple[R
     return {item_id: tuple(_standing(placed)) for item_id, placed in found.items()}
 
 
-def transfers_skipped_in_a_row(asked: RoundsAsked, ctx: BalanceContext) -> dict[int, int]:
-    """Return how many times in a row, up to now, each of some transfers was cancelled.
+def transfers_skipped_in_a_row(
+    asked: RoundsAsked, ctx: BalanceContext,
+) -> dict[int, tuple[RoundState, ...]]:
+    """Return the rounds of each of some transfers that end it as cancelled, up to now.
 
     Args:
         asked: The repeating transfers and the paychecks.
         ctx: The read pass.
 
     Returns:
-        ``{item_id: times}``, with nothing for one that has no round.
+        ``{item_id: states}`` (:func:`skipped_in_a_row`), with nothing for one that has no
+        round.
     """
     begun = _begun(ctx)
     found: dict[int, list[_Placed[RoundState]]] = defaultdict(list)
@@ -185,14 +188,15 @@ def transfers_skipped_in_a_row(asked: RoundsAsked, ctx: BalanceContext) -> dict[
     }
 
 
-def skipped_in_a_row(states: Sequence[RoundState]) -> int:
-    """Return how many of *states*, oldest first, end it as skipped, one waited for aside."""
-    times = 0
+def skipped_in_a_row(states: Sequence[RoundState]) -> tuple[RoundState, ...]:
+    """Return those of *states*, oldest first, that end it as skipped, one waited for aside."""
+    run = []
     for state in reversed(states):
         if state is RoundState.CAME:
             break
-        times += state.is_skipped
-    return times
+        if state.is_skipped:
+            run.append(state)
+    return tuple(reversed(run))
 
 
 def _begun(ctx: BalanceContext) -> dict[int, DerivedPeriod]:

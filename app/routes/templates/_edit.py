@@ -3,12 +3,13 @@ Shekel Budget App -- Recurring route package: the one act that saves a change to
 
 :func:`save_the_edit` takes what a door states about a recurring item and saves all of
 it or none: its schedule, what happens to money left over, its amount and its other
-fields, then the rows that follow from them.  Two doors call it, each with the part it
-states: the edit form (:func:`~app.routes.templates.crud.update_template`) and the
+fields, then the rows that follow from them.  Three doors call it, each with the part it
+states: the edit form (:func:`~app.routes.templates.crud.update_template`), the
 words under an expense's name on the Recurring page
-(:func:`~app.routes.templates.surface.set_leftover_answer`, step#6530), so an answer
-changed there reaches the same rows and meets the same refusals as one saved from the
-form.
+(:func:`~app.routes.templates.surface.set_leftover_answer`, step#6530) and the amount
+suggested on Analytics' Budgets tab (:func:`~app.routes.templates.budgets.use_suggested`,
+step#7650), so what is changed there reaches the same rows and meets the same refusals as
+what is saved from the form.
 
 Split out of :mod:`app.routes.templates.crud` when the second door came.  Route-tier:
 its refusals ``flash`` and redirect.

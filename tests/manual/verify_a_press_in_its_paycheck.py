@@ -258,7 +258,11 @@ class TestAPopupLandsInTheCellThatOpenedIt:
     @pytest.mark.parametrize("by", ("click", "Enter"))
     @pytest.mark.parametrize("button", ("Only change the plan", "Paid"))
     def test_a_bills(self, computer, world, moved, by, button):
-        """$64.12 over $61.00: the cell says $64, and is paid when Paid was pressed."""
+        """$64.12 over $61.00: the cell says $64, and is paid when Paid was pressed.
+
+        Paid today, it is in today's paycheck wherever it was planned (ruling#8017), so the cell
+        pressed says it all though the item was moved; only its plan changed, it is in the other.
+        """
         if by == "click":
             computer.open_popup(_water(world))
         else:
@@ -268,9 +272,10 @@ class TestAPopupLandsInTheCellThatOpenedIt:
         computer.page.fill('#txn-popover [name="estimated_amount"]', "64.12")
         computer.in_the_popup(button)
 
+        elsewhere = moved and button != "Paid"
         assert not computer.popup_is_open()
-        assert computer.was_loaded_again() is moved
-        said = computer.says(_water(world, moved))
+        assert computer.was_loaded_again() is elsewhere
+        said = computer.says(_water(world, elsewhere))
         assert "$64" in said and ("Paid" in said) == (button == "Paid"), said
         computer.every_request_said(world.now)
 
@@ -288,7 +293,9 @@ class TestAPopupLandsInTheCellThatOpenedIt:
     def test_a_purchase_in_it_draws_the_cell_again(self, computer, world, moved):
         """$30.00 bought with the popup open: its cell follows at once, and is still one cell.
 
-        The popup stays for the next purchase, so a page to be loaded again waits for the X.
+        The popup stays for the next purchase, so a page to be loaded again waits for the X.  Of
+        an envelope that was moved, the $30.00 is in the paycheck it was bought in (ruling#8016)
+        and the $170.00 left of its $200.00 in the other.
         """
         computer.open_popup(_groceries(world))
         computer.buy(f"#buy-{world.groceries.id}", "30.00")
@@ -299,7 +306,11 @@ class TestAPopupLandsInTheCellThatOpenedIt:
 
         computer.shut_the_popup()
         assert computer.was_loaded_again() is moved
-        assert "$30 / $200" in computer.says(_groceries(world, moved))
+        if moved:
+            assert computer.says(_groceries(world)).startswith("$30 ")
+            assert computer.says(_groceries(world, moved)).startswith("$170 ")
+        else:
+            assert "$30 / $200" in computer.says(_groceries(world))
         computer.said.clear()
         computer.open_popup(_groceries(world, moved))
         computer.every_request_said(world.after if moved else world.now)
@@ -309,8 +320,8 @@ class TestAPressInTheCell:
     """Its check, the keyboard's Space and C, and the palette's three acts."""
 
     @pytest.mark.parametrize("by", ("check", "Space", "palette"))
-    def test_paid(self, computer, world, moved, by):
-        """Its cell says Paid."""
+    def test_paid(self, computer, world, by):
+        """Its cell says Paid, where it was moved too: it is paid today (ruling#8017)."""
         if by == "check":
             computer.tick(_water(world))
         elif by == "Space":
@@ -319,8 +330,8 @@ class TestAPressInTheCell:
         else:
             computer.palette("pay water")
 
-        assert computer.was_loaded_again() is moved
-        assert "Paid" in computer.says(_water(world, moved))
+        assert not computer.was_loaded_again()
+        assert "Paid" in computer.says(_water(world))
         assert [asked for asked, _said in computer.said] == [
             f"POST /transactions/{world.water.id}/mark-done",
         ]
@@ -360,8 +371,10 @@ class TestAPressInTheCell:
 class TestAPhonesRow:
     """The window a tap on it opens, and each press in that.
 
-    An item moved out of the paycheck in another tab still has its row on the page.  The read
-    that follows a press draws no such row, so the page is loaded again and the row is gone.
+    An item moved out of the paycheck in another tab still has its row on the page.  One paid or
+    bought from today is in today's paycheck all the same (ruling#8016, ruling#8017), so its row
+    stays.  The read that follows a press draws no row of the other two, so the page is loaded
+    again and theirs are gone.
     """
 
     @staticmethod
@@ -383,24 +396,22 @@ class TestAPhonesRow:
         phone.in_the_popup("Paid")
         assert not phone.popup_is_open()
         assert phone.was_loaded_again() is moved
-        if moved:
-            assert not self._row(phone, world.water).count()
-        else:
-            self._open(phone, world.water)
-            phone.in_the_popup("Edit")
-            phone.page.fill('#txn-popover [name="settled_amount"]', "64.12")
-            phone.in_the_popup("Save")
-            assert not phone.popup_is_open()
+        assert self._row(phone, world.groceries).count() == (0 if moved else 1)
+        self._open(phone, world.water)
+        phone.in_the_popup("Edit")
+        phone.page.fill('#txn-popover [name="settled_amount"]', "64.12")
+        phone.in_the_popup("Save")
+        assert not phone.popup_is_open()
 
-        assert recorded(world.water.id)[1] == Decimal("61.00" if moved else "64.12")
+        assert recorded(world.water.id)[1] == Decimal("64.12")
         assert [asked for asked, _said in phone.said] == [
             f"GET /transactions/{world.water.id}/full-edit",
             f"PATCH /transactions/{world.water.id}",
-        ] * (1 if moved else 2)
+        ] * 2
         phone.every_request_said(world.now)
 
     def test_a_purchase_in_it(self, phone, world, moved):
-        """Its list says it with a purchase added; the row follows, and waits for the X if gone."""
+        """Its list says it with a purchase added, and the row follows; moved, at the X."""
         self._open(phone, world.groceries)
         phone.buy(f"#buy-{world.groceries.id}", "30.00")
 
@@ -412,7 +423,8 @@ class TestAPhonesRow:
 
         phone.shut_the_popup()
         assert phone.was_loaded_again() is moved
-        assert self._row(phone, world.groceries).count() == (0 if moved else 1)
+        row = " ".join(self._row(phone, world.groceries).inner_text().split())
+        assert "$30" in row and ("/ $200" in row) is not moved
 
     def test_a_save(self, phone, world):
         """The window is told the row's paycheck, and says it with a save."""

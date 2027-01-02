@@ -119,10 +119,11 @@ def _legs_of(xfer):
     return legs
 
 
-def _settled_pair(seed_user, period, *, to_account=None, amount="500.00"):
+def _settled_pair(seed_user, period, *, to_account=None, amount="500.00", due_date=None):
     """A settled ``Checking -> to_account`` transfer with its two covered legs.
 
-    *to_account* defaults to a fresh Savings account opened at ``$0.00``.
+    *to_account* defaults to a fresh Savings account opened at ``$0.00``; a
+    payment into a loan states its *due_date*.
     Returns ``(transfer, expense leg, income leg)``.
     """
     if to_account is None:
@@ -131,7 +132,7 @@ def _settled_pair(seed_user, period, *, to_account=None, amount="500.00"):
         )
     xfer = create_settled_transfer(
         seed_user, seed_user["account"], to_account,
-        period, amount=Decimal(amount),
+        period, amount=Decimal(amount), due_date=due_date,
     )
     db.session.flush()
     return (xfer, *_legs_of(xfer))

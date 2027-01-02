@@ -167,60 +167,6 @@ class TestTransferNegativePaths:
             ).count()
             assert count == 0
 
-    def test_create_ad_hoc_with_zero_amount(
-        self, app, auth_client, seed_user, seed_periods_today
-    ):
-        """POST /transfers/ad-hoc with amount=0.00 fails validation (must be > 0)."""
-        with app.app_context():
-            savings = _create_savings_account(seed_user)
-
-            resp = auth_client.post("/transfers/ad-hoc", data={
-                "pay_period_id": seed_periods_today[0].id,
-                "from_account_id": seed_user["account"].id,
-                "to_account_id": savings.id,
-                "amount": "0.00",
-                "scenario_id": seed_user["scenario"].id,
-                "category_id": str(seed_user["categories"]["Rent"].id),
-            })
-
-            # TransferCreateSchema requires amount > 0 (min_inclusive=False).
-            assert resp.status_code == 422
-            body = resp.get_json()
-            assert "errors" in body
-
-            # Verify no transfer was created.
-            count = db.session.query(Transfer).filter_by(
-                user_id=seed_user["user"].id,
-            ).count()
-            assert count == 0
-
-    def test_create_ad_hoc_with_negative_amount(
-        self, app, auth_client, seed_user, seed_periods_today
-    ):
-        """POST /transfers/ad-hoc with negative amount fails schema validation."""
-        with app.app_context():
-            savings = _create_savings_account(seed_user)
-
-            resp = auth_client.post("/transfers/ad-hoc", data={
-                "pay_period_id": seed_periods_today[0].id,
-                "from_account_id": seed_user["account"].id,
-                "to_account_id": savings.id,
-                "amount": "-100.00",
-                "scenario_id": seed_user["scenario"].id,
-                "category_id": str(seed_user["categories"]["Rent"].id),
-            })
-
-            assert resp.status_code == 422
-            body = resp.get_json()
-            assert "errors" in body
-
-            # Verify no transfer was created.
-            count = db.session.query(Transfer).filter_by(
-                user_id=seed_user["user"].id,
-            ).count()
-            assert count == 0
-
-
 class TestTransferDoorsResolveOwnershipStructurally:
     """The transfer write doors prove a paycheck's owner without loading it.
 
@@ -257,29 +203,6 @@ class TestTransferDoorsResolveOwnershipStructurally:
             .filter_by(user_id=other["user"].id)
             .first()
         )
-
-    @pytest.mark.usefixtures("seed_periods_today")
-    def test_ad_hoc_create_hydrates_no_pay_period_row(self, app, auth_client, seed_user):
-        """POST /transfers/ad-hoc refuses a foreign period, loading none."""
-        with app.app_context():
-            other = _create_other_user_with_template()
-            savings = _create_savings_account(seed_user)
-            payload = {
-                "pay_period_id": self._foreign_period(other).id,
-                "from_account_id": seed_user["account"].id,
-                "to_account_id": savings.id,
-                "amount": "50.00",
-                "scenario_id": seed_user["scenario"].id,
-                "category_id": str(seed_user["categories"]["Rent"].id),
-            }
-            db.session.expunge_all()
-            with pay_periods_hydrated() as hydrated:
-                resp = auth_client.post("/transfers/ad-hoc", data=payload)
-            assert resp.status_code == 404
-            assert hydrated == EMPTY_LIST, (
-                f"hydrated {len(hydrated)} PayPeriod row(s); the door resolves "
-                f"the submitted id against the owner's derived calendar"
-            )
 
     def test_instance_update_hydrates_no_pay_period_row(
         self, app, auth_client, seed_user, seed_periods_today,

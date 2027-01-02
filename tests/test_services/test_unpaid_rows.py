@@ -5,7 +5,6 @@ one, or settles it, acts on its row (:func:`app.services.unpaid_rows.saved_rows`
 """
 
 from datetime import date
-from decimal import Decimal
 
 from sqlalchemy import inspect
 from sqlalchemy.orm import joinedload
@@ -35,11 +34,13 @@ def test_each_table_s_rows_come_back_once_and_by_id(seed_user, seed_periods):
         a_transaction(seed_user, name=name, amount="60.00", period=seed_periods[1]).id
         for name in ("Water", "Electricity")
     ]
-    one_off_payment(seed_user, card, seed_periods[1], "100.00", date(2026, 1, 16))
+    payment_id = one_off_payment(
+        seed_user, card, seed_periods[1], "100.00", date(2026, 1, 16),
+    ).id
     sides = list(reversed(_taken(seed_user))) * 2
 
     assert [row.id for row in saved_rows(sides, Transaction)] == sorted(bills)
-    assert [row.amount for row in saved_rows(sides, Transfer)] == [Decimal("100.00")]
+    assert [row.id for row in saved_rows(sides, Transfer)] == [payment_id]
 
 
 def test_what_the_reader_asks_for_is_loaded_with_the_rows(seed_user, seed_periods):

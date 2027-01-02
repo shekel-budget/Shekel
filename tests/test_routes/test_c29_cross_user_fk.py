@@ -36,15 +36,14 @@ The IDOR rejections all return 404 (security response rule:
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import StatusEnum, TxnTypeEnum
+from app.enums import TxnTypeEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.models.ref import AccountType
 from app.services import transfer_service
 from app.services import account_service
-from app.models.amount_ownership import AmountOwnership
-from tests._test_helpers import one_off_row_of
+from tests._test_helpers import create_transfer, one_off_row_of, transfer_amount
 
 
 # ── Helpers ──────────────────────────────────────────────────────────
@@ -91,7 +90,7 @@ def _create_savings_account(seed_user):
 
 
 def _create_transfer(seed_user, period, savings):
-    """Create a Checking -> Savings transfer via the service.
+    """Create a Checking -> Savings transfer, filed under Rent.
 
     Named ``_create_transfer_with_shadows`` until plan step
     ``balance:X-bi-6-4d-2``, which births no shadow (ruling R-BAL167 class 4,
@@ -100,19 +99,12 @@ def _create_transfer(seed_user, period, savings):
     Returns:
         The Transfer (committed).
     """
-    projected_id = ref_cache.status_id(StatusEnum.PROJECTED)
-    xfer = transfer_service.create_transfer(
-        transfer_service.TransferSpec(
-            user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=savings.id,
-            pay_period_id=period.id,
-            scenario_id=seed_user["scenario"].id,
-            amount_ownership=AmountOwnership.own(Decimal("100.00")),
-            status_id=projected_id,
-            category_id=seed_user["categories"]["Rent"].id,
-            name="C-29 Transfer",
-        ),
+    xfer = create_transfer(
+        seed_user, seed_user["account"], savings, period,
+        amount=Decimal("100.00"), name="C-29 Transfer",
+    )
+    transfer_service.update_transfer(
+        xfer.id, seed_user["user"].id, category_id=seed_user["categories"]["Rent"].id,
     )
     db.session.commit()
     return xfer
@@ -413,7 +405,6 @@ class TestUpdateTransferFromALegFkOwnership:
 
             original_period_id = xfer.pay_period_id
             original_status_id = xfer.status_id
-            original_amount = xfer.amount
 
             resp = auth_client.patch(
                 f"/transfers/instance/{xfer.id}",
@@ -431,7 +422,7 @@ class TestUpdateTransferFromALegFkOwnership:
             xfer = db.session.get(Transfer, xfer.id)
             assert xfer.pay_period_id == original_period_id
             assert xfer.status_id == original_status_id
-            assert xfer.amount == original_amount, (
+            assert transfer_amount(xfer) == Decimal("100.00"), (
                 "transfer amount must be unchanged when the cross-user FK "
                 "probe rejected the request"
             )

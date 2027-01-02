@@ -48,6 +48,7 @@ from tests._test_helpers import (
     create_settled_transfer,
     freeze_today,
     insert_tracking_start_event,
+    installment_day,
     last_covered_day,
     LoanSpec,
     StatedBalance,
@@ -90,15 +91,15 @@ def _settle(seed_user, loan, period, amount, due_date=None):
     under C2's settled-date clock -- the deterministic past date these
     hand-computed folds value the balance from.
 
-    ``due_date`` states the installment explicitly; ``None`` (the default) leaves
-    it to the pay-period-start fallback (``monthly_due_date``), which is what an
-    ad-hoc transfer produces.  A test needing two payments in ONE accrual period
-    at DIFFERENT installments must state them, because that fallback resolves
-    every period inside a month to the same date.
+    ``due_date`` is the installment it pays; ``None`` (the default) is the loan's
+    payment day of *period*'s paycheck (:func:`installment_day`).  A test needing
+    two payments in ONE accrual period at DIFFERENT installments must state them,
+    because that day is the same for every paycheck inside a month.
     """
     return create_settled_transfer(
         seed_user, seed_user["account"], loan, period,
-        amount=amount, settled_on=period.start_date, due_date=due_date,
+        amount=amount, settled_on=period.start_date,
+        due_date=installment_day(loan, period) if due_date is None else due_date,
     )
 
 
@@ -473,6 +474,7 @@ class TestFoldCountsAnEventOnTheDayItHappened:
                 seed_user, seed_user["account"], loan,
                 seed_periods[1], amount=Decimal("1000.00"),
                 settled_on=settled,
+                due_date=installment_day(loan, seed_periods[1]),
             )
             db.session.commit()
             # The installment this payment satisfies is 2026-02-01 (the split key).

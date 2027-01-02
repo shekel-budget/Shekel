@@ -18,6 +18,7 @@ from app.models.loan_features import RateHistory
 from app.models.loan_params import LoanParams
 from app.services import account_service
 from app.services.cash_ledger import account_opening_fact
+from app.services.installment_calendar import monthly_due_date
 
 from ._anchors import open_books_before_the_first_assertion
 
@@ -406,6 +407,30 @@ def loan_params_for(db_session, account_id):
             loan) -- a fixture bug, surfaced rather than papered over with None.
     """
     return db_session.query(LoanParams).filter_by(account_id=account_id).one()
+
+
+def installment_day(loan, period):
+    """Return the day *loan*'s payment of *period*'s paycheck is due.
+
+    The loan's first payment day on or after the paycheck's first day, by the
+    app's own rule (:func:`app.services.installment_calendar.monthly_due_date`):
+    a loan due the 1st, paid out of the paycheck of Jan 16, is due Feb 1.  A
+    test that pays a loan states this day, since the app gives a transfer
+    nobody dated its paycheck's first day, whatever account it pays.
+
+    Args:
+        loan: The loan's :class:`~app.models.account.Account`, set up.
+        period: The :class:`~app.models.pay_period.PayPeriod` it is paid from.
+
+    Returns:
+        The ``date`` the payment is due.
+
+    Raises:
+        NoResultFound: If the loan has no terms, as :func:`loan_params_for`.
+    """
+    return monthly_due_date(
+        period.start_date, loan_params_for(db.session, loan.id).payment_day,
+    )
 
 
 def add_escrow_line(

@@ -32,8 +32,7 @@ from flask_login import login_user
 from app import ref_cache
 from app.enums import StatusEnum, TxnTypeEnum
 from app.extensions import db
-from app.models.amount_ownership import AmountOwnership
-from app.models.ref import AccountType, Status
+from app.models.ref import AccountType
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.routes._mobile_card import render_mobile_card
@@ -43,6 +42,7 @@ from app.services.transfer_legs import leg_of
 from tests._form_controls import press
 from tests._test_helpers import (
     create_account_of_type,
+    create_transfer,
     one_off_row_of,
     open_books_before_the_first_assertion,
 )
@@ -67,25 +67,15 @@ def _create_savings(seed_user, name="Savings"):
 
 
 def _create_transfer(seed_user, period, savings, amount=Decimal("200.00")):
-    """An ad-hoc checking -> savings transfer in *period*, owning *amount*.
+    """A one-time checking -> savings transfer of *amount* in *period*.
 
     Callers pass ``seed_periods_today[4]``, TODAY's paycheck: the grid's
     default window starts there, and a transfer filed in a past period is
     drawn by no default render.
     """
-    projected = db.session.query(Status).filter_by(name="Projected").one()
-    xfer = transfer_service.create_transfer(
-        transfer_service.TransferSpec(
-            user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=savings.id,
-            pay_period_id=period.id,
-            scenario_id=seed_user["scenario"].id,
-            amount_ownership=AmountOwnership.own(amount),
-            status_id=projected.id,
-            category_id=seed_user["categories"]["Rent"].id,
-            name="Monthly Savings",
-        ),
+    xfer = create_transfer(
+        seed_user, seed_user["account"], savings, period,
+        amount=amount, name="Monthly Savings",
     )
     db.session.commit()
     return xfer

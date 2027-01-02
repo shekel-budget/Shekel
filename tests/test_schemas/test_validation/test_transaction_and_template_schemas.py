@@ -19,7 +19,6 @@ from app.schemas.validation import (
     TemplateUpdateSchema,
     TransactionCreateSchema,
     TransactionUpdateSchema,
-    TransferCreateSchema,
     TransferTemplateCreateSchema,
     TransferUpdateSchema,
 )
@@ -397,37 +396,28 @@ class TestTransferTemplateCreateSchema:
             })
         assert "amount" in exc.value.messages
 
-
-# ── TransferCreateSchema ─────────────────────────────────────────────
-
-
-class TestTransferCreateSchema:
-    """Tests for TransferCreateSchema."""
-
-    def test_valid_data(self):
-        """Valid ad-hoc transfer data loads successfully."""
-        data = TransferCreateSchema().load({
-            "from_account_id": "1",
-            "to_account_id": "2",
-            "amount": "300.00",
-            "pay_period_id": "1",
-            "scenario_id": "1",
-            "category_id": "1",
-        })
-        assert data["amount"] == Decimal("300.00")
-
-    def test_same_accounts_rejected(self):
-        """from_account_id == to_account_id raises ValidationError."""
+    def test_negative_amount_rejected(self):
+        """amount=-100 fails Range(min=0, min_inclusive=False)."""
         with pytest.raises(ValidationError) as exc:
-            TransferCreateSchema().load({
+            TransferTemplateCreateSchema().load({
+                "name": "Negative Transfer",
+                "amount": "-100",
                 "from_account_id": "1",
-                "to_account_id": "1",
-                "amount": "100.00",
-                "pay_period_id": "1",
-                "scenario_id": "1",
+                "to_account_id": "2",
                 "category_id": "1",
             })
-        assert "_schema" in exc.value.messages
+        assert exc.value.messages.keys() == {"amount"}
+
+    def test_one_cent_accepted(self):
+        """amount=0.01, the smallest transfer there is, loads."""
+        data = TransferTemplateCreateSchema().load({
+            "name": "Tiny Transfer",
+            "amount": "0.01",
+            "from_account_id": "1",
+            "to_account_id": "2",
+            "category_id": "1",
+        })
+        assert data["amount"] == Decimal("0.01")
 
 
 # ── TransferUpdateSchema ─────────────────────────────────────────────
@@ -642,65 +632,3 @@ class TestTemplateCreateSchemaBoundary:
                 self._valid_template_data(interval_n="0")
             )
         assert "interval_n" in exc.value.messages
-
-
-# ── TestTransferCreateSchemaBoundary ────────────────────────────────
-
-
-class TestTransferCreateSchemaBoundary:
-    """Boundary tests for TransferCreateSchema amount and account validation."""
-
-    def _valid_transfer_data(self, **overrides):
-        """Return a valid transfer payload with optional overrides."""
-        data = {
-            "from_account_id": "1",
-            "to_account_id": "2",
-            "amount": "100.00",
-            "pay_period_id": "1",
-            "scenario_id": "1",
-            "category_id": "1",
-        }
-        data.update(overrides)
-        return data
-
-    def test_negative_amount_rejected(self):
-        """Negative amount fails Range(min=0, min_inclusive=False) validation."""
-        with pytest.raises(ValidationError) as exc:
-            TransferCreateSchema().load(
-                self._valid_transfer_data(amount="-100")
-            )
-        assert "amount" in exc.value.messages
-
-    def test_zero_amount_rejected(self):
-        """Zero amount fails Range(min=0, min_inclusive=False) -- must be > 0.
-
-        Zero-amount transfers are meaningless and should be blocked at the
-        schema level.
-        """
-        with pytest.raises(ValidationError) as exc:
-            TransferCreateSchema().load(
-                self._valid_transfer_data(amount="0")
-            )
-        assert "amount" in exc.value.messages
-
-    def test_same_account_ids_rejected(self):
-        """from_account_id == to_account_id raises @validates_schema error.
-
-        The error message contains 'From and To accounts must be different.'
-        """
-        with pytest.raises(ValidationError) as exc:
-            TransferCreateSchema().load(
-                self._valid_transfer_data(from_account_id="5", to_account_id="5")
-            )
-        # Cross-field validation error goes to _schema key.
-        assert "_schema" in exc.value.messages
-
-    def test_very_small_positive_amount_accepted(self):
-        """amount=0.01 (smallest valid transfer) passes validation.
-
-        Boundary of the Range(min=0, min_inclusive=False) validator.
-        """
-        data = TransferCreateSchema().load(
-            self._valid_transfer_data(amount="0.01")
-        )
-        assert data["amount"] == Decimal("0.01")

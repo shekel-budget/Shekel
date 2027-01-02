@@ -3,7 +3,6 @@ the days a transfer refuses (a day on an unsettled transfer, a settled transfer'
 """
 
 from datetime import date, timedelta
-from decimal import Decimal
 
 import pytest
 
@@ -12,11 +11,10 @@ from app.services import transfer_service
 from app.utils.dates import display_today
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.models.amount_ownership import AmountOwnership
 from tests._events import BankDay, HowKnown, event_of, events_of, side_on
 from tests._test_helpers import an_entered_day
 
-from ._helpers import _create_basic_transfer, _reread
+from ._helpers import _create_basic_transfer, _reread, _spec
 
 
 class TestTheDueDateAndEachSidesSettleDay:
@@ -44,26 +42,15 @@ class TestTheDueDateAndEachSidesSettleDay:
         """
         with app.app_context():
             td = transfer_data
-            xfer = transfer_service.create_transfer(
-                transfer_service.TransferSpec(
-                    user_id=td["user"].id,
-                    from_account_id=td["account"].id,
-                    to_account_id=td["savings_account"].id,
-                    pay_period_id=td["periods"][0].id,
-                    scenario_id=td["scenario"].id,
-                    amount_ownership=AmountOwnership.own(Decimal("250.00")),
-                    status_id=td["projected_status"].id,
-                    category_id=td["categories"]["Rent"].id,
-                    due_date=date(2026, 1, 15),
-                ),
-            )
+            xfer = transfer_service.create_transfer(_spec(td, due_date=date(2026, 1, 15)))
 
-            assert _reread(xfer.id).due_date == date(2026, 1, 15)
+            row = _reread(xfer.id)
+            assert (row.stated_due_date, row.due_date) == (date(2026, 1, 15),) * 2
 
     def test_no_due_date_at_create_leaves_the_transfer_undated(
         self, app, transfer_data,
     ):
-        """create_transfer with no due date leaves the transfer's due date empty.
+        """create_transfer with no due date states none: it is due on its paycheck's first day.
 
         Read off the row re-read from the database since plan step
         ``balance:X-bi-6-4d-2``'s checkpoint 2e-2b-2b, where it read the
@@ -74,21 +61,11 @@ class TestTheDueDateAndEachSidesSettleDay:
         """
         with app.app_context():
             td = transfer_data
-            xfer = transfer_service.create_transfer(
-                transfer_service.TransferSpec(
-                    user_id=td["user"].id,
-                    from_account_id=td["account"].id,
-                    to_account_id=td["savings_account"].id,
-                    pay_period_id=td["periods"][0].id,
-                    scenario_id=td["scenario"].id,
-                    amount_ownership=AmountOwnership.own(Decimal("250.00")),
-                    status_id=td["projected_status"].id,
-                    category_id=td["categories"]["Rent"].id,
-                    due_date=None,
-                ),
-            )
+            xfer = transfer_service.create_transfer(_spec(td, due_date=None))
 
-            assert _reread(xfer.id).due_date is None
+            row = _reread(xfer.id)
+            assert row.stated_due_date is None
+            assert row.due_date == td["periods"][0].start_date
 
     def test_a_due_date_edit_writes_the_transfers_due_date(
         self, app, transfer_data,
@@ -104,7 +81,7 @@ class TestTheDueDateAndEachSidesSettleDay:
         with app.app_context():
             td = transfer_data
             xfer = _create_basic_transfer(td)
-            assert xfer.due_date is None, "precondition: created undated"
+            assert xfer.stated_due_date is None, "precondition: created undated"
 
             transfer_service.update_transfer(
                 xfer.id, td["user"].id, due_date=date(2026, 2, 1)

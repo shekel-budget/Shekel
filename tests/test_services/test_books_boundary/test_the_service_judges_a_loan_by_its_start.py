@@ -47,6 +47,7 @@ from tests._test_helpers import (
     create_account_via_service,
     create_loan_with_a_late_opening_record,
     create_settled_transfer,
+    installment_day,
 )
 
 from ._helpers import _ONE_DAY
@@ -324,6 +325,7 @@ class TestTheMovementRefusalJudgesALoanByItsStart:
             create_settled_transfer(
                 seed_user, seed_user["account"], loan,
                 seed_periods[5], amount=Decimal("50.00"), settled_on=_BETWEEN,
+                due_date=installment_day(loan, seed_periods[5]),
             )
             db.session.commit()
 
@@ -345,6 +347,7 @@ class TestTheMovementRefusalJudgesALoanByItsStart:
                     seed_user, seed_user["account"], loan,
                     seed_periods[0], amount=Decimal("50.00"),
                     settled_on=_ORIGINATED,
+                    due_date=installment_day(loan, seed_periods[0]),
                 )
             db.session.rollback()
 

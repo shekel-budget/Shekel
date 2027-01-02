@@ -34,6 +34,7 @@ from tests._test_helpers import (
     create_loan_account,
     create_settled_transfer,
     LoanSpec,
+    installment_day,
     match_a_line,
     open_books_before_the_first_assertion,
     refused_by_database_rule,
@@ -81,7 +82,7 @@ def _record_opening(account, opened_on):
     ))
 
 
-def _pay_into(seed_user, account, period):
+def _pay_into(seed_user, account, period, due_date=None):
     """Pay $50.00 into *account*, the day typed for its side: 2026-03-13.
 
     The day is typed because the database judges the days it stores.  A side nobody gave a
@@ -92,10 +93,12 @@ def _pay_into(seed_user, account, period):
         seed_user: The seeded user bundle.
         account: The account paid.
         period: The paycheck the payment is in.
+        due_date: The day it is due, where the account is a loan with its terms.
     """
     payment = create_settled_transfer(
         seed_user, seed_user["account"], account, period,
         amount=Decimal("50.00"), settled_on=_PAID_ON,
+        due_date=due_date,
     )
     update_transfer(
         payment.id, payment.user_id, side_days=(SideDay(account.id, an_entered_day(_PAID_ON)),),
@@ -119,7 +122,7 @@ def _paid_loan(seed_user, seed_periods, name):
     loan = create_loan_account(
         seed_user, db.session, LoanSpec(name=name, origination_date=_ORIGINATED),
     )
-    _pay_into(seed_user, loan, seed_periods[5])
+    _pay_into(seed_user, loan, seed_periods[5], installment_day(loan, seed_periods[5]))
     db.session.commit()
     return loan
 

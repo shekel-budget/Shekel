@@ -14,7 +14,6 @@ from app.services import account_service, dashboard_service
 from app.services.dashboard_service import _bills
 from app.services import transfer_service
 from app.services.transfer_legs import cell_key
-from app.models.amount_ownership import AmountOwnership
 from tests._empty import EMPTY_LIST
 from tests._events import bought
 from tests._test_helpers import (
@@ -175,18 +174,9 @@ class TestPulseStillDue:
             db.session.add(savings)
             db.session.flush()
 
-            transfer_service.create_transfer(
-                transfer_service.TransferSpec(
-                    user_id=seed_user["user"].id,
-                    from_account_id=seed_user["account"].id,
-                    to_account_id=savings.id,
-                    pay_period_id=seed_periods[_CURRENT_IDX].id,
-                    scenario_id=seed_user["scenario"].id,
-                    amount_ownership=AmountOwnership.own(Decimal("400.00")),
-                    status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-                    category_id=None,
-                    due_date=date(2026, 3, 24),
-                ),
+            create_transfer(
+                seed_user, seed_user["account"], savings, seed_periods[_CURRENT_IDX],
+                amount=Decimal("400.00"), due_date=date(2026, 3, 24),
             )
             db.session.commit()
 

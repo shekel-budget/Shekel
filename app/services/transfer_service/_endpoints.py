@@ -121,13 +121,8 @@ def _resolve_endpoints(
     The PARENT's name is not touched here: a transfer's own ``name`` is the
     caller's, and every template-linked transfer carries its definition's, so
     re-deriving it on a move would overwrite a stated fact with a default.
-    **For an AD-HOC transfer created without a name that leaves a stale label**
-    -- ``create_transfer`` defaults the parent's name from the endpoints, and
-    nothing afterwards distinguishes that default from a name the owner typed.
-    It is latent rather than live: an ad-hoc transfer reaches this arm from no
-    route, and both callers that do reach it are template-linked and state the
-    definition's name alongside the accounts.  A LEG's label is not stored at
-    all: it is composed from the endpoints' current names at render time
+    A LEG's label is not stored at all: it is composed from the endpoints'
+    current names at render time
     (:func:`app.services.transfer_legs.leg_label`), so a move re-labels both
     legs with nothing written.
 

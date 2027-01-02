@@ -22,6 +22,7 @@ from tests._test_helpers import (
     an_entered_day,
     field_is_disabled,
     on_both_sides,
+    transfer_amount,
 )
 
 from ._helpers import _create_savings_account, _create_transfer, _three_days_ago
@@ -42,7 +43,7 @@ class TestThePatchGradesEachBoxOnItsOwn:
         """A settled transfer: Checking bank-shown on *day*, Savings borrowing it."""
         savings = _create_savings_account(seed_user)
         xfer = _create_transfer(seed_user, seed_periods_today, savings)
-        shown(xfer, -xfer.amount, day, account=seed_user["account"])
+        shown(xfer, -transfer_amount(xfer), day, account=seed_user["account"])
         db.session.commit()
         return xfer
 

@@ -58,7 +58,7 @@ runs.  Each door constructs a state in which the tiers differ:
   read one installment LATE and door-bounded generation would write one
   installment past the loan's life; the sum prices it as the row generation
   would write (ruling **R-R64**) and the payoff does not move.
-* **DOOR 3 -- occurrence identity, an ad-hoc EXTRA beside an unanswered
+* **DOOR 3 -- occurrence identity, a one-time EXTRA beside an unanswered
   installment**: a ``$2,000.00`` projected transfer into the Van dated in a
   month past the saved horizon, whose installment no row answers yet.  The
   old month-slot de-dup treated the extra as that month's payment and
@@ -143,7 +143,6 @@ from decimal import Decimal
 
 from app import create_app, ref_cache
 from app.models.account import Account
-from app.models.amount_ownership import AmountOwnership
 from app.models.pay_period import PayPeriod
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
@@ -169,6 +168,11 @@ from app.services.ledger_lines import (
 from app.services.loan_ledger import walk_loan_ledger
 from app.services.loan_loaders import load_loan_params
 from app.services.loan_walk_reads import confirmed_loan_payment_history
+from app.services.one_time_transfer import (
+    OneTimeTransferToPlace,
+    free_name,
+    place_one_time_transfer,
+)
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import RecurrenceSpec, author_rule
 from app.services.scenario_resolver import get_baseline_scenario
@@ -436,27 +440,26 @@ def _period_containing(day):
     return db.session.get(PayPeriod, period.period_id)
 
 
-def _adhoc_projected(account_id, period, amount, due):
-    """Create a projected ad-hoc transfer of *amount* into *account_id*."""
+def _planned_extra(account_id, period, amount, due):
+    """Place a one-time transfer of *amount* into *account_id*, as the app makes one."""
     checking = (
         db.session.query(Account)
         .filter_by(user_id=USER_ID, is_active=True)
         .order_by(Account.id)
         .first()
     )
-    return transfer_service.create_transfer(
-        transfer_service.TransferSpec(
+    return place_one_time_transfer(
+        OneTimeTransferToPlace(
             user_id=USER_ID,
             from_account_id=checking.id,
             to_account_id=account_id,
-            pay_period_id=period.id,
-            scenario_id=get_baseline_scenario(USER_ID).id,
-            amount_ownership=AmountOwnership.own(amount),
-            status_id=ref_cache.status_id(StatusEnum.PROJECTED),
+            name=free_name(USER_ID, "Planted extra"),
+            amount=amount,
             category_id=None,
-            name="Planted extra",
-            due_date=due,
         ),
+        calendar_for(USER_ID).period_by_id(period.id),
+        scenario_id=get_baseline_scenario(USER_ID).id,
+        due_date=due,
     )
 
 
@@ -586,11 +589,11 @@ def _door_2():
 
 
 def _door_3():
-    """DOOR 3: an ad-hoc extra past the horizon (occurrence identity)."""
+    """DOOR 3: a one-time extra past the horizon (occurrence identity)."""
     last = _last_saved_period()
     extra_due = add_months(date(last.start_date.year, last.start_date.month, 10), 1)
     print(f"# DOOR 3 last saved period starts {last.start_date}; extra due {extra_due}")
-    _adhoc_projected(VAN_ACCOUNT_ID, last, Decimal("2000.00"), extra_due)
+    _planned_extra(VAN_ACCOUNT_ID, last, Decimal("2000.00"), extra_due)
     db.session.flush()
     ctx3 = BalanceContext.build(USER_ID, AS_OF)
     _plan_lines("D3", _loan(VAN_ACCOUNT_ID), ctx3, months=12)
@@ -617,7 +620,7 @@ def _door_5():
         f"# DOOR 5 latest settled Van installment due {latest.due_date}; "
         f"extra due {extra_due}"
     )
-    _adhoc_projected(
+    _planned_extra(
         VAN_ACCOUNT_ID, _period_containing(extra_due), Decimal("300.00"),
         extra_due,
     )

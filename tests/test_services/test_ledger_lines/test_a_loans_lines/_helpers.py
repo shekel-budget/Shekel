@@ -21,6 +21,7 @@ from tests._test_helpers import (
     SPLIT_LOAN,
     create_loan_with_trueup,
     create_settled_transfer,
+    installment_day,
 )
 
 # The shared synthetic split-loan fixture ($250,000 @ 6%, trued up to $100,000 --
@@ -95,7 +96,8 @@ def _settle_payment(seed_user, loan, period, cash, actual=None, settled_on=None)
     if settled_on is not None:
         kwargs["settled_on"] = settled_on
     return create_settled_transfer(
-        seed_user, seed_user["account"], loan, period, **kwargs,
+        seed_user, seed_user["account"], loan, period,
+        due_date=installment_day(loan, period), **kwargs,
     )
 
 

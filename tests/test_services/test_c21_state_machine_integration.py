@@ -24,8 +24,8 @@ from app.extensions import db
 from app.models.category import Category
 from app.models.ref import Status
 from app.services import transfer_service
-from app.models.amount_ownership import AmountOwnership
 from tests._events import event_of, side_on
+from tests._test_helpers import create_transfer
 
 
 # ── Fixture ─────────────────────────────────────────────────────────
@@ -64,17 +64,9 @@ def _transfer_data(seed_full_user_data):
 
 def _create_basic_transfer(td):
     """Helper: create a transfer using the test data dict."""
-    return transfer_service.create_transfer(
-        transfer_service.TransferSpec(
-            user_id=td["user"].id,
-            from_account_id=td["account"].id,
-            to_account_id=td["savings_account"].id,
-            pay_period_id=td["periods"][0].id,
-            scenario_id=td["scenario"].id,
-            amount_ownership=AmountOwnership.own(Decimal("250.00")),
-            status_id=td["projected_status"].id,
-            category_id=td["categories"]["Rent"].id,
-        ),
+    return create_transfer(
+        td, td["account"], td["savings_account"], td["periods"][0],
+        amount=Decimal("250.00"),
     )
 
 

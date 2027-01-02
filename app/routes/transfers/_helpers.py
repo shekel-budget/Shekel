@@ -24,7 +24,6 @@ from app.schemas.validation import (
     SAME_ACCOUNT_TRANSFER_MESSAGE,
     TransferTemplateCreateSchema,
     TransferTemplateUpdateSchema,
-    TransferCreateSchema,
     TransferUpdateSchema,
 )
 from app.enums import RecurrenceUnitEnum
@@ -69,7 +68,6 @@ answer_a_vanished_row(transfers_bp, TRANSFER_NO_LONGER_EXISTS_MSG)
 # Marshmallow schema instances (one per process; Marshmallow contract).
 _create_schema = TransferTemplateCreateSchema()
 _update_schema = TransferTemplateUpdateSchema()
-_xfer_create_schema = TransferCreateSchema()
 _xfer_update_schema = TransferUpdateSchema()
 #: The refusal of an edit that points a worked-out card payment at another
 #: account (plan step credit_card:CC-6), the card twin of
@@ -120,9 +118,8 @@ A_DUE_DATE_REPEAT_PAYS_A_CARD = (
 def _user_owns(model, pk):
     """Return True iff the row at *pk* exists and belongs to ``current_user``.
 
-    Used by :func:`create_ad_hoc`, :func:`update_transfer`,
-    :func:`create_transfer_template`, and
-    :func:`update_transfer_template` to enforce route-boundary FK
+    Used by :func:`update_transfer`, :func:`create_transfer_template`,
+    and :func:`update_transfer_template` to enforce route-boundary FK
     ownership without scattering ``db.session.get`` + null/owner
     boilerplate across each endpoint.  The helper is intentionally
     minimal -- it returns a boolean so the caller controls the 404
@@ -136,8 +133,7 @@ def _user_owns(model, pk):
     left that list at plan step ``pay_calendar:C13-b``**: a submitted paycheck
     is resolved against the owner's derived CALENDAR now, at
     ``transfer_service._ownership._get_owned_period``.  What is left here is
-    ``Account``, ``Scenario`` and ``Category``, whose tables no derivation
-    owns.
+    ``Account`` and ``Category``, whose tables no derivation owns.
 
     *A first version of this paragraph said the calendar is asked "once per
     request", which is FALSE in two directions and an adversarial review

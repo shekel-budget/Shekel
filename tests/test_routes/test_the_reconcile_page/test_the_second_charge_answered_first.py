@@ -19,6 +19,7 @@ from app.extensions import db
 from tests._another_charge import (
     JAN_19,
     a_line,
+    an_envelope_beside_it,
     bank_took,
     left_in_unplanned,
     repeating_and_paid_in_full,
@@ -37,7 +38,7 @@ from tests._electric_in_parts import (
 from tests._empty import EMPTY_LIST
 from tests._ledger_rows import a_purchase
 from tests._statement_rows import a_bank_line, an_import
-from tests._test_helpers import add_txn, freeze_today, one_off_row_of
+from tests._test_helpers import add_txn, freeze_today
 
 #: A day after the last saved paycheck, so that a card's payment starting then moves no balance.
 _LONG_AFTER = date(2026, 12, 31)
@@ -60,17 +61,6 @@ def _typed(books, line):
         f"envelope_name-{line.id}": "Electric",
         f"category_id-{line.id}": str(books.seed_user["categories"]["Groceries"].id),
     }
-
-
-def _an_envelope(books, period, name, amount):
-    """A one-time envelope of *period* under Groceries, holding *amount* and no purchase."""
-    return one_off_row_of(
-        period, name=name, amount=amount, is_envelope=True,
-        user_id=books.seed_user["user"].id, account_id=books.account.id,
-        scenario_id=books.seed_user["scenario"].id,
-        transaction_type_id=books.bill.transaction_type_id,
-        category_id=books.seed_user["categories"]["Groceries"].id,
-    )
 
 
 def _asked(client, books, *, script=True):
@@ -199,8 +189,7 @@ class TestSeveralItems:
         self, auth_client, planned, seed_periods,
     ):
         """This paycheck has an Electric to spend from too, and the typed name could be either."""
-        _an_envelope(planned, seed_periods[1], "Electric", "80.00")
-        db.session.commit()
+        an_envelope_beside_it(planned, seed_periods[1], "Electric", "80.00")
 
         said = BankPage.opened(auth_client, planned.account).press(
             "Make it", planned.second.id, typed=_typed(planned, planned.second),
@@ -231,7 +220,7 @@ class TestSeveralItems:
 
         $45.00 could be part of the bill, and $130.00 is more than all of it.
         """
-        groceries = _an_envelope(planned, seed_periods[1], "Groceries", "300.00")
+        groceries = an_envelope_beside_it(planned, seed_periods[1])
         a_purchase(
             planned.seed_user, groceries, amount="48.00", description="Power Co",
             purchased_on=JAN_19,

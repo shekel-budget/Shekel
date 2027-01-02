@@ -25,7 +25,7 @@ from tests._another_charge import (
     bank_took,
     electric_and_a_statement,
     left_in_unplanned,
-    repeating_and_paid_in_full,
+    paid_at_its_first_charge,
     taken_short,
 )
 from tests._electric_in_parts import (
@@ -37,7 +37,7 @@ from tests._electric_in_parts import (
     stands_at,
 )
 from tests._empty import EMPTY_TUPLE
-from tests._events import match_on, matched, paid, payment_of, purchases_of, unmatched
+from tests._events import match_on, paid, purchases_of, unmatched
 from tests._ledger_rows import a_purchase, an_unpriced_bill
 from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, a_rule, an_import
@@ -94,9 +94,7 @@ class TestItIsAddedByItself:
     ):
         """What a Yes stores.  On the card, $1,000.00 - $350.00 is left in checking."""
         freeze_today(monkeypatch, JAN_20)
-        books = repeating_and_paid_in_full(seed_user, seed_periods[1], on_a_card=on_a_card)
-        matched(books.first, payment_of(books.bill), difference=FIFTY)
-        db.session.commit()
+        books = paid_at_its_first_charge(seed_user, seed_periods[1], on_a_card=on_a_card)
 
         filing = _imported(books)
 

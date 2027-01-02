@@ -14,9 +14,15 @@ from app.models.ref import AccountType
 from app.services.bank_record import bank_levels
 from app.services.statement_match import NEW_ENVELOPE, Verb
 from tests import _csv_builder as build
+from tests._bank_page import BankPage
+from tests._plans import day_of
 from tests._review_pass import as_shown
 from tests._undo_question import ask, undo
+from tests.test_routes._statement_upload import upload_statement
 
+
+#: What the message ends with: where each line is, on the page the import lands on.
+_WHERE = "  Each is under Done on this page, with an Undo."
 
 _ENTRIES = [
     (date(2026, 3, 2), "-25.00", "POINT OF SALE DEBIT L340 COFFEE"),
@@ -73,6 +79,21 @@ def _flash_toasts(body):
         r'class="toast text-bg-(\w+)".*?<div class="toast-body">(.*?)</div>',
         body, re.S,
     )
+
+
+def _import(client, seed_user, *lines):
+    """Import *lines*, each ``(amount, store)`` on the paycheck's third day.
+
+    Returns:
+        The message, in the words he reads, and the page the import lands on.
+    """
+    answer = upload_statement(client, seed_user["account"].id, _payload(entries=[
+        (day_of(seed_user, 2), amount, f"POINT OF SALE DEBIT L340 {store.upper()} ({store})")
+        for amount, store in lines
+    ]))
+    page = BankPage.answering(client, answer)
+    (said,) = [said for _, said in _flash_toasts(page.html) if "Recorded" in said]
+    return html.unescape(said), page
 
 
 def _delete_form(body):

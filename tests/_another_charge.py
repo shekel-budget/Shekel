@@ -14,12 +14,12 @@ from app.services.statement_match import AddPass, BillCharge, add_charge_to_bill
 from app.services.unplanned_paycheck import unplanned_paycheck
 from tests._card_charges import press_credit
 from tests._cards import add_card
-from tests._electric_in_parts import JAN_17, SEVENTY, electric_planned
+from tests._electric_in_parts import FIFTY, JAN_17, SEVENTY, electric_planned
 from tests._events import matched, paid, payment_of, payments_of
 from tests._filed_lines import answered
 from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, an_import
-from tests._test_helpers import generate_row_of, make_expense_template
+from tests._test_helpers import generate_row_of, make_expense_template, one_off_row_of
 from tests._unplanned import set_aside
 
 JAN_19 = date(2026, 1, 19)
@@ -72,6 +72,44 @@ def repeating_with_both_lines(seed_user, period, *, marked, on_a_card=False):
         seed_user=seed_user, bill=bill, unplanned=unplanned, account=account,
         statement=statement, first=first, second=second,
     )
+
+
+def paid_at_its_first_charge(seed_user, period, *, on_a_card=False):
+    """:func:`repeating_and_paid_in_full`, once its $70.00 is matched, with the $50.00 waiting."""
+    books = repeating_and_paid_in_full(seed_user, period, on_a_card=on_a_card)
+    matched(books.first, payment_of(books.bill), difference=FIFTY)
+    db.session.commit()
+    return books
+
+
+def electric_taken_short(seed_user, seed_periods):
+    """:func:`electric_and_a_statement`, with Electric Paid by a line of $70.00 and no other."""
+    books = electric_and_a_statement(seed_user, seed_periods)
+    taken_short(books)
+    return books
+
+
+def an_envelope_beside_it(books, period, name="Groceries", amount="300.00"):
+    """A one-time envelope of *period* beside the bill, under Groceries, holding no purchase.
+
+    Args:
+        books: The bill's books, by any function here.
+        period: The paycheck it is in.
+        name: What it is called.
+        amount: What is set aside in it.
+
+    Returns:
+        Its row, committed.
+    """
+    row = one_off_row_of(
+        period, name=name, amount=amount, is_envelope=True,
+        user_id=books.seed_user["user"].id, account_id=books.account.id,
+        scenario_id=books.seed_user["scenario"].id,
+        transaction_type_id=books.bill.transaction_type_id,
+        category_id=books.seed_user["categories"]["Groceries"].id,
+    )
+    db.session.commit()
+    return row
 
 
 def electric_and_a_statement(seed_user, seed_periods):

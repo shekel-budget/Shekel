@@ -16,10 +16,12 @@ from app.utils.log_events import EVT_STATEMENT_BATCH_APPLIED
 from tests._another_charge import (
     JAN_19,
     a_line,
+    an_envelope_beside_it,
     bank_took,
     electric_and_a_statement,
+    electric_taken_short,
     left_in_unplanned,
-    repeating_and_paid_in_full,
+    paid_at_its_first_charge,
     taken_short,
 )
 from tests._bank_page import BankPage
@@ -31,47 +33,25 @@ from tests._electric_in_parts import (
     paychecks_end,
 )
 from tests._empty import EMPTY_TUPLE
-from tests._events import (
-    match_on,
-    matched,
-    matches,
-    payment_of,
-    purchases_of,
-    unmatched,
-)
+from tests._events import match_on, matches, purchases_of, unmatched
 from tests._ledger_rows import a_purchase
-from tests._test_helpers import freeze_today, one_off_row_of
+from tests._test_helpers import freeze_today
 
 
 @pytest.fixture(name="books", params=["checking", "card"])
 def _books(request, seed_user, seed_periods, monkeypatch):
     """Electric, Paid at $120.00 and made $70.00 by its line; $350.00 in Unplanned."""
     freeze_today(monkeypatch, JAN_20)
-    books = repeating_and_paid_in_full(
+    return paid_at_its_first_charge(
         seed_user, seed_periods[1], on_a_card=request.param == "card",
     )
-    matched(books.first, payment_of(books.bill), difference=FIFTY)
-    db.session.commit()
-    return books
 
 
 @pytest.fixture(name="on_checking")
 def _on_checking(seed_user, seed_periods, monkeypatch):
     """Electric, $120.00, Paid by a line of $70.00, and an import to hold more lines."""
     freeze_today(monkeypatch, JAN_20)
-    books = electric_and_a_statement(seed_user, seed_periods)
-    taken_short(books)
-    return books
-
-
-def _groceries(books):
-    """An open envelope of the paycheck the lines are in."""
-    return one_off_row_of(
-        books.periods[1], name="Groceries", amount="300.00", is_envelope=True,
-        user_id=books.seed_user["user"].id, account_id=books.account.id,
-        scenario_id=books.seed_user["scenario"].id,
-        transaction_type_id=books.bill.transaction_type_id,
-    )
+    return electric_taken_short(seed_user, seed_periods)
 
 
 class TestTheRestOfABill:
@@ -126,7 +106,7 @@ class TestAnyOtherCharge:
     @pytest.mark.parametrize("amount", ["60.00", "30.00"])
     def test_more_of_the_bill(self, auth_client, on_checking, amount):
         """The bill comes to what the bank took, over what was planned or under it."""
-        _groceries(on_checking)
+        an_envelope_beside_it(on_checking, on_checking.periods[1])
         line = a_line(on_checking, f"-{amount}")
         page = BankPage.opened(auth_client, on_checking.account)
         assert page.ids("unanswered") == [line.id]
@@ -159,7 +139,8 @@ class TestAPressThatIsRefused:
         line = a_line(on_checking, "-55.00", merchant="Power Co")
         page = BankPage.opened(auth_client, on_checking.account)
         a_purchase(
-            on_checking.seed_user, _groceries(on_checking), amount="60.00",
+            on_checking.seed_user, an_envelope_beside_it(on_checking, on_checking.periods[1]),
+            amount="60.00",
             description="Power Co", purchased_on=JAN_19,
         )
         db.session.commit()

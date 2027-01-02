@@ -23,7 +23,12 @@ from app.services.statement_match import (
     file_new_swipes,
     review_set,
 )
-from tests._another_charge import JAN_19, a_line, electric_and_a_statement
+from tests._another_charge import (
+    JAN_19,
+    a_line,
+    an_envelope_beside_it,
+    electric_and_a_statement,
+)
 from tests._cards import add_card, give_it_its_payment
 from tests._electric_in_parts import FIFTY, JAN_17, JAN_20, seventy_paid
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
@@ -31,7 +36,7 @@ from tests._events import matched, paid, payment_of
 from tests._filed_lines import as_shown, turned_down
 from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, a_rule, an_import
-from tests._test_helpers import add_txn, freeze_today, one_off_row_of
+from tests._test_helpers import add_txn, freeze_today
 
 _ASKED = r"it could be the \$120\.00 item you already have\.  Nothing was changed\.  Say first"
 
@@ -66,19 +71,6 @@ def _asked_about(books, add, account=None):
     return [] if held is None else [(row.name, abs(row.cash_amount)) for row in held.rows]
 
 
-def _envelope(books, period, name="Electric"):
-    """A one-time envelope called *name* in *period*, open at $80.00, with nothing in it."""
-    row = one_off_row_of(
-        period, name=name, amount="80.00", is_envelope=True,
-        user_id=books.seed_user["user"].id, account_id=books.seed_user["account"].id,
-        scenario_id=books.seed_user["scenario"].id,
-        transaction_type_id=books.bill.transaction_type_id,
-        category_id=books.seed_user["categories"]["Groceries"].id,
-    )
-    db.session.commit()
-    return row
-
-
 class TestItIsAskedAbout:
     """Nothing is recorded until he says whether it is for the bill."""
 
@@ -97,7 +89,7 @@ class TestItIsAskedAbout:
 
     def test_an_envelope_marked_paid_at_one_figure(self, books):
         """It holds no purchase, so what he marked is one payment, as a bill's is."""
-        gift = _envelope(books, books.periods[1], "Mother's Day")
+        gift = an_envelope_beside_it(books, books.periods[1], "Mother's Day", "80.00")
         paid(gift, on=JAN_17)
         add = _called(books, a_line(books), "Mother's Day")
 
@@ -144,7 +136,7 @@ class TestItIsAskedAbout:
 
     def test_one_he_made_before_is_picked(self, books):
         """From *Another envelope*, it starts an Electric in this paycheck all the same."""
-        before = _envelope(books, books.periods[0])
+        before = an_envelope_beside_it(books, books.periods[0], "Electric")
         line = a_line(books)
 
         with pytest.raises(ValidationError, match=_ASKED):
@@ -154,7 +146,7 @@ class TestItIsAskedAbout:
 
     def test_a_typed_name_the_paycheck_has_an_envelope_of(self, books):
         """The name could mean either, so it is asked about before it goes in the envelope."""
-        _envelope(books, books.periods[1])
+        an_envelope_beside_it(books, books.periods[1], "Electric")
 
         with pytest.raises(ValidationError, match=_ASKED):
             _pressed(books, _called(books, a_line(books)))
@@ -178,7 +170,7 @@ class TestItIsNotAskedAbout:
 
     def test_an_envelope_still_open(self, books):
         """Planned for the next paycheck: what is spent from it is a purchase, and not it."""
-        _envelope(books, books.periods[2], "Camping")
+        an_envelope_beside_it(books, books.periods[2], "Camping")
 
         assert _pressed(books, _called(books, a_line(books), "Camping"))
 
@@ -191,7 +183,7 @@ class TestItIsNotAskedAbout:
 
     def test_an_envelope_of_the_name_he_presses(self, books):
         """Its own button names it, and it is no bill."""
-        envelope = _envelope(books, books.periods[1])
+        envelope = an_envelope_beside_it(books, books.periods[1], "Electric")
         line = a_line(books)
 
         assert not _pressed(books, PurchaseCreation(

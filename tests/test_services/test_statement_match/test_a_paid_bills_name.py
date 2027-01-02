@@ -25,10 +25,12 @@ from app.services.statement_match._waiting import Standing
 from tests._another_charge import (
     JAN_19,
     a_line,
+    an_envelope_beside_it,
     bank_took,
     electric_and_a_statement,
+    electric_taken_short,
     left_in_unplanned,
-    repeating_and_paid_in_full,
+    paid_at_its_first_charge,
     taken_short,
 )
 from tests._cards import give_it_its_payment
@@ -50,7 +52,6 @@ from tests._test_helpers import (
     freeze_today,
     generate_row_of,
     make_expense_template,
-    one_off_row_of,
 )
 from tests.test_services.test_statement_match._the_page import only_line
 
@@ -69,17 +70,13 @@ def _books(request, seed_user, seed_periods, monkeypatch):
     freeze_today(monkeypatch, JAN_20)
     if request.param == "card":
         return _on_the_card(seed_user, seed_periods)
-    books = repeating_and_paid_in_full(seed_user, seed_periods[1])
-    matched(books.first, payment_of(books.bill), difference=FIFTY)
-    db.session.commit()
-    return books
+    return paid_at_its_first_charge(seed_user, seed_periods[1])
 
 
 def _on_the_card(seed_user, seed_periods):
     """The same bill put on a card, whose payment starts after every saved paycheck."""
-    books = repeating_and_paid_in_full(seed_user, seed_periods[1], on_a_card=True)
+    books = paid_at_its_first_charge(seed_user, seed_periods[1], on_a_card=True)
     give_it_its_payment(books.account, seed_user["account"], since=_LONG_AFTER)
-    matched(books.first, payment_of(books.bill), difference=FIFTY)
     db.session.commit()
     return books
 
@@ -88,9 +85,7 @@ def _on_the_card(seed_user, seed_periods):
 def _on_checking(seed_user, seed_periods, monkeypatch):
     """Electric, $120.00, Paid by a line of $70.00, and an import to hold more lines."""
     freeze_today(monkeypatch, JAN_20)
-    books = electric_and_a_statement(seed_user, seed_periods)
-    taken_short(books)
-    return books
+    return electric_taken_short(seed_user, seed_periods)
 
 
 def _called(seed_user, line, name="Electric", **more):
@@ -100,19 +95,6 @@ def _called(seed_user, line, name="Electric", **more):
             name=name, category_id=seed_user["categories"]["Groceries"].id,
         ), **more,
     )
-
-
-def _envelope(books, period, name="Electric"):
-    """A one-time envelope called *name* in *period*, open at $80.00."""
-    row = one_off_row_of(
-        period, name=name, amount="80.00", is_envelope=True,
-        user_id=books.seed_user["user"].id, account_id=books.seed_user["account"].id,
-        scenario_id=books.seed_user["scenario"].id,
-        transaction_type_id=books.bill.transaction_type_id,
-        category_id=books.seed_user["categories"]["Groceries"].id,
-    )
-    db.session.commit()
-    return row
 
 
 def _electric_again(books):
@@ -160,7 +142,7 @@ class TestANewItemOfABillsName:
 
     def test_one_he_made_before_is_asked_about_too(self, on_checking):
         """Picked from *Another envelope*, it starts an Electric in this paycheck all the same."""
-        before = _envelope(on_checking, on_checking.periods[0])
+        before = an_envelope_beside_it(on_checking, on_checking.periods[0], "Electric")
         line = a_line(on_checking)
         put_there = PurchaseCreation(line_id=line.id, template_id=before.template_id)
 
@@ -225,7 +207,7 @@ class TestAnEnvelopeThePaycheckHas:
 
     def test_pressing_it_asks_nothing(self, on_checking):
         """The $50.00 goes in the Electric envelope."""
-        envelope = _envelope(on_checking, on_checking.periods[1])
+        envelope = an_envelope_beside_it(on_checking, on_checking.periods[1], "Electric")
         line = a_line(on_checking)
 
         add_purchase(on_checking.seed_user, PurchaseCreation(
@@ -236,7 +218,7 @@ class TestAnEnvelopeThePaycheckHas:
 
     def test_typing_its_name_asks(self, on_checking):
         """And something extra goes in it, as a typed name does."""
-        envelope = _envelope(on_checking, on_checking.periods[1])
+        envelope = an_envelope_beside_it(on_checking, on_checking.periods[1], "Electric")
         line = a_line(on_checking)
 
         with pytest.raises(ValidationError, match=_ASKED):

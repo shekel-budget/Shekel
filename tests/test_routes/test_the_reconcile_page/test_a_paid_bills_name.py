@@ -14,21 +14,15 @@ from app.extensions import db
 from tests._another_charge import (
     JAN_19,
     a_line,
+    an_envelope_beside_it,
     bank_took,
-    electric_and_a_statement,
+    electric_taken_short,
     left_in_unplanned,
-    repeating_and_paid_in_full,
-    taken_short,
+    paid_at_its_first_charge,
 )
 from tests._bank_page import BankPage
-from tests._electric_in_parts import (
-    FIFTY,
-    JAN_17,
-    JAN_20,
-    SEVENTY,
-)
+from tests._electric_in_parts import JAN_17, JAN_20, SEVENTY
 from tests._empty import EMPTY_LIST
-from tests._events import matched, payment_of
 from tests._ledger_rows import a_purchase
 from tests._test_helpers import freeze_today, one_off_row_of
 
@@ -39,19 +33,14 @@ _TWENTY = Decimal("20.00")
 def _books(seed_user, seed_periods, monkeypatch):
     """Electric, Paid at $120.00 and made $70.00 by its line; $350.00 in Unplanned."""
     freeze_today(monkeypatch, JAN_20)
-    books = repeating_and_paid_in_full(seed_user, seed_periods[1])
-    matched(books.first, payment_of(books.bill), difference=FIFTY)
-    db.session.commit()
-    return books
+    return paid_at_its_first_charge(seed_user, seed_periods[1])
 
 
 @pytest.fixture(name="on_checking")
 def _on_checking(seed_user, seed_periods, monkeypatch):
     """Electric, $120.00, Paid by a line of $70.00, and an import to hold more lines."""
     freeze_today(monkeypatch, JAN_20)
-    books = electric_and_a_statement(seed_user, seed_periods)
-    taken_short(books)
-    return books
+    return electric_taken_short(seed_user, seed_periods)
 
 
 def _typed(books, line, name="Electric"):
@@ -119,12 +108,7 @@ class TestHeHasAnsweredAlready:
         asked = BankPage.opened(auth_client, on_checking.account).press(
             "Make it", line.id, typed=_typed(on_checking, line),
         )
-        groceries = one_off_row_of(
-            on_checking.periods[1], name="Groceries", amount="300.00", is_envelope=True,
-            user_id=on_checking.seed_user["user"].id, account_id=on_checking.account.id,
-            scenario_id=on_checking.seed_user["scenario"].id,
-            transaction_type_id=on_checking.bill.transaction_type_id,
-        )
+        groceries = an_envelope_beside_it(on_checking, on_checking.periods[1])
         a_purchase(
             on_checking.seed_user, groceries, amount="20.00", description="Power Co",
             purchased_on=JAN_19,

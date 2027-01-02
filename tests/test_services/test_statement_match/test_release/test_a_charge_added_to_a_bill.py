@@ -21,7 +21,7 @@ from tests._another_charge import (
     bank_took,
     electric_and_a_statement,
     left_in_unplanned,
-    repeating_and_paid_in_full,
+    paid_at_its_first_charge,
     taken_short,
 )
 from tests._cards import add_card
@@ -72,8 +72,7 @@ def _both(request, seed_user, seed_periods, monkeypatch):
     """
     freeze_today(monkeypatch, JAN_20)
     on_a_card = request.param == "card"
-    books = repeating_and_paid_in_full(seed_user, seed_periods[1], on_a_card=on_a_card)
-    matched(books.first, payment_of(books.bill), difference=FIFTY)
+    books = paid_at_its_first_charge(seed_user, seed_periods[1], on_a_card=on_a_card)
     books.with_it, books.without = (
         (Decimal("650.00"), Decimal("650.00")) if on_a_card
         else (Decimal("530.00"), Decimal("580.00"))

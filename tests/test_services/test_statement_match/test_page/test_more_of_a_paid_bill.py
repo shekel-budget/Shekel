@@ -17,22 +17,17 @@ from tests._another_charge import (
     JAN_19,
     a_line,
     add_charge,
+    an_envelope_beside_it,
     electric_and_a_statement,
-    repeating_and_paid_in_full,
+    paid_at_its_first_charge,
     taken_short,
 )
-from tests._electric_in_parts import (
-    FIFTY,
-    JAN_17,
-    JAN_20,
-    SEVENTY,
-    seventy_paid,
-)
+from tests._electric_in_parts import JAN_17, JAN_20, SEVENTY, seventy_paid
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import matched, paid, payment_of
 from tests._ledger_rows import a_purchase
 from tests._statement_rows import a_bank_line, a_rule, an_import
-from tests._test_helpers import add_txn, freeze_today, one_off_row_of
+from tests._test_helpers import add_txn, freeze_today
 from tests.test_services.test_statement_match._the_page import only_line, waiting
 
 _THE_REST = "the rest of Electric, $50.00 of $120.00"
@@ -51,16 +46,6 @@ def _offered(line):
         (bill.name, bill.money.spent, bill.money.planned, bill.last_taken_on)
         for bill in line.choices.adding.bills
     ]
-
-
-def _groceries(books):
-    """An open envelope of the paycheck the lines are in."""
-    return one_off_row_of(
-        books.periods[1], name="Groceries", amount="300.00", is_envelope=True,
-        user_id=books.seed_user["user"].id, account_id=books.account.id,
-        scenario_id=books.seed_user["scenario"].id,
-        transaction_type_id=books.bill.transaction_type_id,
-    )
 
 
 def _water_taken_short(books):
@@ -101,9 +86,7 @@ class TestTheRestOfABill:
     ):
         """He pressed Paid at $120.00, and the match made it the bank's $70.00."""
         freeze_today(monkeypatch, JAN_20)
-        books = repeating_and_paid_in_full(seed_user, seed_periods[1])
-        matched(books.first, payment_of(books.bill), difference=FIFTY)
-        db.session.commit()
+        paid_at_its_first_charge(seed_user, seed_periods[1])
 
         assert text_of(only_line(seed_user).suggested_add.says) == _THE_REST
 
@@ -112,8 +95,7 @@ class TestTheRestOfABill:
     ):
         """A card's page reads the bills put on that card, and checking's does not."""
         freeze_today(monkeypatch, JAN_20)
-        books = repeating_and_paid_in_full(seed_user, seed_periods[1], on_a_card=True)
-        matched(books.first, payment_of(books.bill), difference=FIFTY)
+        books = paid_at_its_first_charge(seed_user, seed_periods[1], on_a_card=True)
         a_line(electric_and_a_statement(seed_user, seed_periods))
         db.session.commit()
 
@@ -124,7 +106,7 @@ class TestTheRestOfABill:
     def test_comes_before_his_rule_for_the_store(self, books):
         """The rule's envelope is the first thing under No."""
         taken_short(books)
-        groceries = _groceries(books)
+        groceries = an_envelope_beside_it(books, books.periods[1])
         a_rule(books.seed_user, "Power Co", template_id=groceries.template_id)
         a_line(books, merchant="Power Co")
 
@@ -179,7 +161,8 @@ class TestWhereItCannotBeSure:
         """$60.00 at Power Co is in Groceries: he says first that it is not this."""
         taken_short(books)
         a_purchase(
-            books.seed_user, _groceries(books), amount="60.00", description="Power Co",
+            books.seed_user, an_envelope_beside_it(books, books.periods[1]),
+            amount="60.00", description="Power Co",
             purchased_on=JAN_19,
         )
         a_line(books, merchant="Power Co")
@@ -227,7 +210,8 @@ class TestALineWithAMatchOfItsOwn:
         """$50.00 at Kroger is his purchase there, and the other $50.00 is Electric's."""
         taken_short(books)
         a_purchase(
-            books.seed_user, _groceries(books), amount="50.00", description="Kroger",
+            books.seed_user, an_envelope_beside_it(books, books.periods[1]),
+            amount="50.00", description="Kroger",
             purchased_on=date(2026, 1, 5),
         )
         kroger = a_line(books, on=date(2026, 1, 5), merchant="Kroger")
@@ -330,8 +314,7 @@ class TestWhichBillsHaveAButton:
     def test_none_for_a_refund_on_the_card(self, seed_user, seed_periods, monkeypatch):
         """$50.00 back goes where a purchase does, and the charge of $50.00 is still the rest."""
         freeze_today(monkeypatch, JAN_20)
-        books = repeating_and_paid_in_full(seed_user, seed_periods[1], on_a_card=True)
-        matched(books.first, payment_of(books.bill), difference=FIFTY)
+        books = paid_at_its_first_charge(seed_user, seed_periods[1], on_a_card=True)
         back = a_bank_line(
             seed_user, an_import(seed_user, account=books.account), amount="50.00",
             posted_on=JAN_19,

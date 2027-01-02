@@ -17,7 +17,7 @@ from tests._another_charge import (
     add_charge,
     bank_took,
     electric_and_a_statement,
-    repeating_and_paid_in_full,
+    paid_at_its_first_charge,
     taken_short,
 )
 from tests._cards import add_savings
@@ -42,8 +42,7 @@ def _today(monkeypatch):
 
 def _in_two_charges(seed_user, seed_periods, *, on_a_card=False):
     """Electric, which repeats, of $70.00 and $50.00; its books."""
-    books = repeating_and_paid_in_full(seed_user, seed_periods[1], on_a_card=on_a_card)
-    matched(books.first, payment_of(books.bill), difference=FIFTY)
+    books = paid_at_its_first_charge(seed_user, seed_periods[1], on_a_card=on_a_card)
     add_charge(seed_user, books.second, books.bill, books.account)
     db.session.commit()
     return books

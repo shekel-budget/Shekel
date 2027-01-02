@@ -1,10 +1,10 @@
 # How Shekel records money that moved: events, sides and shares
 
 This is the model step#2024 builds. **Its tables hold every record of money that moved**
-(step#7254). Three parts of it are not built yet, and each says so where it stands: a payment that
-waits for the bank (step#6238), a bill paid in several parts (step#6239), and a paycheck of its own
-for recorded money (step#6537). The order and state of the steps are the tracker's
-(`quill show step#2024`).
+(step#7254). Two parts of it are not built yet, and each says so where it stands: a payment that
+waits for the bank (step#6238), and a paycheck of its own for recorded money (step#6537). A bill
+paid in several parts is built (step#6239), and no page offers it until step#7815. The order and
+state of the steps are the tracker's (`quill show step#2024`).
 
 It rests on three decisions recorded on step#2024 on 2026-12-22 (how money that moved is stored; the
 day a payment counts on an account with no bank statements; the build order), on those recorded on

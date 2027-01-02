@@ -56,13 +56,12 @@
   {% endcall %}
   {% endif %}
 {% endset %}
-{#- Matched, the payment has two days (step#6537): the one he paid it, his to put right, beside
+{#- Matched, a payment has two days (step#6537): the one he paid it, his to put right, beside
     the one it posted, which is the line's. -#}
-{% set two_days = undo.payment and match %}
 {% set day = payment.moved_on if payment else undo.day %}
 {#- An empty box leaves it alone. -#}
 {% set accounts_day_box %}
-  {% call field("settled-on-" ~ of, 'Posted' if two_days else (paid_says if payment else 'Closed on')) %}
+  {% call field("settled-on-" ~ of, 'Posted' if match else (paid_says if payment else 'Closed on')) %}
   <input type="date" name="settled_on" id="settled-on-{{ of }}"
          value="{{ day.isoformat() if day is not none else '' }}"
          min="{{ settle_day_min.isoformat() }}" max="{{ today.isoformat() }}"
@@ -70,11 +69,11 @@
          {%- else %} class="form-control form-control-sm"{% endif %}>
   {% endcall %}
 {% endset %}
-{% if two_days %}
+{% if match %}
 {{ amount_box }}
 <div class="item-window__pair">
-  {% call field("paid-on-" ~ txn.id, paid_says) %}
-  {{ paid_on_box("paid-on-" ~ txn.id, payment.paid_on, match.line.spent_on, settle_day_min) }}
+  {% call field("paid-on-" ~ of, paid_says) %}
+  {{ paid_on_box("paid-on-" ~ of, "paid_on-" ~ payment.payment_id, payment.paid_on, match.line.spent_on, settle_day_min) }}
   {% endcall %}
   {{ accounts_day_box }}
 </div>

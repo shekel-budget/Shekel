@@ -32,7 +32,7 @@ from tests._form_controls import BrowserHoldsThePress, press
 from tests._plans import a_line, a_plan, day_of, savings_of
 from tests._popup_presses import committed, refused
 from tests._test_helpers import create_account_via_service, create_transfer
-from tests.test_routes._paid_items import page_of
+from tests.test_routes._paid_items import page_of, paid_on_box
 from tests.test_routes._undo_button import sentence
 
 _FORTY = Decimal("40.00")
@@ -235,6 +235,12 @@ def _in_checking(item):
                    else item.from_account_id)
 
 
+def _save(client, item, day, **typed):
+    """Save pressed in *item*'s window, with *day* typed as the day it was paid; not sent yet."""
+    page = page_of(client, item)
+    return press(page, "Save", **{paid_on_box(page): day}, **typed)
+
+
 class TestPuttingItRight:
     """The box typed over, and Save pressed."""
 
@@ -242,9 +248,7 @@ class TestPuttingItRight:
         """The line's own day and amount stand, and so does the match."""
         before = matches()
 
-        answer = press(
-            page_of(auth_client, item), "Save", paid_on=_posts(seed_user, 1),
-        ).send(auth_client)
+        answer = _save(auth_client, item, _posts(seed_user, 1)).send(auth_client)
 
         assert answer.status_code == 200
         committed()
@@ -268,7 +272,7 @@ class TestPuttingItRight:
         """A payment always has a day, so an empty box takes none away."""
         before = event_of(item)
 
-        answer = press(page_of(auth_client, item), "Save", paid_on="").send(auth_client)
+        answer = _save(auth_client, item, "").send(auth_client)
 
         assert answer.status_code == 200
         committed()
@@ -279,13 +283,14 @@ class TestPuttingItRight:
     ):
         """The browser says so before anything is sent, day 5 being the one it posted."""
         with pytest.raises(BrowserHoldsThePress):
-            press(page_of(auth_client, item), "Save", paid_on=_posts(seed_user, 5))
+            _save(auth_client, item, _posts(seed_user, 5))
 
     def test_and_by_the_save_where_the_page_was_older(self, auth_client, seed_user, item):
         """In words, and what was typed beside it is not saved either."""
         before = event_of(item)
-        sent = press(page_of(auth_client, item), "Save", notes="by phone")
-        sent.posted["paid_on"] = [_posts(seed_user, 5)]
+        page = page_of(auth_client, item)
+        sent = press(page, "Save", notes="by phone")
+        sent.posted[paid_on_box(page)] = [_posts(seed_user, 5)]
 
         refused(
             sent.send(auth_client),
@@ -298,7 +303,7 @@ class TestPuttingItRight:
 
     def test_with_the_match_undone_in_another_tab(self, auth_client, seed_user, item):
         """The page is out of date: nothing is saved, and it says so."""
-        pressed = press(page_of(auth_client, item), "Save", paid_on=_posts(seed_user, 1))
+        pressed = _save(auth_client, item, _posts(seed_user, 1))
         [match] = matches()
         unmatched(match)
         db.session.commit()

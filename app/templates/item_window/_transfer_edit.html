@@ -54,7 +54,7 @@
 {% set paying_match = undo.on_account(xfer.from_account_id) %}
 {% if undo.moved and paying_match %}
 {% call field("paid-on-" ~ xfer.id, "Paid on") %}
-{{ paid_on_box("paid-on-" ~ xfer.id, undo.moved.paid_on, paying_match.line.spent_on, settle_day_min) }}
+{{ paid_on_box("paid-on-" ~ xfer.id, "paid_on", undo.moved.paid_on, paying_match.line.spent_on, settle_day_min) }}
 {% endcall %}
 {% endif %}
 {% for box in side_boxes %}

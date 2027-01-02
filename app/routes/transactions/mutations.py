@@ -357,8 +357,8 @@ def _apply_regular_update(txn, data, *, target_period, asked: Asked):
                     amount_authored=amount_authored, period_changed=period_changed,
                     target_period=target_period,
                 )
-                if refusal is None and "paid_on" in data:
-                    transaction_service.correct_day_paid(txn, data["paid_on"])
+                if refusal is None and "days_paid" in data:
+                    transaction_service.correct_days_paid(txn, data["days_paid"])
             if refusal is not None:
                 return refusal
             if asked.credit is not None:

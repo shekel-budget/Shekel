@@ -27,6 +27,7 @@ from tests._made_transfers import a_savings, a_transfer_line, make_transfer, tra
 from tests._popups import bills_popup
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import row_to_place
+from tests.test_routes._paid_items import paid_on_box
 
 
 def _dated():
@@ -140,9 +141,11 @@ class TestTheBillsPopup:
 
     def test_the_day_a_deposit_came(self, auth_client, seed_periods, deposit):
         """Its line gives the day it posted, and the day it was received is his to say."""
+        page = bills_popup(auth_client, deposit)
+
         _pressed(
-            auth_client, bills_popup(auth_client, deposit), "Save",
-            paid_on=seed_periods[0].start_date.isoformat(),
+            auth_client, page, "Save",
+            **{paid_on_box(page): seed_periods[0].start_date.isoformat()},
         )
 
         assert _dated() == [True]

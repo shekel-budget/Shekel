@@ -24,9 +24,8 @@ from app.services import balance_at
 from tests._cards import add_savings
 from tests._events import bought, paid_in_part
 from tests._form_controls import press
-from tests._grid_reads import by_id, grid_page
+from tests._grid_reads import shown_in_each_paycheck
 from tests._test_helpers import generate_row_of, make_expense_template
-from tests.figures.page import parsed
 
 #: ``seed_periods_today``'s paycheck holding today.
 _NOW = 4
@@ -84,13 +83,7 @@ def _groceries(seed_user, paychecks):
 
 def _cells(client, paychecks):
     """What the grid says in the ended paycheck's one cell, and in today's: two labels."""
-    said = {}
-    for _name, cell in by_id(parsed(grid_page(client, "?offset=-1&periods=2"))):
-        if "data-shown-in" in cell.attributes:
-            for opener in cell.inside("txn-open"):
-                said.setdefault(int(cell.attributes["data-shown-in"]), []).append(
-                    opener.attributes["aria-label"],
-                )
+    said = shown_in_each_paycheck(client, "?offset=-1&periods=2")
     assert set(said) == {paychecks.ended.id, paychecks.now.id}
     (left_behind,), (moved_on,) = said[paychecks.ended.id], said[paychecks.now.id]
     return left_behind, moved_on

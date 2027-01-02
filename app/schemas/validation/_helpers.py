@@ -554,7 +554,7 @@ class PopupAct(Enum):
 #: the boxes an undo takes away with it.  ``status_id`` is no box there, and
 #: rides no undo a page sends; one crafted beside it is left out like the rest.
 _PAYMENT_FIELDS = frozenset({
-    "settled_amount", "tender_account_id", "settled_on", "paid_on",
+    "settled_amount", "tender_account_id", "settled_on", "paid_on", "days_paid",
     "settled_on_from", "settled_on_to", "balance_answer", "balance_sent_on",
     "balance_sent_amount", "opening_answer_from", "opening_answer_to", "status_id",
 })

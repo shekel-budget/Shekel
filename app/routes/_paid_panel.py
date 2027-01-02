@@ -92,6 +92,7 @@ class RowPayment:
     """One payment of a transaction, which an undo takes away.
 
     Attributes:
+        payment_id: What the box for the day he paid it names it by, a bill holding several.
         amount: What it was.  The payment's own figure and never the row's
             total: a bill can hold purchases as well, and those stay.
         moved_on: The day the money moved.
@@ -102,6 +103,7 @@ class RowPayment:
         match: The match it is in, or ``None`` where no bank line is matched to it.
     """
 
+    payment_id: int
     amount: Decimal
     moved_on: date
     paid_on: date
@@ -196,6 +198,7 @@ def row_undo(txn: Transaction, money: PlannedAndSpent) -> RowUndo | None:
     matches = matches_of([each.side.id for each in recorded])
     payments = tuple(
         RowPayment(
+            payment_id=each.side.id,
             amount=movement_figure_for(txn, each.amount),
             moved_on=each.side.bank_day.civil,
             paid_on=each.happened.day,

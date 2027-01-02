@@ -110,11 +110,11 @@ from app.routes.transactions._helpers import _error_transaction_response
 #: declares, and it reaches the record only through
 #: ``apply_requested_status`` beside the figure it belongs with.
 #:
-#: ``paid_on`` joined at step#6537: the day a matched payment was paid, which is
-#: the payment's and goes through ``transaction_service.correct_day_paid``.
+#: ``days_paid`` joined at step#6537: the day each matched payment was paid, which is
+#: the payment's and goes through ``transaction_service.correct_days_paid``.
 _SEAM_OWNED_FIELDS = frozenset({
     "status_id", "settled_on", "settled_amount", "estimated_amount",
-    "tender_account_id", "paid_on",
+    "tender_account_id", "days_paid",
 })
 
 #: The PATCH fields that are a placed row's DEFINITION's (ruling **R-BAL23**):

@@ -108,7 +108,7 @@ from app.services.transaction_service._door import (
     apply_requested_status,
 )
 from app.services.transaction_service._envelope_close import settle_from_entries
-from app.services.transaction_service._paid_day import correct_day_paid
+from app.services.transaction_service._paid_day import correct_days_paid
 from app.services.transaction_service._reopen import (
     companion_reopen_refusal,
     companion_reopen_refusals,
@@ -154,7 +154,7 @@ __all__ = [
     "apply_requested_status",
     "companion_reopen_refusal",
     "companion_reopen_refusals",
-    "correct_day_paid",
+    "correct_days_paid",
     "credit_day",
     "credit_settle_day",
     "credit_offered",

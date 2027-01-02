@@ -12,6 +12,10 @@
 {% macro elsewhere(part) -%}
 {% if part.account_name != txn.account.name %} {{ 'into' if txn.is_income else 'from' }} {{ part.account_name }}{% endif %}
 {%- endmacro %}
+{#- ", posted Jan 5", where the bank took it on another day than it was paid (step#6537). -#}
+{% macro posted(part) -%}
+{% if part.paid_on != part.moved_on %}, posted {{ part.moved_on.strftime('%b %-d') }}{% endif %}
+{%- endmacro %}
 {% set on_a_card = drawn_status(txn).on_card %}
 {% set recorded = settled[txn.id] %}
 {% set payments = undo.payments %}
@@ -30,16 +34,16 @@
     {%- if payments | length > 1 %} in {{ payments | length }} parts
     {%- elif undo.day %} {{ (payment.paid_on if payment else undo.day).strftime('%b %-d') }}{% endif %}
     {%- if payment and not on_a_card %}{{ elsewhere(payment) }}{% endif %}
-    {%- if payment and payment.paid_on != payment.moved_on %}, posted {{ payment.moved_on.strftime('%b %-d') }}{% endif %}
+    {%- if payment %}{{ posted(payment) }}{% endif %}
     {%- if payment and payment.match %}, matched to your bank{% endif -%}
   </span>
 </div>
 {% if payments | length > 1 %}
 <ul class="item-window__parts">
   {% for part in payments %}
-  {% set day = part.moved_on.strftime('%b %-d') %}
+  {% set day = part.paid_on.strftime('%b %-d') %}
   <li class="item-window__part">
-    <span class="item-window__store">{{ day }}{% if not on_a_card %}{{ elsewhere(part) }}{% endif %}</span>
+    <span class="item-window__store">{{ day }}{% if not on_a_card %}{{ elsewhere(part) }}{% endif %}{{ posted(part) }}</span>
     <span class="font-mono">{{ money(part.amount) }}</span>
     {% if part.match %}<a href="{{ match_url(part.match) }}" aria-label="Undo the match of {{ money(part.amount) }} on {{ day }}">Undo the match</a>{% endif %}
   </li>

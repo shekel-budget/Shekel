@@ -37,7 +37,6 @@ from tests._events import (
     matched,
     matches,
     paid,
-    paid_in_part,
     payment_of,
     side_on,
     transferred,
@@ -318,9 +317,10 @@ def _matched_item(request, seed_user):
 
 
 def _correct(item, day):
-    """Say *item* was paid on *day*, as its page's Save does."""
+    """Say *item* was paid on *day*, as its page's Save does: a bill's names its payment."""
     if isinstance(item, Transaction):
-        transaction_service.correct_day_paid(item, day)
+        (payment,) = money_moved.payments_of(item)
+        transaction_service.correct_days_paid(item, {payment.side.id: day})
     else:
         transfer_service.correct_day_paid(item.id, item.user_id, day)
 
@@ -412,19 +412,12 @@ class TestPuttingItRight:
         db.session.commit()
 
         with pytest.raises(PageOutOfDate) as refusal:
-            _correct(item, day_of(seed_user, 1))
+            if kind == "bill":
+                transaction_service.correct_days_paid(item, {1: day_of(seed_user, 1)})
+            else:
+                _correct(item, day_of(seed_user, 1))
 
         assert "The payment this page showed has been undone." in str(refusal.value)
-
-    def test_of_a_bill_paid_in_parts_it_says_to_pick_one(self, seed_user):
-        """$15.00 and then the rest: the day could be either's."""
-        water = _water(seed_user)
-        paid_in_part(water, Decimal("15.00"), on=day_of(seed_user, 2))
-        paid(water, on=day_of(seed_user, 3))
-        db.session.commit()
-
-        with pytest.raises(ValidationError, match="Water holds 2 payments"):
-            _correct(water, day_of(seed_user, 1))
 
     def test_a_day_by_its_accounts_opening_is_refused(self, seed_user):
         """Savings opened on day 2 already had what was paid by then taken out of it."""
@@ -458,7 +451,7 @@ class TestADepositAMatchMade:
         """It keeps the day he typed for both its days: the line's went with the line."""
         deposit, match = self._made(seed_user)
         with HandEdit.before(deposit):
-            transaction_service.correct_day_paid(deposit, day_of(seed_user, 2))
+            _correct(deposit, day_of(seed_user, 2))
         db.session.commit()
 
         unmatched(match)

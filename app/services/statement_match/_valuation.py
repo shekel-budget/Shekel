@@ -179,10 +179,7 @@ def _recorded(
         The recorded row.
     """
     plan = share.plan
-    row = replace(
-        planned, row_id=share.side.id, bank_day=share.side.bank_day,
-        definition_id=None,
-    )
+    row = replace(planned, row_id=share.side.id, bank_day=share.side.bank_day)
     if share.is_purchase:
         return replace(
             row,
@@ -191,6 +188,7 @@ def _recorded(
             version_id=share.version,
             is_envelope=False,
             parent_id=plan.id,
+            definition_id=None,
             envelope_definition_id=plan.template_id,
             # A purchase's budget clock is ONE day, so both ends of its window
             # are that day (ruling **R-FW**).

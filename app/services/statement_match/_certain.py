@@ -18,16 +18,18 @@ does, so a suggestion is made only where nothing is left for him to say and noth
   that amount could be the item.  One $45.00 line fits a $45.00 water bill and a $45.00 phone bill
   alike, and the nearer is a guess.  Every waiting line and every item no match claims counts,
   whether or not a suggestion takes it already;
-* **no store's name is left over** (:meth:`_Page.has_a_name_left_over`).
+* **no store's name is left over** (:meth:`_Page.has_a_name_left_over`);
+* **the item is not known to be another store's** (:mod:`._known_stores`).
 
 **Two kinds of second possibility are none:**
 
 * **one that changes nothing.**  Three lines of $6.25 from one store on one day and three
   purchases of $6.25 in one envelope: whichever is paired with which, the same is stored
   (:func:`_are_the_same_purchase`, :func:`_are_the_same_charge`);
-* **another paycheck's plan of the same bill.**  $150.00 goes to savings every paycheck, and each
-  line is near the next paycheck's plan too.  It is the one planned in the paycheck that holds the
-  bank's day (:func:`_is_another_paychecks`).
+* **another paycheck's plan of a bill the line's own paycheck had a place for**
+  (:func:`_give_way`).  $150.00 goes to savings every paycheck, and a line is near the next one's
+  plan as well as its own.  It is never the next one's, whatever became of its own: a second
+  $150.00 sent in one paycheck waits for him, where the first has paid that paycheck's plan.
 
 **It is asked of the whole page and not of one search.**  The page searches three times, payments
 first, then cash back, then the rest (:func:`~._cash_back_lines.propose_for_the_page`), and each
@@ -49,7 +51,9 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from ._already_held import row_could_be
+from ._known_stores import KnownStores
 from ._near import names_the_merchant
+from ._paycheck_places import places_had
 from ._subjects import RowKind
 from ._suggested import suggested_matches
 
@@ -59,6 +63,7 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
 
     from ._already_held import HeldRows
     from ._offers import BankLine, MatchProposal
+    from ._paycheck_places import Place
     from ._reads import ReviewSet
     from ._scope import ReviewScope
     from ._subjects import CandidateRow
@@ -81,29 +86,17 @@ def certain_matches(
     Returns:
         The matches, in the page's own order.
     """
+    page = _Page.of(scope, review)
     pairs = tuple(
-        proposal for proposal in only_pairs(review) if proposal.line.line_id in line_ids
+        proposal for proposal in review.proposals
+        if proposal.line.line_id in line_ids and page.is_the_only_pair(proposal)
     )
     said = suggested_matches(scope, pairs)
+    stores = KnownStores.of(scope, [proposal.rows[0] for proposal in pairs])
     return tuple(
-        proposal for proposal in pairs if said[proposal.line.line_id].shares_the_yes
-    )
-
-
-def only_pairs(review: "ReviewSet") -> "tuple[MatchProposal, ...]":
-    """Return the suggestions of a page that could be nothing else.
-
-    What a match would change of his is not asked here (:func:`certain_matches`).
-
-    Args:
-        review: Everything the page would show.
-
-    Returns:
-        The suggestions, in the page's own order.
-    """
-    page = _Page.of(review)
-    return tuple(
-        proposal for proposal in review.proposals if page.is_the_only_pair(proposal)
+        proposal for proposal in pairs
+        if said[proposal.line.line_id].shares_the_yes
+        and not stores.rule_out(proposal.line, proposal.rows[0])
     )
 
 
@@ -119,22 +112,28 @@ class _Page:
             has no suggestion (:meth:`~._already_held.HeldRows.suggested_away_from`).
     """
 
-    items_of: "Mapping[int, tuple[CandidateRow, ...]]"
+    items_of: "Mapping[int, list[CandidateRow]]"
     lines_of: "Mapping[_ItemKey, list[BankLine]]"
     held_rows: "HeldRows"
     named_elsewhere: "frozenset[_ItemKey]"
 
     @classmethod
-    def of(cls, review: "ReviewSet") -> "_Page":
+    def of(cls, scope: "ReviewScope", review: "ReviewSet") -> "_Page":
         """Return *review* as what each waiting line and each item could be."""
         at_amount: "dict[Decimal, list[CandidateRow]]" = defaultdict(list)
         for held in review.held_rows.rows:
             at_amount[held.row.cash_amount].append(held.row)
-        items_of = {}
+        near = [
+            (line, item)
+            for line in (*review.unmatched, *(one.line for one in review.proposals))
+            for item in at_amount.get(line.amount, ()) if row_could_be(item, line)
+        ]
+        gives_way = _give_way(scope, near)
+        items_of: "dict[int, list[CandidateRow]]" = defaultdict(list)
         lines_of: "dict[_ItemKey, list[BankLine]]" = defaultdict(list)
-        for line in (*review.unmatched, *(one.line for one in review.proposals)):
-            items_of[line.line_id] = _that_could_be(line, at_amount.get(line.amount, ()))
-            for item in items_of[line.line_id]:
+        for line, item in near:
+            if (line.line_id, _key(item)) not in gives_way:
+                items_of[line.line_id].append(item)
                 lines_of[_key(item)].append(line)
         return cls(
             items_of=items_of, lines_of=lines_of, held_rows=review.held_rows,
@@ -196,45 +195,34 @@ def _key(item: "CandidateRow") -> _ItemKey:
     return item.kind, item.row_id
 
 
-def _that_could_be(
-    line: "BankLine", at_its_amount: "Iterable[CandidateRow]",
-) -> "tuple[CandidateRow, ...]":
-    """Return the items at a line's own amount that could be it.
+def _give_way(
+    scope: "ReviewScope", near: "Iterable[tuple[BankLine, CandidateRow]]",
+) -> "frozenset[tuple[int, _ItemKey]]":
+    """Return the pairs whose item is another paycheck's plan of a bill the line's own one had.
+
+    **Money already recorded never gives way.**  A payment sent late in one paycheck can reach the
+    bank in the next, and is then as likely a line as that paycheck's own plan.
 
     Args:
-        line: The bank line.
-        at_its_amount: The items at its amount.
+        scope: The pass.
+        near: Each line beside each item at its amount that could be it.
 
     Returns:
-        Each that could be the line at all, less another paycheck's plan of the same bill.
+        ``(line id, item)`` for each (:func:`~._paycheck_places.places_had`).  Never a bill the
+        line's own paycheck had no place for, which is how a monthly bill the bank takes the day
+        before its paycheck starts is still found.
     """
-    near = tuple(one for one in at_its_amount if row_could_be(one, line))
-    return tuple(one for one in near if not _is_another_paychecks(one, line, near))
-
-
-def _is_another_paychecks(
-    item: "CandidateRow", line: "BankLine", near: "Collection[CandidateRow]",
-) -> bool:
-    """Return whether an unpaid plan gives way to the same bill's in the line's own paycheck.
-
-    Args:
-        item: One of *near*.
-        line: The bank line.
-        near: The items at the line's amount that could be it.
-
-    Returns:
-        Whether exactly one unpaid plan of the item's bill is in the paycheck that holds the
-        bank's day, and it is not this one.  ``False`` where that paycheck holds two of them,
-        which a weekly bill's can: nothing here says which of the two it is.
-    """
-    if item.definition_id is None:
-        return False
-    in_its_paycheck = [
-        one for one in near
-        if (one.kind, one.definition_id) == (item.kind, item.definition_id)
-        and one.period.covers(line.posted_on)
-    ]
-    return len(in_its_paycheck) == 1 and _key(in_its_paycheck[0]) != _key(item)
+    places: "dict[tuple[int, _ItemKey], Place]" = {}
+    for line, item in near:
+        paycheck = scope.calendar.period_containing(line.posted_on)
+        if (
+            paycheck is not None and item.definition is not None
+            and not item.records_money_moved
+            and item.is_outside_its_paycheck(line.posted_on)
+        ):
+            places[line.line_id, _key(item)] = (item.definition, paycheck.period_id)
+    had = places_had(scope, set(places.values()))
+    return frozenset(pair for pair, place in places.items() if place in had)
 
 
 def _are_the_same_purchase(one: "CandidateRow", other: "CandidateRow") -> bool:

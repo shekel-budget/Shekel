@@ -27,7 +27,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import ScalarSelect
+from sqlalchemy import ColumnElement, ScalarSelect
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, column_property, validates
 from sqlalchemy.orm.attributes import set_committed_value
@@ -370,6 +370,11 @@ class EventSide(db.Model):
         The day it posted where it states no other, and never after it.
         """
         return self.__line_spent_on
+
+    @classmethod
+    def days_of_its_line(cls) -> tuple[ColumnElement[date], ColumnElement[date]]:
+        """Return :attr:`line_day` and :attr:`line_spent_on` as a query asks them."""
+        return cls.__line_day, cls.__line_spent_on
 
     def await_its_line(self, *, day: date, spent_on: date) -> None:
         """Read these two days until the bank line about to be matched to this side is.

@@ -75,7 +75,7 @@ from app.services.leftover_setting_service import (
     what_only_an_envelope_holds,
 )
 from app.services.loan_loaders import load_standing_loan_assertions
-from app.services.money_moved import moved_for_owner
+from app.services.money_moved import recorded_on
 from app.services.pay_calendar import DerivedPeriod, PayCalendar, PeriodWindow
 from app.services.pay_period_lines import LinesPlan
 from app.services.pay_period_locks import PeriodLockReason
@@ -137,7 +137,7 @@ def log_unresolved_period(user_id: int, period_id: int) -> None:
 
 
 def gate_unlocked_tail(
-    periods: PeriodWindow,
+    calendar: PayCalendar,
     kept: "DerivedPeriod | None",
     locks: "dict[int, PeriodLockReason | None]",
 ) -> "list[DerivedPeriod]":
@@ -193,15 +193,15 @@ def gate_unlocked_tail(
     resolves the owner's day once and both consumers read the same answer.
 
     Args:
-        periods: The owner's saved periods as one window, read under the
+        calendar: The owner's calendar, read under the
             owner's write lock the signed-in request's command transaction
             holds (plan step ``balance:X-bn``).
-        kept: The last period to KEEP, or ``None`` to delete every period in
-            *periods*.  ``None`` is reachable only from regenerate, whose
+        kept: The last period to KEEP, or ``None`` to delete every saved
+            period.  ``None`` is reachable only from regenerate, whose
             rebuildable tail can start at the very first period; it then
             generates a fresh schedule inside the same transaction, so no
             committed state is ever period-less.
-        locks: The caller's lock classification, covering at least *periods*.
+        locks: The caller's lock classification, covering every saved period.
             Indexed rather than ``.get``-ed below: a to-delete period missing
             from it is a caller that classified a different set, and treating
             the miss as "unlocked" is the direction that deletes settled money.
@@ -214,6 +214,7 @@ def gate_unlocked_tail(
             holding a payment or purchase is named with what it holds
             (``pay_period_locks.locked_refusal``).
     """
+    periods = calendar.saved()
     if kept is None:
         to_delete = list(periods)
     else:
@@ -242,7 +243,7 @@ def gate_unlocked_tail(
         # whichever paycheck stands, and the journal_entries.pay_period_id
         # cascade took only the stored copy, which the next re-sync rebuilt.
         raise PayPeriodLocked(
-            blocking, pay_period_locks.locked_refusal(to_delete, blocking),
+            blocking, pay_period_locks.locked_refusal(calendar, to_delete, blocking),
         )
 
     return to_delete
@@ -299,8 +300,7 @@ def gate_envelopes_made_bills(lines: LinesPlan, change: PaydaysMovedBy) -> None:
 
 
 def gate_removable_head(
-    user_id: int,
-    periods: PeriodWindow,
+    calendar: PayCalendar,
     first_kept: DerivedPeriod,
     as_of: date,
 ) -> "list[DerivedPeriod]":
@@ -342,7 +342,8 @@ def gate_removable_head(
        the app holds (**R-SAL49**), and this would leave it on none.
     3. Money DATED inside the removed paychecks anywhere in the budget -- a
        settle day on a plain row, on a transfer's side (ruling
-       **R-BAL142**) or on a purchase, or a
+       **R-BAL142**) or on a purchase, the day any of them was paid or bought
+       where its bank took it later (step#6537), or a
        balance recorded for an account or a loan -- because the removal
        raises the recordable floor (``pay_period_service.recordable_floor``)
        over it.  A settle day under that floor is refused on every save that
@@ -356,8 +357,7 @@ def gate_removable_head(
     reader windowing the ledger by paycheck files every CORRECTION dated
     before the first paycheck in the EARLIEST one
     (``LedgerLine.filed_period_id`` through ``PayCalendar.filing_period``,
-    **R-PC53**; a cash movement is filed in its row's own period), each time
-    it asks --
+    **R-PC53**), each time it asks --
     so after "Add earlier paychecks" a loan's opening dated years back sits
     in an added paycheck, and refusing on it made the
     undo die at the first loan payment (review 1 of C21, measured on the
@@ -372,11 +372,10 @@ def gate_removable_head(
     no HISTORICAL test: every paycheck this door exists to remove is past.
 
     Args:
-        user_id: The owning user's id -- the dated money of (3) is the
-            owner's anywhere, not only in the head.
-        periods: The owner's saved periods as one window, read under the
+        calendar: The owner's calendar, read under the
             owner's write lock the signed-in request's command transaction
-            holds (plan step ``balance:X-bn``).
+            holds (plan step ``balance:X-bn``).  The dated money of (3) is the
+            owner's anywhere, not only in the head.
         first_kept: The period the owner chose to START FROM (ruling
             **R-PC111**); it and every later period stay.
         as_of: The owner's civil day, resolved once by the caller.
@@ -390,12 +389,14 @@ def gate_removable_head(
             made or a pay stub, or money is dated inside the head.  Nothing
             is written.
     """
-    head = [period for period in periods if period.start_date < first_kept.start_date]
+    head = [
+        period for period in calendar.saved() if period.start_date < first_kept.start_date
+    ]
     if not head:
         return []
-    _reject_held_rows(head)
-    _reject_stubs(user_id, head)
-    _reject_dated_money(user_id, head, first_kept, as_of)
+    _reject_held_rows(calendar, head)
+    _reject_stubs(calendar.user_id, head)
+    _reject_dated_money(calendar.user_id, head, first_kept, as_of)
     return head
 
 
@@ -405,15 +406,17 @@ _YOURS = "you entered or changed"
 _HOLDS_A_CARRY = "with money carried from another paycheck"
 
 
-def _reject_held_rows(head: "list[DerivedPeriod]") -> None:
+def _reject_held_rows(calendar: PayCalendar, head: "list[DerivedPeriod]") -> None:
     """Refuse a head holding a row that is not an untouched template row.
 
     Refusal 1 of :func:`gate_removable_head`, in the ruling's wording: one
-    sentence per paycheck naming its items, then the one remedy.  A row held
+    sentence per paycheck naming its items, then where to find each that shows in
+    another paycheck (``pay_period_locks.shown_elsewhere``), then the one remedy.  A row held
     only because an envelope was carried into it is named in a sentence of its
     own, since the owner neither entered nor changed it.
 
     Args:
+        calendar: The owner's calendar.
         head: The periods the removal would take.
 
     Raises:
@@ -436,6 +439,7 @@ def _reject_held_rows(head: "list[DerivedPeriod]") -> None:
                     f"{pay_period_locks.paycheck_name(period)} holds "
                     f"{len(names)} {noun} {why} ({', '.join(names)})."
                 )
+    sentences.extend(pay_period_locks.shown_elsewhere(calendar, head))
     one = sum(len(items) for items in held.values()) == 1
     sentences.append(
         "Delete or move it first." if one else "Delete or move them first.",
@@ -658,35 +662,46 @@ def _closed_row(user_id, low, high):
 
 
 def _moved_money(user_id, low, high):
-    """The earliest day in ``[low, high)`` the bank took money of the owner's.
+    """The earliest day in ``[low, high)`` money of the owner's was paid or the bank took it.
 
     Every purchase and every payment, a bill's and each side of a transfer, by its own bank
-    day (:func:`app.services.money_moved.moved_for_owner`): a transfer's two sides may part
-    (ruling **R-BAL142**), so the side whose day is inside is the one named.  The owner's,
+    day: a transfer's two sides may part
+    (ruling **R-BAL142**), so the side whose day is inside is the one named.  **And by the day
+    it was made** (step#6537), whether or not its bank has taken it: a bill paid on Dec 2 and
+    taken on Dec 4 counts in the paycheck of Dec 2, which a schedule starting on Dec 3 has
+    none of.  The owner's,
     whoever recorded it, a companion's purchase included.  A transfer closed at ``$0.00``
     moved nothing, so it holds no removal back (ruling **R-BAL90**).
 
     On one day a payment is named before a purchase, and the first recorded before a later
-    one, so the refusal names the same item every time.
+    one, and the bank's day before the other, so the refusal names the same item every time.
     """
     scenario = get_baseline_scenario(user_id)
     if scenario is None:
         # An owner with no budget has recorded nothing against one.
         return None
-    first = min(
-        (
-            share for share in moved_for_owner(user_id, scenario.id)
-            if low <= share.side.bank_day.civil < high
-        ),
-        key=lambda share: (
-            share.side.bank_day.civil, share.is_purchase, share.side.id,
-        ),
-        default=None,
-    )
-    if first is None:
+    accounts = [
+        account_id for (account_id,) in
+        db.session.query(Account.id).filter(Account.user_id == user_id)
+    ]
+    dated = [
+        (day, share.is_purchase, share.side.id, by_the_bank, share)
+        for share in recorded_on(accounts, scenario.id)
+        for by_the_bank, day in (
+            (True, None if share.side.bank_day is None else share.side.bank_day.civil),
+            (False, share.happened.day),
+        )
+        if day is not None and low <= day < high
+    ]
+    if not dated:
         return None
-    what = f"The purchase {first.name}" if first.is_purchase else first.plan.name
-    return first.side.bank_day.civil, f"{what} is marked paid on"
+    day, is_purchase, _side, by_the_bank, share = min(
+        dated, key=lambda one: (*one[:3], not one[3]),
+    )
+    what = f"The purchase {share.name}" if is_purchase else share.plan.name
+    if by_the_bank:
+        return day, f"{what} is marked paid on"
+    return day, f"{what} was {'made' if is_purchase else 'paid'} on"
 
 
 def _recorded_balance(user_id, low, high):

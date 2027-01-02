@@ -14,7 +14,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.utils.auth_helpers import require_owner
 from app.utils.digit_strings import integer_arg
 from app.routes._grid_cells import render_transaction_cell
-from app.routes._render_helpers import fragment_basis, fragment_pass
+from app.routes._render_helpers import fragment_basis, fragment_of
 from app.routes.transactions._bp import transactions_bp
 from app.routes.transactions._box_window import render_box
 from app.routes.transactions._helpers import (
@@ -95,7 +95,7 @@ def get_box(txn_id):
     txn = _get_owned_transaction(txn_id)
     if txn is None:
         return "Not found", 404
-    return render_box(txn, fragment_pass(txn))
+    return render_box(fragment_of(txn))
 
 
 # ---- an empty cell ---------------------------------------------------

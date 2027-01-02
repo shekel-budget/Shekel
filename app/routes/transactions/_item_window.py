@@ -31,7 +31,7 @@ from app.routes._period_options import near_paychecks, period_move_options
 from app.routes._popup_act import changed_day_records_nothing
 from app.routes._purchase_list import purchase_list_of
 from app.routes._refused_press import RedrawnCard
-from app.routes._render_helpers import amounts_against
+from app.routes._render_helpers import amounts_against, cell_shown, fragment_of
 from app.routes.transactions._field_updates import the_date_must_stay
 from app.routes.transactions._helpers import _get_owned_transaction
 from app.services import (
@@ -144,7 +144,6 @@ def render_window(
     # ``None`` for a row that is not paid.
     undo = row_undo(txn, amounts.money[txn.id])
     last_row = definition_delete.is_last_row_of_its_definition(txn)
-    box, shown_in = box_drawn(txn, ctx)
     reads = item_acts.RowReads(
         money=amounts.money[txn.id],
         credit_cards=movement_account.credit_cards(txn, owner),
@@ -167,9 +166,10 @@ def render_window(
         purchase_notice=purchase_notice,
         # No purchase is open in a window just drawn (`routes.entries.list_entries` opens one).
         editing_id=None,
-        # The paycheck whose cell opened the window, so its Save lands there, and whether that
-        # cell holds more than this one, whose list the window leads back to (step#6532).
-        shown_in=shown_in, in_a_box=box.lists_what_is_in_it,
+        # The cell that opened the window, so its Save lands there, and whether it holds more
+        # than this one, whose list the window leads back to (step#6532).
+        cell=cell_shown(txn, ctx),
+        in_a_box=box_drawn(fragment_of(txn, ctx)).box.lists_what_is_in_it,
         acts=item_acts.row_acts(txn, reads),
         purchase_list=reads.purchases, unplanned=reads.unplanned, undo=undo,
         figures=reads.money, budgets=amounts.budgets, settled=amounts.settled,

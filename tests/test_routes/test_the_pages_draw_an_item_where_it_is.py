@@ -1,7 +1,7 @@
 """Every page draws an item in the paycheck it is in, and its money in the one it counts in.
 
-Both are the paycheck the item was planned for on every row today (step#6533), so a page that read
-the planned one would look right.  Each case here moves one rule, or both, a paycheck on
+Both are the paycheck the item was planned for on every row here (step#6533), so a page that read
+the planned one would look right.  Each case moves one rule, or both, a paycheck on
 (:mod:`tests._another_paycheck`) and reads a page as its owner or a companion of theirs opens it.
 
 **The example**: a paycheck holding today with Rent, $1,200.00 and not paid; Internet, $60.00 and
@@ -10,7 +10,6 @@ that paycheck's payday, and a companion sees them.
 """
 
 from dataclasses import dataclass
-from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -24,11 +23,10 @@ from tests._another_paycheck import (
     recorded_money_counts_one_paycheck_on,
     unpaid_items_wait_one_paycheck,
 )
-from tests._cards import add_savings
+from tests._cards import add_card, add_savings
 from tests._empty import EMPTY_LIST
-from tests._events import bought, paid
-from tests._grid_reads import cell_id, phone_id
-from tests._purchase_list import list_page, list_url
+from tests._events import bought, paid, paid_in_part
+from tests._grid_reads import cell_id, heading_id, phone_id
 from tests._reconcile_ticks import panel_typed_for
 from tests._test_helpers import (
     create_transfer,
@@ -149,6 +147,15 @@ def _phone(client, world, url):
         row.name for row in world.rows
         if f'id="{phone_id(row)}"' in page or f'id="{card_dom_id(row, "tp")}"' in page
     )
+
+
+def _card_line(client, row, url):
+    """Return what the line of *row*'s card says on the phone page at *url*."""
+    [line] = [
+        held for held in _every(parsed(_html(client, url)), "li")
+        if held.attributes.get("id") == heading_id(row)
+    ]
+    return line.text()
 
 
 def _plan_tab(client, world):
@@ -313,7 +320,8 @@ class TestTheMoneyAlone:
     def test_the_grid_draws_an_open_envelope_in_both(self, monkeypatch, auth_client, world):
         """Groceries is open in today's column, and its $40 is in the next; so is Internet.
 
-        How its $100 divides between the two is step#6538's to say, so each says $100.
+        Its $100.00 divides between the two: $40.00 paid in the one, drawn as anything paid is,
+        and 100 - 40 = $60.00 still planned in the other.
         """
         recorded_money_counts_one_paycheck_on(monkeypatch, world.owner_id)
         moved = _desktop(auth_client, world)
@@ -321,8 +329,49 @@ class TestTheMoneyAlone:
         assert sorted(moved) == [
             ("Groceries", 0), ("Groceries", 1), ("Internet", 1), ("Rent", 0),
         ]
-        assert "$100" in moved["Groceries", 0] and "/ $100" not in moved["Groceries", 0]
-        assert "$40 / $100" in moved["Groceries", 1]
+        assert moved["Groceries", 0].startswith("Groceries: $60.00 -- Projected | $60")
+        assert moved["Groceries", 1].startswith("Groceries: $40.00 -- Paid -- due ")
+        assert moved["Groceries", 1].endswith(" | $40 ✓")
+
+    def test_the_phone_draws_it_so_too(self, monkeypatch, auth_client, world):
+        """The card of each paycheck, and the Plan tab's line under each."""
+        recorded_money_counts_one_paycheck_on(monkeypatch, world.owner_id)
+        this_one, the_next = (
+            _card_line(auth_client, world.groceries, f"/grid?periods=1&offset={offset}")
+            for offset in (0, 1)
+        )
+        planned = {
+            element.attributes["id"]: element.text()
+            for element in _every(parsed(_html(auth_client, "/grid")), "div")
+            if (element.attributes.get("id") or "").startswith("plan-period-")
+        }
+
+        assert (this_one, the_next) == ("Groceries $60", "Groceries ✓ $40")
+        assert this_one in planned[f"plan-period-{world.now}"]
+        assert the_next in planned[f"plan-period-{world.after}"]
+
+    def test_only_what_waits_can_be_paid(self, monkeypatch, auth_client, seed_user, world):
+        """$70.00 of $120.00 Electric was paid: Paid and Credit are on the $50.00 alone."""
+        add_card(seed_user)
+        electric = _planned(seed_user, world.rent.pay_period, "Electric", "120.00")
+        paid_in_part(electric, Decimal("70.00"), on=world.rent.pay_period.start_date)
+        db.session.commit()
+
+        recorded_money_counts_one_paycheck_on(monkeypatch, world.owner_id)
+
+        offered = {
+            paycheck: (
+                cell.text().split()[0], "paybtn" in drawn, "data-can-credit" in drawn,
+            )
+            for paycheck in (world.now, world.after)
+            for drawn in [_html(
+                auth_client, f"/transactions/{electric.id}/cell?shown_in={paycheck}",
+            )]
+            for cell in [parsed(drawn)]
+        }
+        assert offered == {
+            world.now: ("$50", True, True), world.after: ("$70", False, False),
+        }
 
     @pytest.mark.usefixtures("seed_companion")
     def test_a_companions_page_holds_only_what_is_in_its_paycheck(self, monkeypatch, app, world):
@@ -345,7 +394,9 @@ class TestTheMoneyAlone:
     ):
         """The next paycheck's Snacks, $30.00 with $12.00 bought already, comes up in it alone.
 
-        Its $12.00 counts in the paycheck after, where nothing of it is to come.
+        Its $12.00 was bought in today's, and leaves 30 - 12 = $18.00 of it planned there.  Were
+        the $12.00 counted in the paycheck after today's, where Snacks is planned, the line would
+        say so: it is what is left of the whole, and no second line of it comes up.
         """
         after = seed_periods_today[_NOW + 1]
         bought(
@@ -354,11 +405,11 @@ class TestTheMoneyAlone:
         )
         db.session.commit()
         companion = sign_in_seed_companion(app)
-        assert _coming(companion) == [(_heading(after), ["Snacks $18 left of $30"])]
+        assert _coming(companion) == [(_heading(after), ["Snacks $18"])]
 
         recorded_money_counts_one_paycheck_on(monkeypatch, seed_user["user"].id)
 
-        assert _coming(companion) == [(_heading(after), ["Snacks $30"])]
+        assert _coming(companion) == [(_heading(after), ["Snacks $18 left of $30"])]
 
     def test_a_paid_envelopes_purchase_is_headed_by_where_it_counts(
         self, monkeypatch, seed_user, world,
@@ -380,15 +431,15 @@ class TestWhatIsUnpaidAlone:
     """What is unpaid waits in the next paycheck; what is recorded stays."""
 
     def test_the_grid_leaves_what_was_bought(self, monkeypatch, auth_client, world):
-        """Rent and what is open of Groceries wait; its $40 and Internet are where they were."""
+        """Rent and the $60 open of Groceries wait; its $40 and Internet are where they were."""
         unpaid_items_wait_one_paycheck(monkeypatch, world.owner_id)
         moved = _desktop(auth_client, world)
 
         assert sorted(moved) == [
             ("Groceries", 0), ("Groceries", 1), ("Internet", 0), ("Rent", 1),
         ]
-        assert "$40 / $100" in moved["Groceries", 0]
-        assert "$100" in moved["Groceries", 1] and "/ $100" not in moved["Groceries", 1]
+        assert moved["Groceries", 0] == "Groceries: $40.00 -- Paid | $40 ✓"
+        assert moved["Groceries", 1].startswith("Groceries: $60.00 -- Projected -- due ")
 
     def test_what_the_dashboard_says_is_still_due(self, monkeypatch, auth_client, world):
         """What is left waits whole: $1,200.00 and $60.00, wherever the $40.00 counts."""
@@ -447,41 +498,26 @@ class TestOneItemDrawnAlone:
 
         assert says_a_day(second)
 
-    def test_an_envelopes_list_holds_what_counts_where_it_is(
+    def test_an_envelopes_window_is_the_whole_of_it_from_either_paycheck(
         self, monkeypatch, auth_client, world,
     ):
-        """The $40.00 is on the open envelope's list until it counts in another paycheck.
+        """Opened where it waits or where its $40.00 counts: that purchase, and $60.00 left."""
+        def says(paycheck):
+            """Return what the window opened from *paycheck*'s cell says of its money."""
+            window = parsed(_html(
+                auth_client, f"/transactions/{world.groceries.id}/full-edit?shown_in={paycheck}",
+            ))
+            [amount] = [
+                held for held in _every(window, "div") if "item-window__amount" in held.classes
+            ]
+            [bought_from_it] = [
+                held for held in _every(window, "div")
+                if held.attributes.get("id") == f"purchases-{world.groceries.id}"
+            ]
+            return amount.text(), "Bought so far $40.00" in bought_from_it.text()
 
-        Moved with the envelope it is on the list still.
-        """
-        def listed():
-            """Return each purchase's figure on the list the popup opens."""
-            page = list_page(auth_client, list_url(world.groceries))
-            return "$40.00" in page.text()
+        assert says(world.now) == ("$60.00 left of $100.00", True)
 
-        assert listed()
+        recorded_money_counts_one_paycheck_on(monkeypatch, world.owner_id)
 
-        with monkeypatch.context() as moved:
-            recorded_money_counts_one_paycheck_on(moved, world.owner_id)
-            assert not listed()
-
-        everything_is_one_paycheck_on(monkeypatch, world.owner_id)
-        assert listed()
-
-
-def test_a_purchase_is_marked_by_the_paycheck_its_envelope_was_planned_for(
-    monkeypatch, auth_client, world,
-):
-    """A purchase made the day before the payday is marked outside, wherever the envelope is.
-
-    The mark asks whether a purchase was made in the paycheck its envelope was planned for, a
-    typing slip it warns of, so moving the envelope marks nothing and unmarks nothing.
-    """
-    early = world.groceries.pay_period.start_date - timedelta(days=1)
-    bought(world.groceries, Decimal("5.00"), early)
-    db.session.commit()
-    before = _html(auth_client, list_url(world.groceries))
-
-    everything_is_one_paycheck_on(monkeypatch, world.owner_id)
-
-    assert _html(auth_client, list_url(world.groceries)) == before
+        assert says(world.now) == says(world.after) == ("$60.00 left of $100.00", True)

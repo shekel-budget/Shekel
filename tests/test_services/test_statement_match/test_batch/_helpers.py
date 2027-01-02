@@ -86,7 +86,7 @@ def _what_moved():
     return sorted(
         (
             names[share.plan.id], one.kind.value, one.description,
-            str(share.amount), str(one.held_happened_on),
+            str(share.amount), str(one.happened_on),
             str(one.side.held_bank_day), str(one.side.in_balance_id),
         )
         for one in all_events() for share in one.shares

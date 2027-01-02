@@ -19,12 +19,14 @@ the categories query, the row key, the error card and the amounts).
 from dataclasses import dataclass
 
 from flask import render_template, request
+from flask.typing import ResponseReturnValue
 from flask_login import current_user
 
 from app.extensions import db
 from app.models.category import Category
+from app.models.transaction import Transaction
 from app.routes._grid_cells import box_drawn, plan_alone, render_transaction_cell
-from app.routes._render_helpers import fragment_pass
+from app.routes._render_helpers import Fragment, fragment_of
 from app.services import grid_view_service, transaction_service
 from app.services.cash_ledger import money_by_key
 from app.services.entry_service import (
@@ -36,7 +38,7 @@ from app.services.figure_notes import figure_notes_by_key
 from app.services.grid_box import sums_by_box
 from app.services.hand_paid_bills import marks_by_part
 from app.services.movement_account import owner_accounts
-from app.services.planned_and_spent import planned_amounts
+from app.services.plan_parts import planned_by_part
 from app.services.transfer_legs import PlanItem
 from app.utils.dates import display_today
 
@@ -83,8 +85,31 @@ class RenderTarget:
         )
 
 
+def answer_a_companion(txn: Transaction, card_prefix: str) -> ResponseReturnValue:
+    """Answer a press a companion made on *txn*'s card with that card, drawn again.
+
+    Their page shows one paycheck and no total, so the card is all a press changes on it.
+    **Where nothing of the item is left in that paycheck the page is read again**
+    (step#6537): an envelope closed here whose purchases were all made in the paycheck
+    before shows there, and a card that stayed would show that one's money in this one.
+
+    Args:
+        txn: The row, after the commit.
+        card_prefix: The id namespace of the card pressed (:func:`render_mobile_card`).
+
+    Returns:
+        A Flask ``(html, status, headers)`` response tuple.
+    """
+    fragment = fragment_of(txn)
+    card = render_mobile_card(txn, card_prefix=card_prefix, fragment=fragment)
+    if fragment.standing.gone_to is None:
+        return card, 200, {}
+    return card, 200, {"HX-Trigger": "gridRefresh"}
+
+
 def render_mobile_card(
     item: PlanItem, *, card_prefix: str, error: str | None = None,
+    fragment: Fragment | None = None,
 ) -> str:
     """Render a single mobile card -- a row's or a transfer side's -- for an HTMX swap.
 
@@ -142,6 +167,8 @@ def render_mobile_card(
             designed error-fragment path; see
             ``routes/transactions/_helpers._error_transaction_response`` and
             ``routes/transfers/_helpers._error_transfer_response``).
+        fragment: What an answer that says more than the card is drawn from
+            (:func:`~app.routes._render_helpers.fragment_of`); ``None`` opens the card's own.
 
     Returns:
         Rendered HTML string for one ``grid/_mobile_card_single.html``, the
@@ -153,13 +180,10 @@ def render_mobile_card(
             answer (:func:`~app.services.cash_ledger.amounts_by_key`).
     """
     owner_id = item.user_id
-    categories = (
-        db.session.query(Category)
-        .filter_by(user_id=owner_id)
-        .all()
-    )
     row_keys = grid_view_service.build_row_keys(
-        [item], categories, is_income_section=item.is_income,
+        [item],
+        db.session.query(Category).filter_by(user_id=owner_id).all(),
+        is_income_section=item.is_income,
     )
     # ``build_row_keys`` skips a deleted row and no other, so a row key is
     # missing only in finding BAL-565's race: the answer is drawn in a
@@ -183,11 +207,13 @@ def render_mobile_card(
                 card_id=grid_view_service.card_dom_id(item, card_prefix),
                 error=error,
             )
-        return render_transaction_cell(item)
+        return render_transaction_cell(item, fragment)
     owns_it = owner_id == current_user.id
-    read_pass = fragment_pass(item)
-    box, shown_in = (box_drawn if owns_it else plan_alone)(item, read_pass)
-    items = [part.item for part in box.parts]
+    fragment = fragment_of(item) if fragment is None else fragment
+    read_pass = fragment.read_pass
+    drawn = (box_drawn if owns_it else plan_alone)(fragment)
+    parts = drawn.box.parts
+    items = [part.item for part in parts]
     money = money_by_key(items, read_pass.amounts())
     # **The READ ORDER, stated here because a part's paycheck is asked of the
     # calendar by ``require_period``, which requires every caller to state its
@@ -217,23 +243,23 @@ def render_mobile_card(
     )
     # The owner's own bills to pay (step#7066): a companion is shown none.
     marks = (
-        marks_by_part(box.parts, money, read_pass, display_today()) if owns_it else {}
+        marks_by_part(parts, money, read_pass, display_today()) if owns_it else {}
     )
     return render_template(
         "grid/_mobile_card_single.html",
         rk=row_keys[0],
-        box=box,
-        shown_in=shown_in,
-        budgets=planned_amounts(money),
+        box=drawn.box,
+        shown_in=drawn.shown_in,
+        planned_here=planned_by_part(parts, money),
         figure_notes=figure_notes_by_key(items, read_pass),
         bill_marks=marks,
-        box_sums=sums_by_box([box], money, marks),
-        entry_sums=build_entry_sums_dict(box.parts, money, accounts),
+        box_sums=sums_by_box([drawn.box], money, marks),
+        entry_sums=build_entry_sums_dict(parts, money, accounts),
         # What a companion's envelope opens onto; the owner's purchases are in its window.
         entry_lists=(
             {} if reopen_refusals is None
             else build_entry_lists_dict(
-                box.parts, money, read_pass.calendar(), accounts,
+                [item], money, read_pass.calendar(), accounts,
                 ListViewer(current_user.id, reopen_refusals),
             )
         ),

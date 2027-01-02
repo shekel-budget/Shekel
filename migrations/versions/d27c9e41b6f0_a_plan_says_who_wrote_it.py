@@ -1,7 +1,7 @@
 """a plan says for itself whether a schedule wrote it
 
 Revision ID: d27c9e41b6f0
-Revises: 5b1e7d94c2a8
+Revises: 3c8e5a1f7d29
 Create Date: 2027-01-01
 
 step#6532, task#8006 (ruling#7985, ruling#8004)::
@@ -49,7 +49,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "d27c9e41b6f0"
-down_revision = "5b1e7d94c2a8"
+down_revision = "3c8e5a1f7d29"
 branch_labels = None
 depends_on = None
 

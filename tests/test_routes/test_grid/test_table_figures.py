@@ -18,12 +18,12 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import StatusEnum
 from app.extensions import db
 from app.models.scenario import Scenario
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
 from tests._cards import add_savings
+from tests._events import bought
 from tests._grid_reads import (
     by_id,
     grid_page,
@@ -94,14 +94,17 @@ class TestTheReadSaysWhatThePageSays:
     ):
         """The read is of the paychecks and the account this page shows, and of no others.
 
-        A bill of the second paycheck is paid in this one, so a Period timing row explains both,
-        and only a page showing one of them has the row.
+        $20.00 was bought in the second paycheck and its bank took it in this one, so a Period
+        timing row explains both, and only a page showing one of them has the row.
 
         Pylint: ``too-many-arguments`` (9/5) -- pytest's fixtures, and the case's three values.
         """
         with app.app_context():
-            add_txn(db.session, seed_user, seed_periods_today[1], "Late Bill", "20.00",
-                    status_enum=StatusEnum.DONE, settled_on=paycheck.start_date)
+            second = seed_periods_today[1]
+            bought(
+                add_txn(db.session, seed_user, second, "Gas", "20.00", is_envelope=True),
+                Decimal("20.00"), second.start_date, bank_day=paycheck.start_date,
+            )
             savings = add_savings(seed_user)
             add_txn(db.session, seed_user, paycheck, "Interest", "7.00", is_income=True,
                     account=savings)

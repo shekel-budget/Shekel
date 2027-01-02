@@ -11,7 +11,7 @@
    `due_date`), so the chip, the badges and the due caption below draw
    either without branching.  Where the item's
    IDENTITY is spelled the partial asks the `transfer_leg` Jinja test: the
-   price maps' subscripts
+   subscripts of the maps by item
    (`cell_key`: a row's `id`, a leg's `(transfer id, account id)`), the
    popover opener's data attributes, and the Mark Paid door -- a leg's is
    the TRANSFER's route, carrying `leg_account_id` so the response is this
@@ -26,9 +26,12 @@
                  is beside the one drawn, a press on the amount lists both.
      part     -- what one item has in the paycheck this cell is in
                  (`plan_parts.PlanPart`, step#6533).  `part.item` is the
-                 Transaction or the TransferLeg; what was recorded, the due
-                 caption and the maps of what is DRAWN go by the part, a
-                 price by the item.
+                 Transaction or the TransferLeg; what was planned and recorded
+                 there, the due caption and the maps of what is DRAWN go by the
+                 part, what may be done and the notes by the item.
+     planned_here -- `{part.key: what it planned}`, from
+                 `plan_parts.planned_by_part`: the item's whole amount, less
+                 what was planned where the rest of it was paid.  REQUIRED.
      entry_sums -- `{part.key: what an envelope's purchases, or an unpaid
                  bill's payments, come to here}`, from
                  `entry_service.build_entry_sums_dict`.
@@ -38,8 +41,8 @@
                  the C key and the palette open the popover, false where they
                  press at once.  REQUIRED, and a MAP so that the read RAISES:
                  Jinja's default `Undefined` answers a bare variable silently
-                 when a surface forgets to publish it.  Same rule as `budgets`
-                 below.
+                 when a surface forgets to publish it.  Same rule as
+                 `planned_here`.
      figure_notes -- `{cell_key(item): the notes on its figure}`, why a
                  card payment asks for more or less, or that a tax return is
                  not worked out yet, from `figure_notes.figure_notes_by_key`.
@@ -70,12 +73,14 @@
 {% set key = cell_key(t) %}
 {#- What the cell DRAWS of the status (task#3054): a row put on the card is
     stored Paid and drawn Credit, so its chip, its badge and the word in its
-    label are Credit's.  `drawn_status` is the one answer
-    (`grid_view_service`), shared with the mobile card, the Plan row and the
-    popover.  What the cell OFFERS stays keyed on the stored status: the
-    one-click tick and `data-can-credit` are a Projected row's alone. -#}
-{% set drawn = drawn_status(t) %}
-{#- The row's amount comes off the render's ``budgets`` map (plan step
+    label are Credit's; and what was paid here of an item that waits in another
+    paycheck is drawn Paid (step#6537).  `drawn_status_of` is the one answer
+    (`grid_view_service`), shared with the mobile card and the Plan row.  What
+    the cell OFFERS stays keyed on the stored status, and on the item waiting
+    HERE: the one-click tick and `data-can-credit` are a Projected row's alone,
+    in the paycheck it is unpaid in. -#}
+{% set drawn = drawn_status_of(part) %}
+{#- What was planned here comes off the render's ``planned_here`` map (plan step
     X-au-c2b).  It was a transient ``t.live_estimated_amount`` the route
     annotated onto each row, read behind an ``is defined`` guard that fell back
     to ``t.estimated_amount``: both halves had to go.  A derived row stores
@@ -85,10 +90,9 @@
     cannot read half of; every entry that renders this partial publishes one
     (``routes/_render_helpers.render_transaction_cell`` for the fragments, the
     grid and companion routes for the pages). -#}
-{% set est_display = budgets[key] %}
-{# What the row RECORDED as having moved, or none when it has not settled
-   (plan step X-au-c3).  A settled row shows what it booked; an unsettled one
-   shows its plan. #}
+{% set est_display = planned_here[part.key] %}
+{# What was PAID here, or none where the item still waits (plan step X-au-c3).
+   A paid one shows what it booked; a waiting one shows its plan. #}
 {% set recorded = part.settled %}
 {% set display_amount = recorded if recorded is not none else est_display %}
 {#- The two as the cell draws them, in whole dollars.  The plan is struck out beside what was
@@ -104,9 +108,9 @@
 {% set blank = draws_blank(t, display_amount) %}
 {% set es = entry_sums.get(part.key) if entry_sums is defined else none %}
 {#- The money set aside for one-time expenses, drawn in words of its own, open or
-    closed (`set_aside_words`, ruling#7572). -#}
+    closed (`set_aside_words`, ruling#7572), in the paycheck it stands in. -#}
 {% set line = es if es is not none and es.set_aside and t.status_id != STATUS_CANCELLED else none %}
-{% set show_progress = es is not none and not line and t.status_id == STATUS_PROJECTED %}
+{% set show_progress = es is not none and not line and recorded is none and t.status_id == STATUS_PROJECTED %}
 {% if show_progress %}
   {% set over_budget = es.over_budget %}
 {% endif %}
@@ -125,7 +129,7 @@
     nothing.  What it was
     planned at stays in its label, and the word opens its card, where the
     cancel is undone. -#}
-{% set cancelled = t.status_id == STATUS_CANCELLED %}
+{% set cancelled = t.status_id == STATUS_CANCELLED and recorded is none %}
 {% set chip_state = 'cancelled' if cancelled
    else ('done' if (drawn and drawn.is_settled)
    else ('credit' if (drawn and drawn.on_card) else 'projected')) %}
@@ -162,8 +166,8 @@
      only in punctuation, so those stay inline. #}
   {% set detail %}{% if line %}{{ set_aside_detail(line, recorded) }}{% if drawn %} -- {{ drawn.name }}{% endif %}{% if t.notes %} -- {{ t.notes }}{% endif %}{% elif show_progress %}{{ money(es.total) }} / {{ money(es.budget) }} -- {% if over_budget %}{{ money(es.over) }} over{% else %}{{ money(es.left) }} remaining{% endif %} -- {{ how_many(es) }}{% if es.credit > 0 %} -- includes {{ money(es.credit) }} on CC{% endif %}{% else %}{{ money(display_amount) }}{% if recorded is not none and recorded != est_display %} (est: {{ money(est_display) }}){% endif %}{% if drawn %} -- {{ drawn.name }}{% endif %}{% if t.notes %} -- {{ t.notes }}{% endif %}{% endif %}{% if mark %} -- {{ bill_detail(mark) }}{% elif due %} -- due {{ due.strftime('%-m/%-d') }}{% endif %}{% endset %}
   {#- What the C key and the palette's Credit do here: the route's answer,
-      `none` where Credit is not offered (task#3114). -#}
-  {% set opens_popover = credit_opens_popover[key] %}
+      `none` where Credit is not offered (task#3114), and where it was paid. -#}
+  {% set opens_popover = credit_opens_popover[key] if recorded is none else none %}
   <span class="txn-open"
         {% if is_leg %}data-xfer-id="{{ t.transfer.id }}" data-leg-account-id="{{ t.account_id }}"{% else %}data-txn-id="{{ t.id }}"{% if box.lists_what_is_in_it %} data-box="1"{% endif %}{% endif %}
         {% if opens_popover is not none %}data-can-credit="1"{% if opens_popover %} data-credit-opens-popover="1"{% endif %}{% endif %}
@@ -265,12 +269,14 @@
   {#- What the cell says of its figure (`figure_markers`): why a card payment asks
       for more or less, or that a tax return is not worked out yet.  Beside the
       opener, not in it, so a tap reads the tip and opens no edit card; on a
-      blank cell too, where it says why there is no figure. -#}
-  {% if not cancelled %}{{ figure_markers(figure_notes[key]) }}{% endif %}
+      blank cell too, where it says why there is no figure.  In the item's own
+      paycheck alone, whose figure it is of. -#}
+  {% if part.is_own and not cancelled %}{{ figure_markers(figure_notes[key]) }}{% endif %}
 
   {# One-click mark-paid (rebuild decision 1, audit A1): for projected
      transactions only -- the exact precondition of the projected ->
-     done|received transition.  CSS shows it when the amount is pointed
+     done|received transition -- and only where one waits, never beside what
+     was already paid of it in another paycheck.  CSS shows it when the amount is pointed
      at, LEFT of it (ruling#7121), so it stays after `.txn-open` here.  The
      response replaces this cell's wrapper content in place.  A LEG's
      door is the transfer's own (transfers.mark_done), told which cell
@@ -279,7 +285,7 @@
      The money set aside for one-time expenses has none (step#6129): Paid is not
      what closing it does, and one press unasked would give back what is left of
      the paycheck's.  Its popup says so and does it. #}
-  {% if t.status_id == STATUS_PROJECTED and not line %}
+  {% if t.status_id == STATUS_PROJECTED and recorded is none and not line %}
   <button type="button" class="paybtn"
           {% if is_leg %}hx-post="{{ url_for('transfers.mark_done', xfer_id=t.transfer.id) }}"
           hx-vals='{"leg_account_id": "{{ t.account_id }}"}'{% else %}hx-post="{{ url_for('transactions.mark_done', txn_id=t.id) }}"{% endif %}

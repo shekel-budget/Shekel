@@ -51,6 +51,8 @@ _ITEMS = {
 
 #: The one name whose older item stays, by that item's id.
 _OLDER_STAYS = 57
+#: ``seed_periods_today``'s paycheck holding today, where what is paid as a test runs counts.
+_NOW = 4
 
 
 @pytest.fixture(name="says")
@@ -293,7 +295,7 @@ class TestTheItemsOfOneName:
 
         def standing(amount, how):
             status = StatusEnum.CANCELLED if how == "cancelled" else StatusEnum.PROJECTED
-            row = item("Kobo", amount, status_enum=status).transactions[0]
+            row = item("Kobo", amount, _NOW, status_enum=status).transactions[0]
             if how == "paid":
                 transaction_service.settle_transaction(row)
             elif how == "on the card":
@@ -305,7 +307,7 @@ class TestTheItemsOfOneName:
     def test_two_deposits_are_one_cell(self, item, cells):
         """$75.00 received and $20.00 to come."""
         rows = [
-            item("Odd jobs", amount, is_income=True).transactions[0]
+            item("Odd jobs", amount, _NOW, is_income=True).transactions[0]
             for amount in ("75.00", "20.00")
         ]
         transaction_service.settle_transaction(rows[0])

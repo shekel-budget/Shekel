@@ -21,7 +21,7 @@ out; no Flask import, no write and no clock.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -35,12 +35,12 @@ from app.models.transaction_template import TransactionTemplate
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import money_by_key
 from app.services.definition_accounts import accounts_of
-from app.services.grid_box import BoxKey, GridBox, grid_boxes, sums_of
+from app.services.grid_box import BoxKey, BoxSums, GridBox, grid_boxes, sums_of
 from app.services.grid_view_service import RowKey
 from app.services.money_moved import may_count_in, recorded_load
 from app.services.one_off import refusal_of_one_it_runs, those_it_runs
 from app.services.pay_calendar import DerivedPeriod
-from app.services.plan_parts import plan_parts
+from app.services.plan_parts import PlanPart, plan_parts
 from app.services.planned_and_spent import PlannedAndSpent
 from app.services.status_seam import closed_at_one_amount
 from app.utils.balance_predicates import is_projected
@@ -58,8 +58,9 @@ class Adding:
         is_set_aside: Whether the item's money is set aside there, and not a bill's or income.
         bought_from: The plan that takes the amount as a purchase, or ``None`` where the
             amount is a plan of its own.
-        money: What *bought_from* was to cost and what was spent on it; ``None`` beside none.
-        there: What its box on the grid comes to, or ``None`` where that is empty.
+        money: What *bought_from* was to cost in the paycheck and what was spent on it there;
+            ``None`` beside none.  What is left of it is all there.
+        standing: What its box on the grid comes to, or ``None`` where nothing in it counts.
     """
 
     item: TransactionTemplate
@@ -68,7 +69,22 @@ class Adding:
     is_set_aside: bool
     bought_from: Transaction | None = None
     money: PlannedAndSpent | None = None
-    there: Decimal | None = None
+    standing: BoxSums | None = None
+
+    @property
+    def there(self) -> Decimal | None:
+        """What its box on the grid says it comes to, or ``None`` where that is empty."""
+        return None if self.standing is None else self.standing.total
+
+    @property
+    def is_planned_there(self) -> bool:
+        """Whether any of what is there was for this paycheck.
+
+        And not all of it bought in this paycheck with another one's money (step#6537).
+        """
+        return self.standing is not None and any(
+            part.is_own for part in self.standing.box.live
+        )
 
     @property
     def is_closed(self) -> bool:
@@ -94,8 +110,8 @@ def what_adding_does(
     if refusal is not None:
         raise ValidationError(refusal)
     box = _its_box_in(item, paycheck, ctx)
-    standing = [] if box is None else [part.item for part in box.live]
-    money = money_by_key(standing, ctx.amounts())
+    standing = () if box is None else box.live
+    money = money_by_key([part.item for part in standing], ctx.amounts())
     takes = _the_one_that_takes_it(standing, money)
     return Adding(
         item=item,
@@ -104,9 +120,9 @@ def what_adding_does(
             Account, accounts_of(item).on(paycheck.start_date).account_id,
         ),
         is_set_aside=item.leftover_setting.is_envelope_on(paycheck.start_date),
-        bought_from=takes,
-        money=None if takes is None else money[takes.id],
-        there=sums_of(box, money, {}).total if standing else None,
+        bought_from=None if takes is None else takes.item,
+        money=None if takes is None else takes.against(money[takes.item.id]),
+        standing=sums_of(box, money, {}) if standing else None,
     )
 
 
@@ -126,7 +142,7 @@ def _its_box_in(
     plans = db.session.query(Transaction).options(recorded_load()).filter(
         Transaction.template_id == item.id,
         Transaction.scenario_id == ctx.scenario_id,
-        may_count_in(Transaction, [paycheck.period_id]),
+        may_count_in(Transaction, [paycheck.period_id], ctx.calendar()),
         Transaction.is_deleted.is_(False),
     ).order_by(Transaction.id).all()
     return next(
@@ -139,8 +155,8 @@ def _its_box_in(
 
 
 def _the_one_that_takes_it(
-    standing: Iterable[Transaction], money: dict[int, PlannedAndSpent],
-) -> Transaction | None:
+    standing: Iterable[PlanPart], money: Mapping[int, PlannedAndSpent],
+) -> PlanPart | None:
     """Return which of the plans standing in a paycheck takes a purchase, or ``None``.
 
     Decisions on step#6532: an open one before a closed one, and of several the one with the
@@ -148,17 +164,23 @@ def _the_one_that_takes_it(
     A closed one takes it as its own window lets it (**ruling#4901**), but for one closed at a
     single amount: a purchase there would take that amount's place, where this one is beside it.
 
+    **Only money set aside in this paycheck** (step#6537).  $40.00 of the next paycheck's
+    groceries bought in this one stands here too, and what is left of them is the next one's.
+
     Args:
-        standing: The plans there that count.
+        standing: What stands there that counts.
         money: ``{plan id: its figures}``, over each of them.
     """
     takes = [
-        row for row in standing
-        if row.tracks_purchases and not closed_at_one_amount(row)
+        part for part in standing
+        if part.is_own and part.item.tracks_purchases and not closed_at_one_amount(part.item)
     ]
     return min(
         takes,
-        key=lambda row: (not is_projected(row), -money[row.id].left, row.due_date, row.id),
+        key=lambda part: (
+            not is_projected(part.item), -money[part.item.id].left, part.item.due_date,
+            part.item.id,
+        ),
         default=None,
     )
 

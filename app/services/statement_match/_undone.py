@@ -64,9 +64,9 @@ class Reading:
     Attributes:
         amount: How much, as its own page shows it: a bill's or a purchase's positive, a
             refund's negative.
-        day: The day a purchase was made; the day a payment's money moved.
+        day: The day a purchase was made; the day the bank took a payment.
         posted_on: The day the bank took a purchase, ``None`` while it has not, and for a
-            payment, whose one day :attr:`day` is.
+            payment, of which the pages say here the bank's day alone.
     """
 
     amount: Decimal

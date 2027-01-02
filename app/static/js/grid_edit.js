@@ -9,14 +9,15 @@
 
 /**
  * What a window's fetch says of where it was opened from: the paycheck of the
- * cell or the card its trigger is in (says_its_paycheck,
- * grid/_grid_row_macros.html), so its Save lands there.  A trigger in neither,
- * on the transfers page, says nothing.
+ * cell or the card its trigger is in, and whether the item has another
+ * (says_its_paycheck, grid/_grid_row_macros.html), so its Save lands there.  A
+ * trigger in neither, on the transfers page, says nothing.
  */
 function openedFrom(triggerEl) {
     const query = new URLSearchParams();
     const cell = triggerEl.closest('[data-shown-in]');
     if (cell) query.set('shown_in', cell.dataset.shownIn);
+    if (cell && cell.hasAttribute('data-divided')) query.set('divided', '1');
     return query;
 }
 

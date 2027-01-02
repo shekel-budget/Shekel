@@ -75,6 +75,14 @@ def _window(client, item):
     return bills_popup(client, item)
 
 
+def _stays_in(paycheck):
+    """What a move adds to its message where $30.00 was bought in *paycheck* (ruling#7991)."""
+    return (
+        f" What was already spent stays where it was: $30.00 in the {_day(paycheck.start_date)} "
+        "paycheck."
+    )
+
+
 def _press(client, item, button, **typed):
     """Press *button* in *item*'s window, with *typed* over what it drew."""
     return press(_window(client, item), button, **typed).send(client)
@@ -223,15 +231,19 @@ class TestWhereNothingTakesItBack:
     def test_a_repeating_item_moved_the_first_time(
         self, auth_client, items, seed_periods_today, kind, name,
     ):
-        """It is held as changed by hand from then on, so the next move can be taken back."""
+        """It is held as changed by hand from then on, so the next move can be taken back.
+
+        Groceries has $30.00 bought from it in this paycheck, which stays here both times.
+        """
         after, then = (_day(one.start_date) for one in seed_periods_today[_NOW + 1:_NOW + 3])
+        stays = _stays_in(seed_periods_today[_NOW]) if kind == "an envelope" else ""
 
         first = said_by(auth_client, _press(auth_client, items[kind], after))
-        assert first == Message(f"{name} moved to the {after} paycheck.", None)
+        assert first == Message(f"{name} moved to the {after} paycheck.{stays}", None)
 
         before = stored()
         second = said_by(auth_client, _press(auth_client, items[kind], then))
-        assert second.says == f"{name} moved to the {then} paycheck."
+        assert second.says == f"{name} moved to the {then} paycheck.{stays}"
         said_by(auth_client, undo(auth_client, second))
         assert stored() == before
 
@@ -247,7 +259,11 @@ class TestWhereNothingTakesItBack:
         )
 
     def test_an_envelope_a_bank_match_made_moved(self, auth_client, seed_user, seed_periods_today):
-        """It is the owner's from then on: undoing the match would leave it, moved back or not."""
+        """It is the owner's from then on: undoing the match would leave it, moved back or not.
+
+        The line's $30.00 was spent in this paycheck, and stays in it.
+        """
+        stays = _stays_in(seed_periods_today[_NOW])
         envelope, _import, _lines = an_envelope_filled_from(
             {**seed_user, "bootstrap_period": seed_periods_today[_NOW]}, ("30.00", 0),
         )
@@ -261,8 +277,8 @@ class TestWhereNothingTakesItBack:
             said_by(auth_client, _press(auth_client, envelope, there)) for there in where[:2]
         )
 
-        assert first == Message(f"Store B moved to the {where[0]} paycheck.", None)
-        assert second.says == f"Store B moved to the {where[1]} paycheck."
+        assert first == Message(f"Store B moved to the {where[0]} paycheck.{stays}", None)
+        assert second.says == f"Store B moved to the {where[1]} paycheck.{stays}"
         assert second.undo is not None
 
     def test_a_cards_payment_put_off(self, auth_client, seed_user, seed_periods_today):

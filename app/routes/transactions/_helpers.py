@@ -24,14 +24,18 @@ from app.models.category import Category
 from app.models.ref import Status
 from app.routes._act_said import say_what_was_done
 from app.routes._grid_cells import render_changed_cells, render_transaction_cell
-from app.routes._mobile_card import RenderTarget, render_mobile_card
-from app.routes._render_helpers import fragment_pass
+from app.routes._mobile_card import (
+    RenderTarget,
+    answer_a_companion,
+    render_mobile_card,
+)
 from app.routes._refused_press import (
     answer_a_vanished_row,
     not_found,
     said_it_changed_elsewhere,
     said_where_it_was_pressed,
 )
+from app.routes._render_helpers import fragment_of, refresh_after
 from app.routes.transactions._bp import transactions_bp
 from app.routes.transactions._box_window import render_box
 from app.schemas.validation import (
@@ -43,6 +47,7 @@ from app.schemas.validation import (
     TransactionCreateSchema,
 )
 from app.services import grid_view_service
+from app.services.item_receipt import receipt_of
 from app.services.state_machine import PlanFact
 from app.services.status_seam import locked_edit_refusal
 from app.services.pay_calendar import calendar_for
@@ -123,7 +128,7 @@ _delete_dialog_schema = TransactionDeleteSchema()
 
 
 
-def _mark_done_success_response(txn, target, receipt):
+def _mark_done_success_response(txn, target, before):
     """Build the success response tuple for a mark_done request.
 
     Forks on the rendering surface the request came from:
@@ -132,8 +137,9 @@ def _mark_done_success_response(txn, target, receipt):
         mobile card, which swaps in place (no reload).  To the OWNER it
         carries ``HX-Trigger: balanceChanged``, on which the grid draws
         its other figures again: the header's balance, the totals, the
-        other cards and the Plan tab (step#4866).  To a COMPANION it
-        carries no event: the page shows none of those.
+        other cards and the Plan tab (step#4866).  A COMPANION's page shows
+        none of those, and is answered with the card
+        (:func:`~app.routes._mobile_card.answer_a_companion`).
       * ``target.render_mode == "box"``: a Paid in the list of what a box
         holds (step#6532).  The list drawn again, which stays open, and the
         box's cell beside it, sent to its place by its id.
@@ -152,36 +158,41 @@ def _mark_done_success_response(txn, target, receipt):
         likewise keep ``gridRefresh`` because each can change another
         cell, which an in-place cell swap cannot express.
 
+    **Paid on another paycheck's day it is no longer in the one it was pressed
+    in** (step#6537), so the owner's page is read again then
+    (:func:`~app.routes._render_helpers.refresh_after`), and the message says
+    where the item went.
+
     Args:
         txn: The settled Transaction.
         target: The :class:`RenderTarget` describing the response
             surface.  ``render_mode`` selects the mobile-card vs desktop
             path; ``card_prefix`` is forwarded to the
             card render and is only meaningful on the mobile_card path.
-        receipt: What the press did (``item_receipt.receipt_of``), said to the
-            owner alone: a companion's page stays as it was (step#7758).
+        before: What it was before the press (``item_receipt.ItemBefore``), for the
+            message said to the owner alone: a companion's page has none (step#7758).
 
     Returns:
         A Flask ``(html, status, headers)`` response tuple.
     """
+    # Whose row it is decides, as at the purchase doors
+    # (``entries._entry_mutation_response``).
+    if txn.user_id != current_user.id:
+        return answer_a_companion(txn, target.card_prefix)
+    fragment = fragment_of(txn)
     if target.render_mode == "mobile_card":
-        card = render_mobile_card(txn, card_prefix=target.card_prefix)
-        # Whose row it is decides, as at the purchase doors
-        # (``entries._entry_mutation_response``): a companion's page has nothing
-        # that draws figures again.
-        if txn.user_id == current_user.id:
-            return say_what_was_done(card, "balanceChanged", receipt, txn)
-        return card, 200, {}
-    # The list is its owner's: no page of a companion's draws one.
-    if target.render_mode == "box" and txn.user_id == current_user.id:
-        read_pass = fragment_pass(txn)
-        return say_what_was_done(
-            render_box(txn, read_pass)
-            + render_changed_cells(txn, None, read_pass, wrap_div=True, wrap_oob=True),
-            "balanceChanged", receipt, txn,
+        drawn = render_mobile_card(
+            txn, card_prefix=target.card_prefix, fragment=fragment,
         )
+    elif target.render_mode == "box":
+        drawn = render_box(fragment) + render_changed_cells(
+            fragment, None, wrap_div=True, wrap_oob=True,
+        )
+    else:
+        drawn = render_transaction_cell(txn, fragment)
     return say_what_was_done(
-        render_transaction_cell(txn), "balanceChanged", receipt, txn,
+        drawn, refresh_after(txn, fragment.standing),
+        receipt_of(txn, before, fragment.standing), txn,
     )
 
 

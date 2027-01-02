@@ -39,6 +39,8 @@ from app.routes._refused_press import (
     said_where_it_was_pressed,
 )
 from app.routes._render_helpers import (
+    Fragment,
+    fragment_of,
     render_transfer_cell,
 )
 from app.routes.transfers._bp import transfers_bp
@@ -54,7 +56,7 @@ from app.services.recurrence import (
 )
 from app.services.recurring_definition import resolved_definition
 from app.services.recurring_view import described
-from app.services.transfer_legs import leg_of
+from app.services.transfer_legs import item_of, leg_of
 from app.utils.digit_strings import parse_row_id
 from app.utils.error_fragments import (
     TRANSFER_NO_LONGER_EXISTS_MSG,
@@ -558,6 +560,28 @@ class _LegRequest:
     target: RenderTarget
 
 
+@dataclass(frozen=True)
+class _Pressed:
+    """What a press on a transfer came from, and what its answer is drawn from.
+
+    Attributes:
+        leg: The grid surface, or ``None`` for a press from none.
+        fragment: The answer's read pass, and where the side pressed stands on it: the
+            paying one for a press from no side, and the two stand in one paycheck
+            whatever day each bank took the money.
+    """
+
+    leg: "_LegRequest | None"
+    fragment: Fragment
+
+
+def _what_was_pressed(xfer) -> _Pressed:
+    """Return what the press just committed on *xfer* came from, read for its answer."""
+    leg = _resolve_leg_request(xfer)
+    side = item_of(xfer) if leg is None else leg_of(xfer, leg.account_id)
+    return _Pressed(leg, fragment_of(side))
+
+
 def _resolve_leg_request(xfer) -> "_LegRequest | None":
     """Return the leg a grid-origin request came from, or ``None``.
 
@@ -601,7 +625,9 @@ def _resolve_leg_request(xfer) -> "_LegRequest | None":
     return _LegRequest(account_id=account_id, target=RenderTarget.from_form())
 
 
-def _render_leg_surface(xfer, leg: _LegRequest, **extra):
+def _render_leg_surface(
+    xfer, leg: _LegRequest, fragment: Fragment | None = None, **extra,
+):
     """Render the leg's cell or card, whichever the request came from.
 
     The leg is built here (:func:`~app.services.transfer_legs.leg_of`)
@@ -619,6 +645,8 @@ def _render_leg_surface(xfer, leg: _LegRequest, **extra):
     Args:
         xfer: The transfer the door acted on, owner-established.
         leg: The request's :class:`_LegRequest`.
+        fragment: What an answer that says more than the surface is drawn from, or
+            ``None`` for one that opens its own.
         **extra: Forwarded to the cell (``conflict=True``,
             ``error=<message>``); the card reads ``error`` alone.
 
@@ -629,8 +657,9 @@ def _render_leg_surface(xfer, leg: _LegRequest, **extra):
     if leg.target.render_mode == "mobile_card":
         return render_mobile_card(
             side, card_prefix=leg.target.card_prefix, error=extra.get("error"),
+            fragment=fragment,
         )
-    return render_transaction_cell(side, **extra)
+    return render_transaction_cell(side, fragment, **extra)
 
 
 def _stale_transfer_response(xfer_id):
@@ -715,7 +744,9 @@ def _error_transfer_response(xfer_id, message, status=400):
     return designed_error(render_transfer_cell(xfer, error=message), status)
 
 
-def _render_post_mutation_cell(xfer, receipt, *, leg_trigger, cell_trigger):
+def _render_post_mutation_cell(
+    xfer, pressed: _Pressed, receipt, *, leg_trigger, cell_trigger,
+):
     """Render the grid cell for a transfer after a successful mutation.
 
     The transfer-mutating HTMX routes (:func:`update_transfer`,
@@ -730,10 +761,13 @@ def _render_post_mutation_cell(xfer, receipt, *, leg_trigger, cell_trigger):
     explicitly; a card's Mark Paid carries ``balanceChanged`` in place of
     the leg trigger, the event the transaction twin emits, so a phone draws
     its other figures again (``grid.partials.phone_figures``) and the page is
-    not reloaded under the swapped card.
+    not reloaded under the swapped card.  **Where the cell or the card pressed is no
+    longer where the transfer is** (step#6537), paid on another paycheck's day or its day
+    corrected, each carries ``gridRefresh``.
 
     Args:
         xfer: The mutated Transfer.
+        pressed: What the press came from (:func:`_what_was_pressed`).
         receipt: What the press did (``item_receipt.receipt_of``), for the short
             message that says so.
         leg_trigger: HX-Trigger event for the leg-cell response.
@@ -742,13 +776,15 @@ def _render_post_mutation_cell(xfer, receipt, *, leg_trigger, cell_trigger):
     Returns:
         A Flask response tuple ``(html, 200, {"HX-Trigger": ...})``.
     """
-    leg = _resolve_leg_request(xfer)
+    leg = pressed.leg
     if leg is not None:
-        response = _render_leg_surface(xfer, leg)
-        trigger = (
-            "balanceChanged" if leg.target.render_mode == "mobile_card"
-            else leg_trigger
-        )
+        response = _render_leg_surface(xfer, leg, pressed.fragment)
+        if not pressed.fragment.standing.one_cell_says_it:
+            trigger = "gridRefresh"
+        elif leg.target.render_mode == "mobile_card":
+            trigger = "balanceChanged"
+        else:
+            trigger = leg_trigger
         return say_what_was_done(response, trigger, receipt, xfer)
 
     return say_what_was_done(render_transfer_cell(xfer), cell_trigger, receipt, xfer)

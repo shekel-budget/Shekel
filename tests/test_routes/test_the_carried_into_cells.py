@@ -21,11 +21,11 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.services import carry_forward_service, transaction_service
 from app.services.balance_at import BalanceContext
-from tests._another_paycheck import recorded_money_counts_one_paycheck_on
 from tests._events import bought
 from tests._grid_reads import cell_id
 from tests._test_helpers import generate_row_of, make_expense_template
 
+#: In the first of ``seed_periods``' paychecks, 2026-01-02 to 01-15.
 _PURCHASED_ON = date(2026, 1, 5)
 
 _OOB_CELL = re.compile(r'<div id="(txn-cell-[\w-]+)" hx-swap-oob="true"')
@@ -53,11 +53,11 @@ def _reads(monkeypatch):
     event.remove(db.session, "after_commit", starts_again)
 
 
-def _spend(row, *amounts):
-    """Record a purchase of each of *amounts* on *row* and return them."""
+def _spend(row, *amounts, on=_PURCHASED_ON):
+    """Record a purchase of each of *amounts* on *row*, made on day *on*, and return them."""
     entries = [
         bought(
-            row, Decimal(amount), _PURCHASED_ON, description=f"Purchase of {amount}",
+            row, Decimal(amount), on, description=f"Purchase of {amount}",
         )
         for amount in amounts
     ]
@@ -176,7 +176,8 @@ class TestThePurchaseListRedrawsTheNextPaycheck:
         """Carried twice: `$10.00` on the first moves the second and the third.
 
         * first: `$65.00` of `$100.00` spent, so the second is worth `$135.00`;
-        * second: `$50.00` spent, so the third is worth ``100 + 85 = $185.00``.
+        * second: `$50.00` spent in its own paycheck, so the third is worth
+          ``100 + 85 = $185.00``.
 
         `$10.00` more on the first: the second was worth `$125.00`, which its
         Paid cell shows beside the `$50.00` it recorded, and the third is worth
@@ -185,7 +186,7 @@ class TestThePurchaseListRedrawsTheNextPaycheck:
         with app.app_context():
             first, second, _ = _carried(seed_user, seed_periods, "65.00")
             third = generate_row_of(first.template, seed_periods[2])
-            _spend(second, "50.00")
+            _spend(second, "50.00", on=date(2026, 1, 19))
             _carry(seed_user, seed_periods[1], seed_periods[2])
 
             cells = _oob_cells(_post_purchase(auth_client, first, "10.00"))
@@ -206,19 +207,17 @@ class TestThePurchaseListRedrawsTheNextPaycheck:
             assert len(reads) == 1
 
     def test_the_next_ones_cell_is_where_it_is_unpaid(
-        self, app, monkeypatch, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user, seed_periods,
     ):
-        """The target has `$30.00` bought that counts a paycheck later, the one the press names.
+        """The target has `$30.00` bought a paycheck later, Feb 1, in the one the press names.
 
         `$65.00` then `$10.00` spent on the source, so `$25.00` is added to the target's own
-        `$100.00` where it waits, in the second paycheck: that cell is drawn, with nothing bought
-        in it, and never the third's.  The source's `$75.00` counts there too, and the two are
-        purchases of one item, so they are one cell: ``75 + 125 = $200.00``.
+        `$100.00`.  The third paycheck's part is the `$30.00` bought; what waits in the second is
+        ``100 + 25 - 30 = $95.00``, and that cell is drawn, never the third's.
         """
         with app.app_context():
             source, target, _ = _carried(seed_user, seed_periods, "65.00")
-            _spend(target, "30.00")
-            recorded_money_counts_one_paycheck_on(monkeypatch, seed_user["user"].id)
+            _spend(target, "30.00", on=date(2026, 2, 1))
 
             answer = _post_purchase(
                 auth_client, source, "10.00", shown_in=seed_periods[2].id,
@@ -226,7 +225,7 @@ class TestThePurchaseListRedrawsTheNextPaycheck:
 
             _before, _sources, _source_cell, name, cell = _OOB_CELL.split(answer)
             assert name == cell_id(target, seed_periods[1].id)
-            assert "Spending Money: $200.00 -- 2 purchases" in cell
+            assert "Spending Money: $95.00 -- Projected" in cell
             assert "$30" not in cell
 
 

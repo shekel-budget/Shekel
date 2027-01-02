@@ -27,6 +27,10 @@ from app.schemas.validation._leftover import (
 from app.schemas.validation._one_time_answer import OneTimeAnswerSchema
 from app.schemas.validation._window_press import WindowPressSchema
 
+#: What the box for the day a payment was made posts as, before the payment's id
+#: (``templates/item_window/_row_edit.html``).
+PAID_ON_PREFIX = "paid_on-"
+
 
 class TransactionUpdateSchema(WindowPressSchema):
     """Validates PATCH data for updating a transaction: the ROW's own fields.
@@ -65,9 +69,17 @@ class TransactionUpdateSchema(WindowPressSchema):
     def strip_empty_strings(self, data, **_kwargs):
         """Drop empty inputs, and what is typed over a payment being undone.
 
-        An empty input on a nullable field is None.
+        An empty input on a nullable field is None.  The day each payment was made has a box
+        named for its payment, read here into the one field that holds them.
         """
-        return _without_the_undone_payment(_normalize_empty_inputs(self, data))
+        said = _normalize_empty_inputs(self, data)
+        days_paid = {
+            name.removeprefix(PAID_ON_PREFIX): day for name, day in said.items()
+            if name.startswith(PAID_ON_PREFIX)
+        }
+        if days_paid:
+            said["days_paid"] = days_paid
+        return _without_the_undone_payment(said)
 
     @validates_schema
     def reject_an_undo_that_names_no_version(self, data, **_kwargs):
@@ -174,6 +186,13 @@ class TransactionUpdateSchema(WindowPressSchema):
     # moved -- the way to remove one is to move the row out of the settled
     # band, which the status seam does as part of the same write.
     settled_on = fields.Date()
+    # THE DAY HE MADE EACH PAYMENT, by the payment, drawn beside ``settled_on`` where a
+    # bank line is matched and that box is the line's (step#6537).  Each box posts as
+    # ``PAID_ON_PREFIX`` and its payment's id, since the bank takes some bills in two
+    # charges (step#8039).  Posted on every Save, and read as the boxes around it are: the
+    # day the page drew says nothing, nor does an emptied box.  It reaches the payment
+    # through ``transaction_service.correct_days_paid`` alone.
+    days_paid = fields.Dict(keys=RowId(), values=fields.Date())
     # WHICH ACCOUNT the money moved through -- the TENDER (plan step
     # ``credit_card:CC-5-3``, ruling **R-CC15**): the window's account
     # picker, posted on every Save beside ``settled_amount`` and ``settled_on``

@@ -555,6 +555,9 @@ class TestTheSubtotalsAreTheBalanceAccountsOwn:
         A settled leg is its covering movement's fact on its own account
         (``money_moved.moved_on``, leaf ``X-bi-6-4a``), so each balance
         line reads its own side and no exclusion is needed.
+
+        It was planned in the next paycheck and paid today, so both sides are in today's
+        (ruling#7992).
         """
         with app.app_context():
             checking, card, _paycheck = self._world(seed_user, seed_periods_today)
@@ -568,11 +571,12 @@ class TestTheSubtotalsAreTheBalanceAccountsOwn:
             from_checking = balance_at.grid_balance_view(checking, bctx)
             from_card = balance_at.grid_balance_view(card, bctx)
 
-            earlier = seed_periods_today[5].id
-            assert from_checking.columns[earlier].expense == Decimal("80.00")
-            assert from_checking.columns[earlier].income == Decimal("0.00")
-            assert from_card.columns[earlier].income == Decimal("80.00")
-            assert from_card.columns[earlier].expense == Decimal("0.00")
+            todays, planned_in = (seed_periods_today[place].id for place in (4, 5))
+            for paycheck, paid_there in ((todays, "80.00"), (planned_in, "0.00")):
+                assert from_checking.columns[paycheck].expense == Decimal(paid_there)
+                assert from_checking.columns[paycheck].income == Decimal("0.00")
+                assert from_card.columns[paycheck].income == Decimal(paid_there)
+                assert from_card.columns[paycheck].expense == Decimal("0.00")
             _assert_grid_view_reconciles(from_checking)
             _assert_grid_view_reconciles(from_card)
 

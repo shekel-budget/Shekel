@@ -8,8 +8,9 @@ one name are told apart.
 **A line's amount is the very figure the box's total adds up** (:func:`~app.services.grid_box
 .left_of`), so the lines of a list always come to the total above them.
 
-**Its day is the one its own window says** (:func:`~app.services.status_seam.day_on_record`),
-which a press on the line opens.
+**Its day is the one its own window says**, which a press on the line opens: the day it was
+closed, else the last day any of it was paid or bought.  Of a plan paid in several paychecks
+(step#6537) the line is what was paid in this one, and its day is that money's.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): no Flask symbol and no write.
 """
@@ -32,7 +33,6 @@ from app.services.movement_account import OwnerAccounts
 from app.services.plan_parts import PartKey, PlanPart
 from app.services.planned_and_spent import PlannedAndSpent
 from app.services.statement_match import merchant_label
-from app.services.status_seam import day_on_record
 from app.utils.balance_predicates import is_cancelled
 
 
@@ -43,7 +43,6 @@ class BoxLine:
     Attributes:
         part: What its plan has in the paycheck.
         left: What is still to be paid or spent on it: ``0`` once it is finished or cancelled.
-        day: The day it was paid, received or closed; ``None`` while it is not.
         accounts: What its owner calls each account its money moved through, or the one it is
             planned on while none has.
         store: What the bank calls the one thing recorded for it, or what its owner called a
@@ -54,7 +53,6 @@ class BoxLine:
 
     part: PlanPart
     left: Decimal
-    day: date | None
     accounts: tuple[str, ...]
     store: str | None
     mark: HandPaidMark | None
@@ -73,6 +71,24 @@ class BoxLine:
     def is_finished(self) -> bool:
         """Whether it is paid, received or closed."""
         return self.part.settled is not None
+
+    @property
+    def day(self) -> date | None:
+        """The day it was paid, received or closed; ``None`` while it is not."""
+        if not self.is_finished:
+            return None
+        if self.is_closed:
+            return self.part.item.closed_on
+        return max(share.happened.day for share in self.part.recorded)
+
+    @property
+    def is_closed(self) -> bool:
+        """Whether it was closed rather than paid, as spending money is.
+
+        Not of what was bought in another paycheck than its plan's own, which was spent there
+        whether or not the plan is closed yet.
+        """
+        return self.is_finished and self.part.is_own and self.part.item.closed_on is not None
 
     @property
     def is_refund(self) -> bool:
@@ -114,7 +130,6 @@ def lines_of(
         BoxLine(
             part=part,
             left=left_of(part, money),
-            day=_day_finished(part),
             accounts=_accounts_of(part, owner),
             store=stores.get(part.key),
             mark=marks.get(part.key),
@@ -123,12 +138,6 @@ def lines_of(
     ]
     # What is not paid has no day, so it is after all that is.
     return sorted(lines, key=lambda line: (line.is_cancelled, line.day or date.max))
-
-
-def _day_finished(part: PlanPart) -> date | None:
-    """Return the day *part*'s plan was paid, received or closed, or ``None``."""
-    settled = day_on_record(part.item)
-    return None if settled is None else settled.day
 
 
 def _accounts_of(part: PlanPart, owner: OwnerAccounts) -> tuple[str, ...]:

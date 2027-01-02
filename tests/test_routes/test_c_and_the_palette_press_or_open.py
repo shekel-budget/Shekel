@@ -383,12 +383,13 @@ class TestTheMapIsRequired:
             is_expense=True, tracks_purchases=False, notes=None,
         )
         template = apps_own_jinja.get_template("grid/_transaction_cell.html")
+        part = still_unpaid(txn)
         with app.test_request_context("/"):
             with pytest.raises(
                 jinja2.exceptions.UndefinedError, match="credit_opens_popover",
             ):
                 template.render(
-                    part=still_unpaid(txn), budgets={1: Decimal("1200.00")}, bill_marks={},
+                    part=part, planned_here={part.key: Decimal("1200.00")}, bill_marks={},
                 )
 
 

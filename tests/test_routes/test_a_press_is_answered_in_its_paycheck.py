@@ -7,8 +7,8 @@ driven in a browser by ``tests/manual/verify_a_press_in_its_paycheck.py``.
 
 **The example**: the paycheck holding today with Rent, $1,200.00 and not paid, and Groceries, a
 $100.00 envelope with $40.00 bought from it today, which a companion sees.  Where a case has the
-money count a paycheck later (:mod:`tests._another_paycheck`), Groceries has two parts: open in
-today's paycheck with nothing bought, and $40.00 of $100.00 in the next.
+money count a paycheck later (:mod:`tests._another_paycheck`), Groceries has two parts: $40.00
+paid in the next paycheck, and the $60.00 left of it open in today's.
 """
 
 import json
@@ -106,11 +106,15 @@ def _saying(element):
 
 
 def _said(html):
-    """Return ``{an element's id: the paycheck it says}``, each saying it to htmx too."""
+    """Return ``{an element's id: the paycheck it says}``, each saying it to htmx too.
+
+    Whether it says the item has another is graded in
+    ``test_a_press_that_sends_an_item_elsewhere.py``.
+    """
     said = {}
     for element in _saying(parsed(html)):
         paycheck = element.attributes["data-shown-in"]
-        assert json.loads(element.attributes["hx-vals"]) == {"shown_in": paycheck}
+        assert json.loads(element.attributes["hx-vals"])["shown_in"] == paycheck
         said[element.attributes["id"]] = int(paycheck)
     return said
 
@@ -336,15 +340,15 @@ class TestAPlanInTwoPaychecksIsAnsweredForTheOneAsked:
         recorded_money_counts_one_paycheck_on(monkeypatch, seed_user["user"].id)
 
     def test_its_cell(self, auth_client, world):
-        """The next paycheck's says $40 of $100; today's has nothing bought in it."""
+        """The next paycheck's says $40.00 was paid; today's, the 100 - 40 = $60.00 that waits."""
         now, after = (
             _html(auth_client.get(
                 f"/transactions/{world.groceries.id}/cell?shown_in={paycheck}",
             )) for paycheck in (world.now, world.after)
         )
 
-        assert "$40 / $100" in after
-        assert "$100" in now and "/ $100" not in now
+        assert "Groceries: $40.00 -- Paid" in after
+        assert "Groceries: $60.00 -- Projected" in now
 
     def test_a_box_read_by_itself_is_the_pages(self, seed_user, world):
         """Asked for one paycheck alone, its box holds what the page's would, and no other's.
@@ -367,15 +371,15 @@ class TestAPlanInTwoPaychecksIsAnsweredForTheOneAsked:
         assert after == [(BoxKey(row, world.after), [Decimal("40.00")])]
 
     def test_its_purchase_list(self, auth_client, world):
-        """The next paycheck's lists the $40.00; today's lists nothing."""
+        """Each opens onto the whole envelope's: the $40.00, wherever it counts."""
         now, after = (
             _html(auth_client.get(
                 f"/transactions/{world.groceries.id}/entries?shown_in={paycheck}",
             )) for paycheck in (world.now, world.after)
         )
 
+        assert "$40.00" in now
         assert "$40.00" in after
-        assert "$40.00" not in now
 
     @pytest.mark.usefixtures("seed_companion")
     def test_a_companions_card(self, app, world):
@@ -386,23 +390,25 @@ class TestAPlanInTwoPaychecksIsAnsweredForTheOneAsked:
         ))
 
         assert _said(card) == {f"card-tp-{world.groceries.id}": world.after}
-        assert "$59" in card and "$41.00" in card
+        assert "$41.00" in card
+        assert "$59" not in card, "what is left stands on today's card, where it waits"
 
     @pytest.mark.usefixtures("seed_companion")
-    def test_a_companions_close_asks_of_the_card_it_is_on(self, app, world):
-        """Today's card asks whether all $100.00 was spent, with nothing bought in it.
+    def test_a_companions_close_asks_of_the_whole_envelope(self, app, world):
+        """One asked with nothing bought is out of date on either card: $40.00 was.
 
-        Answered Yes it closes; the question the next paycheck's card asks is another.
+        Asked of the $40.00 and answered Yes on today's card, it closes.
         """
         companion = sign_in_seed_companion(app)
-        asked = {"plan": "100.00", "spent": "", "render": "mobile_card", "card_prefix": "tp"}
+        asked = {"plan": "100.00", "render": "mobile_card", "card_prefix": "tp"}
         close = f"/transactions/{world.groceries.id}/close"
 
-        elsewhere = companion.post(close, data={**asked, "shown_in": world.after})
-        here = companion.post(close, data={**asked, "shown_in": world.now})
+        for paycheck in (world.now, world.after):
+            stale = companion.post(close, data={**asked, "spent": "", "shown_in": paycheck})
+            assert stale.status_code == 409
+        answer = companion.post(close, data={**asked, "spent": "40.00", "shown_in": world.now})
 
-        assert elsewhere.status_code == 409
-        assert here.status_code == 200, here.get_data(as_text=True)[:300]
+        assert answer.status_code == 200, answer.get_data(as_text=True)[:300]
 
 
 def test_nothing_is_drawn_for_a_paycheck_a_list_leaves_out(auth_client, world):

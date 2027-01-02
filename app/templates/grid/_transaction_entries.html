@@ -76,11 +76,21 @@
   {% endif %}
   {% include "grid/_purchase_add.html" %}
   {% if purchase_list.lines %}
-  {% if not card_item %}
+  {#- **Bought from in several paychecks, each has a heading with what was spent in it**
+      (ruling#8058), as in the owner's window. -#}
+  {% set divided = purchase_list.paychecks | length > 1 %}
+  {% if not divided and not card_item %}
   <div class="small fw-semibold text-muted border-top pt-3 pb-1">Bought so far</div>
   {% endif %}
   {% set locks = namespace(drawn=false) %}
-  {% for line in purchase_list.lines %}
+  {% for bought in purchase_list.paychecks %}
+  {% if divided %}
+  <div class="d-flex justify-content-between small fw-semibold text-muted {{ 'border-top ' if loop.first }}pt-3 pb-1">
+    {{ bought.paycheck.start_date.strftime('%b %-d') }} paycheck
+    <span class="font-mono">{{ money(bought.spent) }}</span>
+  </div>
+  {% endif %}
+  {% for line in bought.lines %}
   {#- **There is no Delete over a purchase a bank line is matched to** (ruling#563): a
       lock stands where the X would, and what it means is said once below the list: only
       the owner can (rulings R-CC132, ruling#7345). -#}
@@ -312,12 +322,6 @@
         {%- elif line.account_id != txn.account_id %}
         <span class="flag-chip flag-chip--neutral" title="On {{ line.account_name }}">{{ line.account_name }}</span>
         {%- endif %}
-        {% if line.out_of_period %}
-        <span class="badge bg-info-subtle text-info"
-              title="Date outside pay period range">
-          <i class="bi bi-exclamation-circle"></i>
-        </span>
-        {% endif %}
       </div>
       <div class="d-flex flex-shrink-0 align-items-center gap-2">
         {# Read-only POSTED indicator (ruling **R-FM**).  A purchase whose bank
@@ -374,6 +378,7 @@
     </div>
   </div>
   {% endif %}
+  {% endfor %}
   {% endfor %}
   {% if locks.drawn %}
   <div class="txn-card-meta py-1">

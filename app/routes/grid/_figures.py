@@ -23,8 +23,8 @@ from app.services.grid_box import grid_boxes, sums_by_box
 from app.services.hand_paid_bills import marks_by_part
 from app.services.movement_account import OwnerAccounts, owner_accounts
 from app.services.pay_calendar import DerivedPeriod
-from app.services.plan_parts import PlanPart, plan_parts
-from app.services.planned_and_spent import PlannedAndSpent, planned_amounts
+from app.services.plan_parts import PlanPart, plan_parts, planned_by_part
+from app.services.planned_and_spent import PlannedAndSpent
 from app.services.transfer_legs import PlanItem
 from app.utils.dates import display_today
 
@@ -58,9 +58,10 @@ class _GridFigures(NamedTuple):
         view: The balance line's :class:`~app.services.balance_at.GridBalanceView`, a column
             for each saved paycheck.
         anchor: The account's latest balance assertion, or ``None``.
-        money: What each item was to cost and what was used of it, by its ``cell_key``; its
-            amount alone is ``planned``.  What its money DID in one paycheck is its
-            part's (:attr:`~app.services.plan_parts.PlanPart.settled`).
+        money: What each item was to cost and what was used of it, by its ``cell_key``.  What
+            it planned in one paycheck, and what its money DID there, are its part's
+            (:func:`~app.services.plan_parts.planned_by_part`,
+            :attr:`~app.services.plan_parts.PlanPart.settled`).
         categories: Every category of the owner's, archived ones too, so an item under one is
             still drawn; in the order the grid lists them.
     """
@@ -138,9 +139,9 @@ def _phone_figures(
         period: The one paycheck This Period shows.
 
     Returns:
-        The template context: the price map, what a cell says of its figure, the mark of
-        each bill the owner pays by hand, what each box of several purchases comes to, each
-        envelope's spending against its budget, the
+        The template context: what each part planned, what a cell says of its figure, the
+        mark of each bill the owner pays by hand, what each box of several purchases comes
+        to, each envelope's spending against its budget, the
         columns with the flags and label of their conditional rows, the paychecks whose end
         balance opens How close, and the ``plan_*`` names of
         :func:`~app.routes.grid._rows._build_plan_view`.
@@ -152,7 +153,7 @@ def _phone_figures(
     )
     return {
         "account": figures.account,
-        "budgets": planned_amounts(figures.money),
+        "planned_here": planned_by_part(figures.parts, figures.money),
         # Why a card's payment asks for more, where the card charged interest, or for less,
         # where it redeems cash back by itself, and which tax returns are not worked out yet:
         # over every item, because the table's cells, the phone's cards and the Plan rows, whose

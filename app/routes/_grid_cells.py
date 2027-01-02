@@ -19,7 +19,12 @@ from flask import render_template
 
 from app.models.transaction import Transaction
 from app.routes._grid_items import load_grid_items
-from app.routes._render_helpers import fragment_pass, page_cash_flow, what_is_drawn
+from app.routes._render_helpers import (
+    Fragment,
+    fragment_of,
+    page_cash_flow,
+    what_is_drawn,
+)
 from app.services.balance_at import BalanceContext
 from app.services.cash_flow_set import CashFlowSet
 from app.services.cash_ledger import money_by_key
@@ -29,8 +34,7 @@ from app.services.grid_box import BoxKey, GridBox, grid_boxes, sums_by_box
 from app.services.grid_view_service import row_of
 from app.services.hand_paid_bills import marks_by_part
 from app.services.movement_account import owner_accounts
-from app.services.plan_parts import PlanPart, plan_parts
-from app.services.planned_and_spent import planned_amounts
+from app.services.plan_parts import PlanPart, plan_parts, planned_by_part
 from app.services.transaction_service import credit_opens_the_popover_by_key
 from app.services.transfer_legs import PlanItem, TransferLeg
 from app.utils.dates import display_today
@@ -49,31 +53,32 @@ class DrawnBox(NamedTuple):
     shown_in: int
 
 
-def box_drawn(item: PlanItem, read_pass: BalanceContext) -> DrawnBox:
-    """Return the box a press on *item* is answered with, and the cell it is drawn in.
+def box_drawn(fragment: Fragment) -> DrawnBox:
+    """Return the box a press on a plan is answered with, and the cell it is drawn in.
 
-    What *item*'s row holds in the paycheck of the cell the request came from
+    What the plan's row holds in the paycheck of the cell the request came from
     (:func:`~app.routes._render_helpers.what_is_drawn`).  Where the row holds nothing there,
-    its plan moved in another tab, and where the page shows none of it, *item* alone.
+    its plan is in another paycheck now, and where the page shows none of it, what the plan
+    itself has.
 
     Args:
-        item: The row or transfer side the fragment is about.
-        read_pass: The fragment's pass, opened after whatever the door wrote.
+        fragment: What the answer is drawn from
+            (:func:`~app.routes._render_helpers.fragment_of`), opened after whatever the door
+            wrote.
     """
-    part, shown_in = what_is_drawn(item, read_pass)
-    return DrawnBox(_box_around(part, shown_in, read_pass), shown_in)
+    part, shown_in = what_is_drawn(fragment.standing)
+    return DrawnBox(_box_around(part, shown_in, fragment.read_pass), shown_in)
 
 
-def plan_alone(item: PlanItem, read_pass: BalanceContext) -> DrawnBox:
-    """Return *item* as a box of its own, and the cell or card it is drawn in.
+def plan_alone(fragment: Fragment) -> DrawnBox:
+    """Return a plan as a box of its own, and the cell or card it is drawn in.
 
     What a companion's page draws, whose cards are one a plan.
 
     Args:
-        item: The row or transfer side the fragment is about.
-        read_pass: The fragment's pass.
+        fragment: As :func:`box_drawn`'s.
     """
-    part, shown_in = what_is_drawn(item, read_pass)
+    part, shown_in = what_is_drawn(fragment.standing)
     return DrawnBox(_alone(part), shown_in)
 
 
@@ -118,7 +123,9 @@ def boxes_at(
     return [box for box in grid_boxes(parts) if box.key in keys]
 
 
-def render_transaction_cell(item: PlanItem, **extra: Any) -> str:
+def render_transaction_cell(
+    item: PlanItem, fragment: Fragment | None = None, **extra: Any,
+) -> str:
     """Render the cell a press on *item* came from: the box it is in, as it is now.
 
     **One renderer for a row and a transfer's side** (**ruling#1983**): the transfer
@@ -139,6 +146,8 @@ def render_transaction_cell(item: PlanItem, **extra: Any) -> str:
 
     Args:
         item: The row, or the transfer side, pressed.
+        fragment: What an answer that draws more than the cell is drawn from
+            (:func:`~app.routes._render_helpers.fragment_of`); ``None`` opens the cell's own.
         **extra: Additional keyword arguments forwarded to
             render_template (e.g. ``wrap_div=True``, ``wrap_oob=True``,
             ``conflict=True``, ``error=<message>``).
@@ -151,8 +160,8 @@ def render_transaction_cell(item: PlanItem, **extra: Any) -> str:
             answer.
         BaselineMissingError: The owner has no baseline scenario (ruling R-BW).
     """
-    read_pass = fragment_pass(item)
-    return _draw([box_drawn(item, read_pass)], read_pass, **extra)
+    fragment = fragment_of(item) if fragment is None else fragment
+    return _draw([box_drawn(fragment)], fragment.read_pass, **extra)
 
 
 def _draw(drawn: Sequence[DrawnBox], read_pass: BalanceContext, **extra: Any) -> str:
@@ -175,7 +184,7 @@ def _draw(drawn: Sequence[DrawnBox], read_pass: BalanceContext, **extra: Any) ->
     marks = marks_by_part(parts, money, read_pass, display_today())
     context = {
         "credit_opens_popover": credit_opens_the_popover_by_key(items, owner),
-        "budgets": planned_amounts(money),
+        "planned_here": planned_by_part(parts, money),
         "entry_sums": build_entry_sums_dict(parts, money, owner),
         "figure_notes": figure_notes_by_key(items, read_pass),
         "bill_marks": marks,
@@ -214,10 +223,9 @@ def render_cells_at(
 
 
 def render_changed_cells(
-    txn: Transaction, carried_into: Transaction | None, read_pass: BalanceContext,
-    **extra: Any,
+    fragment: Fragment, carried_into: Transaction | None, **extra: Any,
 ) -> str:
-    """Render *txn*'s cell, then every cell its budget was carried on to, out of band.
+    """Render a changed row's cell, then every cell its budget was carried on to, out of band.
 
     An envelope Carry Forward Unpaid settled is linked to the next paycheck's
     row, *carried_into*, whose figure is worked out from what the envelope recorded
@@ -261,22 +269,22 @@ def render_changed_cells(
     writes.
 
     Args:
-        txn: The row a save changed.
+        fragment: What the row a save changed is drawn from
+            (:func:`~app.routes._render_helpers.fragment_of`), opened after the commit.
         carried_into: The row its budget was carried into
             (``Transaction.rolled_into``), read before the write where the
             write may clear it and rendered after the commit; ``None`` for a
             row that carried nothing forward.
-        read_pass: *txn*'s pass (:func:`~app.routes._render_helpers.fragment_pass`),
-            opened after the commit.
-        **extra: :func:`render_transaction_cell`'s, for *txn*'s own cell.
+        **extra: :func:`render_transaction_cell`'s, for the changed row's own cell.
 
     Returns:
-        The rendered cells, *txn*'s first and then the nearest paycheck's.
+        The rendered cells, the changed row's first and then the nearest paycheck's.
 
     Raises:
         AmountUnresolvable: As :func:`render_transaction_cell`.
     """
-    own = _draw([box_drawn(txn, read_pass)], read_pass, **extra)
+    read_pass = fragment.read_pass
+    own = _draw([box_drawn(fragment)], read_pass, **extra)
     further = []
     target = carried_into
     while target is not None:

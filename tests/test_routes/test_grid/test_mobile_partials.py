@@ -11,10 +11,11 @@ from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.extensions import db
 from app.routes._render_helpers import fragment_basis
-from app.services.cash_ledger import amounts_by_key
+from app.services.cash_ledger import money_by_key
 from app.services.grid_box import boxes_by_cell, grid_boxes
 from app.services.grid_view_service import row_of
 from app.services.pay_calendar import DerivedPeriod, calendar_for
+from app.services.plan_parts import planned_by_part
 
 from tests._events import paid
 from tests._grid_reads import phone_id
@@ -234,7 +235,7 @@ class TestMobileCardActionBar:
         """
         template = app.jinja_env.get_template("grid/_mobile_card_actions.html")
         with app.test_request_context("/"):
-            return template.render(txn=txn)
+            return template.render(txn=txn, part=parts_of(txn)[0])
 
     def test_plan_partial_exists(self):
         """C7-1: ``_mobile_plan.html`` exists at the canonical path.
@@ -542,34 +543,35 @@ class TestMobileCardActionBar:
                 start_date=current.start_date, end_date=last_covered_day(current),
                 end_is_projected=False,
             )
-            boxes = boxes_by_cell(grid_boxes(parts_of(txn)), {period.period_id})
+            parts = parts_of(txn)
+            boxes = boxes_by_cell(grid_boxes(parts), {period.period_id})
 
-            # The card reads its amount off a published ``budgets`` map
+            # The card reads its amount off a published ``planned_here`` map
             # since plan step X-au-c2b, where it read a transient
             # ``txn.live_estimated_amount`` behind an ``is defined`` guard.
             # Resolved through the app's own door so the figure rendered here
             # is the one the grid would show.
-            budgets = amounts_by_key([txn], fragment_basis(txn))
+            planned = planned_by_part(parts, money_by_key([txn], fragment_basis(txn)))
             tmpl = app.jinja_env.from_string(
                 "{% from 'grid/_grid_row_macros.html'"
                 " import render_row_card %}"
-                "{{ render_row_card(rk, period, boxes, {}, budgets,"
+                "{{ render_row_card(rk, period, boxes, {}, planned,"
                 " notes, {}, {}, can_edit, prefix) }}",
             )
             notes = {txn.id: ()}
             with app.test_request_context("/"):
                 no_prefix = tmpl.render(
-                    rk=rk, period=period, boxes=boxes, budgets=budgets,
+                    rk=rk, period=period, boxes=boxes, planned=planned,
                     notes=notes,
                     can_edit=False, prefix="",
                 )
                 tp_prefix = tmpl.render(
-                    rk=rk, period=period, boxes=boxes, budgets=budgets,
+                    rk=rk, period=period, boxes=boxes, planned=planned,
                     notes=notes,
                     can_edit=False, prefix="tp",
                 )
                 plan_prefix = tmpl.render(
-                    rk=rk, period=period, boxes=boxes, budgets=budgets,
+                    rk=rk, period=period, boxes=boxes, planned=planned,
                     notes=notes,
                     can_edit=False, prefix="plan",
                 )

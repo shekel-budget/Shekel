@@ -145,7 +145,8 @@ def marks_by_part(
     """Return the mark of each bill among *parts* that its owner pays by hand.
 
     An unpaid one is :func:`mark_of`'s, unless there is nothing to pay on it.  A paid one says it
-    was sent until its bank shows it (:func:`_sent_and_not_shown`).
+    was sent until its bank shows it (:func:`_sent_and_not_shown`), and so does what was paid in
+    one paycheck of a bill the rest of which waits in another.
 
     Args:
         parts: What a page draws (:func:`app.services.plan_parts.plan_parts`).
@@ -264,11 +265,11 @@ def _sent_and_not_shown(
 
 
 def _payment_nobody_has_shown(part: PlanPart) -> Share | None:
-    """Return the oldest payment of *part*'s paid bill that only its owner says moved.
+    """Return the oldest payment among what was paid here that only its owner says moved.
 
-    ``None`` for a bill not paid, one closed on its purchases or at ``$0.00``, which holds no
-    payment, and one every payment of which its bank has shown or is on a card.  A bill paid
-    in parts waits for the one its bank has had longest (step#6239).
+    ``None`` where the bill waits, where it was closed on its purchases or at ``$0.00``, which
+    holds no payment, and where its bank has shown every payment or each is on a card.  A bill
+    paid in parts waits for the one its bank has had longest (step#6239).
     """
     if part.settled is None:
         return None

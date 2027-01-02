@@ -40,7 +40,6 @@ from app.services.balance_at import BalanceContext
 from app.services.cash_flow_set import (
     AttributionSpan,
     CashFlowSet,
-    Paychecks,
     PlanBand,
     PlanScope,
     load_plan_items,
@@ -106,7 +105,7 @@ def validate_window(
 def query_expenses(
     cash_flow: CashFlowSet,
     ctx: BalanceContext,
-    window: Paychecks | AttributionSpan,
+    window: AttributionSpan,
     band: PlanBand,
 ) -> list[PlanItem]:
     """Load the expense items of *band* across the cash-flow set in *window*.
@@ -126,15 +125,10 @@ def query_expenses(
 
     It loaded the settled items for both until then.
 
-    **The window**:
-
-    * :class:`~app.services.cash_flow_set.Paychecks` selects by period membership, for the
-      report's pay-period arm, which no route builds
-      (:func:`.spending_report_service._window._series_windows`).
-    * :class:`~app.services.cash_flow_set.AttributionSpan` selects the items whose
-      ``COALESCE(due_date, owning period start)`` falls inside the span, across ALL the
-      owner's pay periods, so an item belongs to exactly one calendar window: a bill due in
-      month M is M's even when its funding period does not overlap M.
+    **The window** selects the items whose ``COALESCE(due_date, owning period start)`` falls
+    inside the span, across ALL the owner's pay periods, so an item belongs to exactly one
+    calendar window: a bill due in month M is M's even when its funding period does not
+    overlap M.
 
     **The items are the PAYCHECK's across the set, checking and its cards, not one
     account's** (developer ruling ``credit_card:R-CC16``): the set's own rows, and the
@@ -168,9 +162,7 @@ def query_expenses(
     Args:
         cash_flow: The owner's cash-flow set, whose members' items to load.
         ctx: The report's read pass, whose scenario the items live in.
-        window: The :class:`~app.services.cash_flow_set.Paychecks` (an empty one loads
-            nothing and issues no statement) or the
-            :class:`~app.services.cash_flow_set.AttributionSpan` to load.
+        window: The :class:`~app.services.cash_flow_set.AttributionSpan` to load.
         band: Which of the window's plans.
 
     Returns:

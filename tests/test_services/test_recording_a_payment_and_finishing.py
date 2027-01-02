@@ -235,6 +235,46 @@ class TestCorrectingAnOpenBillsPayment:
         assert held(part_paid) == [(JAN_17, SEVENTY)]
 
 
+class TestTheFromBoxBesideAPayment:
+    """A save of the bill's window posts its "From" box, and names no payment (step#6537)."""
+
+    @staticmethod
+    def _save(row, account):
+        """Save the bill as it is, its "From" box at *account*."""
+        transaction_service.apply_requested_status(
+            row, row.status_id,
+            stated=transaction_service.StatedRecord(tender_account_id=account.id),
+        )
+        db.session.commit()
+
+    def test_left_alone_it_says_nothing(self, seed_user, part_paid):
+        """It is where the $50.00 left will come from, so the $70.00 stays as it was."""
+        self._save(part_paid, seed_user["account"])
+
+        assert held(part_paid) == [(JAN_17, SEVENTY)]
+        assert left_of(part_paid) == FIFTY
+
+    def test_left_alone_where_the_payment_was_from_another_account(self, seed_user, electric):
+        """$70.00 came out of Savings, and the box is at Checking, where the bill is planned."""
+        savings = add_savings(seed_user)
+        paid_in_part(electric, SEVENTY, on=JAN_17, account=savings)
+        db.session.commit()
+
+        self._save(electric, seed_user["account"])
+
+        assert payment_of(electric).side.account_id == savings.id
+
+    def test_another_account_has_nothing_to_record(self, seed_user, part_paid):
+        """The $70.00 did not come from it, and the $50.00 is not being paid."""
+        savings = add_savings(seed_user)
+
+        with pytest.raises(ValidationError, match="the new account has nothing to record"):
+            self._save(part_paid, savings)
+        db.session.rollback()
+
+        assert payment_of(part_paid).side.account_id == seed_user["account"].id
+
+
 class TestAnEnvelopeClosedAtOneAmount:
     """A purchase takes the place of the payment that closed it (**ruling#7829**).
 

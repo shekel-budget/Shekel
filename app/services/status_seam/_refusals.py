@@ -31,7 +31,8 @@ No mutation and no Flask.  Some read the session as well: the cancel's
 loads what moved for the row, where the caller has not; the
 deleted-row refusal's words ask whether the row's recurring item is archived
 (:meth:`app.utils.hidden_row.HiddenRow.of`, ruling **R-CC107**), only of a row
-it is refusing; and :func:`reject_revert_of_a_spent_carry` reads the row a
+it is refusing; :func:`reject_a_day_before_the_schedule` asks for the budget's first day;
+and :func:`reject_revert_of_a_spent_carry` reads the row a
 carry landed in, only for a row that has a link, then prices the carried
 envelope and reads that row's paycheck, only where that row is paid.
 """
@@ -42,6 +43,7 @@ from typing import Optional, Union
 from app.exceptions import ValidationError
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
+from app.services import pay_period_service
 from app.services.cash_ledger import (
     derived_amount_basis,
     money_by_key,
@@ -517,6 +519,30 @@ def deleted_row_payment_refusal(gone: HiddenRow) -> str:
         f"{gone.name} {gone.went}: a payment cannot be recorded under it.  "
         "Reload the page."
     )
+
+
+def reject_a_day_before_the_schedule(owner_id: int, day: date) -> None:
+    """Refuse a day TYPED for money that moved before the budget's first day (ruling **R-EL**).
+
+    A person's typing alone is bounded so, a year typed wrong being what it catches: why, and
+    what it cost, is :func:`~._seam.settle_day_for_status`'s.
+
+    Args:
+        owner_id: The item's owner, whose pay periods set the first day.
+        day: The day typed.
+
+    Raises:
+        ValidationError: When *day* is before
+            :func:`app.services.pay_period_service.earliest_recordable_day`.
+    """
+    floor = pay_period_service.earliest_recordable_day(owner_id)
+    if day < floor:
+        raise ValidationError(
+            f"A settle day of {day.isoformat()} is before this "
+            f"budget's schedule starts ({floor.isoformat()}).  Check the "
+            "year -- or generate earlier pay periods first if the money "
+            "really moved then."
+        )
 
 
 def day_is_in_the_future(day: date) -> bool:

@@ -1,5 +1,6 @@
-{#- **What happened to a paid bill or deposit**: the amount, the day, and the account where it
-    is not the item's own (step#7758).  It is corrected under Edit.
+{#- **What happened to a paid bill or deposit**: the amount, the day it was paid, the account where
+    it is not the item's own, and the day the bank took it where that is another (step#7758,
+    step#6537).  It is corrected under Edit.
 
     A row put on a card is stored Paid and drawn as on the card (task#3054), which names the
     card where the owner has two or more.
@@ -13,6 +14,10 @@
 {#- " from Savings", where a payment moved through another account than the item's own. -#}
 {% macro elsewhere(part) -%}
 {% if part.account_name != txn.account.name %} {{ 'into' if txn.is_income or part.amount < 0 else 'from' }} {{ part.account_name }}{% endif %}
+{%- endmacro %}
+{#- ", posted Jan 5", where the bank took it on another day than it was paid (step#6537). -#}
+{% macro posted(part) -%}
+{% if part.paid_on != part.moved_on %}, posted {{ part.moved_on.strftime('%b %-d') }}{% endif %}
 {%- endmacro %}
 {% set on_a_card = drawn_status(txn).on_card %}
 {% set recorded = settled[txn.id] %}
@@ -32,17 +37,18 @@
     {%- else %}{{ 'Received' if txn.is_income else 'Paid' }}
     {%- endif %}
     {%- if payments | length > 1 %} in {{ payments | length }} parts
-    {%- elif undo.day %} {{ undo.day.strftime('%b %-d') }}{% endif %}
+    {%- elif undo.day %} {{ (payment.paid_on if payment else undo.day).strftime('%b %-d') }}{% endif %}
     {%- if payment and not on_a_card %}{{ elsewhere(payment) }}{% endif %}
+    {%- if payment %}{{ posted(payment) }}{% endif %}
     {%- if payment and payment.match %}, matched to your bank{% endif -%}
   </span>
 </div>
 {% if payments | length > 1 %}
 <ul class="item-window__parts">
   {% for part in payments %}
-  {% set day = part.moved_on.strftime('%b %-d') %}
+  {% set day = part.paid_on.strftime('%b %-d') %}
   <li class="item-window__part">
-    <span class="item-window__store">{{ day }}{% if not on_a_card %}{{ elsewhere(part) }}{% endif %}</span>
+    <span class="item-window__store">{{ day }}{% if not on_a_card %}{{ elsewhere(part) }}{% endif %}{{ posted(part) }}</span>
     <span class="font-mono">{{ money(part.amount) }}</span>
     {% if part.match %}<a href="{{ match_url(part.match) }}" aria-label="Undo the match of {{ money(part.amount) }} on {{ day }}">Undo the match</a>{% endif %}
   </li>

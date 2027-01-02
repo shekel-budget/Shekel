@@ -57,6 +57,9 @@ class PaidBill:
     def refusal(self, account_id: int, posted_on: date) -> str | None:
         """Return why a charge is no other part of this bill, or ``None`` where it can be.
 
+        **Two of the bank's charges are near by the days the bank took them** (ruling#8048): the
+        day the owner paid can be days before the first.
+
         Args:
             account_id: The statement's account, which took the charge.
             posted_on: The day it did.
@@ -82,7 +85,7 @@ class PaidBill:
             )
         first, last = widened((posted_on, posted_on))
         if not any(
-            first <= one.happened.day <= last
+            first <= one.side.bank_day.civil <= last
             for one in self.payments if one.side.account_id == account_id
         ):
             return (
@@ -138,7 +141,7 @@ def taken_bills(
             (one, TakenBill(
                 transaction_id=one.bill.id, name=one.bill.name, money=money[one.bill.id],
                 last_taken_on=max(
-                    payment.happened.day for payment in one.payments
+                    payment.side.bank_day.civil for payment in one.payments
                     if payment.side.account_id == scope.account_id
                 ),
             ))

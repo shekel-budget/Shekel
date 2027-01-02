@@ -14,7 +14,7 @@ from app.services.spending_report_service._surprises import _MAX_SURPRISES, _bui
 from app.services.spending_report_service._breakdown import _build_breakdown, _build_changes
 from app.services.spending_report_service._types import _CategoryTotal
 
-from ._helpers import _txn, _pp_window, _group
+from ._helpers import _txn, _month_of, _group
 
 
 # ── Window-over-window deltas (breakdown + By-change rows) ──────────
@@ -23,7 +23,7 @@ from ._helpers import _txn, _pp_window, _group
 class TestDeltas:
     """Item, group, and By-change deltas on the D7 change basis."""
 
-    def test_item_and_group_deltas(self, app, seed_user, seed_periods):
+    def test_item_and_group_deltas(self, app, seed_user, monthly_periods):
         """Items and groups carry current minus prior; new categories flag.
 
         period[0] (prior): Rent 1000, Groceries 400.
@@ -33,14 +33,14 @@ class TestDeltas:
         Groceries has no viewed row, so Family is absent from the breakdown.
         """
         with app.app_context():
-            _txn(seed_user, seed_periods[0], "Rent0", "Rent", "1000.00")
-            _txn(seed_user, seed_periods[0], "Food0", "Groceries", "400.00")
-            _txn(seed_user, seed_periods[1], "Rent1", "Rent", "900.00")
-            _txn(seed_user, seed_periods[1], "Car1", "Car Payment", "250.00")
+            _txn(seed_user, monthly_periods[0], "Rent0", "Rent", "1000.00")
+            _txn(seed_user, monthly_periods[0], "Food0", "Groceries", "400.00")
+            _txn(seed_user, monthly_periods[1], "Rent1", "Rent", "900.00")
+            _txn(seed_user, monthly_periods[1], "Car1", "Car Payment", "250.00")
             db.session.commit()
 
             report = compute_spending_report(
-                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[1]),
+                BalanceContext.build(seed_user["user"].id), _month_of(monthly_periods[1]),
                 user_settings=None,
             )
             assert [g.group_name for g in report.breakdown] == ["Home", "Auto"]
@@ -54,7 +54,7 @@ class TestDeltas:
             assert auto.is_new is True
             assert auto.items[0].is_new is True
 
-    def test_group_delta_includes_stopped_categories(self, app, seed_user, seed_periods):
+    def test_group_delta_includes_stopped_categories(self, app, seed_user, monthly_periods):
         """A group's prior side sums categories with no current spend.
 
         Home has two categories: Rent and Electricity (created here).
@@ -72,15 +72,15 @@ class TestDeltas:
             db.session.flush()
             seed_user["categories"]["Electricity"] = electricity
 
-            _txn(seed_user, seed_periods[0], "Rent0", "Rent", "1000.00")
-            _txn(seed_user, seed_periods[0], "Elec0", "Electricity",
+            _txn(seed_user, monthly_periods[0], "Rent0", "Rent", "1000.00")
+            _txn(seed_user, monthly_periods[0], "Elec0", "Electricity",
                  "200.00")
-            _txn(seed_user, seed_periods[1], "Elec1", "Electricity",
+            _txn(seed_user, monthly_periods[1], "Elec1", "Electricity",
                  "150.00")
             db.session.commit()
 
             report = compute_spending_report(
-                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[1]),
+                BalanceContext.build(seed_user["user"].id), _month_of(monthly_periods[1]),
                 user_settings=None,
             )
             home = _group(report, "Home")
@@ -88,7 +88,7 @@ class TestDeltas:
             assert home.delta == Decimal("-1050.00")  # 150 - (1000 + 200)
             assert home.items[0].delta == Decimal("-50.00")  # 150 - 200
 
-    def test_changes_include_zero_current_rows_sorted(self, app, seed_user, seed_periods):
+    def test_changes_include_zero_current_rows_sorted(self, app, seed_user, monthly_periods):
         """Changes span both windows; stopped categories appear at $0.
 
         period[0] (prior): Rent 1000, Groceries 400.
@@ -98,14 +98,14 @@ class TestDeltas:
         (460 - 400 = +60).
         """
         with app.app_context():
-            _txn(seed_user, seed_periods[0], "Rent0", "Rent", "1000.00")
-            _txn(seed_user, seed_periods[0], "Food0", "Groceries", "400.00")
-            _txn(seed_user, seed_periods[1], "Food1", "Groceries", "460.00")
-            _txn(seed_user, seed_periods[1], "Car1", "Car Payment", "250.00")
+            _txn(seed_user, monthly_periods[0], "Rent0", "Rent", "1000.00")
+            _txn(seed_user, monthly_periods[0], "Food0", "Groceries", "400.00")
+            _txn(seed_user, monthly_periods[1], "Food1", "Groceries", "460.00")
+            _txn(seed_user, monthly_periods[1], "Car1", "Car Payment", "250.00")
             db.session.commit()
 
             report = compute_spending_report(
-                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[1]),
+                BalanceContext.build(seed_user["user"].id), _month_of(monthly_periods[1]),
                 user_settings=None,
             )
             rows = report.changes
@@ -122,7 +122,7 @@ class TestDeltas:
             assert groceries.delta == Decimal("60.00")
             assert groceries.is_new is False
 
-    def test_changes_tie_breaks_on_current_then_name(self, app, seed_user, seed_periods):
+    def test_changes_tie_breaks_on_current_then_name(self, app, seed_user, monthly_periods):
         """Equal |delta| rows order by current spend, then item name.
 
         period[0]: Rent 100 (stops -> delta -100).  period[1]: Car Payment
@@ -130,19 +130,21 @@ class TestDeltas:
         higher current spend (100 > 0) so it sorts first.
         """
         with app.app_context():
-            _txn(seed_user, seed_periods[0], "Rent0", "Rent", "100.00")
-            _txn(seed_user, seed_periods[1], "Car1", "Car Payment", "100.00")
+            _txn(seed_user, monthly_periods[0], "Rent0", "Rent", "100.00")
+            _txn(seed_user, monthly_periods[1], "Car1", "Car Payment", "100.00")
             db.session.commit()
 
             report = compute_spending_report(
-                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[1]),
+                BalanceContext.build(seed_user["user"].id), _month_of(monthly_periods[1]),
                 user_settings=None,
             )
             assert [r.item_name for r in report.changes] == [
                 "Car Payment", "Rent",
             ]
 
-    def test_tied_groups_order_by_name_not_by_the_query_plan(self, app, seed_user, seed_periods):
+    def test_tied_groups_order_by_name_not_by_the_query_plan(
+        self, app, seed_user, monthly_periods,
+    ):
         """Two groups that spent the SAME are ordered by the data (**P74**).
 
         Neither settled-expense query carries an ``ORDER BY``; the per-category
@@ -155,12 +157,12 @@ class TestDeltas:
         because ``A`` precedes ``H``, not because of anything the planner did.
         """
         with app.app_context():
-            _txn(seed_user, seed_periods[0], "R", "Rent", "100.00")
-            _txn(seed_user, seed_periods[0], "C", "Car Payment", "100.00")
+            _txn(seed_user, monthly_periods[0], "R", "Rent", "100.00")
+            _txn(seed_user, monthly_periods[0], "C", "Car Payment", "100.00")
             db.session.commit()
 
             report = compute_spending_report(
-                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[0]),
+                BalanceContext.build(seed_user["user"].id), _month_of(monthly_periods[0]),
                 user_settings=None,
             )
             tied = [

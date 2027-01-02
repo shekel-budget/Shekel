@@ -11,13 +11,14 @@ task#3133 deleted the writers.  The kinds of line:
 * **the movement lines**: each dated movement, whatever its parent's state
   (step#6230), books its cash leg on the account its money moved through and its
   counter leg on its parent's category line or the owner's Transfers in
-  transit (:func:`._movements.purchase_target`), budgeted in its PARENT's
-  paycheck on the day its account counts it from -- the owner's budgeting choice, which ruling
-  pay_calendar:R-PC53 measured off its date 105 times;
+  transit (:func:`._movements.purchase_target`), on the day its account counts
+  it from, in the paycheck it counts in
+  (:meth:`app.services.money_moved.Share.counted_in`, step#6537): the one holding
+  the day it happened, which can be earlier than the line's own;
 * **a card's items on their dates**: each plan item a card counts from its own
   date, marked or not (ruling#2926), books its card leg on that day and its
   counter where its movement will once recorded (:func:`._movements.booked_legs`),
-  filed in its parent's paycheck, past or future (ruling#4578, ruling#4580):
+  filed in the paycheck it counts in, past or future (ruling#4578, ruling#4580):
   the card's books, read off its fold (:func:`app.services.balance_at.card_books`)
   so no item is priced twice;
 * **a card's redemptions of cash back by itself** (task#6167): each one the card
@@ -75,10 +76,10 @@ a true-up, a card's own redemption or its interest names none.  Filing that kind
 the concern of a reader that windows by paycheck (:meth:`LedgerLine.filed_period_id`), so a reader
 that asks a line's key, day and amount alone (the balance sheet, the re-type
 refusal's :func:`accounts_hold_lines`) answers for an owner whose calendar
-could file nothing.  Money recorded for a plan has the plan's paycheck to count from, and
-a card's fold places its plan on that calendar
-(:meth:`~app.services.pay_calendar.PayCalendar.require_period`), whose owner holds the
-paychecks the card was created against.
+could file nothing.  Money is recorded for a plan, and a plan is in a saved paycheck, so the
+calendar of an owner whose money moved can file it; and a card's fold places its plan on
+that calendar (:meth:`~app.services.pay_calendar.PayCalendar.require_period`), whose owner
+holds the paychecks the card was created against.
 
 **It takes the read pass its route builds** (task#4583): a card's items
 and true-ups are the fold's that pass memoizes, so the Statements and every

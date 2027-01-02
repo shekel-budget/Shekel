@@ -10,9 +10,8 @@ _box.html``).
 
 from flask import render_template
 
-from app.models.transaction import Transaction
 from app.routes._grid_cells import box_drawn
-from app.services.balance_at import BalanceContext
+from app.routes._render_helpers import Fragment
 from app.services.box_lines import lines_of
 from app.services.cash_ledger import money_by_key
 from app.services.grid_box import sums_of
@@ -21,17 +20,18 @@ from app.services.movement_account import owner_accounts
 from app.utils.dates import display_today
 
 
-def render_box(txn: Transaction, read_pass: BalanceContext) -> str:
-    """Return the list of everything in the box *txn* is in, from its current state.
+def render_box(fragment: Fragment) -> str:
+    """Return the list of everything in the box a plan is in, from its current state.
 
     The box of the cell the request came from (:func:`~app.routes._grid_cells.box_drawn`).
 
     Args:
-        txn: One plan in the box, owner-established by the caller
-            (:func:`~app.routes.transactions._helpers._get_owned_transaction`).
-        read_pass: The owner's pass, opened after whatever the request wrote.
+        fragment: What the answer about one plan in the box is drawn from
+            (:func:`~app.routes._render_helpers.fragment_of`), the plan owner-established by
+            the caller (:func:`~app.routes.transactions._helpers._get_owned_transaction`).
     """
-    box, shown_in = box_drawn(txn, read_pass)
+    box, shown_in = box_drawn(fragment)
+    read_pass = fragment.read_pass
     money = money_by_key([part.item for part in box.parts], read_pass.amounts())
     marks = marks_by_part(box.parts, money, read_pass, display_today())
     return render_template(

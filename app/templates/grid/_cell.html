@@ -16,6 +16,6 @@
                   went into.  A plain <div>, so it parses at the top of an htmx fragment.
       conflict, error -- `_transaction_cell.html`'s. -#}
 {% set part = box.lead %}
-{% if wrap_div is defined and wrap_div %}<div id="{{ cell_dom_id(part.item, shown_in) }}"{% if wrap_oob is defined and wrap_oob %} hx-swap-oob="true"{% endif %} {{ says_its_paycheck(shown_in) }}>{% endif %}
+{% if wrap_div is defined and wrap_div %}<div id="{{ cell_dom_id(part.item, shown_in) }}"{% if wrap_oob is defined and wrap_oob %} hx-swap-oob="true"{% endif %} {{ says_its_paycheck(shown_in, box.is_divided) }}>{% endif %}
 {% if box.has_a_total %}{% include "grid/_box_total.html" %}{% else %}{% include "grid/_transaction_cell.html" %}{% endif %}
 {% if wrap_div is defined and wrap_div %}</div>{% endif %}

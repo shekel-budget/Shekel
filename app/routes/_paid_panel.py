@@ -13,11 +13,11 @@ words.
 payment is matched to.
 
 **A payment matched to a bank line is the bank's until the match is undone**
-(**ruling#563**): its amount, its day, its account and its being there at all.
-So each box stays where it is, turned off, and the line over them, Undo and Delete
-each say which bank line it is and lead to the match, where it is
-undone (**ruling#7314**, **ruling#7558**; :attr:`RowUndo.matches` /
-:attr:`TransferUndo.matches`).
+(**ruling#563**): its amount, the day the bank took it, its account and its being
+there at all.  The day he paid it is his own to put right all the same (step#6537).
+So each of the bank's boxes stays where it is, turned off, and the line over them, Undo and
+Delete each say which bank line it is and lead to the match, where it is undone
+(**ruling#7314**, **ruling#7558**; :attr:`RowUndo.matches` / :attr:`TransferUndo.matches`).
 
 **A bill the bank took in two charges holds a payment for each** (step#8039), and the window
 lists them, each with its day, its amount and the way to its own match
@@ -92,15 +92,21 @@ class RowPayment:
     """One payment of a transaction, which an undo takes away.
 
     Attributes:
+        payment_id: What the box for the day he paid it names it by, a bill holding several.
         amount: What it was.  The payment's own figure and never the row's
             total: a bill can hold purchases as well, and those stay.
         moved_on: The day the money moved.
+        paid_on: The day he paid it, or it came in, which says the paycheck it counts in
+            (step#6537).  A bank line can have taken the money later; with no line matched
+            the two are one day.
         account_name: The account or card it moved through.
         match: The match it is in, or ``None`` where no bank line is matched to it.
     """
 
+    payment_id: int
     amount: Decimal
     moved_on: date
+    paid_on: date
     account_name: str
     match: NamedMatch | None
 
@@ -110,7 +116,7 @@ class RowUndo(_Undo):
     """What a paid transaction's page says of undoing it.
 
     Attributes:
-        payments: What paid it, by the day each moved: one, or one for each charge the bank
+        payments: What paid it, by the day each was paid: one, or one for each charge the bank
             made of it (step#8039).  None for a row no payment finished: an envelope closed
             from its purchases, or anything closed with nothing left to pay.
         day: The day the last payment moved, or the day the row was closed where it
@@ -142,10 +148,13 @@ class TransferMove:
     """The payment an undo of a transfer takes away, on both its accounts.
 
     Attributes:
+        paid_on: The day he paid it, which says the paycheck both sides count in
+            (step#6537), and never after it left.
         left_on: The day it left the account it came from.
         reached_on: The day it reached the other.  Usually the same day.
     """
 
+    paid_on: date
     left_on: date
     reached_on: date
 
@@ -189,8 +198,10 @@ def row_undo(txn: Transaction, money: PlannedAndSpent) -> RowUndo | None:
     matches = matches_of([each.side.id for each in recorded])
     payments = tuple(
         RowPayment(
+            payment_id=each.side.id,
             amount=movement_figure_for(txn, each.amount),
             moved_on=each.side.bank_day.civil,
+            paid_on=each.happened.day,
             account_name=db.session.get(Account, each.side.account_id).name,
             match=matches.get(each.side.id),
         )
@@ -244,6 +255,7 @@ def transfer_undo(xfer: Transfer, ctx: BalanceContext) -> TransferUndo | None:
             if payment.side.id in matches
         ),
         moved=TransferMove(
+            paid_on=payments[0].happened.day,
             left_on=days[xfer.from_account_id],
             reached_on=days[xfer.to_account_id],
         ) if days else None,

@@ -24,6 +24,7 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.utils.dates import display_today
+from tests._another_paycheck import recorded_money_counts_one_paycheck_on
 from tests._events import bought, paid, payment_of, purchases_of
 from tests._grid_reads import phone_id
 from tests._popups import bills_popup
@@ -206,6 +207,41 @@ class TestAnAnswerThatCameTooLate:
         said = answer.get_data(as_text=True)
         assert f'id="card-tp-{row.id}"' in said
         assert "This transaction no longer exists.  Reload the page." in said
+
+
+class TestWhatCountsInAnotherPaycheck:
+    """$57.75 of Gas counts in the next paycheck, and it waits in this one (step#6537)."""
+
+    @pytest.fixture(name="gas")
+    def _gas(self, monkeypatch, seed_user, now):
+        """The $80.00 Gas with $57.75 bought, which counts a paycheck on."""
+        row = gas_with(seed_user, ("57.75",), period=now)
+        recorded_money_counts_one_paycheck_on(monkeypatch, seed_user["user"].id)
+        return row
+
+    def test_what_closes_is_the_whole_of_it(self, companion_client, seed_user, now, gas):
+        """Its card says $22, and closing gives those $22.25 back: never $22.25 more spent."""
+        before = checking_after(seed_user, now)
+        foot = foot_of(companion_client, gas)
+        assert _question(foot) == "Close Gas? The $22.25 left goes back to Checking."
+
+        answer = press_yes(companion_client, foot)
+
+        assert answer.status_code == 200
+        assert payment_of(gas) is None
+        assert checking_after(seed_user, now) == before + Decimal("22.25")
+
+    def test_where_it_was_bought_it_is_read_and_not_closed(
+        self, companion_client, seed_periods_today, now, gas,
+    ):
+        """The next paycheck's card opens onto the same list, with no close under it."""
+        after = seed_periods_today[seed_periods_today.index(now) + 1]
+        page = companion_client.get(f"/companion/period/{after.id}").get_data(as_text=True)
+        card = page[page.index(f'id="card-tp-{gas.id}"'):]
+
+        assert "$58" in card[:card.index("</li>")]
+        assert "$57.75" in card
+        assert "close-envelope" not in page and "Mark Paid" not in page
 
 
 class TestWhatTheClosedCardSays:

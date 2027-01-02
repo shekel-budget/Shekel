@@ -26,7 +26,7 @@ from app.services.balance_at import (
     cash_outstanding_difference,
     records_balance_at,
 )
-from tests._events import bought, in_balance, shown
+from tests._events import bought, in_balance, paid, shown
 from tests._test_helpers import (
     add_txn,
     append_balance_assertion,
@@ -145,11 +145,27 @@ def test_a_bill_ticked_and_then_shown_later_is_explained(seed_user, seed_periods
         db.session, seed_user, seed_periods[0], "Electric", "40.00", due_date=_JAN_8,
     )
     typed, _ = _once_typed(seed_user, checking, "960.00")
-    paid = in_balance(typed, bill)
-    shown(paid, Decimal("-40.00"), _JAN_13)
+    shown(in_balance(typed, bill), Decimal("-40.00"), _JAN_13)
     db.session.commit()
 
     assert _on_the_page(seed_user, checking) == (Decimal("960.00"), _ZERO, _ZERO)
+
+
+def test_a_bill_he_says_he_paid_by_then_is_taken_off(seed_user, seed_periods):
+    """$40.00 paid Jan 8 and entered since, its line on Jan 13: $960.00, none unexplained.
+
+    *Until step#6537 a matched bill was paid the day its line posted, and $40.00 read as spent
+    and never recorded.*
+    """
+    checking = seed_user["account"]
+    bill = add_txn(
+        db.session, seed_user, seed_periods[0], "Electric", "40.00", due_date=_JAN_8,
+    )
+    _once_typed(seed_user, checking, "960.00")
+    shown(paid(bill, on=_JAN_8), Decimal("-40.00"), _JAN_13)
+    db.session.commit()
+
+    assert _on_the_page(seed_user, checking) == (Decimal("960.00"), Decimal("-40.00"), _ZERO)
 
 
 def test_one_bought_after_the_day_is_not(seed_user, groceries):

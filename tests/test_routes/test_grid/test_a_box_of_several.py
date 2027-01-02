@@ -21,7 +21,7 @@ from app.routes._refused_press import SAID_IN_THE_WINDOW_HEADER
 from app.services import transaction_service
 from tests._cards import add_card, add_savings
 from tests._empty import EMPTY_LIST
-from tests._events import payment_of
+from tests._events import paid_in_part, payment_of
 from tests._form_controls import press
 from tests._grid_reads import by_id, cell_id, grid_page, heading_id, read_address, read_again
 from tests._popups import bills_popup
@@ -421,6 +421,59 @@ class TestPaidInTheList:
         )
 
         assert "box-window" not in _html(answer)
+
+
+class TestOneThatIsInTwoPaychecks:
+    """$10.00 of the next paycheck's $45.00 is paid in this one, beside the two pairs here.
+
+    What is paid counts in the paycheck of its day (step#6537), so one plan is in the
+    boxes of two: 30 + 12.50 + 10 = $52.50 here, and 45 - 10 = $35.00 there.
+    """
+
+    @pytest.fixture(name="later")
+    def _later(self, plan, boots):
+        """The next paycheck's $45.00, $10.00 of it paid on this one's payday."""
+        row = plan("45.00", ahead=1)
+        paid_in_part(row, Decimal("10.00"), on=boots[0].pay_period.start_date)
+        db.session.commit()
+        return row
+
+    def test_each_cell_has_its_share(self, auth_client, boots, later):
+        """And each says it has a plan that is elsewhere too; what waits alone has its check."""
+        pieces = _pieces(grid_page(auth_client))
+
+        drawn = [pieces[cell_id(row)] for row in (boots[0], later)]
+
+        assert [cell.text() for cell in drawn] == ["$52 1/3", "$35 ✓"]
+        assert _the(drawn[1], "paybtn").tag == "button"
+        assert ["data-divided" in cell.attributes for cell in drawn] == [True, True]
+
+    def test_the_list_has_its_share_and_its_day(self, auth_client, boots, later):
+        """A line of the $10.00 on its day, and the $35.00 still to pay is not in the total."""
+        paid_on = boots[0].pay_period.start_date
+
+        window = _list_of(auth_client, later, shown_in=boots[0].pay_period_id)
+
+        assert _the(window, "item-window__amount").text() == "$52.50"
+        (line,) = [words for words in _lines(window) if "$10.00" in words[0]]
+        assert line[0].startswith(f"Paid {paid_on:%b} {paid_on.day} $10.00")
+        assert "data-divided" in window.attributes
+
+    def test_one_paid_on_another_paychecks_day(self, auth_client, plan):
+        """The next paycheck's, paid today: it goes to today's, so the page is asked for again.
+
+        The list is answered all the same, without it.
+        """
+        first, second = plan("45.00", ahead=1), plan("20.00", ahead=1)
+
+        answer = _paid_in_the_list(auth_client, first)
+
+        window = _pieces(_html(answer))["box-window"]
+        assert "gridRefresh" in answer.headers["HX-Trigger"]
+        assert [line.attributes["id"] for line in window.inside("box-line")] == [
+            f"box-line-{second.id}",
+        ]
+        assert _the(window, "item-window__amount").text() == "$20.00"
 
 
 class TestTheWayBack:

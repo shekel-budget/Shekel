@@ -12,7 +12,6 @@ browser (task#6694, and again at task#6705).  The owner's purchases are in the i
 line each (``test_an_envelopes_window.py``, step#7758).
 """
 
-from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -88,9 +87,9 @@ class TestTheStoreHasTheFirstLine:
     def test_every_flag_at_once_leaves_the_store_and_the_amount_their_line(
         self, companion_client, seed_user, payday, groceries,
     ):
-        """A long store, on a card, bought before the paycheck: line one says it whole."""
+        """A long store, on a card, with a four-digit amount: line one says it whole."""
         bought(
-            groceries, Decimal("1204.50"), payday - timedelta(days=1),
+            groceries, Decimal("1204.50"), payday,
             account=add_card(seed_user), description=_LONG_STORE,
         )
 
@@ -98,10 +97,9 @@ class TestTheStoreHasTheFirstLine:
 
         first, second = purchase.children
         assert [part.text() for part in first.children] == [_LONG_STORE, "$1,204.50"]
-        assert list(second.inside("bi-exclamation-circle")), "bought outside the paycheck"
         assert _marks(second) == [("badge-credit", "On Visa", "Visa")]
         told, _buttons = second.children
-        assert told.text() == f"{payday - timedelta(days=1):%m/%d} Visa", "the card is said once"
+        assert told.text() == f"{payday:%m/%d} Visa", "the card is said once"
 
     def test_nothing_cuts_a_store_or_holds_it_to_a_width(
         self, companion_client, payday, groceries,

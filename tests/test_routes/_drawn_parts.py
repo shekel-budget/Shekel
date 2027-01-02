@@ -20,7 +20,7 @@ _A_PAYCHECK = DerivedPeriod(
 
 def still_unpaid(item, paycheck=_A_PAYCHECK):
     """Return *item*'s part in *paycheck*: still to be paid there, with nothing recorded."""
-    return PlanPart(item, paycheck, unpaid_here=True, recorded=())
+    return PlanPart(item, paycheck, unpaid_here=True, in_each=((),), at=0, own_at=0)
 
 
 def boxes_of(row: GridRow, *parts: PlanPart) -> dict[BoxKey, list[GridBox]]:

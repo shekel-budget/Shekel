@@ -11,7 +11,8 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import entry_service, transaction_service
 from tests._card_terms import a_visa, at_29_percent
-from tests._events import all_events, bought, event_of
+from tests._events import all_events, bought, event_of, matched, paid
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     add_txn,
     an_entered_day,
@@ -138,6 +139,23 @@ def envelope_on_card(seed_user, seed_periods, card, *purchases):
     )
     for amount, on, posted_on in purchases:
         bought(row, Decimal(amount), on, bank_day=posted_on)
+    db.session.commit()
+
+
+def bill_paid_by_card(seed_user, card, period, item, posted_on):
+    """*item*, a bill paid with *card* on its day, whose line the card posted later, committed."""
+    bill = add_txn(
+        db.session, seed_user, period, item.name, Decimal(item.amount),
+        due_date=item.on, account=card,
+    )
+    # A file that stops the day it posted: one that reached the next close with no interest in it
+    # would say the card had charged none.
+    line = a_bank_line(
+        seed_user, an_import(seed_user, card, declared=(item.on, posted_on)),
+        amount=-Decimal(item.amount), posted_on=posted_on,
+    )
+    db.session.commit()
+    matched(line, paid(bill, on=item.on))
     db.session.commit()
 
 

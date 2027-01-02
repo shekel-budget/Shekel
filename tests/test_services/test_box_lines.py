@@ -163,6 +163,49 @@ class TestWhatEachSays:
         ]
 
 
+class TestWhatWasPaidInAnotherPaycheck:
+    """A plan paid in two paychecks has a line in the list of each (step#6537)."""
+
+    @pytest.fixture(name="lines")
+    def _in_each(self, seed_periods_today):
+        """Return what says ``(amount, day, finished, closed, can be paid)`` in each paycheck."""
+        def told(row):
+            money = money_by_key([row], BalanceContext.build(row.user_id).amounts())
+            said = {}
+            for box in grid_boxes(parts_of(row)):
+                (line,) = lines_of(box, money, {}, owner_accounts(row.user_id))
+                said[box.paycheck.period_id] = (
+                    line.amount, line.day, line.is_finished, line.is_closed, line.can_be_paid,
+                )
+            return [said[seed_periods_today[at].id] for at in (_NOW - 1, _NOW)]
+        return told
+
+    def test_a_bill_part_paid_in_the_one_before(self, plan, lines, payday):
+        """$18.00 of $30.00 the day before payday: paid there, with $12.00 to pay here."""
+        bill = plan("Snow Boots", "30.00")
+        paid_in_part(bill, Decimal("18.00"), on=payday - timedelta(days=1))
+
+        assert lines(bill) == [
+            (Decimal("18.00"), payday - timedelta(days=1), True, False, False),
+            (Decimal("12.00"), None, False, False, True),
+        ]
+
+    def test_spending_money_says_closed_where_it_was_set_aside(self, plan, lines, payday):
+        """$18.00 bought the day before payday and $5.00 on it, then closed two days later.
+
+        What was bought in the paycheck before was spent there and never closed there.
+        """
+        money = plan("Spending Money", "30.00", is_envelope=True)
+        for amount, day in (("18.00", payday - timedelta(days=1)), ("5.00", payday)):
+            bought(money, Decimal(amount), day)
+        paid(money, on=payday + timedelta(days=2))
+
+        assert lines(money) == [
+            (Decimal("18.00"), payday - timedelta(days=1), True, False, False),
+            (Decimal("5.00"), payday + timedelta(days=2), True, True, False),
+        ]
+
+
 class TestWhichHaveAPaidButton:
     """A bill or a deposit nobody has marked yet."""
 

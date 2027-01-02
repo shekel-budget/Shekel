@@ -219,6 +219,17 @@ class TestWhatAddingDoes:
             "It's closed in this paycheck at $69.27. This sets aside another amount beside it."
         )
 
+    def test_where_only_another_paychecks_money_is_spent(self, window, plan, now, ahead):
+        """$40.00 of the next paycheck's $600.00 was bought in this one (step#6537)."""
+        boots = plan("Snow Boots", "600.00", period=ahead, is_envelope=True)
+        bought(boots, Decimal("40.00"), now.start_date)
+        db.session.commit()
+
+        assert _does(window.pick(boots.template)) == (
+            "$40.00 is spent in this paycheck, out of another paycheck's money. "
+            "This sets aside another amount beside it."
+        )
+
     def test_to_a_bill(self, window, plan):
         """$80.00 is there."""
         assert _does(window.pick(plan("Oil change", "80.00").template)) == (

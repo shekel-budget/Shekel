@@ -154,7 +154,7 @@ def test_a_purchase_a_bank_line_holds_leads_to_its_match(shown, size):
     assert not shows.opened.get_by_role("button", name="Delete").count()
     shows.opened.get_by_role("link", name="undo the match").click()
 
-    shows.page.wait_for_url("**#act-*")
+    shows.page.wait_for_url("**#line-*")
 
 
 def _amounts(envelope: Transaction) -> dict[str, Decimal]:

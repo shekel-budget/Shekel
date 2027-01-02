@@ -15,14 +15,15 @@ statement states rather than leaves to the reader.
 
 **Two window paths, one honesty rule** (:mod:`._attribution` states the
 reader contract over lines).  A ``"pay_period"`` window takes the lines filed
-in that paycheck (reader-contract C-2): a movement's in its parent's, a loan
+in that paycheck (reader-contract C-2): a movement's in the one it counts in
+(:meth:`app.services.money_moved.Share.counted_in`, step#6537), a loan
 payment split's in its payment's, an opening's or true-up's by its day on the
 caller's calendar
 (:meth:`~app.services.ledger_lines.LedgerLine.filed_period_id`), the one
 reader that asks a calendar of the ledger (finding#2875).  A
 ``"month"`` / ``"year"`` window takes the lines by their civil day (C-3), so
-an early-settled movement appears in its actual paid month even when its
-parent's paycheck sits elsewhere -- both are honest answers to different
+money the bank took after the day it was spent can be in a later month than
+the one its paycheck begins in -- both are honest answers to different
 questions.
 
 **Every window stops at today** (ruling#4580): a window, by paycheck or by

@@ -31,6 +31,6 @@
 {% endif %}
 {% for rk in income_row_keys + expense_row_keys %}
 {% for box in boxes.get((rk.row, period.period_id), []) %}
-{{ row_heading(rk, box, entry_sums, budgets, figure_notes, bill_marks, box_sums, 'tp', oob=true) }}
+{{ row_heading(rk, box, entry_sums, planned_here, figure_notes, bill_marks, box_sums, 'tp', oob=true) }}
 {% endfor %}
 {% endfor %}

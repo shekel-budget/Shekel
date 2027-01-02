@@ -45,7 +45,7 @@ from app.services.balance_at import (
     card_rewards,
 )
 from app.services.balance_at._cash_fold import assembled_fold
-from tests._card_charges import envelope_on_card
+from tests._card_charges import Charge, bill_paid_by_card, envelope_on_card
 from tests._card_items import charged_under, held_cash_back_item, redeemed_by_hand
 from tests._card_payments import one_off_payment
 from tests._card_terms import visa_earning_cash_back
@@ -157,6 +157,20 @@ class TestTheRateAndTheDay:
         assert _read(seed_user, card, _FEB_1).balance == Decimal("3.00")
         assert _read(seed_user, card, _day(2, 2)).balance == Decimal("3.76")
         assert _read(seed_user, card, _day(2, 3)).balance == Decimal("4.77")
+
+    def test_a_bill_paid_before_the_rate_change_and_posted_after(
+        self, seed_user, seed_periods,
+    ):
+        """$50.50 paid with the card Jan 30, posted Feb 2: the same $0.76, not $1.01."""
+        card = visa_earning_cash_back(seed_user)
+        on = _day(1, 30)
+        bill_paid_by_card(
+            seed_user, card, paycheck_holding(seed_periods, on), Charge("Water", "50.50", on),
+            posted_on=_day(2, 2),
+        )
+
+        assert _read(seed_user, card, _FEB_1).balance == Decimal("3.00")
+        assert _read(seed_user, card, _day(2, 2)).balance == Decimal("3.76")
 
     def test_a_purchase_in_flight_earns_no_earlier_than_tomorrow(
         self, seed_user, seed_periods,

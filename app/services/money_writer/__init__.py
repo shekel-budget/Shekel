@@ -16,6 +16,7 @@ decide it again.
 * :func:`edit`: how much, what it is called, or the day it happened;
 * :func:`move_account`: the money was on another account;
 * :func:`state_bank_day`: the day the bank took it;
+* :func:`say_when_paid`: the day he paid what a bank line is matched to;
 * :func:`in_balance` and :func:`not_in_balance`: which typed balance had it, or had not;
 * :func:`forget_unread`: what was said of balances its account no longer reads;
 * :class:`HandEdit`: a person's save changed what a match made, which is then theirs.
@@ -43,7 +44,7 @@ caller owns the session boundary; an act that flushes says so.
 
 from ._account import move_account
 from ._balance_link import forget_unread, in_balance, not_in_balance
-from ._bank_day import owner_denies, state_bank_day
+from ._bank_day import owner_denies, say_when_paid, state_bank_day
 from ._bank_line import Joined, Made, attach, release
 from ._by_hand import HandEdit, match_that_made
 from ._event import NewEvent, NewSide, Recorded, edit, record
@@ -68,6 +69,7 @@ __all__ = [
     "record",
     "release",
     "remove",
+    "say_when_paid",
     "state_bank_day",
     "which_payment",
 ]

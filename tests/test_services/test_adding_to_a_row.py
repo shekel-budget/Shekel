@@ -174,6 +174,43 @@ class TestMoneySetAside:
         assert does.there == Decimal("69.27")
 
 
+class TestAnotherPaychecksMoney:
+    """$40.00 of the next paycheck's $600.00 groceries, bought in this one (step#6537)."""
+
+    @pytest.fixture(name="nexts")
+    def _nexts(self, plan, seed_periods_today):
+        """The next paycheck's groceries."""
+        later = plan("Groceries", "600.00", ahead=1, is_envelope=True)
+        bought(later, Decimal("40.00"), seed_periods_today[_NOW].start_date)
+        return later
+
+    def test_an_amount_comes_out_of_this_ones_own(self, plan, adding, nexts):
+        """This one's $100.00 takes it, though the next one's has $560.00 left."""
+        mine = plan("Groceries", "100.00", is_envelope=True)
+
+        does = adding(mine.template)
+
+        assert does.bought_from is mine
+        assert (does.money.planned, does.money.left) == (Decimal("100.00"), Decimal("100.00"))
+        assert does.there == Decimal("140.00")  # 40 bought + 100 set aside
+        assert adding(mine.template, ahead=1).bought_from is nexts
+
+    def test_what_is_set_aside_is_what_the_next_ones_cell_says(self, adding, nexts):
+        """$600.00 - $40.00 = $560.00 planned there, and all of it left."""
+        does = adding(nexts.template, ahead=1)
+
+        assert (does.money.planned, does.money.spent, does.money.left, does.there) == (
+            Decimal("560.00"), Decimal("0.00"), Decimal("560.00"), Decimal("560.00"),
+        )
+
+    def test_where_this_one_set_nothing_aside_the_amount_is(self, adding, nexts):
+        """The $40.00 there is spent, and not closed: nothing was set aside there to close."""
+        does = adding(nexts.template)
+
+        assert (does.bought_from, does.is_set_aside, does.is_planned_there) == (None, True, False)
+        assert does.there == Decimal("40.00")
+
+
 class TestABillOrIncome:
     """An amount added to a row that sets nothing aside is one more of it."""
 

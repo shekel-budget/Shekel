@@ -104,6 +104,15 @@ class TestItIsAddedByItself:
         assert paychecks_end(books.bill) == Decimal(ends)
         assert match_on(books.second.id).filed_at_import
 
+    def test_of_one_he_paid_two_weeks_before_the_charge(self, books):
+        """Paid by him on Jan 4, which is 15 days before it, and by the bank on Jan 17."""
+        bill = taken_short(books, paid_on=date(2026, 1, 4))
+        a_line(books)
+
+        filing = _imported(books)
+
+        assert bank_took(bill) == [(JAN_17, SEVENTY), (JAN_19, FIFTY)], _story(filing)
+
     def test_it_is_counted_apart_from_what_a_rule_filed(self, books):
         """-$50.00 for the bill and -$20.00 by the rule are -$70.00 in all."""
         bill = taken_short(books)

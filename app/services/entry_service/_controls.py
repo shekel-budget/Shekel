@@ -25,7 +25,7 @@ from app.services.entry_service._refusals import (
     amount_stays_refusal,
     hand_purchase_refusal,
 )
-from app.services.money_moved import NamedMatch, matches_of, recorded_for
+from app.services.money_moved import NamedMatch, Share, matches_of, recorded_for_each
 
 
 @dataclass(frozen=True)
@@ -49,6 +49,8 @@ class PurchaseControls:
     """What one purchase list's controls may do and say.
 
     Attributes:
+        recorded: What was recorded for the row, in the order a list shows: the screen's one
+            read of it, which the list draws its purchases from.
         matches: The match each purchase is in, by the purchase's id, over at least the
             list's purchases: the screen's one read, shared by every list on it.  A
             purchase it does not name is matched to no bank line.
@@ -64,6 +66,7 @@ class PurchaseControls:
             other row.
     """
 
+    recorded: "list[Share]"
     matches: "dict[int, NamedMatch]"
     closed: "str | None"
     card_item: "CardItemWords | None"
@@ -93,11 +96,13 @@ def purchase_controls(
         KeyError: A companion's row closed at one amount that *viewer* says nothing of.
     """
     rows = list(rows)
+    of_each = recorded_for_each(rows)
     # An envelope's own amount beside its purchases: one a bank line is matched to stays.
-    matches = matches_of([share.side.id for row in rows for share in recorded_for(row)])
+    matches = matches_of([share.side.id for recorded in of_each for share in recorded])
     items = item_kinds_of_rows(rows)
     return {
         row.id: PurchaseControls(
+            recorded=recorded,
             matches=matches,
             closed=(
                 hand_purchase_refusal(row, item=items.get(row.id))
@@ -110,5 +115,5 @@ def purchase_controls(
             ),
             card_item=CARD_ITEM_WORDS.get(items.get(row.id)),
         )
-        for row in rows
+        for row, recorded in zip(rows, of_each, strict=True)
     }

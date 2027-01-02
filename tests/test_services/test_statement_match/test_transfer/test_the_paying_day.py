@@ -1,11 +1,15 @@
-"""The paycheck of a transfer the button made is the paying account's day's (ruling#5260).
+"""A transfer the button made goes by the paying account's day (ruling#5260).
 
 task#5269 of step#5047.  Josh's worked case, on the seeded calendar of
 two-week paychecks from 2026-01-02: payday Friday 2026-01-30, Checking shows
 the $500.00 card payment on Thursday 01-29 and the card shows it on the
-payday, 01-30.  Pressed on the card's line, the transfer starts in the 01-30
-paycheck, due 01-30; matching Checking's line moves it to the 01-16 paycheck,
-due 01-29, where a press on Checking's line would have put it.
+payday, 01-30.  Pressed on the card's line, the transfer is due 01-30 and its
+money counts in the 01-30 paycheck; matching Checking's line makes it due
+01-29 and counted in the 01-16 paycheck, as a press on Checking's line would
+have.
+
+**The paycheck it is PLANNED in stays the pressed line's** (step#6537): what
+was paid counts by the day it was paid, so the match writes no paycheck.
 """
 
 from datetime import date
@@ -14,14 +18,15 @@ import pytest
 
 from app import ref_cache
 from app.enums import AmountSourceEnum, StatusEnum
-from app.exceptions import ValidationError
 from app.extensions import db
 from app.services import pay_calendar, statement_match, transfer_service
 from app.services.amount_ownership import derived_ownership
+from app.services.money_moved import payment_of
 from app.services.one_time_transfer import (
     OneTimeTransferToPlace,
     place_one_time_transfer,
 )
+from app.services.transfer_legs import leg_of
 from app.utils.dates import display_today
 
 from tests._by_hand import saved_by_hand
@@ -108,27 +113,40 @@ def _undo(seed_user, accepted):
 
 
 def _placed(transfer):
-    """Return the transfer's paycheck id, due day and occurrence."""
+    """Return the paycheck the transfer is planned in, its due day and its occurrence."""
     return (transfer.pay_period_id, transfer.due_date, transfer.occurs_on)
+
+
+def _counted_in(transfer):
+    """Return the paycheck the transfer's money counts in, which both its sides say."""
+    calendar = pay_calendar.calendar_for(transfer.user_id)
+    said = {
+        payment_of(leg_of(transfer, account_id)).counted_in(calendar).period_id
+        for account_id in (transfer.from_account_id, transfer.to_account_id)
+    }
+    assert len(said) == 1, said
+    return said.pop()
 
 
 class TestMatchingThePayingLineMovesIt:
     """Pressed on the other account's line, it moves when the paying account's line is matched."""
 
-    def test_it_moves_to_the_paycheck_of_the_day_the_money_left(self, seed_user, seed_periods):
-        """The worked case: from the 01-30 paycheck, due 01-30, to the 01-16 one, due 01-29."""
+    def test_it_moves_to_the_day_the_money_left(self, seed_user, seed_periods):
+        """The worked case: due and counted from 01-30, in its paycheck; then from 01-29."""
         _, transfer = _pressed_on_the_cards_line(seed_user)
         assert _placed(transfer) == (seed_periods[2].id, PAYDAY, PAYDAY)
+        assert _counted_in(transfer) == seed_periods[2].id
 
         _match_checking_line(seed_user, transfer)
 
         # 01-29 is the last day of the paycheck starting 01-16.
         assert seed_periods[1].start_date == date(2026, 1, 16)
-        assert _placed(transfer) == (seed_periods[1].id, EVE, EVE)
+        assert _placed(transfer) == (seed_periods[2].id, EVE, EVE)
+        assert _counted_in(transfer) == seed_periods[1].id
 
     @pytest.mark.usefixtures("seed_periods")
     def test_the_move_is_no_change_of_his(self, seed_user):
-        """The one match that writes the transfer's paycheck and due day, and the app made it."""
+        """The one match that writes the transfer's due day, and the app made it."""
         _, transfer = _pressed_on_the_cards_line(seed_user)
 
         _match_checking_line(seed_user, transfer)
@@ -167,23 +185,26 @@ class TestMatchingThePayingLineMovesIt:
 
         _match_checking_line(seed_user, transfer)
 
-        assert _placed(transfer) == (seed_periods[1].id, EVE, EVE)
+        assert _placed(transfer) == (seed_periods[2].id, EVE, EVE)
 
     def test_undone_and_matched_to_another_line_it_moves_again(self, seed_user, seed_periods):
-        """Matched to 01-29, undone, then matched to 01-15: the 01-02 paycheck, due 01-15.
+        """Matched to 01-29, undone, then matched to 01-15: due then, in the 01-02 paycheck.
 
         Nobody has edited it since the first match moved it to 01-29, so it is
-        still where the code placed it.
+        still where the code placed it.  Undone, its money is back by the card's
+        01-30, the one day a bank has shown.
         """
         _, transfer = _pressed_on_the_cards_line(seed_user)
         _undo(seed_user, _match_checking_line(seed_user, transfer))
-        assert _placed(transfer) == (seed_periods[1].id, EVE, EVE)
+        assert _placed(transfer) == (seed_periods[2].id, EVE, EVE)
+        assert _counted_in(transfer) == seed_periods[2].id
 
         _match_checking_line(seed_user, transfer, posted_on=date(2026, 1, 15))
 
         assert _placed(transfer) == (
-            seed_periods[0].id, date(2026, 1, 15), date(2026, 1, 15),
+            seed_periods[2].id, date(2026, 1, 15), date(2026, 1, 15),
         )
+        assert _counted_in(transfer) == seed_periods[0].id
 
     def test_a_day_typed_for_the_checking_side_does_not_stop_it(self, seed_user, seed_periods):
         """A side's day typed by hand is not a move of the transfer: it still moves."""
@@ -195,11 +216,31 @@ class TestMatchingThePayingLineMovesIt:
 
         _match_checking_line(seed_user, transfer)
 
-        assert _placed(transfer) == (seed_periods[1].id, EVE, EVE)
+        assert _placed(transfer) == (seed_periods[2].id, EVE, EVE)
+
+    def test_a_day_before_the_first_paycheck_counts_in_the_first(self, seed_user, seed_periods):
+        """Card's line on the first payday 01-02; Checking's on 2025-12-31, before any paycheck.
+
+        It was refused until step#6537, for want of a paycheck to move to.
+        """
+        first = seed_periods[0].start_date
+        assert first == date(2026, 1, 2)
+        _, transfer = _pressed_on_the_cards_line(seed_user, posted_on=first)
+
+        _match_checking_line(seed_user, transfer, posted_on=date(2025, 12, 31))
+
+        assert _placed(transfer) == (
+            seed_periods[0].id, date(2025, 12, 31), date(2025, 12, 31),
+        )
+        assert _counted_in(transfer) == seed_periods[0].id
 
 
 class TestWhatAMatchLeavesWhereItIs:
-    """Only a transfer the button made, still where its press left it, moves."""
+    """Only a transfer the button made, still where its press left it, moves.
+
+    Its money counts by the day it left Checking all the same: a plan's place is its
+    owner's, and where money counts is nobody's to place.
+    """
 
     def test_pressed_on_the_paying_line_it_is_already_there(self, seed_user, seed_periods):
         """Pressed on Checking's 01-29 line, the card's 01-30 line moves nothing."""
@@ -229,6 +270,7 @@ class TestWhatAMatchLeavesWhereItIs:
         _match_checking_line(seed_user, transfer)
 
         assert _placed(transfer) == (seed_periods[3].id, moved_to, None)
+        assert _counted_in(transfer) == seed_periods[1].id
 
     def test_one_the_owner_moved_keeping_its_day_stays(self, seed_user, seed_periods):
         """Pressed on Savings' 02-03 line, moved to the 02-13 paycheck still due 02-03: it stays.
@@ -316,26 +358,23 @@ class TestWhatAMatchLeavesWhereItIs:
             seed_periods[2].id, date(2026, 2, 2), date(2026, 2, 2),
         )
 
-    @pytest.mark.parametrize("by_hand, then", [
-        pytest.param(date(2026, 2, 2), None, id="on a day of his own: it stays"),
+    @pytest.mark.parametrize("by_hand, due_on", [
+        pytest.param(date(2026, 2, 2), date(2026, 2, 2), id="on a day of his own: it stays"),
         # step#7252's Decision of 2026-12-28 on ruling#5260: nothing stored tells this one
         # from a transfer renamed and never moved.
         pytest.param(PAYDAY, EVE, id="on the pressed line's day again: it moves"),
     ])
-    def test_one_moved_by_hand_after_an_undo(self, seed_user, seed_periods, by_hand, then):
-        """Moved to 01-29 by the match, undone, moved by hand to the 01-30 paycheck."""
+    def test_one_dated_by_hand_after_an_undo(self, seed_user, seed_periods, by_hand, due_on):
+        """Moved to 01-29 by the match, undone, then given a day by hand."""
         _, transfer = _pressed_on_the_cards_line(seed_user)
         checking = seed_user["account"]
         line = a_transfer_line(seed_user, posted_on=EVE, ordinal=1)
         _undo(seed_user, _match_line(seed_user, checking, transfer, line))
-        saved_by_hand(transfer, pay_period_id=seed_periods[2].id, due_date=by_hand)
+        saved_by_hand(transfer, due_date=by_hand)
 
         _match_line(seed_user, checking, transfer, line)
 
-        assert _placed(transfer) == (
-            (seed_periods[2].id, by_hand, by_hand) if then is None
-            else (seed_periods[1].id, then, then)
-        )
+        assert _placed(transfer) == (seed_periods[2].id, due_on, due_on)
 
     def test_one_no_press_made_stays(self, seed_user, seed_periods):
         """A transfer the Transfers page placed, its card side seen 01-30, stays put.
@@ -367,29 +406,3 @@ class TestWhatAMatchLeavesWhereItIs:
 
         assert _placed(transfer) == (seed_periods[2].id, PAYDAY, PAYDAY)
         assert bank_day_on(transfer, seed_user["account"]).day == EVE
-
-
-class TestNoPaycheckHoldsThePayingDay:
-    """A paying line no saved paycheck holds is refused before anything is written."""
-
-    def test_it_is_refused_and_nothing_moves(self, seed_user, seed_periods):
-        """Card's line on the first payday 01-02; Checking's on 2025-12-31, before any paycheck.
-
-        A press on that Checking line would be refused for the same reason.
-        Read in the same transaction, with nothing rolled back, so what it
-        grades is that the refusal came before the first write.
-        """
-        first = seed_periods[0].start_date
-        assert first == date(2026, 1, 2)
-        _, transfer = _pressed_on_the_cards_line(seed_user, posted_on=first)
-
-        with pytest.raises(ValidationError, match="No pay period covers 2025-12-31"):
-            _match_checking_line(
-                seed_user, transfer, posted_on=date(2025, 12, 31),
-            )
-
-        assert _placed(transfer) == (seed_periods[0].id, first, first)
-        assert bank_day_on(transfer, seed_user["account"]) == BankDay(
-            first, HowKnown.WORKED_OUT,
-        )
-        assert len(matches()) == 1

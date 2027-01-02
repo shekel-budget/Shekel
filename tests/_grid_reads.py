@@ -70,6 +70,17 @@ def grid_page(client: FlaskClient, query: str = "") -> str:
     return answer.get_data(as_text=True)
 
 
+def shown_in_each_paycheck(client: FlaskClient, query: str) -> dict[int, list[str]]:
+    """What each cell of ``/grid`` with *query* that opens an item says, by its paycheck's id."""
+    said: dict[int, list[str]] = {}
+    for _name, cell in by_id(parsed(grid_page(client, query))):
+        if "data-shown-in" in cell.attributes:
+            said.setdefault(int(cell.attributes["data-shown-in"]), []).extend(
+                opener.attributes["aria-label"] for opener in cell.inside("txn-open")
+            )
+    return said
+
+
 def read_address(page: str, reader: str = "table-read") -> str:
     """The address the element *reader* of *page* asks for after a change."""
     return dict(by_id(parsed(page)))[reader].attributes["hx-get"]

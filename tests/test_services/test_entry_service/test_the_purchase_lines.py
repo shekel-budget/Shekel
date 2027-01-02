@@ -13,7 +13,7 @@ import pytest
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import entry_service
+from app.services import entry_service, money_writer
 from app.services.entry_service import (
     ListViewer,
     build_entry_lists_dict,
@@ -26,8 +26,11 @@ from tests._cards import add_card
 from tests._events import bought, paid_in_part, shown, undone_by
 from tests._plans import a_plan, day_of, savings_of
 from tests._test_helpers import (
+    an_entered_day,
     capture_sql_statements,
+    generate_row_of,
     leftover_answer_for,
+    make_expense_template,
     money_of,
     parts_of,
 )
@@ -37,7 +40,7 @@ def _lists(envelopes):
     """Return a call that builds the list of each of *envelopes*, as a page shows their owner."""
     owner_id = envelopes[0].user_id
     return partial(
-        build_entry_lists_dict, parts_of(*envelopes), _money(envelopes),
+        build_entry_lists_dict, envelopes, _money(envelopes),
         calendar_for(owner_id), owner_accounts(owner_id), ListViewer(owner_id),
     )
 
@@ -53,8 +56,7 @@ def _cells(envelopes):
 def _list_of(envelope):
     """Return *envelope*'s purchase list as its owner is shown it."""
     db.session.commit()
-    [part] = parts_of(envelope)
-    return _lists([envelope])()[part.key]
+    return _lists([envelope])()[envelope.id]
 
 
 def _money(envelopes):
@@ -95,7 +97,6 @@ class TestALine:
         assert line.amount == Decimal("42.17")
         assert (line.bought_on, line.posted_on) == (day_of(seed_user), day_of(seed_user, 2))
         assert line.account_id == groceries.account_id
-        assert not line.out_of_period
         assert line.match is None
 
     def test_one_a_bank_line_is_matched_to(self, groceries, seed_user):
@@ -119,15 +120,6 @@ class TestALine:
 
         assert (line.amount, line.posted_on) == (Decimal("-12.00"), None)
 
-    def test_one_made_outside_its_paycheck(self, groceries, seed_user):
-        """The day before the payday belongs to the paycheck before; the payday does not."""
-        bought(groceries, Decimal("5.00"), day_of(seed_user) - timedelta(days=1))
-        bought(groceries, Decimal("6.00"), day_of(seed_user))
-
-        assert [
-            (line.amount, line.out_of_period) for line in _list_of(groceries).lines
-        ] == [(Decimal("5.00"), True), (Decimal("6.00"), False)]
-
     def test_one_saved_again(self, groceries, seed_user):
         """The edit door takes the line's id, and the version counts the saves."""
         bought(groceries, Decimal("4.00"), day_of(seed_user), description="Milk")
@@ -139,6 +131,69 @@ class TestALine:
         (line,) = _list_of(groceries).lines
 
         assert (line.id, line.name, line.version) == (before.id, "Milk and eggs", 2)
+
+
+class TestThePaychecksOfAList:
+    """Which paychecks a list names, and what it says was spent in each (ruling#8058).
+
+    Groceries is planned for the second of three paychecks here, so one is before it.
+    """
+
+    @pytest.fixture(name="paychecks")
+    def _paychecks(self, seed_periods):
+        """The three: the one before Groceries', its own, and the one after."""
+        return seed_periods[:3]
+
+    @pytest.fixture(name="planned")
+    def _planned(self, seed_user, paychecks):
+        """An open $500.00 Groceries in the second."""
+        return generate_row_of(
+            make_expense_template(
+                db.session, seed_user, amount="500.00", name="Groceries", is_envelope=True,
+            ), paychecks[1],
+        )
+
+    def test_each_holds_what_was_bought_in_it_the_first_ones_first(self, planned, paychecks):
+        """$5.00 the day before the payday; then $6.00 on it and $7.00 the day after, $13.00."""
+        payday = paychecks[1].start_date
+        for amount, after in (("7.00", 1), ("5.00", -1), ("6.00", 0)):
+            bought(planned, Decimal(amount), payday + timedelta(days=after))
+
+        listed = _list_of(planned)
+
+        assert [
+            (held.paycheck.period_id, held.spent, [line.amount for line in held.lines])
+            for held in listed.paychecks
+        ] == [
+            (paychecks[0].id, Decimal("5.00"), [Decimal("5.00")]),
+            (paychecks[1].id, Decimal("13.00"), [Decimal("6.00"), Decimal("7.00")]),
+        ]
+        assert [line.amount for line in listed.lines] == [
+            Decimal("5.00"), Decimal("6.00"), Decimal("7.00"),
+        ]
+
+    def test_a_payment_counts_in_its_paychecks_total_and_makes_no_heading(
+        self, planned, paychecks,
+    ):
+        """$6.00 bought and $10.00 paid in one paycheck is $16.00 there, as its cell says.
+
+        The $3.00 paid in the paycheck after is no purchase, so the list names none for it.  No
+        page records a payment on an envelope that holds a purchase, so the writer stages both.
+        """
+        bought(planned, Decimal("6.00"), paychecks[1].start_date)
+        for amount, paycheck in (("10.00", paychecks[1]), ("3.00", paychecks[2])):
+            money_writer.record(
+                planned,
+                (money_writer.NewSide(planned.account_id, an_entered_day(paycheck.start_date)),),
+                money_writer.NewEvent(
+                    Decimal(amount), planned.user_id, is_purchase=False, name=planned.name,
+                ),
+            )
+
+        [held] = _list_of(planned).paychecks
+
+        assert held.paycheck.period_id == paychecks[1].id
+        assert (held.spent, len(held.lines)) == (Decimal("16.00"), 1)
 
 
 class TestItsAccount:

@@ -472,9 +472,10 @@ class TestACard:
         """1.00 of the sixth paycheck's envelope, beside 100.00: the card owes and lists 101.00.
 
         It is spent the day the card's balance was typed, not the later one a bank file states.
-        That day's month and year held the 100.00 and spend 101.00; the sixth paycheck held
-        nothing and spends 1.00.  Where the category had no line it gains one, with its name.  The
-        seventh's envelope, and one of the card's own, are left.
+        That day's paycheck, the fourth, its month and its year held the 100.00 and spend 101.00
+        (ruling#8016); the sixth, whose envelope pays for it, spends nothing.  Where the category
+        had no line it gains one, with its name.  The seventh's envelope, and one of the card's
+        own, are left.
 
         Pylint: ``too-many-arguments`` / ``too-many-positional-arguments`` -- two are the case
         and five the fixtures it is made of.
@@ -493,7 +494,6 @@ class TestACard:
         listed = f"outstanding/{charged.id}"
         spent = f"category-Expense-{seed_user['categories'][category].id}"
         called = {"Rent": "Home: Rent", "Groceries": "Family: Groceries"}[category]
-        newly_called = {f"expense/{spent}/called": (None, called)}
         assert planted.moves == {
             f"card/{charged.id}/owed": ("100.00", "101.00"),
             f"{listed}/purchase_count": ("1", "2"),
@@ -501,23 +501,13 @@ class TestACard:
             f"{listed}/row-{soonest.id}/bought/{day}": (None, "1.00"),
             **{
                 f"income/{window}/{figure}": moved
-                for window in (f"month-{day:%Y-%m}", f"year-{day:%Y}")
+                for window in (f"paycheck-{day}", f"month-{day:%Y-%m}", f"year-{day:%Y}")
                 for figure, moved in {
                     f"expense/{spent}": in_all,
                     "expense/total": ("100.00", "101.00"),
                     "net_income": ("-100.00", "-101.00"),
                     "comprehensive_income": ("-100.00", "-101.00"),
-                    **(newly_called if in_all[0] is None else {}),
-                }.items()
-            },
-            **{
-                f"income/paycheck-{periods[5].start_date}/{figure}": moved
-                for figure, moved in {
-                    f"expense/{spent}": (None, "1.00"),
-                    "expense/total": ("0.00", "1.00"),
-                    "net_income": ("0.00", "-1.00"),
-                    "comprehensive_income": ("0.00", "-1.00"),
-                    **newly_called,
+                    **({f"expense/{spent}/called": (None, called)} if in_all[0] is None else {}),
                 }.items()
             },
         }
@@ -687,12 +677,12 @@ class TestAPaidPlan:
     def test_planned_a_dollar_further_from_its_cost(
         self, plant_and_read, read_near, repair, periods,
     ):
-        """49.00 planned, so 11.00 over, in its paycheck, its month and its year."""
+        """49.00 planned, so 11.00 over, in its month and its year."""
         day = periods[1].start_date
         read_near(day)
         assert (planted := plant_and_read("paid_estimate", "spending")).moves == {
             f"spending/{window}/surprises/{figure}": moved
-            for window in (f"paycheck-{day}", f"month-{day:%Y-%m}", f"year-{day:%Y}")
+            for window in (f"month-{day:%Y-%m}", f"year-{day:%Y}")
             for figure, moved in {
                 f"row-{repair}/estimated": ("50.00", "49.00"),
                 f"row-{repair}/delta": ("10.00", "11.00"), "net": ("10.00", "11.00"),

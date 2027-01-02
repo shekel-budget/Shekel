@@ -23,10 +23,10 @@ from datetime import date
 from decimal import Decimal
 from typing import NamedTuple
 
-from app.services.grid_view_service import GridRow, drawn_status, row_of
+from app.services.grid_view_service import GridRow, drawn_status_of, row_of
 from app.services.hand_paid_bills import HandPaid, HandPaidMark
 from app.services.pay_calendar import DerivedPeriod
-from app.services.plan_parts import PartKey, PlanPart
+from app.services.plan_parts import PartKey, PlanPart, planned_by_part
 from app.services.planned_and_spent import PlannedAndSpent
 from app.services.transfer_legs import cell_key
 from app.utils.balance_predicates import is_cancelled
@@ -85,6 +85,11 @@ class GridBox:
         return tuple(part for part in self.live if part.settled is None)
 
     @property
+    def is_divided(self) -> bool:
+        """Whether a plan in it has something in another paycheck too (step#6537)."""
+        return any(part.is_divided for part in self.parts)
+
+    @property
     def has_a_total(self) -> bool:
         """Whether it says what several plans come to, and how many they are."""
         return len(self.live) > 1
@@ -105,10 +110,10 @@ class BoxSums:
 
     Attributes:
         box: The box.
-        planned: What the live plans in it were to cost, where one of them came to another
-            amount than it was planned at; ``None`` where each came to just that.  One planned
-            at ``$0.00`` was not planned at all, a refund or a charge nobody expected
-            (ruling#7757), and is no such one.
+        planned: What the live plans in it were to cost in this paycheck, where one of them
+            came to another amount than it was planned at; ``None`` where each came to just
+            that.  One planned at ``$0.00`` was not planned at all, a refund or a charge nobody
+            expected (ruling#7757), and is no such one.
         paid: What was paid or spent on them so far.
         left: What is still to be paid or spent.
         mark: The most pressing mark among the bills its owner pays by hand, or ``None``.
@@ -160,7 +165,7 @@ class BoxSums:
     def on_card(self) -> bool:
         """Whether every live plan is a bill paid on a credit card, and there is one."""
         live = self.box.live
-        return bool(live) and all(drawn_status(part.item).on_card for part in live)
+        return bool(live) and all(drawn_status_of(part).on_card for part in live)
 
 
 def grid_boxes(parts: Iterable[PlanPart]) -> list[GridBox]:
@@ -236,7 +241,7 @@ def sums_of(
             (:func:`~app.services.hand_paid_bills.marks_by_part`).
     """
     live = box.live
-    planned = {part.key: money[cell_key(part.item)].planned for part in live}
+    planned = planned_by_part(live, money)
     came_to_another = any(
         planned[part.key] not in (_NOTHING, part.spent + left_of(part, money))
         for part in live

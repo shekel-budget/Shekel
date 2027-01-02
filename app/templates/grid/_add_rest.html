@@ -28,7 +28,9 @@
   {%- elif adding.is_set_aside and adding.there is none -%}
   Nothing is set aside for it in this paycheck, so this sets the amount aside.
   {%- elif adding.is_set_aside -%}
-  It's closed in this paycheck at {{ money(adding.there) }}. This sets aside another amount beside it.
+  {% if adding.is_planned_there %}It's closed in this paycheck at {{ money(adding.there) }}.
+  {%- else %}{{ money(adding.there) }} is spent in this paycheck, out of another paycheck's money.
+  {%- endif %} This sets aside another amount beside it.
   {%- elif adding.there is none -%}
   Nothing else of it is in this paycheck.
   {%- else -%}

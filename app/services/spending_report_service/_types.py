@@ -23,36 +23,21 @@ from app.services.planned_and_spent import PlannedAndSpent
 
 @dataclass(frozen=True)
 class SpendingWindow:
-    """The time window a spending report is computed over.
+    """The month or the year a spending report is computed over.
 
-    A discriminated selector mirroring
-    :class:`app.services.ledger_report_service.StatementWindow`:
-    ``window_type`` decides which of the other fields are meaningful --
-    ``period_id`` for ``"pay_period"``, ``month`` + ``year`` for
-    ``"month"``, ``year`` for ``"year"``.  A deliberately separate value
-    object per its own bounded context (the retrospective spending surface);
-    the route layer shares only the parameter parsing.
+    A paycheck is no window of it (step#6537, a recorded Decision): the report
+    counts each plan whole, in the month or the year it is due in, and a plan
+    can be paid in two paychecks.
 
     Attributes:
-        window_type: One of ``"pay_period"`` / ``"month"`` / ``"year"``.
-        period_id: The pay period id (``"pay_period"`` windows only).
+        window_type: ``"month"`` or ``"year"``.
+        year: The calendar year.
         month: The calendar month 1-12 (``"month"`` windows only).
-        year: The calendar year (``"month"`` and ``"year"`` windows).
     """
 
-    # Pylint: ``duplicate-code`` -- incidental structural similarity with the
-    # ``StatementWindow`` four-field selector.  They are deliberately separate
-    # value objects in separate bounded contexts (a spending window scopes
-    # expense attribution; a statement window scopes a confirmed-ledger
-    # paid-date basis), so a shared base would couple two unrelated attribution
-    # rules (coding-standards rule 13).  One-sided disable so ``StatementWindow``
-    # stays the un-disabled anchor.
-    # pylint: disable=duplicate-code
     window_type: str
-    period_id: int | None = None
+    year: int
     month: int | None = None
-    year: int | None = None
-    # pylint: enable=duplicate-code
 
 
 @dataclass(frozen=True)
@@ -160,13 +145,7 @@ class SeriesPoint:
     """One bar of the hero chart's trailing same-type window series.
 
     Attributes:
-        window: The window this point covers, or ``None`` when the series
-            names none for that slot -- either it lies before the user's
-            pay-period history, or the chosen ``period_id`` matched none of
-            their periods (:func:`._window._series_windows`).  Only a
-            ``"pay_period"`` series can hold one, since a ``"month"`` /
-            ``"year"`` series is calendar arithmetic and always names a
-            window.
+        window: The window this point covers.
         total: What was spent in the window, or ``None`` when the window
             overlaps no pay period (before the user's history) -- the chart
             renders such a point as a baseline tick, and the vs-average
@@ -175,7 +154,7 @@ class SeriesPoint:
             toward the average).
     """
 
-    window: SpendingWindow | None
+    window: SpendingWindow
     total: Decimal | None
 
 
@@ -397,19 +376,16 @@ class SpendingReport:
 
 @dataclass(frozen=True)
 class _ResolvedWindow:
-    """A window resolved to the period set and date span it covers.
+    """A window resolved to the days it covers and the paychecks it overlaps.
 
-    ``first_day`` / ``last_day`` are ``None`` for a ``"pay_period"`` window
-    (the period IS the span; ``period_ids`` drives the fetch); for a
-    ``"month"`` / ``"year"`` window they bound the COALESCE(due_date, pay
-    period start) attribution fetch, and ``period_ids`` (the overlapping
-    periods) serves only as the tracked-window signal for the None-vs-zero
-    total rule (:func:`_window_total`).
+    ``first_day`` / ``last_day`` bound the COALESCE(due_date, pay period start)
+    attribution fetch, and ``period_ids`` serves only as the tracked-window
+    signal for the None-vs-zero total rule (:func:`_window_total`).
     """
 
     period_ids: list[int]
-    first_day: date | None
-    last_day: date | None
+    first_day: date
+    last_day: date
     label: str
 
 
@@ -430,10 +406,7 @@ class _ScopeIds:
     set, and the read pass, which holds the baseline scenario and the pay
     CALENDAR the windows resolve against.  One report resolves TWELVE windows
     against that calendar and it varies with none of them -- twelve derivations
-    of one value otherwise (C2-f1).  A ``"pay_period"`` report asks it twice more, for the
-    chart's own run of preceding paychecks
-    (:func:`._window._series_windows`, C2-f3d); those two reads replaced
-    eleven ``budget.pay_periods`` QUERIES.
+    of one value otherwise (C2-f1).
 
     ``cash_flow`` was ``account_id`` until plan step CC-4-3: the rows a
     window loads are the paycheck's across checking and its cards (ruling

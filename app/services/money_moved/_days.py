@@ -3,34 +3,48 @@
 A purchase made on Friday can reach the bank on Monday, so an event has the day
 it happened and each of its sides the day the bank took the money
 (``docs/design/event_model.md``, section 4).  Every reader of either day reads
-these two functions' answers off a :class:`~._share.Share`, so step#6238, which gives a
-payment a day of its own, changes what is here and no caller.
+these functions' answers off a :class:`~._share.Share`: a plan row's here, and a transfer's in
+:mod:`._worked_out`, which has both its accounts to ask.
 """
 
 from __future__ import annotations
 
+from typing import NamedTuple
+
 from app.models.financial_event import EventSide
 from app.services.settle_day import SettleDay
-from app.utils.bank_line_days import bought_day
+from app.utils.bank_line_days import bought_day, paid_day
 from app.utils.kinds_of_day import MovedOn
 
 from ._share import DayKnown, HappenedDay
 
 
-def _bank_day(given: SettleDay | None, worked_out: MovedOn | None) -> MovedOn | None:
-    """Return the day the bank took a side's money and how that is known.
+class Days(NamedTuple):
+    """The two days of one share.
+
+    Attributes:
+        bank_day: The day the bank took the money on its account, and how that is known.
+            ``None`` while it has not been seen to, which only a purchase can say.
+        happened: The day it was bought or paid, and how that is known.
+    """
+
+    bank_day: MovedOn | None
+    happened: HappenedDay
+
+
+def days_of_a_rows(
+    side: EventSide, given: SettleDay | None, *, is_purchase: bool,
+) -> Days:
+    """Return the two days of a purchase or a payment recorded for a plan row.
 
     Args:
+        side: The side its money moved through.
         given: The day its bank, its owner or a ticked balance gives it
             (:func:`~._given.days_given`), or ``None``.
-        worked_out: The day worked out for it, for a transfer's side nobody gave one
-            (:func:`~._worked_out.days_nobody_said`); ``None`` for every other side.
-
-    Returns:
-        The day given, else the one worked out.  ``None`` while the bank has not been seen to
-        take it, which only a purchase can say.
+        is_purchase: Whether it is a purchase, and not a payment.
     """
-    return worked_out if given is None else MovedOn(given.day, given.basis)
+    bank_day = None if given is None else MovedOn(given.day, given.basis)
+    return Days(bank_day, (_bought if is_purchase else _paid)(side, bank_day))
 
 
 def _bought(purchase: EventSide, bank_day: MovedOn | None) -> HappenedDay:
@@ -42,7 +56,7 @@ def _bought(purchase: EventSide, bank_day: MovedOn | None) -> HappenedDay:
 
     Args:
         purchase: The side its money moved through.
-        bank_day: Its :func:`_bank_day`.
+        bank_day: The day the bank took it, or ``None``.
     """
     own = purchase.event.occurred_on
     if own is None:
@@ -56,14 +70,19 @@ def _bought(purchase: EventSide, bank_day: MovedOn | None) -> HappenedDay:
     return HappenedDay(day, DayKnown.OWN)
 
 
-def _paid(bank_day: MovedOn) -> HappenedDay:
-    """Return the day a payment happened: the day the bank took it **on the same side**.
+def _paid(payment: EventSide, bank_day: MovedOn) -> HappenedDay:
+    """Return the day a bill was paid, or money coming in arrived.
 
-    A bill's records no other, and a transfer's two sides can carry different bank days, each
-    answering for its own account.
+    **The earlier of the day he gave and the day its bank line says the money was spent**
+    (``bank_line_days.paid_day``, step#6537).  Where neither says, the day the bank took it:
+    the one he typed for a card, or that of the balance it is ticked in.
 
     Args:
-        bank_day: Its :func:`_bank_day`, which every payment has: a bill's is given one as it is
-            recorded, and a transfer's side is given one or has it worked out.
+        payment: The side its money moved through.
+        bank_day: The day the bank took it, which every payment is given as it is recorded.
     """
-    return HappenedDay(bank_day.civil, DayKnown.BY_THE_BANK)
+    own = payment.event.occurred_on
+    day = paid_day(own, payment.line_spent_on)
+    if day is None:
+        day = bank_day.civil
+    return HappenedDay(day, DayKnown.OWN if day == own else DayKnown.BY_THE_BANK)

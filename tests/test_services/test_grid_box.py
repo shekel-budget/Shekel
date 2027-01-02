@@ -233,6 +233,33 @@ class TestWhatItComesTo:
         assert drawn == [False, True]
 
 
+def test_a_plan_in_two_paychecks_is_in_a_box_of_each(plan, now):
+    """$40.00 of the next paycheck's $100.00 groceries is bought in this one, beside its $600.00.
+
+    This one: 40 bought and 600 still set aside = $640.00, two things, one of them finished, each
+    as it was planned here ($40.00 of $40.00).  The next: 100 - 40 = $60.00, alone.
+    """
+    mine = plan("Groceries", "600.00", is_envelope=True)
+    nexts = plan("Groceries", "100.00", ahead=1, is_envelope=True)
+    bought(nexts, Decimal("40.00"), now.start_date)
+
+    boxes = {box.paycheck.period_id: box for box in grid_boxes(parts_of(mine, nexts))}
+    money = _money([mine, nexts])
+    this_one, the_next = (
+        sums_of(boxes[period_id], money, {}) for period_id in (now.id, nexts.pay_period_id)
+    )
+
+    assert (this_one.paid, this_one.left, this_one.total) == (
+        Decimal("40.00"), Decimal("600.00"), Decimal("640.00"),
+    )
+    assert (this_one.count, this_one.finished, this_one.planned) == (2, 1, None)
+    assert (the_next.count, the_next.total) == (1, Decimal("60.00"))
+    assert [boxes[sums.box.paycheck.period_id].is_divided for sums in (this_one, the_next)] == [
+        True, True,
+    ]
+    assert not _the_box(mine).is_divided
+
+
 class TestWhatWasPlanned:
     """Said only where something its owner planned came to another amount."""
 

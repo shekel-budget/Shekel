@@ -16,7 +16,8 @@ from app.services import balance_at
 from app.services.grid_box import sums_by_box
 from app.services.grid_view_service import GridRow
 from app.services.pay_calendar import DerivedPeriod
-from app.services.planned_and_spent import PlannedAndSpent, planned_amounts
+from app.services.plan_parts import PartKey
+from app.services.planned_and_spent import PlannedAndSpent
 
 from tests._dropdowns import read_dropdowns
 from tests._test_helpers import (
@@ -332,7 +333,9 @@ class TestMobilePlanTab:
                 # the map contains is not the subject.
                 entry_sums={},
                 bill_marks={},
-                budgets={txn_exp.id: txn_exp.estimated_amount},
+                planned_here={
+                    PartKey(txn_exp.id, period.period_id): txn_exp.estimated_amount,
+                },
                 figure_notes={txn_exp.id: ()},
                 plan_columns={
                     period.period_id: balance_at.GridColumn(
@@ -399,7 +402,9 @@ class TestMobilePlanTab:
                 # the map contains is not the subject.
                 entry_sums={},
                 bill_marks={},
-                budgets={txn_inc.id: txn_inc.estimated_amount},
+                planned_here={
+                    PartKey(txn_inc.id, period.period_id): txn_inc.estimated_amount,
+                },
                 figure_notes={txn_inc.id: ()},
                 plan_columns={
                     period.period_id: balance_at.GridColumn(
@@ -460,7 +465,10 @@ class TestMobilePlanTab:
                 box_sums=sums_by_box([box for cell in boxes.values() for box in cell], money, {}),
                 entry_sums={},
                 bill_marks={},
-                budgets=planned_amounts(money),
+                planned_here={
+                    PartKey(txn_id, period.period_id): plan.planned
+                    for txn_id, plan in money.items()
+                },
                 figure_notes={10: (), 11: ()},
                 plan_columns={
                     period.period_id: balance_at.GridColumn(

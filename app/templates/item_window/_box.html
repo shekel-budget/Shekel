@@ -16,7 +16,7 @@
 {% set name = box.lead.item.template.name %}
 {% set is_income = box.row.is_income %}
 {% set waits = sums.box.unpaid | rejectattr("item.tracks_purchases") | list %}
-<div class="txn-full-edit-content item-window" id="box-window" data-item-name="{{ name }}" {{ says_its_paycheck(shown_in) }}>
+<div class="txn-full-edit-content item-window" id="box-window" data-item-name="{{ name }}" {{ says_its_paycheck(shown_in, box.is_divided) }}>
   <div class="item-window__top">
     <h2 class="item-window__name">
       {{ name }}
@@ -54,7 +54,7 @@
         <span>
           {%- if line.is_cancelled %}{{ drawn_status(item).name }}
           {%- elif line.is_refund %}Refund{% if line.day %}, {{ line.day.strftime('%b %-d') }}{% endif %}
-          {%- elif line.is_finished %}{{ 'Closed' if item.closed_on else ('Received' if is_income else 'Paid') }}{% if line.day %} {{ line.day.strftime('%b %-d') }}{% endif %}
+          {%- elif line.is_finished %}{{ 'Closed' if line.is_closed else ('Received' if is_income else 'Paid') }}{% if line.day %} {{ line.day.strftime('%b %-d') }}{% endif %}
           {%- elif item.tracks_purchases %}Still open
           {%- else %}Not {{ 'received' if is_income else 'paid' }} yet
           {%- endif -%}

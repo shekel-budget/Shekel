@@ -170,7 +170,9 @@ class TestAStatementScreenPricesARowWhereItsMoneyMoved:
                 posted_on=payment.happened_on, description="HOTEL",
             )
             scope = a_scope(seed_user, checking)
-            accept_match(a_submission(scope, line=line, transactions=[txn]), scope)
+            accept_match(
+                a_submission(scope, line=line, transactions=[txn]), scope, filed_at_import=False,
+            )
             db.session.commit()
             (shown,) = answered(seed_user, checking)
             assert (shown.where, shown.line.amount) == ("Hotel", -_HOTEL)

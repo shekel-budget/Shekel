@@ -205,6 +205,11 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
             envelope a merchant's rule files into (ruling
             **bank_import:R-BI19**) of the row as it was read, rather than
             asking the database for the parent again.
+        definition_id: The bill, deposit or transfer a plan is one occurrence of, or a
+            SETTLEMENT the payment of one of (``transactions.template_id`` or
+            ``transfers.transfer_template_id``, which :attr:`definition` tells apart).
+            ``None`` for a PURCHASE, whose envelope is :attr:`envelope_definition_id`, and for a
+            paid transfer whose definition was deleted.
         category_id: The category the books file this money under, or ``None``
             where they file it under none: the row's own, its envelope's for a
             PURCHASE, the row's it pays for a SETTLEMENT, and the transfer's
@@ -279,6 +284,7 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
     into_a_liability: bool = False
     parent_id: "int | None" = None
     envelope_definition_id: "int | None" = None
+    definition_id: "int | None" = None
     category_id: "int | None" = None
     is_envelope: bool = False
     budgeted_on: "str | None" = None
@@ -359,6 +365,22 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
         if self.kind is RowKind.SETTLEMENT:
             return self.parent_id
         return None
+
+    @property
+    def definition(self) -> "tuple[bool, int] | None":
+        """Return what this row is one occurrence of, across paychecks.
+
+        Two plans of one bill, and a bill and its earlier payments, are known as one bill's by
+        this and never by a name (:mod:`._certain`, :mod:`._known_stores`, step#7760).
+
+        Returns:
+            Whether it is a transfer and its definition's id, since a bill and a transfer are
+            numbered apart and one number can name one of each; ``None`` where
+            :attr:`definition_id` is.
+        """
+        if self.definition_id is None:
+            return None
+        return self.transfer_id is not None, self.definition_id
 
     @property
     def records_money_moved(self) -> bool:
@@ -515,8 +537,9 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
         owner who budgets in coarser blocks has asserted less about when the
         money moves, and inventing a tighter claim on their behalf is the
         substitution ruling **R-FW** rejected one clock over.  What keeps it
-        safe at every cadence is that a proposal is reviewed before it commits
-        (**R-FP**).
+        safe at every cadence is that the owner reviews a proposal before it
+        commits (**R-FP**), and that an import makes one with nobody looking
+        only where nothing else fits (:mod:`._certain`).
 
         **A TRANSACTION answered ``None`` here until plan step X-f6a-3c, and
         that was finding N-312: a bill the app has never marked as paid could

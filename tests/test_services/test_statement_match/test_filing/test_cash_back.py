@@ -212,11 +212,12 @@ class TestTheImportRecordsCashBackWithNoPress:
 class TestTheGuardsHoldCashBackBack:
     """Each of the three guards a rule-filed deposit gets, on a redemption."""
 
-    def test_a_hand_redemption_of_the_same_figure_is_offered_as_its_match(self, seed_user, card):
+    def test_a_hand_redemption_of_the_same_figure_is_matched_and_not_filed(self, seed_user, card):
         """Ruling#5675's own example: $25.00 already added by hand that day.
 
-        The line is not filed: the app suggests the hand entry as its match, so
-        nothing is counted twice and nothing is withheld either.
+        The line is not filed: it is matched to the hand entry (ruling#7756), so
+        nothing is counted twice and nothing is withheld either.  The card owes
+        $25.00 less once, and the entry still says what he put down.
         """
         day = _day(seed_user)
         hand = event(redeemed_by_hand(seed_user, card, "25.00", on=day).side.id)
@@ -226,11 +227,16 @@ class TestTheGuardsHoldCashBackBack:
 
         filing = _file(seed_user, card, statement)
 
-        assert filing.says_nothing is True
-        assert all_events() == (hand,)
-        (proposal,) = review_set(a_scope(seed_user, card)).proposals
-        assert proposal.line.line_id == line.id
-        assert [row.row_id for row in proposal.rows] == [hand.ref]
+        assert _story(filing) == {"filed": 0, "withheld": [], "refused": []}
+        assert filing.matched_total == Decimal("25.00")
+        (redeemed,) = all_events()
+        assert (redeemed.ref, redeemed.amount) == (hand.ref, Decimal("-25.00"))
+        assert redeemed.side.bank_day == BankDay(day, HowKnown.BANK)
+        (match,) = matches()
+        assert (match.line_ids, match.event_refs) == ({line.id}, {hand.ref})
+        assert match.filed_at_import is True
+        # -800.00 + 25.00 = -775.00, and not -750.00.
+        assert _balance(seed_user, card, day + timedelta(days=2)) == Decimal("-775.00")
 
     def test_a_hand_redemption_the_books_already_hold_that_day_is_withheld(self, seed_user, card):
         """$5.00 written by hand on the day $25.00 arrives: held back, said why.

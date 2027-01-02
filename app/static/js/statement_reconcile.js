@@ -66,8 +66,11 @@
       if (heading) heading.textContent = count > 1 ? heading.dataset.many : heading.dataset.one;
     });
     if (!sums) return;
+    // How many an import matched by itself is drawn beside this, and no press changes that.
     const saved = done.querySelectorAll(".bank-line:not(.bank-saving)").length;
-    page.querySelector("#bank-done small").textContent = saved || "";
+    const themselves = done.querySelectorAll("[data-matched-itself]").length;
+    page.querySelector(".bank-saved").textContent = saved === themselves ? ""
+      : saved + (themselves ? ", " : "");
 
     const shared = sharedTicks();
     const others = shared.filter(function (tick) { return tick.checked; }).length;

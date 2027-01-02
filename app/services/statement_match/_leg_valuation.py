@@ -97,6 +97,7 @@ def leg_candidate(
         # The destination and its type ride the transfer row (both
         # ``lazy="joined"``), so this reads no row the loader did not.
         into_a_liability=is_liability_account(leg.transfer.to_account),
+        definition_id=leg.transfer.transfer_template_id,
         category_id=leg.transfer.category_id,
         period=period,
         version_id=leg.transfer.version_id,

@@ -244,7 +244,7 @@ def matched(
             )
             for row in transfers
         })
-    accept_match(submitted, scope)
+    accept_match(submitted, scope, filed_at_import=False)
     return match_on(line.id)
 
 

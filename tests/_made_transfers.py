@@ -42,7 +42,7 @@ def shown_by_the_other_statement(seed_user, transfer, account, *, amount, posted
     )
     scope = a_scope(seed_user, account)
     statement_match.accept_match(
-        a_submission(scope, line=line, transfers=[transfer]), scope,
+        a_submission(scope, line=line, transfers=[transfer]), scope, filed_at_import=False,
     )
     db.session.flush()
     return line

@@ -72,20 +72,28 @@ class TestThePageReadsForItsOwner:
         still contains that phrase -- about the RECORDING half -- so the case
         went on passing while the sentence it was written to grade had gone.
         A test that survives the change it exists to catch is not a test.
+
+        **Step#7760 made the protective half false as it was worded** (ruling#7756): an import
+        now matches a line to the item it is and marks that paid, so what is never done for him
+        is a match that would change an amount or a date he typed.
         """
         response = auth_client.get(
             f"/accounts/{seed_user['account'].id}/statements"
         )
-        body = response.data
+        body = " ".join(response.get_data(as_text=True).split())
 
         # The recording half, unchanged.
-        assert b"That part changes no balance" in body
-        # ...and the half X-ge added, which is what MOVES money.
-        assert b"files what you have already\n    decided" in body
-        assert b"standing" in body and b"filed as a purchase" in body
-        # ...and the protective half R-GH keeps: nothing touches a row the
-        # owner made without their tick.
-        assert b"is never\n    done for you" in body
+        assert "That part changes no balance" in body
+        # ...and the half that MOVES money: a match, and since X-ge a rule.
+        assert "does what needs no answer from you" in body
+        assert (
+            "is matched to it, and a bill, deposit or transfer not paid yet is marked paid."
+        ) in body
+        assert "standing" in body and "filed as a purchase" in body
+        # ...and the protective half ruling#7756 keeps.
+        assert (
+            "A match that would change an amount or a date you typed is never made for you"
+        ) in body
 
     def test_an_account_with_nothing_recorded_says_so(
         self, auth_client, seed_user,
@@ -491,6 +499,9 @@ class TestTheImportPost:
         assert any(
             "did not run" in message for _, message in toasts
         ), toasts
+        # It sends nobody to a second import, whose lines would all be known (step#7760).
+        assert not any("import the same file" in message for _, message in toasts), toasts
+        assert any("wait for you on Reconcile" in message for _, message in toasts), toasts
         db.session.expire_all()
         # The BANK's lines are recorded...
         assert db.session.query(BankStatementLine).count() == 1

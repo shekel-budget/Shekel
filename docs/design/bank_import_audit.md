@@ -301,7 +301,7 @@ Every bank line ends with exactly one verb. The inbox is the lines with none yet
 
 | verb | it means | what it writes | who decides |
 | --- | --- | --- | --- |
-| MATCH | this line IS a row, or rows, my budget already holds | the row takes the bank's day and figure (R-FW, R-GD); a group names its difference and where it lands | the exact and group tiers propose; the owner ticks, or a GROUP RULE applies (payroll) |
+| MATCH | this line IS a row, or rows, my budget already holds | the row takes the bank's day and figure (R-FW, R-GD); a group names its difference and where it lands | the exact and group tiers propose; the owner ticks, or a GROUP RULE applies (payroll). Since step#7760 (ruling#7756) the import makes an exact one itself where it changes nothing they typed and nothing else fits |
 | ADD | new spending or income the budget did not have | a purchase in an envelope, or an income row, dated by the bank | a merchant RULE applies at import (R-GH); else the owner picks once and may mint the rule inline |
 | TRANSFER | money moved between two of my own accounts | pairs with the other account's line or shadow; never spending | the signature decides (R-GJ); auto-pairs once the card account exists; until then a HOLDING state |
 | SKIP | deliberately explained by nothing | the line stays recorded, is marked, leaves the inbox | the owner, once; a rule can skip a signature |
@@ -333,10 +333,10 @@ the row; the statements page's "most recent lines" is the same list with a filte
 **The list: spreadsheet grammar.** One dense row per line: day · merchant (cleaned; the bank's raw
 text on hover) · amount, tabular · a verb chip carrying its pre-filled suggestion · a tick. Chip
 styles carry confidence: SOLID means a rule or an exact tier would have applied it and it is here
-only because it modifies a hand-made row (R-GH keeps that tick); OUTLINE means a proposal (near,
-group); DASHED means no suggestion, choose. No amber unless money is at risk. Ticking the header's
-checkbox for a verb class is R-FZ(c)'s per-class sweep, rendered as a control instead of a
-paragraph. `j`/`k` move, `m`/`a`/`t`/`s` set the verb, Enter accepts, `z` undoes.
+only because it modifies a hand-made row (R-GH kept that tick until ruling#7756); OUTLINE means a
+proposal (near, group); DASHED means no suggestion, choose. No amber unless money is at risk.
+Ticking the header's checkbox for a verb class is R-FZ(c)'s per-class sweep, rendered as a control
+instead of a paragraph. `j`/`k` move, `m`/`a`/`t`/`s` set the verb, Enter accepts, `z` undoes.
 
 **A row opens.** Click the row and it expands in place: the reasons (why a rule withheld, what a
 tier declined, what accepting writes and to which row) and, for MATCH, Find & Match -- the candidate

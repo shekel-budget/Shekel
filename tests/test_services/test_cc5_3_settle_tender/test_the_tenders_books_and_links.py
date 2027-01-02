@@ -330,7 +330,7 @@ class TestAPaymentElsewhereTakesNoLinkOfTheRowsAccount:
             on_savings = a_scope(seed_user, savings)
             accepted = statement_match.accept_match(
                 a_submission(on_savings, line=savings_line, transactions=[txn]),
-                on_savings,
+                on_savings, filed_at_import=False,
             )
             db.session.commit()
 

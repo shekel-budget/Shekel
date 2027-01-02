@@ -32,9 +32,11 @@ The last row is the arc's shape in one number: **the bank speaks in purchases**,
 
 **The manual-entry bound MOVED on 2026-08-24** (it was "this arc does NOT replace manual entry",
 2026-08-13): a standing rule the owner stated is manual entry's consent given ONCE, so a
-rule-covered NEW swipe files itself (**R-GH**), while any row the owner made by hand still changes
-only under a tick. `settled_on` stays the record that money moved and the clearing link the record
-that it was seen; an owner who states no rules keeps exactly the old workflow.
+rule-covered NEW swipe files itself (**R-GH**). It moved again on 2026-12-31 (ruling#7756,
+step#7760): an import also matches a NEW line to the item it is where that changes nothing the owner
+typed and nothing else fits, and any amount or day they typed still changes only under their Yes.
+`settled_on` stays the record that money moved and the clearing link the record that it was seen; an
+owner who states no rules keeps exactly the old workflow.
 
 ## The match predicate
 

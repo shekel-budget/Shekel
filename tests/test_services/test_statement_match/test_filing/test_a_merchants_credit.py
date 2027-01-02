@@ -1,5 +1,5 @@
 """A merchant's credit is its rule's inverse: filed into the same container with the opposite sign,
-counted apart on the receipt; and a line the matcher proposes against keeps its tick.
+counted apart on the receipt; and a line that is a purchase already written down is no new one.
 """
 
 from datetime import timedelta
@@ -17,15 +17,15 @@ from tests._statement_rows import a_bank_line, a_rule, an_import
 from ._helpers import MERCHANT, _groceries, _swipe, _file, _balance_on, _purchases_in, _story
 
 
-class TestAnActThatWouldTouchAHandMadeRowKeepsItsTick:
-    """Ruling **R-GH**'s protective half, which this door must not cross."""
+class TestALineTheRecordsAlreadyHold:
+    """It is matched, and no rule files it a second time."""
 
     def test_a_line_the_matcher_proposes_against_is_never_filed(self, app, seed_user):
-        """The double-count guard, and the whole reason R-GH splits by class.
+        """The double-count guard.
 
         The app already holds a `$130.11` Sams purchase; the bank's `$130.11`
-        line is that same movement, so the matcher proposes it and the act that
-        would settle it is a MODIFICATION needing a tick.  A rule that filed it
+        line is that same movement, so the import matches the two (ruling#7756).
+        A rule that filed it
         anyway would record the swipe twice -- which is the `$356.61`-for-one-
         `$178.29`-movement shape finding **N-335** measures.
 
@@ -64,6 +64,7 @@ class TestAnActThatWouldTouchAHandMadeRowKeepsItsTick:
             assert _story(filing) == {
                 "filed": 1, "withheld": [], "refused": [],
             }
+            assert filing.matched_total == Decimal("-130.11")
             # The `$130.11` swipe stayed ONE purchase, not two.
             assert sorted(p.amount for p in _purchases_in(envelope)) == [
                 Decimal("10.89"), Decimal("130.11"),

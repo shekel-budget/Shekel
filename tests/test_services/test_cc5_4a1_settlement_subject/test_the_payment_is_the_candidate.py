@@ -328,7 +328,7 @@ class TestARowIsOfferedOnce:
                 "the rename touched the row alone; the payment did not move"
             )
             with pytest.raises(ValidationError, match="reviewed against different"):
-                accept_match(stale, a_scope(seed_user, checking))
+                accept_match(stale, a_scope(seed_user, checking), filed_at_import=False)
             db.session.rollback()
             assert not matches()
 

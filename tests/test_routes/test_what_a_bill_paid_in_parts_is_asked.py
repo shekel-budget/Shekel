@@ -21,7 +21,9 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
+from tests._cards import add_savings
 from tests._events import bought, matched, paid, paid_in_part, payments_of
+from tests._form_controls import press
 from tests._plans import a_plan, day_of
 from tests._popup_presses import delete_values, refused
 from tests._statement_rows import a_bank_line, an_import
@@ -57,6 +59,25 @@ def _question(page, row_id):
 def _day(day):
     """*day* as the question says it: "Jan 6"."""
     return f"{day:%b} {day.day}"
+
+
+def test_a_note_is_saved_beside_its_payment(auth_client, seed_user, electric):
+    """The owner could pay it from Savings too, so its window posts a "From" box with the note.
+
+    The box is where the $50.00 left will come from, and says nothing of the $70.00.
+    """
+    add_savings(seed_user)
+    db.session.commit()
+    [(ref, account)] = [(one.ref, one.side.account_id) for one in payments_of(electric)]
+
+    answer = press(_popover(auth_client, electric.id), None, notes="Called them").send(auth_client)
+
+    assert answer.status_code == 200, answer.get_data(as_text=True)[:300]
+    db.session.expire_all()
+    assert electric.notes == "Called them"
+    assert [
+        (one.ref, one.amount, one.side.account_id) for one in payments_of(electric)
+    ] == [(ref, _SEVENTY, account)]
 
 
 class TestTheDeletesQuestion:

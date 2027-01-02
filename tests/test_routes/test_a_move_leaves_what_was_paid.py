@@ -21,6 +21,7 @@ import pytest
 from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.services import balance_at
+from tests._cards import add_savings
 from tests._events import bought, paid_in_part
 from tests._form_controls import press
 from tests._grid_reads import by_id, grid_page
@@ -51,6 +52,12 @@ class _Paychecks(NamedTuple):
 def _paychecks(seed_periods_today):
     """The two."""
     return _Paychecks(*seed_periods_today[_NOW - 1:_NOW + 1])
+
+
+@pytest.fixture(name="savings")
+def _savings(seed_user):
+    """A second account a bill can be paid from, so each window draws its "From" box."""
+    return add_savings(seed_user)
 
 
 @pytest.fixture(name="electric")
@@ -132,6 +139,16 @@ def test_of_a_bill(auth_client, seed_user, paychecks, electric, move):
         "Electric: $70.00 -- Paid", f"Electric: $50.00 -- Projected -- {paychecks.due()}",
     )
     assert _balances(seed_user["account"]) == before
+
+
+@pytest.mark.usefixtures("savings")
+def test_of_a_bill_that_could_be_paid_from_savings(auth_client, paychecks, electric):
+    """The window posts its "From" box too, and the $70.00 is no less paid."""
+    _moved_by_hand(auth_client, electric, paychecks)
+
+    assert _cells(auth_client, paychecks) == (
+        "Electric: $70.00 -- Paid", f"Electric: $50.00 -- Projected -- {paychecks.due()}",
+    )
 
 
 def test_of_an_envelope_by_hand(auth_client, seed_user, paychecks, groceries):

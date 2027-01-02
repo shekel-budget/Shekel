@@ -1,10 +1,11 @@
 # How Shekel records money that moved: events, sides and shares
 
 This is the model step#2024 builds. **Its tables hold every record of money that moved**
-(step#7254). Two parts of it are not built yet, and each says so where it stands: a payment that
-waits for the bank (step#6238), and a paycheck of its own for recorded money (step#6537). A bill
-paid in several parts is built (step#6239), and no page offers it until step#7815. The order and
-state of the steps are the tracker's (`quill show step#2024`).
+(step#7254). Three parts of it are not built yet, and each says so where it stands: a payment that
+waits for the bank (step#6238), a paycheck of its own for recorded money (step#6537), and the day
+spending counts on in the reports (step#6241). A bill paid in several parts is built (step#6239),
+and no page offers it until step#7815. The order and state of the steps are the tracker's
+(`quill show step#2024`).
 
 It rests on three decisions recorded on step#2024 on 2026-12-22 (how money that moved is stored; the
 day a payment counts on an account with no bank statements; the build order), on those recorded on
@@ -19,8 +20,8 @@ Every amount and day in an example here is made up.
 A **plan** is what the owner intends: a bill, a paycheck, a spending envelope, a transfer. What
 actually happened is recorded apart from it, in three parts:
 
-- an **event**: one real thing that happened, such as a purchase, a bill payment, a deposit, a
-  refund or a transfer. It holds the day it happened, when the owner said it.
+- an **event**: one thing that happened for one plan, such as a purchase, a bill payment, a
+  paycheck's pay, a refund or a transfer. It holds the day it happened, when the owner said it.
 - a **side**: one account the event's money moved through, and what is known about when the bank
   took it. A purchase, a bill payment and a deposit have one side. A transfer has two.
 - a **share**: how much of the event was for which plan. It holds the only amount, but where nobody
@@ -30,12 +31,11 @@ An event has one share: the tables can hold more, and nothing writes more. A bil
 is two events, each with one share of the same bill. A transfer is one event with two sides and one
 share, so its two accounts cannot disagree about the amount.
 
-**One deposit that pays three planned items is three events, and the bank line they are matched to
-ties them together** (decided on step#6240). Each can be put down with its own amount and day before
-the line comes, and the line can be taken back. As one event they would have one day between them,
-so an undo could give each its own back only from a second copy of it. Salary put down for Jan 6 and
-a phone allowance for Jan 8 both read Jan 7 while a line of that day is matched to them, and Jan 6
-and Jan 8 again once it is not.
+**One bank deposit that pays three planned items is three events, and the bank line they are matched
+to ties them together** (decided on step#6240). That they came as one deposit is known only from the
+line, so the line's match is its one home, and an event for the whole deposit would say it twice. An
+item put down before the line came keeps the day and amount it was given: while the line is matched
+to it the bank's are read, and its own are read again once it is not.
 
 Three rules follow:
 
@@ -450,8 +450,9 @@ The database is the last line. The writer refuses each of these first, in words.
 
 **The ledger.** Each share gives two lines, equal and opposite: one on each side's account, and one
 on the plan's category. On a transfer, each side's line is balanced by the money-in-transit account.
-Spending counts on the day it happened and cash on the day the bank took it, and the amount waits in
-an "uncleared" line between the two (R-BAL376). Both count in the plan's pay period (R-BAL381).
+Both lines are dated the day the bank took it until step#6241. Then spending counts on the day it
+happened and cash on the day the bank took it, and the amount waits in an "uncleared" line between
+the two (R-BAL376). Both count in the plan's pay period (R-BAL381).
 
 **A balance** on a day is the account's opening and every side the bank had taken by then. After
 uncleared items, it also counts the sides still waiting. That is the whole of it on checking, and on

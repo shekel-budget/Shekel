@@ -24,6 +24,7 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from tests._empty import EMPTY_LIST
+from tests._grid_reads import cell_id
 from tests._popups import recorded
 from tests._test_helpers import add_txn, current_pay_period
 from tests.manual._app_window import AppWindow, in_view, pressed, too_small
@@ -114,6 +115,42 @@ def test_each_is_paid_from_the_list(a_page, auth_client, boots, size):
     assert [recorded(row.id)[:2] for row in boots] == [
         (ref_cache.status_id(StatusEnum.DONE), Decimal(amount)) for amount in ("30.00", "12.50")
     ]
+    assert shows.errors == EMPTY_LIST
+
+
+def test_one_paid_goes_to_todays_paycheck_once_the_list_is_shut(
+    a_page, auth_client, seed_user, seed_periods_today,
+):
+    """Both pairs are the next paycheck's, and the first is paid today.
+
+    What is paid counts in the paycheck of its day (ruling#8017), so the $30.00 leaves the list,
+    which stays open on the $12.50.  Another cell changed than the one it was opened from, so the
+    page is loaded again, and no sooner than the X.
+    """
+    after = seed_periods_today[5]
+    first, second = (
+        add_txn(db.session, seed_user, after, "Snow Boots", amount, category_key="Groceries")
+        for amount in ("30.00", "12.50")
+    )
+    db.session.commit()
+    shows = BoxWindow(a_page("computer"), auth_client)
+    shows.show()
+    shows.sent.clear()
+
+    shows.pays.first.click()
+    shows.settle()
+    assert "$12.50 still to pay" in shows.says()
+    assert shows.window.locator(".box-line").count() == 1
+    assert "GET /grid" not in shows.sent
+
+    shows.window.locator('[data-action="close-popover"]').click()
+    shows.settle()
+    assert "GET /grid" in shows.sent
+    cells = [
+        shows.page.locator(f"#{cell_id(row, period_id)}").inner_text()
+        for row, period_id in ((first, seed_periods_today[4].id), (second, after.id))
+    ]
+    assert cells[0].startswith("$30") and cells[1].startswith("$12"), cells
     assert shows.errors == EMPTY_LIST
 
 

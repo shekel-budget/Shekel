@@ -1,12 +1,13 @@
 """
 Shekel Budget App -- migration ``f4b81c6d2e97``: one name has one item
 
-task#8012, **ruling#6571**, **ruling#8003**, **ruling#8004**.  What is pinned, each on a test's own
-clone:
+task#8012, task#8076, **ruling#6571**, **ruling#8003**, **ruling#8004**, **ruling#8075**.  What is
+pinned, each on a test's own clone:
 
 * the UPGRADE puts every purchase of a name's items in one of them, and no balance moves;
 * an earlier paycheck keeps what it said about money left over, as where its owner joins two
   himself, and a purchase in a paycheck where the joined row is a bill is that row's payment;
+* a bank charge its owner approved is a second payment of the bill beside it, and no other is;
 * it stops, naming the items, where its owner was not shown the name or the two cannot be one;
 * the database lets no two items share a name as a transaction ends;
 * the DOWNGRADE takes that rule off and leaves the joined item joined.
@@ -15,6 +16,7 @@ clone:
 """
 
 from decimal import Decimal
+from typing import NamedTuple
 
 import pytest
 from sqlalchemy.exc import IntegrityError
@@ -28,6 +30,7 @@ from app.models.statement_match import StatementMatchCreation
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services import transaction_service
+from app.services.amount_ownership import state_own_amount
 from app.services.statement_match import (
     NewEnvelope,
     PurchaseCreation,
@@ -37,7 +40,7 @@ from app.services.statement_match import (
 from app.utils.leftover import LeftoverChange, LeftoverSetting
 from tests._cards import add_savings
 from tests._carried_envelopes import answer_from, press_carry_forward, spend_on_payday
-from tests._events import Kind, bought, events_of, paid
+from tests._events import Kind, all_made, bought, events_of, paid, paid_in_part
 from tests._every_balance import every_balance
 from tests._filed_lines import add_purchase
 from tests._recurring_items import moved_to
@@ -47,6 +50,7 @@ from tests._test_helpers import (
     generate_row_of,
     load_migration_module,
     make_expense_template,
+    money_of,
     one_off_row_of,
     resolved_amount,
     run_migration_callable,
@@ -112,9 +116,10 @@ def _charged(seed_user, period):
 @pytest.fixture(name="up")
 def _up(monkeypatch):
     """Runs the upgrade, its owner having been shown the names of the items given."""
-    def up(*shown, older=()):
+    def up(*shown, older=(), further=()):
         monkeypatch.setattr(_MIGRATION, "SHOWN", frozenset(item.id for item in shown))
         monkeypatch.setattr(_MIGRATION, "OLDER_STAYS", frozenset(item.id for item in older))
+        monkeypatch.setattr(_MIGRATION, "SECOND_PAYMENTS", frozenset(row.id for row in further))
         run_migration_callable(_MIGRATION.upgrade, db.session)
         db.session.expire_all()
     return up
@@ -328,31 +333,150 @@ class TestMoneyLeftOver:
         assert (bill.status.is_settled, resolved_amount(bill)) == (True, Decimal("9.99"))
 
 
+class _Short(NamedTuple):
+    """A bill paid short, and the bank's other charge of it beside it."""
+
+    kobo: TransactionTemplate
+    bill: Transaction
+    charge: Transaction
+
+
+@pytest.fixture(name="short")
+def _short(seed_user, paychecks):
+    """A Kobo of $9.99, Paid at $6.99, and the $3.00 the bank took beside it, filed by itself."""
+    kobo = _repeating(seed_user)
+    bill = generate_row_of(kobo, paychecks[4])
+    paid(bill, on=bill.payday, amount=Decimal("6.99"))
+    db.session.commit()
+    return _Short(kobo, bill, _charged(seed_user, paychecks[4]))
+
+
+def _stops(up, says, *shown, ids, further=()):
+    """The upgrade stops, saying *says* of the items *ids*, and every item is as it was."""
+    before = _items()
+    with pytest.raises(RuntimeError) as stopped:
+        up(*shown, further=further)
+    db.session.rollback()
+    assert str(sorted(ids)) in str(stopped.value)
+    assert says in str(stopped.value)
+    assert _items() == before
+
+
+class TestASecondPayment:
+    """A charge its owner approved, paid to the bill it was the rest of (ruling#8075)."""
+
+    def test_the_bill_holds_both(self, seed_user, paychecks, short, up):
+        """$6.99 and $3.00 are $9.99: each as it was, and the $0.00 row that held one gone."""
+        (first,), (second,) = events_of(short.bill), events_of(short.charge)
+        balances, drawn_at = every_balance(seed_user, paychecks), short.bill.version_id
+
+        up(short.kobo, further=[short.charge])
+
+        assert _items() == {short.kobo.id: {short.bill.id}}
+        now = {event.ref: event for event in events_of(short.bill)}
+        assert now.pop(first.ref) == first
+        added = now.pop(second.ref)
+        assert not now
+        assert (added.kind, added.amount) == (Kind.PAYMENT, Decimal("3.00"))
+        assert (added.record, added.sides, added.happened_on) == (
+            second.record, second.sides, second.happened_on,
+        )
+        money = money_of(short.bill)
+        assert (money.planned, money.spent) == (Decimal("9.99"), Decimal("9.99"))
+        assert short.bill.changed_since(drawn_at)
+        assert every_balance(seed_user, paychecks) == balances
+
+    def test_its_match_made_the_charge_alone(self, short, up):
+        """As where the app adds a charge to a paid bill: the record of the row goes with it."""
+        (charge,) = events_of(short.charge)
+        assert len(all_made()) == 2
+
+        up(short.kobo, further=[short.charge])
+
+        assert [made.what for made in all_made()] == [charge.ref]
+
+    def test_undoing_its_match_takes_it_back_alone(self, seed_user, short, up):
+        """The bill stays Paid, at the $6.99 it was paid first."""
+        match_id = db.session.query(StatementMatchCreation.match_id).filter_by(
+            transaction_id=short.charge.id,
+        ).scalar()
+        up(short.kobo, further=[short.charge])
+
+        undone = release_match(match_id, seed_user["user"].id, seed_user["account"].id)
+        db.session.commit()
+
+        assert [(item.kind, item.amount) for item in undone.removed] == [
+            (UndoneKind.ADDED_CHARGE, Decimal("-3.00")),
+        ]
+        assert _items() == {short.kobo.id: {short.bill.id}}
+        assert short.bill.status.is_settled
+        assert [event.amount for event in events_of(short.bill)] == [Decimal("6.99")]
+
+    def test_one_of_a_name_not_joined_is_left(self, short, up):
+        """He gave its item another name since."""
+        short.charge.template.name = short.charge.name = "Kobo extra"
+        db.session.commit()
+        before = _items()
+
+        up(further=[short.charge])
+
+        assert _items() == before
+
+    def test_it_stops_where_the_bill_is_not_paid(self, seed_user, paychecks, up):
+        """$5.00 of it is, and the rest is still to pay."""
+        kobo = _repeating(seed_user)
+        paid_in_part(
+            generate_row_of(kobo, paychecks[4]), Decimal("5.00"), on=paychecks[4].start_date,
+        )
+        db.session.commit()
+        charge = _charged(seed_user, paychecks[4])
+
+        _stops(
+            up, f"plan {charge.id} is no longer a charge", kobo,
+            ids=[kobo.id, charge.template_id], further=[charge],
+        )
+
+    def test_it_stops_where_the_bill_was_paid_from_another_account(
+        self, seed_user, paychecks, up,
+    ):
+        """The bank took the charge from checking, and savings paid the bill."""
+        kobo = _repeating(seed_user)
+        bill = generate_row_of(kobo, paychecks[4])
+        savings = add_savings(seed_user, observed_on=paychecks[0].start_date)
+        paid(bill, on=bill.payday, account=savings)
+        db.session.commit()
+        charge = _charged(seed_user, paychecks[4])
+
+        _stops(
+            up, f"plan {charge.id} is no longer a charge", kobo,
+            ids=[kobo.id, charge.template_id], further=[charge],
+        )
+
+    def test_it_stops_where_something_was_planned_for_it(self, short, up):
+        """He set $3.00 aside for it since, so it is no charge of nothing planned."""
+        state_own_amount(short.charge, Decimal("3.00"))
+        db.session.commit()
+
+        _stops(
+            up, f"plan {short.charge.id} is no longer a charge", short.kobo,
+            ids=[short.kobo.id, short.charge.template_id], further=[short.charge],
+        )
+
+
 class TestWhatStopsIt:
     """Each leaves every item as it was, and names the two."""
-
-    @staticmethod
-    def _stops(up, says, *shown, ids):
-        """The upgrade stops, saying *says* of the items *ids*."""
-        before = _items()
-        with pytest.raises(RuntimeError) as stopped:
-            up(*shown)
-        db.session.rollback()
-        assert str(sorted(ids)) in str(stopped.value)
-        assert says in str(stopped.value)
-        assert _items() == before
 
     def test_a_name_he_was_not_shown(self, paychecks, add, up):
         """One made since."""
         ids = [add(paychecks[n], "5.00").template_id for n in (2, 3)]
 
-        self._stops(up, "none of the names approved", ids=ids)
+        _stops(up, "none of the names approved", ids=ids)
 
     def test_two_that_repeat(self, seed_user, paychecks, up):
         """Each plans what is owed."""
         two = [_repeating(seed_user, paychecks[4]) for _ in range(2)]
 
-        self._stops(up, "more than one of them repeats", *two, ids=[one.id for one in two])
+        _stops(up, "more than one of them repeats", *two, ids=[one.id for one in two])
 
     def test_one_shekel_runs(self, seed_user, paychecks, add, up):
         """The money set aside for one-time expenses."""
@@ -361,14 +485,14 @@ class TestWhatStopsIt:
         db.session.commit()
         row = add(paychecks[3], "5.00")
 
-        self._stops(up, "Shekel runs one", kobo, ids=[kobo.id, row.template_id])
+        _stops(up, "Shekel runs one", kobo, ids=[kobo.id, row.template_id])
 
     def test_an_unpaid_one_that_would_turn(self, seed_user, paychecks, add, up):
         """A bill to pay, joined into spending money."""
         kobo = _repeating(seed_user, *paychecks[4:6], is_envelope=True)
         row = add(paychecks[5], "5.00")
 
-        self._stops(
+        _stops(
             up, f"plan {row.id} is unpaid and would change", kobo,
             ids=[kobo.id, row.template_id],
         )
@@ -380,7 +504,7 @@ class TestWhatStopsIt:
         moved_to(kobo, savings, since=paychecks[4].start_date)
         row = add(paychecks[3], "5.00", account=savings)
 
-        self._stops(
+        _stops(
             up, f"plan {row.id} is unpaid and would change", kobo,
             ids=[kobo.id, row.template_id],
         )
@@ -391,7 +515,7 @@ class TestWhatStopsIt:
         hidden.is_deleted = True
         db.session.commit()
 
-        self._stops(
+        _stops(
             up, f"plan {hidden.id} is unpaid and would change", newer.template,
             ids=[hidden.template_id, newer.template_id],
         )
@@ -403,7 +527,7 @@ class TestWhatStopsIt:
         press_carry_forward(seed_user, paychecks[3], paychecks[4])
         kobo = _repeating(seed_user, *paychecks[3:6])
 
-        self._stops(
+        _stops(
             up, f"plan {first.id} holds money carried", kobo, ids=[kobo.id, first.template_id],
         )
 
@@ -415,7 +539,7 @@ class TestWhatStopsIt:
         transaction_service.settle_transaction(row)
         db.session.commit()
 
-        self._stops(
+        _stops(
             up, f"plan {row.id} would be a bill, and no bank line shows", kobo,
             ids=[kobo.id, row.template_id],
         )
@@ -426,7 +550,7 @@ class TestWhatStopsIt:
         answer_from(older.template, CARRIES, paychecks[3])
         db.session.commit()
 
-        self._stops(
+        _stops(
             up, "has a history of its own", older.template,
             ids=[older.template_id, newer.template_id],
         )
@@ -463,3 +587,14 @@ class TestTheRule:
 
         again = _repeating(seed_user)
         assert set(_items()) == {kobo.id, again.id}
+
+    def test_the_downgrade_leaves_a_bill_its_two_payments(self, short, up):
+        """$6.99 and $3.00, on the one row."""
+        up(short.kobo, further=[short.charge])
+
+        run_migration_callable(_MIGRATION.downgrade, db.session)
+
+        assert _items() == {short.kobo.id: {short.bill.id}}
+        assert sorted(event.amount for event in events_of(short.bill)) == [
+            Decimal("3.00"), Decimal("6.99"),
+        ]

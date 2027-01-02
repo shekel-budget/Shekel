@@ -4,15 +4,22 @@ Revision ID: f4b81c6d2e97
 Revises: 8c3f5a7e19d4
 Create Date: 2027-01-02
 
-step#6532, task#8012 and task#8073 (ruling#6571, ruling#8003, ruling#8004)::
+step#6532, task#8012, task#8073 and task#8076 (ruling#6571, ruling#8003, ruling#8004,
+ruling#8075)::
 
     joined_items              NEW, audited, one row for each item that goes
     transaction_templates     57 items of 21 names become 21, on the 2027-01-01 copy
     ex_transaction_templates_one_item_of_a_name  NEW
+    transactions              2 bank charges' own rows go, each charge a payment of its bill
 
 Review: Josh, 2027-01-01 -- APPROVED (ruling#8004, "6 yes"): the 57 items under 21 names
 he was shown become 21, and a rule allows one item to a name.  Approved to be run on a
 copy of production first, and to stop if any balance, paycheck total or amount left moves.
+
+Review: Josh, 2027-01-02 -- APPROVED (ruling#8075, "2A"): the two bank charges he was asked
+about become second payments of their bills, each with its amount, day and bank match, and the
+two rows planned at $0.00 that held them go.  To stop if any balance or paycheck total moves,
+or any amount left but what those two rows were over by.
 
 **Why.**  One thing could be two items of one name, so it had two rows on the Budget grid
 and its leftover money was split.  Every door finds the item of a name before it makes one
@@ -40,20 +47,25 @@ What it does
    stays speaks from the first paycheck it has anything in.  One name there gains one
    dated answer by it.
 5. **Calls a bank charge its row's payment where the joined row is a bill** (a Decision on
-   step#6532), 2 on the copy: each stood in a paycheck beside the bill it was the rest
-   of, in spending money planned at $0.00.  A bill holds payments and no purchases.
-6. Shows the joined row to his companion where any of its items was shown (ruling#8003).
-7. **Keeps which item each that goes is in now** (a Decision on step#6532,
+   step#6532): a bill holds payments and no purchases.  On the copy these are the two of 6.
+6. **Makes two of them second payments of their bills** (ruling#8075).  Each stood in a
+   paycheck beside the bill it was the rest of, in spending money planned at $0.00.  What is
+   left is what the app writes of a bill's second charge (``transaction_service.pay_further``,
+   step#8039).  It stops where one no longer stands beside one Paid bill.
+7. Shows the joined row to his companion where any of its items was shown (ruling#8003).
+8. **Keeps which item each that goes is in now** (a Decision on step#6532,
    ``app/models/joined_item.py``): a forecast written down names an item by its number and
    is never edited, so without it How close would list a joined row twice.
-8. Adds the rule, asked as a transaction ends, since a join he makes himself is the last
+9. Adds the rule, asked as a transaction ends, since a join he makes himself is the last
    part of the save that gives the name.
 
-**No figure moves**, which the release's comparison on a copy of production shows.
+**No balance and no paycheck total moves, nor any amount left but those two**, which the
+release's comparison on a copy of production shows.
 
 **The downgrade** drops the rule and ``joined_items``, which the older code has no reader
 of.  The joined items stay one: nothing on them says which item a purchase came from, the
-older code reads an item of several purchases, and every figure is as it was.
+older code reads an item of several purchases, and every figure is as it was.  The two
+charges stay their bills' payments, and the older code reads a bill of several.
 ``system.audit_log`` holds each row as it stood before, and each row of ``joined_items``.
 """
 
@@ -81,6 +93,8 @@ SHOWN = frozenset({
 })
 #: The one that stays though a newer one has its name.
 OLDER_STAYS = frozenset({57})
+#: The bank charges he approved as second payments of their bills, by the row each was filed in.
+SECOND_PAYMENTS = frozenset({3109, 3113})
 
 #: A name as two are compared (``app/utils/names.py``).
 _AS_COMPARED = r"lower(btrim(regexp_replace({}, '\s+', ' ', 'g')))"
@@ -152,6 +166,28 @@ _PAYMENTS = (
     "UPDATE budget.financial_event_shares SET is_purchase = FALSE "
     "WHERE transaction_id = ANY(:plans) AND is_purchase",
     "UPDATE budget.transactions SET closed_on = NULL WHERE id = ANY(:plans)",
+)
+#: The bills a charge planned at nothing stands beside: Paid, and from the account it is on.
+_BESIDE = """
+SELECT bill.id
+FROM budget.transactions plan
+JOIN budget.transactions bill ON bill.template_id = plan.template_id
+    AND bill.pay_period_id = plan.pay_period_id AND bill.scenario_id = plan.scenario_id
+    AND bill.id <> plan.id AND bill.estimated_amount IS DISTINCT FROM 0 AND NOT bill.is_deleted
+JOIN ref.statuses status ON status.id = bill.status_id AND status.is_settled
+WHERE plan.id = :plan AND plan.estimated_amount = 0 AND EXISTS (
+    SELECT 1 FROM budget.financial_event_shares charge
+    JOIN budget.financial_event_sides taken ON taken.event_id = charge.event_id
+    JOIN budget.financial_event_sides paid ON paid.account_id = taken.account_id
+    JOIN budget.financial_event_shares payment ON payment.event_id = paid.event_id
+    WHERE charge.transaction_id = plan.id AND payment.transaction_id = bill.id)
+"""
+#: What a row held becomes its bill's.  The row goes, and with it the match's word that it made
+#: the row; its word that it made the charge stays.
+_A_SECOND_PAYMENT = (
+    "UPDATE budget.financial_event_shares SET transaction_id = :bill WHERE transaction_id = :plan",
+    "DELETE FROM budget.transactions WHERE id = :plan",
+    "UPDATE budget.transactions SET version_id = version_id + 1 WHERE id = :bill",
 )
 _MOVE = (
     "UPDATE budget.transactions plan SET template_id = stays.id, name = stays.name, "
@@ -300,6 +336,21 @@ def _payments(connection, stays, go, plans, said):
     return payments
 
 
+def _pay_its_bill_further(connection, plan_id, ids):
+    """Make what the plan *plan_id* holds a payment of the Paid bill beside it, and delete it.
+
+    Args:
+        connection: The migration's connection.
+        plan_id: One of :data:`SECOND_PAYMENTS`, in the joined row.
+        ids: The items that were joined.
+    """
+    bills = connection.scalars(sa.text(_BESIDE), {"plan": plan_id}).all()
+    if len(bills) != 1:
+        _stop(ids, f"plan {plan_id} is no longer a charge planned at nothing beside one paid bill")
+    for statement in _A_SECOND_PAYMENT:
+        connection.execute(sa.text(statement), {"plan": plan_id, "bill": bills[0]})
+
+
 def _join(connection, items):
     """Put every purchase of one name's items in the one that stays, and delete the others.
 
@@ -329,6 +380,8 @@ def _join(connection, items):
         connection.execute(
             sa.text(statement), {"stays": stays.id, "go": [item.id for item in go]},
         )
+    for plan_id in sorted(SECOND_PAYMENTS & set(payments)):
+        _pay_its_bill_further(connection, plan_id, [item.id for item in items])
 
 
 def _keep_what_each_became():

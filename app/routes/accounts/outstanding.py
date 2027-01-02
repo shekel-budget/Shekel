@@ -217,8 +217,8 @@ def outstanding_context(
         **R-FO**, finding **N-213**).  The cash detail page serves those kinds
         too, so the card has to be able to not exist.  **And for a balance the bank has
         answered** (:attr:`~app.services.outstanding_difference
-        .OutstandingDifference.bank_has_answered`, ruling#5020): the file imported since
-        says what that day held, and the day-by-day comparison reads it.
+        .OutstandingDifference.bank_has_answered`, ruling#5020; a card's, ruling#7986): the
+        file imported since says what that day held, and the day-by-day comparison reads it.
     """
     resolved = service.outstanding_difference(account, ctx)
     if resolved is None or resolved.bank_has_answered:

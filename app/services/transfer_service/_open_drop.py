@@ -48,6 +48,7 @@ from app.models.unexplained_drop_answer import UnexplainedDropAnswer
 from app.services.balance_at import (
     BalanceContext,
     UnexplainedDrop,
+    set_by_the_bank,
     unexplained_drop,
     unpaid,
 )
@@ -76,6 +77,10 @@ class DropAsked:
         carried: As :attr:`~app.services.balance_at.UnexplainedDrop.carried`.
         set_to_pay: What the payment asked before those balances, a guide to how much of it
             was this one.  ``$0.00`` where the records leave it nothing to pay.
+        by_the_bank: What the last of those balances' day is set to by the bank's file, which
+            :attr:`lower_by` is then measured from
+            (:func:`~app.services.balance_at.set_by_the_bank`, step#7917); ``None`` where by
+            the balance typed.
         counted: The payments already marked Paid that those balances hold
             (:mod:`._already_counted`): the rest of one can be what they are lower by.
     """
@@ -83,6 +88,7 @@ class DropAsked:
     lower_by: Decimal
     carried: bool
     set_to_pay: Decimal
+    by_the_bank: Decimal | None
     counted: "tuple[PaymentCounted, ...]"
 
     @property
@@ -271,6 +277,7 @@ def drop_asked_of(
     return DropAsked(
         lower_by=drop.by, carried=drop.carried,
         set_to_pay=drop.asked_before.get(key_of(transfer), ZERO),
+        by_the_bank=set_by_the_bank(card, ctx, last.observed_on.civil),
         counted=already_counted(card, ctx, drop.balances),
     )
 

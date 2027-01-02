@@ -34,7 +34,7 @@ from app.routes.dashboard import render_balance_section
 from app.routes.investment import render_balance_hero
 from app.routes.savings import render_cockpit_balance
 from app.services import cash_ledger
-from app.services.balance_at import BalanceContext
+from app.services.balance_at import BalanceContext, as_its_day_stands
 from app.services.bank_check import bank_check
 
 
@@ -54,10 +54,11 @@ def cash_cell(account: Account, governing: cash_ledger.AnchorPoint) -> str:
     itself through :func:`~app.routes.accounts.anchor.anchor_display` whenever a balance
     changes.
 
-    **Everywhere else it reads nothing: the governing assertion is its input** (ruling
-    **R-CC79**) -- a save's from its write door's report, Cancel's read by
+    **Everywhere else the governing assertion is its input** (ruling **R-CC79**) -- a
+    save's from its write door's report, Cancel's read by
     :func:`~app.routes.accounts.anchor.anchor_display`, which also holds the
-    only loan check on the grid's Cancel path.
+    only loan check on the grid's Cancel path.  It reads nothing beside it but, for a
+    card, what its day is set to where that is the bank's own balance (step#7917).
 
     Args:
         account: The owned, attached, non-amortizing :class:`Account`.
@@ -66,9 +67,8 @@ def cash_cell(account: Account, governing: cash_ledger.AnchorPoint) -> str:
     Returns:
         The rendered display cell.
     """
-    check = bank_check(
-        account, BalanceContext.build(current_user.id), current_user.settings,
-    )
+    ctx = BalanceContext.build(current_user.id)
+    check = bank_check(account, ctx, current_user.settings)
     if check is not None:
         return render_template(
             "grid/_checked_balance.html", account=account, check=check,
@@ -76,7 +76,7 @@ def cash_cell(account: Account, governing: cash_ledger.AnchorPoint) -> str:
     return render_template(
         "grid/_anchor_edit.html",
         account=account,
-        anchor_balance=governing.balance,
+        anchor_balance=as_its_day_stands(account, ctx, governing).balance,
         editing=False,
     )
 

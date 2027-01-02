@@ -8,6 +8,7 @@ bank's balance and what it is set to.  This is what follows from it:
   nobody marked had gone (:class:`TestItsPayments`);
 * what its typed balances are said to have missed (:class:`TestWhatHisBalancesMissed`);
 * the figure the balance form compares a new one with (:class:`TestTheFormsFigure`);
+* what a screen that names the day is told (:class:`TestTheDoorsAScreenAsks`);
 * the books and the what-if without a movement (:class:`TestTheBooks`);
 * interest charged at a close and cash back the card redeems by itself, near the day
   (:class:`TestInterestAndCashBack`).
@@ -24,14 +25,17 @@ import pytest
 from app.enums import CardItemKindEnum
 from app.extensions import db
 from app.services.balance_at import (
+    as_its_day_stands,
     cash_anchor_history,
     cash_balance_at,
     cash_balance_without_movement,
     records_balance_at,
+    set_by_the_bank,
     statement_closed_on,
     unexplained_drop,
 )
 from app.services.balance_at._cash_fold import assembled_fold
+from app.services.cash_ledger import resolve_anchor
 from tests._card_charges import post_charge, visa_at_29_owing_800
 from tests._card_files import CardWithFiles, answered, feb, jan, visa_with_files
 from tests._card_items import charged_under
@@ -148,7 +152,9 @@ class TestWhatHisBalancesMissed:
 
         row = cash_anchor_history(visa.card, visa.pass_at()).rows[0]
 
-        assert (row.recorded, row.ledger, row.correction) == (_ZERO, -_30, _ZERO)
+        assert (row.recorded, row.by_the_bank, row.ledger, row.correction) == (
+            _ZERO, -_30, -_30, _ZERO,
+        )
 
 
 class TestTheFormsFigure:
@@ -169,6 +175,40 @@ class TestTheFormsFigure:
         visa.types_0_and_30_posts_that_evening(then_types="30.00")
 
         assert records_balance_at(visa.card, visa.pass_at(), jan(20)).balance == -_30
+
+
+class TestTheDoorsAScreenAsks:
+    """What a screen naming one day, or one balance, is told it goes by."""
+
+    def test_the_last_balance_typed_for_the_day_answers(self, visa):
+        """$0.00 at noon, and $35.00 that night, which none of the day's lines explains.
+
+        $35.00 is what the day goes by while it may hold a payment still to post, whatever
+        the $0.00 before it would have been set to.
+        """
+        visa.types_0_and_30_posts_that_evening(then_types="35.00")
+
+        assert set_by_the_bank(visa.card, visa.pass_at(), jan(20)) is None
+        assert visa.owed(jan(20)) == ["35.00"]
+
+    def test_a_day_nothing_was_typed_for_has_none(self, visa):
+        """Jan 20 is set by the file; Jan 19 and 21 were never typed, so nothing sets them."""
+        visa.types_0_and_30_posts_that_evening()
+
+        assert [
+            set_by_the_bank(visa.card, visa.pass_at(), day)
+            for day in (jan(19), jan(20), jan(21))
+        ] == [None, -_30, None]
+
+    def test_the_balance_a_screen_starts_from(self, visa):
+        """The last one typed, at the file's figure and for the same day."""
+        visa.types_0_and_30_posts_that_evening()
+        typed = resolve_anchor(visa.card)
+
+        stands = as_its_day_stands(visa.card, visa.pass_at(), typed)
+
+        assert (typed.balance, stands.balance) == (_ZERO, -_30)
+        assert stands.observed_on == typed.observed_on == jan(20)
 
 
 class TestTheBooks:

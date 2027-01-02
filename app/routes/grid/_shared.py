@@ -142,7 +142,8 @@ def _build_grid_view(cash_flow: CashFlowSet | None, balance_ctx):
         ``(grid_view, anchor)`` -- the
         :class:`~app.services.balance_at.GridBalanceView` and the account's
         latest balance ASSERTION (a separate concern: the header's starting
-        figure and the day it was true for, not part of the projection).
+        figure and the day it was true for, not part of the projection), on a card at
+        what its day is set to (step#7917).
         No-account state returns the seam's empty view and ``None``, and the
         grid template renders empty cells cleanly.  **The header's figure and
         its "as of" caption come off ONE object** (rulings R-EH / R-EP): they
@@ -154,7 +155,9 @@ def _build_grid_view(cash_flow: CashFlowSet | None, balance_ctx):
         return balance_at.empty_grid_view(), None
     return (
         balance_at.grid_balance_view(cash_flow.balance, balance_ctx),
-        cash_ledger.resolve_anchor(cash_flow.balance),
+        balance_at.as_its_day_stands(
+            cash_flow.balance, balance_ctx, cash_ledger.resolve_anchor(cash_flow.balance),
+        ),
     )
 
 

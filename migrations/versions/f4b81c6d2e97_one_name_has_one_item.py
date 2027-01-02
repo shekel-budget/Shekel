@@ -67,6 +67,8 @@ of.  The joined items stay one: nothing on them says which item a purchase came 
 older code reads an item of several purchases, and every figure is as it was.  The two
 charges stay their bills' payments, and the older code reads a bill of several.
 ``system.audit_log`` holds each row as it stood before, and each row of ``joined_items``.
+Going back past this card is a restore all the same: 2 of the joined items hold several
+purchases in one paycheck on the copy, and ``d27c9e41b6f0``'s downgrade stops at them.
 """
 
 from collections import namedtuple

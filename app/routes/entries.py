@@ -139,9 +139,9 @@ def _render_entry_list(
 ) -> str:
     """Render the entry list partial for a transaction.
 
-    What the envelope has in one paycheck
-    (:func:`~app.routes._purchase_list.purchase_list_of`): what was bought there and
-    what is left.
+    Everything bought from the envelope and what is left of it
+    (:func:`~app.routes._purchase_list.purchase_list_of`), whichever paycheck it was
+    opened from.
 
     Args:
         txn: The parent Transaction, on a request whose door has checked who asks

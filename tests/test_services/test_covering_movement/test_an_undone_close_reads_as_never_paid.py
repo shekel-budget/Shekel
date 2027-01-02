@@ -137,11 +137,11 @@ class TestAnUndoneCloseReadsAsNeverPaid:
                 [part], money, owner_accounts(envelope.user_id),
             ) == EMPTY_DICT
             listed = build_entry_lists_dict(
-                [part], money, calendar_for(envelope.user_id),
+                [envelope], money, calendar_for(envelope.user_id),
                 owner_accounts(envelope.user_id),
                 ListViewer(envelope.user_id),
             )
-            assert listed[part.key].lines == EMPTY_LIST
+            assert listed[envelope.id].lines == EMPTY_LIST
             assert part.purchases == EMPTY_LIST
 
     def test_the_dashboards_progress_reads_no_purchases(

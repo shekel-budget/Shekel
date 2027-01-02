@@ -394,7 +394,7 @@ def _close(txn: Transaction, reads: RowReads) -> tuple[ItemAct, ...]:
     """
     if reads.purchases is None or reads.unplanned is not None:
         return ()
-    if not reads.purchases.lines:
+    if not reads.purchases.closes_on_what_was_used:
         does = f"Records the whole {money_text(reads.money.left)} as spent."
     elif reads.money.left > 0:
         does = f"{money_text(reads.money.left)} goes back to {txn.account.name}."

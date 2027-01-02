@@ -54,9 +54,10 @@ def _money(planned="120.00", spent="0.00", taken="0.00"):
 
 
 def _purchases(row, *lines, closed=None, card_item=None):
-    """An envelope's purchase list holding *lines*, of which the acts ask only whether any is."""
+    """An envelope's purchase list holding *lines*: one that holds any closes on what was used."""
     return PurchaseList(
-        lines=list(lines), money=_money(), accounts=(row.account,),
+        lines=list(lines), money=_money(), closes_on_what_was_used=bool(lines),
+        accounts=(row.account,),
         tick_cards=(), closed=closed, card_item=card_item,
     )
 

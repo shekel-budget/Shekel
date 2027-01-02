@@ -144,11 +144,12 @@ class TestTheAmountFenceIsGone:
 
     Plan step X-au-c2b replaced a transient ``txn.live_estimated_amount`` --
     annotated onto each row by ONE route and read everywhere behind
-    ``if ... is defined else txn.estimated_amount`` -- with a ``budgets`` map
-    every render path publishes.  Both halves had to go together, and the
-    reason is the shape ``TestTheEntryListContextHasOneProducer`` above records:
-    a Jinja ``Undefined`` answers silently, so a render path that forgot to set
-    the attribute showed the stale column with nothing on screen to say so.
+    ``if ... is defined else txn.estimated_amount`` -- with a map every render
+    path publishes, ``budgets`` in a window and ``planned_here`` in a cell.
+    Both halves had to go together, and the reason is the shape
+    ``TestTheEntryListContextHasOneProducer`` above records: a Jinja
+    ``Undefined`` answers silently, so a render path that forgot to set the
+    attribute showed the stale column with nothing on screen to say so.
 
     These are SOURCE assertions rather than render assertions, deliberately.
     What is being asserted is that the fence has no way back -- a future edit
@@ -230,7 +231,7 @@ class TestTheAmountFenceIsGone:
     def test_a_render_without_the_map_fails_rather_than_falling_back(self, app, apps_own_jinja):
         """The replacement for the fence: a missing map is an error, not a shrug.
 
-        ``budgets[t.id]`` on an absent map raises ``UndefinedError`` where
+        ``planned_here[part.key]`` on an absent map raises ``UndefinedError`` where
         ``t.live_estimated_amount if ... is defined`` rendered the stale column.
         That difference IS the fix -- a render path that forgets to publish the
         map now cannot ship a wrong figure -- so it is asserted rather than left
@@ -246,7 +247,7 @@ class TestTheAmountFenceIsGone:
         template = apps_own_jinja.get_template("grid/_transaction_cell.html")
         with app.test_request_context("/"):
             with pytest.raises(
-                jinja2.exceptions.UndefinedError, match="budgets",
+                jinja2.exceptions.UndefinedError, match="planned_here",
             ):
                 template.render(part=still_unpaid(txn))
 

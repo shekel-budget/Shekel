@@ -8,7 +8,7 @@
 
    soon      -- the `PaycheckAhead`s shown at once, or none where no paycheck holds today
    later     -- the rest of the year, behind one tap
-   budgets   -- each row's planned amount, by `cell_key`
+   planned_here -- what each row plans in its paycheck, by `part.key`
    entry_sums -- what is left of an envelope or a part-paid bill, by `part.key`: said once some
                  of it is used
 #}
@@ -31,7 +31,7 @@
     {% if es is not none and es.is_used %}
     {{ what_is_left(es) }}
     {% else %}
-    <span class="font-mono fw-semibold text-nowrap">{{ money(budgets[cell_key(txn)], cents=false) }}</span>
+    <span class="font-mono fw-semibold text-nowrap">{{ money(planned_here[part.key], cents=false) }}</span>
     {% endif %}
   </a>
   {% endfor %}

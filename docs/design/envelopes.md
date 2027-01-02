@@ -442,7 +442,12 @@ design settles.
   is named by plan and paycheck (`cell_dom_id` in `app/services/grid_view_service.py`, step#6533).
   Each cell, phone card and popup tells the app which paycheck it is in with every press, and is
   drawn again for that one. A price stays the plan's (`cell_key` in
-  `app/services/transfer_legs/_leg.py`).
+  `app/services/transfer_legs/_leg.py`), and each cell shows its share of it (step#6537, below).
+- **The part that was paid is drawn as anything paid is**, green with the check, and the part that
+  waits as anything planned is. Paid and the credit card are offered on the second alone
+  (step#6537).
+- **The item's own page is the whole item's from either cell**: everything bought on it, and what is
+  left of its whole plan (step#6537).
 - **Two of one bill in one paycheck are two lines in one cell**, each with its amount, its due date
   and Paid. The cell shows no sum. The paycheck's subtotal adds both.
 - **The setting is easy to reach** where the expense is edited, and the choice on that paycheck's
@@ -458,16 +463,34 @@ asks.
 | a rule | which paycheck recorded money counts in (section 5) | `Share.counted_in` in `app/services/money_moved/_share.py` |
 | a rule | which paycheck an unpaid item is in (section 4) | `waits_in` in `app/services/unpaid_item.py` |
 | the two joined | what a plan has in each paycheck | `plan_parts` in `app/services/plan_parts.py` |
-| the figures | what was planned, spent and left there | `PlanPart.against`, beside it |
+| the figures | what was planned, spent and left there | `PlanPart.against`, beside it, by `divided` in `app/services/planned_and_spent.py` |
 
 Both rules answer with the paycheck the plan was planned for until a later step changes one:
 step#6537 the first, step#6538 the second. An unpaid item names both its paychecks, `planned_for`
 and `now_in`. Its forecast day, its price, a loan's installment and an envelope's setting read the
 first.
 
+**How a plan divides between its paychecks** (step#6537). One of them is its own: the one it is
+unpaid in; once paid, the one it was planned for if any of its money counts there, else the one the
+last of its money counts in. The paychecks are walked in order, and each plans what was spent in it,
+no more than was left of the plan by then. The plan's own plans the rest, and holds what one-time
+expenses took from it. Money refunded in any of them is there to spend again. So planned, spent,
+left and over each add up to the plan's, and all that is left of it is in its own paycheck. Spent of
+planned, the plan's own in bold:
+
+| the plan | first paycheck | second | third |
+|---|---|---|---|
+| $100.00, $40.00 bought early, waiting | 40 of 40 | **0 of 60, 60 left** | |
+| $100.00, $70.00 and then $50.00 | 70 of 70 | **50 of 30, 20 over** | |
+| $100.00, $120.00 bought early, waiting | 120 of 100, 20 over | **0 of 0** | |
+| $120.00, paid early at $115.00 | **115 of 120** | | |
+| $120.00, closed at $20.00, $50.00 and $30.00 | 20 of 20 | **50 of 70, 20 left** | 30 of 30 |
+| $80.00, the same | 20 of 20 | **50 of 50** | 30 of 10, 20 over |
+
 | reader | what it asks |
 |---|---|
-| the grid, a phone's cards, the companion's pages, a purchase list | `plan_parts` |
+| the grid, a phone's cards, the companion's pages | `plan_parts` |
+| an item's own page, its purchase list among it | the whole plan |
 | the paycheck totals | the two rules, one amount at a time (`balance_at/_item_cash.py`) |
 | the ledger's lines, the link to a payment already counted | where the money counts |
 | what is still due, on the dashboard | where the unpaid item is |

@@ -215,8 +215,8 @@ class TestThePurchaseListRedrawsTheNextPaycheck:
         """The target has `$30.00` bought that counts a paycheck later, the one the press names.
 
         `$65.00` then `$10.00` spent on the source, so `$25.00` is added to the target's own
-        `$100.00` where it waits, in the second paycheck: that cell is drawn, with nothing bought
-        in it, and never the third's.
+        `$100.00`.  The third paycheck's part is the `$30.00` bought; what waits in the second is
+        ``100 + 25 - 30 = $95.00``, and that cell is drawn, never the third's.
         """
         with app.app_context():
             source, target, _ = _carried(seed_user, seed_periods, "65.00")
@@ -229,7 +229,7 @@ class TestThePurchaseListRedrawsTheNextPaycheck:
 
             _before, _sources, _source_cell, name, cell = _OOB_CELL.split(answer)
             assert name == f"{target.id}-{seed_periods[1].id}"
-            assert "Spending Money: $125.00 -- Projected" in cell
+            assert "Spending Money: $95.00 -- Projected" in cell
             assert "$30" not in cell
 
 

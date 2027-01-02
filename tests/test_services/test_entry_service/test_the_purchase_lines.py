@@ -37,7 +37,7 @@ def _lists(envelopes):
     """Return a call that builds the list of each of *envelopes*, as a page shows their owner."""
     owner_id = envelopes[0].user_id
     return partial(
-        build_entry_lists_dict, parts_of(*envelopes), _money(envelopes),
+        build_entry_lists_dict, envelopes, _money(envelopes),
         calendar_for(owner_id), owner_accounts(owner_id), ListViewer(owner_id),
     )
 
@@ -53,8 +53,7 @@ def _cells(envelopes):
 def _list_of(envelope):
     """Return *envelope*'s purchase list as its owner is shown it."""
     db.session.commit()
-    [part] = parts_of(envelope)
-    return _lists([envelope])()[part.key]
+    return _lists([envelope])()[envelope.id]
 
 
 def _money(envelopes):

@@ -10,7 +10,8 @@ it.  Each has:
 
 An envelope that holds purchases also has ``spent``, ``spent-on-cards`` and ``left``, below zero
 where more was spent than planned, and a row an earlier envelope was carried into has
-``carried-from-<that row>``.
+``carried-from-<that row>``.  All are the whole plan's, however many paychecks it was paid in: what
+a cell shows of one is the page's own figure.
 """
 
 from collections.abc import Iterator
@@ -23,7 +24,7 @@ from app.services import cash_ledger, entry_service
 from app.services.balance_at import BalanceContext
 from app.services.movement_account import owner_accounts
 from app.services.plan_parts import plan_parts
-from app.services.planned_and_spent import planned_amounts
+from app.services.planned_and_spent import PlannedAndSpent, planned_amounts
 from app.services.row_valuation import fixed_contribution
 from app.services.transfer_legs import PlanItem, cell_key, parent_of, side_legs
 from tests.figures.names import plan_name
@@ -55,15 +56,27 @@ def read(owner: Owner) -> "Iterator[tuple[tuple[str, str], Decimal]]":
     for item, amount in cash_ledger.planned_deltas(items, basis).items():
         yield (plan_name(cell_key(item)), "held"), amount
     yield from _carried(cash_ledger.carries_by_key(items, basis))
-    sums = entry_service.build_entry_sums_dict(
+    yield from _envelopes(entry_service.build_entry_sums_dict(
         plan_parts(rows, ctx), money, owner_accounts(owner.user_id),
-    )
+    ), money)
+
+
+def _envelopes(
+    sums: "dict", money: "dict[int | tuple[int, int], PlannedAndSpent]",
+) -> "Iterator[tuple[tuple[str, str], Decimal]]":
+    """Yield what each envelope that holds purchases spent, on cards and in all, and has left.
+
+    *sums* are each part's, keyed by it; a plan paid in two paychecks has two, added up here.
+    """
+    on_cards: "dict[int | tuple[int, int], Decimal]" = {}
     for part, purchases in sums.items():
+        on_cards[part.plan] = on_cards.get(part.plan, Decimal("0")) + purchases["credit"]
+    for key, charged in on_cards.items():
         for figure, amount in (
-            ("spent", purchases["total"]), ("spent-on-cards", purchases["credit"]),
-            ("left", purchases["left"] - purchases["over"]),
+            ("spent", money[key].spent), ("spent-on-cards", charged),
+            ("left", -money[key].variance),
         ):
-            yield (plan_name(part.plan), figure), amount
+            yield (plan_name(key), figure), amount
 
 
 def _carried(carries_by_key: "dict") -> "Iterator[tuple[tuple[str, str], Decimal]]":

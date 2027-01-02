@@ -32,8 +32,8 @@ Architecture (per CLAUDE.md "Architecture" and
 
   * No Flask imports.  Takes plain SQLAlchemy collections and the
     ``RowKey`` shape; returns plain ``list[RowKey]`` and ``dict``.  One
-    read of the session: :func:`drawn_status` takes a row's status by
-    primary key, from the identity map once loaded (task#3054).
+    read of the session: :func:`drawn_status` and :func:`drawn_status_of`
+    take a status by primary key, from the identity map once loaded (task#3054).
     :func:`draws_blank` asks an item's definition what works its amount out,
     which pricing the row has already loaded: ``GET /grid`` issued
     156 statements with it and without it, four rows of tax returns
@@ -67,12 +67,15 @@ from app.services.cash_ledger import (
 from app.services.nothing_to_pay import has_nothing_to_pay
 from app.services.pay_calendar import DerivedPeriod
 from app.services.plan_parts import PlanPart
+from app.services.row_valuation import settled_figure
 from app.services.status_seam import settled_on_a_card
+from app.services.transaction_service import settled_status_id
 from app.services.transfer_legs import (
     TRANSFER_FROM_PREFIX,
     TRANSFER_TO_PREFIX,
     PlanItem,
     TransferLeg,
+    parent_of,
 )
 from app.utils.balance_predicates import is_cancelled
 
@@ -218,14 +221,33 @@ class DrawnStatus:
     on_card: bool
 
 
+def drawn_status_of(part: PlanPart) -> DrawnStatus | None:
+    """Return what the screen shows of the status of what an item has in one paycheck.
+
+    The item's own (:func:`drawn_status`), but where some of it was paid here and the rest
+    still waits in another paycheck: **that part is Paid**, or Received, as the money itself
+    is (a Decision on step#6537).  $60.00 of groceries bought from the paycheck before carries
+    the tick there, with the other $340.00 still to spend in this one.
+
+    Args:
+        part: What the item has in the paycheck its cell or its card is in.
+
+    Returns:
+        The :class:`DrawnStatus`; ``None`` as :func:`drawn_status` answers it.
+    """
+    if part.is_own or settled_figure(parent_of(part.item)) is not None:
+        return drawn_status(part.item)
+    paid = db.session.get(Status, settled_status_id(part.item))
+    return DrawnStatus(name=paid.name, is_settled=paid.is_settled, on_card=False)
+
+
 def drawn_status(item: GridItem) -> DrawnStatus | None:
     """Return what the screen shows of *item*'s status: Credit when it is on a card.
 
-    **The one answer to "what status does the owner see"** (task#3054), a
-    Jinja global of the same name: the cell's chip and badge, the mobile
-    card's and the Plan row's badge, the word in their labels and on the
-    popover's context line, and the analytics calendar's entries
-    (:mod:`~app.services.calendar_day_flows`).
+    **The one answer to "what status does the owner see"** of an item (task#3054), a
+    Jinja global of the same name: the word on its page, and the analytics calendar's
+    entries (:mod:`~app.services.calendar_day_flows`).  A cell or a card, which draws
+    what the item has in ONE paycheck, asks :func:`drawn_status_of`.
 
     **Worked out from two stored facts** (ruling#5810): the row is Paid and
     its payment's account is a card (``status_seam.settled_on_a_card``).

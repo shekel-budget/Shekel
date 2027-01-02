@@ -26,11 +26,13 @@
    item has in that paycheck (`plan_parts.PlanPart`, step#6533), and its item
    is a Transaction row or, since plan step balance:X-bi-6-1 (ruling
    R-BAL87), a TransferLeg -- one side of a transfer read off its parent
-   rather than a shadow row.  A PRICE is the item's: `budgets`,
-   `credit_opens_popover` and `figure_notes` are keyed by `cell_key(item)`
-   -- a row's `id`, a leg's `(transfer id, account id)`.  What is DRAWN is
-   the part's: `entry_sums` and `entry_lists` are keyed by `part.key`, and
-   what its money did is `part.settled`.  Every DOM id is spelled by
+   rather than a shadow row.  What may be done with it and what is said of
+   it are the item's: `credit_opens_popover` and `figure_notes` are keyed by
+   `cell_key(item)` -- a row's `id`, a leg's `(transfer id, account id)` --
+   and `entry_lists`, the whole list of an envelope's purchases, by the row's
+   id.  What is DRAWN is the part's (step#6537): `planned_here` and
+   `entry_sums` are keyed by `part.key`, and what its money did is
+   `part.settled`.  Every DOM id is spelled by
    `cell_dom_id` / `card_dom_id`, so the identity of each shape is
    spelled in `grid_view_service` and nowhere in here, and the element
    around each says which paycheck it is in (`says_its_paycheck`).  The `transfer_leg`
@@ -45,17 +47,18 @@
    template imports them yet -- Commits 3 and 4 switch each side
    to the macro.  Output stays byte-equivalent for now.
 
-   THE TWO AMOUNTS, and why every row macro takes `budgets` as a PARAMETER
+   THE TWO AMOUNTS, and why every row macro takes `planned_here` as a PARAMETER
    rather than reading it from context (plan steps X-au-c2b / X-au-c3):
 
-     * `budgets` answers what a row's amount IS -- the resolved figure, which
-       for a derived row is stored in no column at all;
-     * `part.settled` answers what its money DID -- the figure the row
-       RECORDED as having moved, or `none` when it has not settled.
+     * `planned_here` answers what was PLANNED in the part's paycheck -- its
+       share of the row's resolved figure, which for a derived row is stored in
+       no column at all;
+     * `part.settled` answers what its money DID there -- what was RECORDED as
+       having moved, or `none` where the row still waits.
 
    They are two because they are two questions, and merging them would
    put "has this settled" back inside a figure, which is the overload
-   `actual_amount` carried and this arc removed.  `budgets` is a PARAMETER
+   `actual_amount` carried and this arc removed.  `planned_here` is a PARAMETER
    because every caller imports this file with a bare `{% from %}` -- WITHOUT
    context -- so a name the calling template happens to hold is not in scope
    in here: `render_row_cells`'s `{% include ... with context %}` of
@@ -65,10 +68,11 @@
    `_mobile_card.py`).
 
    Jinja globals consumed (registered in app/jinja_globals.py):
-     STATUS_PROJECTED; and `drawn_status` (app/jinja_filters.py), what an
-     item's status is DRAWN as -- Credit for a row put on the card, which is
-     stored Paid (task#3054) -- so the mobile card's and the Plan row's
-     badges and labels say what the desktop cell says; and `draws_blank`
+     STATUS_PROJECTED; and `drawn_status_of` (app/jinja_filters.py), what a
+     part's status is DRAWN as -- Credit for a row put on the card, which is
+     stored Paid (task#3054), and Paid for what was paid here of a row that
+     waits in another paycheck (step#6537) -- so the mobile card's and the Plan
+     row's badges and labels say what the desktop cell says; and `draws_blank`
      (`grid_view_service`), whether a card's payoff row has nothing to pay, or a
      tax return's row nothing to count, and so draws no figure (task#3698,
      step#7648), which the three ask alike.
@@ -196,7 +200,7 @@ bi-{{ 'question-circle' if note.raises is not defined else ('percent' if note.ra
 data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
 {%- endmacro %}
 
-{% macro render_row_cells(rk, periods, matched_by_row_period, entry_sums, budgets, credit_opens_popover, figure_notes, bill_marks, txn_type_id, account, today, current_period_id=none, band=none) -%}
+{% macro render_row_cells(rk, periods, matched_by_row_period, entry_sums, planned_here, credit_opens_popover, figure_notes, bill_marks, txn_type_id, account, today, current_period_id=none, band=none) -%}
 {#- Desktop grid row.  Emits one <tr> containing the sticky row
     label (<th scope="row">) followed by one <td class="text-end
     cell"> per visible period.  Group-header rows are emitted by
@@ -209,7 +213,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
     (`wrap_div`), which has its id and says which paycheck it is in, so the
     page and an answer that draws a whole cell name it by one rule.
 
-    `budgets` is the page's price map, threaded as a PARAMETER -- see the
+    `planned_here` is what each part planned, threaded as a PARAMETER -- see the
     file header for why it cannot be context.
 
     `credit_opens_popover` is a second, threaded the same way
@@ -285,7 +289,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
 </tr>
 {%- endmacro %}
 
-{% macro render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, figure_notes, bill_marks, can_edit=True, id_prefix='', entry_lists=none, today=none, reopen_refusals=none) -%}
+{% macro render_row_card(rk, period, matched_by_row_period, entry_sums, planned_here, figure_notes, bill_marks, can_edit=True, id_prefix='', entry_lists=none, today=none, reopen_refusals=none) -%}
 {#- Mobile grid cards for one (rk, period) cell.
 
     Looks up the matched parts for the cell and emits one card
@@ -300,7 +304,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
     matching the v1 _mobile_grid.html pattern where the header
     lives inside the `{% if matched %}` guard.
 
-    `budgets` is the page's price map, threaded as a PARAMETER -- see the
+    `planned_here` is what each part planned, threaded as a PARAMETER -- see the
     file header for why it cannot be context.
 
     `period` is read ONLY to key the cell lookup below -- `render_one_card`
@@ -310,7 +314,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
 -#}
 {% set matched = matched_by_row_period.get((rk.category_id, rk.template_id, rk.txn_name, period.period_id), []) %}
 {% for part in matched %}
-{{ render_one_card(rk, part, part.paycheck.period_id, entry_sums, budgets, figure_notes, bill_marks, can_edit, id_prefix, entry_lists, today, reopen_refusals=reopen_refusals) }}
+{{ render_one_card(rk, part, part.paycheck.period_id, entry_sums, planned_here, figure_notes, bill_marks, can_edit, id_prefix, entry_lists, today, reopen_refusals=reopen_refusals) }}
 {% endfor %}
 {%- endmacro %}
 
@@ -402,7 +406,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
 {%- if mark.day is not none %}, due {{ mark.day.strftime('%-m/%-d') }}{% endif %}{% endif -%}
 {%- endmacro %}
 
-{% macro card_heading(rk, part, entry_sums, budgets, figure_notes, bill_marks, id_prefix='', oob=False, is_open=False, can_edit=True) -%}
+{% macro card_heading(rk, part, entry_sums, planned_here, figure_notes, bill_marks, id_prefix='', oob=False, is_open=False, can_edit=True) -%}
 {#- A phone's row: its name, its marks and its figure.  On the owner's grid a tap on it
     opens the item's window (`static/js/grid_edit.js`, step#7758); on a companion's page,
     which has no window, it opens the row in place (`static/js/mobile_grid.js`).
@@ -424,7 +428,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
     oob: True in the phone's read alone.  The other parameters are
     `render_one_card`'s own.
 -#}
-  {#- The row's amount comes off the page's ``budgets`` map (plan step
+  {#- What was planned here comes off the page's ``planned_here`` map (plan step
       X-au-c2b).  It was a transient ``txn.live_estimated_amount`` the route
       annotated onto each row, read behind an ``is defined`` guard that fell
       back to ``txn.estimated_amount``: both halves had to go.  A derived row
@@ -436,10 +440,10 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
   {% set is_leg = txn is transfer_leg %}
   {% set key = cell_key(txn) %}
   {#- What the card DRAWS of the status: Credit for a row put on the card
-      (task#3054), `drawn_status`, as the desktop cell draws it. -#}
-  {% set drawn = drawn_status(txn) %}
-  {% set est_display = budgets[key] %}
-  {# The row's RECORDED figure where its money has moved, else its plan
+      (task#3054), `drawn_status_of`, as the desktop cell draws it. -#}
+  {% set drawn = drawn_status_of(part) %}
+  {% set est_display = planned_here[part.key] %}
+  {# What was PAID here where it was, else what is planned here
      (plan step X-au-c3). #}
   {% set recorded = part.settled %}
   {% set display_amount = recorded if recorded is not none else est_display %}
@@ -449,10 +453,10 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
   {% set blank = draws_blank(txn, display_amount) %}
   {#- A cancelled item's card says the grey word where its figure was, as its
       desktop cell does (ruling#6683). -#}
-  {% set cancelled = txn.status_id == STATUS_CANCELLED %}
-  {#- What it says of its figure (`figure_markers`), or nothing: the icons alone, which its
-      window says in words. -#}
-  {% set notes = figure_notes[key] if not cancelled else () %}
+  {% set cancelled = txn.status_id == STATUS_CANCELLED and recorded is none %}
+  {#- What it says of its figure (`figure_markers`), in the item's own paycheck, or
+      nothing: the icons alone, which its window says in words. -#}
+  {% set notes = figure_notes[key] if part.is_own and not cancelled else () %}
   {% set es = entry_sums.get(part.key) if entry_sums is defined else none %}
   {#- The money set aside for one-time expenses, in the words of its own
       (`set_aside_words`).  A companion's open one says what is left as each of
@@ -460,7 +464,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
   {% set line = es if es is not none and es.set_aside and not cancelled
      and (can_edit or recorded is not none) else none %}
   {% set show_progress = es is not none and es.is_used and not line
-     and txn.status_id == STATUS_PROJECTED %}
+     and recorded is none and txn.status_id == STATUS_PROJECTED %}
   {% if show_progress %}
     {% set over_budget = es.over_budget %}
   {% endif %}
@@ -536,7 +540,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
     the CSP forbids an inline style (F-036).  It is never past 100
     (`money.percent_complete`). -#}
   {% set es = entry_sums.get(part.key) if entry_sums is defined else none %}
-  {% if es is not none and es.is_used and part.item.status_id == STATUS_PROJECTED %}
+  {% if es is not none and es.is_used and part.settled is none and part.item.status_id == STATUS_PROJECTED %}
   <div class="px-3 pb-2 mobile-txn-progress">
     <div class="progress progress-h-4">
       <div class="progress-bar{% if es.over_budget %} bg-danger{% endif %}"
@@ -550,7 +554,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
   {% endif %}
 {%- endmacro %}
 
-{% macro render_one_card(rk, part, shown_in, entry_sums, budgets, figure_notes, bill_marks, can_edit=True, id_prefix='', entry_lists=none, today=none, error=none, reopen_refusals=none, is_open=False) -%}
+{% macro render_one_card(rk, part, shown_in, entry_sums, planned_here, figure_notes, bill_marks, can_edit=True, id_prefix='', entry_lists=none, today=none, error=none, reopen_refusals=none, is_open=False) -%}
 {#- Render exactly one mobile transaction card: `part`, what one item has in
     one paycheck.
 
@@ -569,7 +573,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
     press.  A page passes the part's own; a card drawn again, the one it was
     drawn in, though its item was moved since (`_render_helpers.Drawn`).
 
-    `budgets` is the page's price map, threaded as a PARAMETER -- see the
+    `planned_here` is what each part planned, threaded as a PARAMETER -- see the
     file header for why it cannot be context.
 
     can_edit (default True): the owner's grid.  False is a companion's page, whose alone
@@ -579,9 +583,9 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
     `tp` on both pages.
 
     entry_lists (default none): `entry_service.build_entry_lists_dict`'s, one
-    `entry_service.PurchaseList` for each envelope by `part.key`.  The lists are drawn with
-    the page: a request for each as the page loaded went past the rate limit and left some
-    loading for ever.
+    `entry_service.PurchaseList` for each envelope by its row's id: all that was bought from
+    it, whichever paycheck this card is in.  The lists are drawn with the page: a request for
+    each as the page loaded went past the rate limit and left some loading for ever.
 
     today (default none): the date pickers' `max`.  It MUST be the user's civil day
     (`display_today()`), never `date.today()`: entry_service refuses a future purchase date on
@@ -605,18 +609,18 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
     {% if error %}
     {{ refusal_banner(error) }}
     {% endif %}
-    {{ card_heading(rk, part, entry_sums, budgets, figure_notes, bill_marks, id_prefix, is_open=is_open, can_edit=can_edit) }}
+    {{ card_heading(rk, part, entry_sums, planned_here, figure_notes, bill_marks, id_prefix, is_open=is_open, can_edit=can_edit) }}
     {% if not can_edit %}
     <div class="collapse mobile-card-expansion{% if is_open %} show{% endif %}" id="{{ _card_id | replace("card-", "card-expansion-", 1) }}">
       {#- What each mark on their row says; the owner's window says it under the amount. -#}
-      {% for note in figure_notes[cell_key(txn)] if txn.status_id != STATUS_CANCELLED %}
+      {% for note in figure_notes[cell_key(txn)] if part.is_own and txn.status_id != STATUS_CANCELLED %}
       <p class="px-3 pt-2 mb-2 small text-muted">{{ note.sentence }}</p>
       {% endfor %}
       {{ spent_bar(part, entry_sums) }}
       {% if txn.tracks_purchases and entry_lists and txn.status_id != STATUS_CANCELLED %}
         {# The WHOLE list as one value (step#6232), so no part of it can be
            left out here. #}
-        {% set purchase_list = entry_lists.get(part.key) %}
+        {% set purchase_list = entry_lists.get(txn.id) %}
         {% if purchase_list is not none %}
           {% set editing_id = none %}
           {# Said once, over the card: the list below would say it again. #}
@@ -634,7 +638,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
   </div>
 {%- endmacro %}
 
-{% macro render_row_static(rk, period, matched_by_row_period, entry_sums, budgets, figure_notes, bill_marks) -%}
+{% macro render_row_static(rk, period, matched_by_row_period, entry_sums, planned_here, figure_notes, bill_marks) -%}
 {#- Mobile Plan tab static row.  Emits zero or more non-interactive
     `<li class="list-group-item">` rows, one per matched part
     for the given (rk, period) cell.  Used exclusively by the read-
@@ -652,7 +656,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
       - No `data-txn-id` / `data-xfer-id`, so a tap opens no window
         (step#7758's Decision).
 
-    `budgets` is the page's price map, threaded as a PARAMETER -- see the
+    `planned_here` is what each part planned, threaded as a PARAMETER -- see the
     file header for why it cannot be context.
 
     Carry-forward preservation: if `matched_by_row_period[(rk, period)]`
@@ -675,7 +679,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
 {% set matched = matched_by_row_period.get((rk.category_id, rk.template_id, rk.txn_name, period.period_id), []) %}
 {% for part in matched %}
   {% set txn = part.item %}
-  {#- The row's amount comes off the page's ``budgets`` map (plan step
+  {#- What was planned here comes off the page's ``planned_here`` map (plan step
       X-au-c2b).  It was a transient ``txn.live_estimated_amount`` the route
       annotated onto each row, read behind an ``is defined`` guard that fell
       back to ``txn.estimated_amount``: both halves had to go.  A derived row
@@ -686,9 +690,9 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
   {% set is_leg = txn is transfer_leg %}
   {% set key = cell_key(txn) %}
   {#- What is DRAWN of the status, as on the interactive card. -#}
-  {% set drawn = drawn_status(txn) %}
-  {% set est_display = budgets[key] %}
-  {# The row's RECORDED figure where its money has moved, else its plan
+  {% set drawn = drawn_status_of(part) %}
+  {% set est_display = planned_here[part.key] %}
+  {# What was PAID here where it was, else what is planned here
      (plan step X-au-c3). #}
   {% set recorded = part.settled %}
   {% set display_amount = recorded if recorded is not none else est_display %}
@@ -718,7 +722,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
       {% if is_leg %}
         <i class="bi bi-arrow-left-right text-muted ms-1 small"></i>
       {% endif %}
-      {{ figure_markers(figure_notes[key]) }}
+      {{ figure_markers(figure_notes[key]) if part.is_own }}
       {% if mark and bill_words(mark) %}<span class="bill-words d-block small">{{ bill_words(mark) }}</span>{% endif %}
     </span>
     {% if line %}

@@ -15,7 +15,7 @@ from app.services.pay_calendar import calendar_for
 from tests._cards import add_card
 from tests._empty import EMPTY_DICT, EMPTY_LIST
 from tests._events import paid
-from tests._test_helpers import generate_row_of, make_expense_template, parts_of
+from tests._test_helpers import generate_row_of, make_expense_template
 
 from ._helpers import (
     _add_entry,
@@ -287,7 +287,7 @@ class TestBuildEntryListsDict:
 
             with pytest.raises(RuntimeError, match="pay calendar does not hold"):
                 build_entry_lists_dict(
-                    parts_of(txn), _money([txn]),
+                    [txn], _money([txn]),
                     calendar_for(seed_second_user["user"].id),
                     owner_accounts(txn.user_id), ListViewer(txn.user_id),
                 )

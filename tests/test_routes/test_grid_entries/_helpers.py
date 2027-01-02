@@ -72,16 +72,15 @@ def _lists(rows):
         rows: The rows to build entry-list contexts for.
 
     Returns:
-        ``{txn_id: PurchaseList}``, as :func:`_sums` names each.
+        ``{txn_id: PurchaseList}``.
     """
     if not rows:
         return {}
-    lists = build_entry_lists_dict(
-        parts_of(*rows), _money(rows), calendar_for(rows[0].user_id),
+    return build_entry_lists_dict(
+        rows, _money(rows), calendar_for(rows[0].user_id),
         _owners_accounts(rows),
         ListViewer(rows[0].user_id),
     )
-    return {part.plan: purchases for part, purchases in lists.items()}
 
 
 def _create_tracked_txn(seed_user, seed_periods_today, period_index=0,

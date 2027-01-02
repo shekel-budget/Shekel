@@ -43,7 +43,7 @@ from app.services.figure_notes import figure_notes_by_key
 from app.services.hand_paid_bills import marks_by_part
 from app.services.row_valuation import settled_figure
 from app.services.settle_day import SettleDay, settle_day_of
-from app.services.plan_parts import PlanPart, plan_parts
+from app.services.plan_parts import PlanPart, plan_parts, planned_by_part
 from app.services.planned_and_spent import PlannedAndSpent, planned_amounts
 from app.services.transaction_service import (
     credit_opens_the_popover_by_key,
@@ -210,9 +210,9 @@ def what_is_drawn(item: PlanItem, read_pass: BalanceContext) -> Drawn:
 
     What the item has in the paycheck of the cell or card the request came from
     (:func:`_paycheck_asked`).  Where it has nothing there, moved in another tab for one,
-    or none was sent, the first of its parts (:func:`~app.services.plan_parts.plan_parts`,
-    the function the pages draw it by): the paycheck it is unpaid in, else the one what
-    was recorded for it counts in.
+    or none was sent, its own (:func:`~app.services.plan_parts.plan_parts`, the function
+    the pages draw it by): the paycheck it is unpaid in, else the one what is left of it
+    stands in.
 
     Args:
         item: The row or transfer side the fragment renders.
@@ -713,7 +713,7 @@ def render_transaction_cell(item: PlanItem, **extra: Any) -> str:
 
     Wraps render_template so every HTMX cell response includes everything the
     partial reads: what the item has in the paycheck the cell is in
-    (:func:`what_is_drawn`), the price map, and the ``entry_sums`` dict the progress
+    (:func:`what_is_drawn`), what it planned there, and the ``entry_sums`` dict the progress
     indicator on tracked transactions needs.
 
     **One renderer for both shapes** (**ruling#1983**): the partial,
@@ -778,7 +778,7 @@ def _draw_cells(
         # producer the grid page asks (task#3114): read off the
         # OWNER's accounts, the ones ``credit_cards`` takes.
         "credit_opens_popover": credit_opens_the_popover_by_key(items, owner),
-        "budgets": planned_amounts(money),
+        "planned_here": planned_by_part(parts, money),
         "entry_sums": build_entry_sums_dict(parts, money, owner),
         "figure_notes": figure_notes_by_key(items, read_pass),
         "bill_marks": marks_by_part(parts, money, read_pass, display_today()),

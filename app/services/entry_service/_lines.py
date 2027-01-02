@@ -13,6 +13,11 @@ the page reads no table.  The two figures differ in sign: a share's is what it m
 account by, and a line's is in the plan's own direction, ``$40.00`` for a ``$40.00``
 purchase and ``-$40.00`` for its refund, as the owner typed it.
 
+**The list is the whole envelope's**, whichever paycheck it is opened from (a Decision on
+step#6537).  $60.00 of $400.00 bought in one paycheck and the rest waiting in the next is one
+list of one $60.00 purchase, with $340.00 left of $400.00: everything else its page does, to
+move it, close it or delete it, is to the whole of it.
+
 No Flask import and no write.
 """
 
@@ -24,9 +29,14 @@ from datetime import date
 from decimal import Decimal
 
 from app.models.account import Account
+from app.models.transaction import Transaction
 from app.services.account_projection import is_revolving
 from app.services.card_item import CardItemWords
-from app.services.money_moved import NamedMatch, Share, movement_figure_for
+from app.services.money_moved import (
+    NamedMatch,
+    Share,
+    movement_figure_for,
+)
 from app.services.movement_account import (
     OwnerAccounts,
     PurchaseChoices,
@@ -34,8 +44,9 @@ from app.services.movement_account import (
     purchase_choices,
 )
 from app.services.pay_calendar import DerivedPeriod, FiledRow, PayCalendar
-from app.services.plan_parts import PartKey, PlanPart
 from app.services.planned_and_spent import PlannedAndSpent
+from app.services.transaction_service import settles_from_entries
+from app.services.transfer_legs import PlanItem
 
 from ._controls import ListViewer, PurchaseControls, purchase_controls
 from ._sums import pct_complete
@@ -111,8 +122,12 @@ class PurchaseList:
 
     Attributes:
         lines: The purchases, by the day each was made and then the order recorded.
-        money: What was planned and everything recorded under it in this paycheck, a payment
-            as well as a purchase (**ruling#6878**).
+        money: What was planned and everything recorded under it, a payment as well as a
+            purchase (**ruling#6878**).
+        closes_on_what_was_used: Whether closing it records nothing more, and gives back what
+            is left (:func:`~app.services.transaction_service.settles_from_entries`).
+            ``False`` for one nothing was bought from, whose close records its whole plan as
+            spent.
         accounts: The accounts that hold cash a NEW purchase may be paid from, the row's
             own first (:func:`~app.services.movement_account.purchase_choices`).
         tick_cards: The cards a purchase could be on instead: two or more draw
@@ -127,6 +142,7 @@ class PurchaseList:
 
     lines: list[PurchaseLine]
     money: PlannedAndSpent
+    closes_on_what_was_used: bool
     accounts: tuple[Account, ...]
     tick_cards: tuple[Account, ...]
     closed: str | None
@@ -178,13 +194,13 @@ class PurchaseList:
 
 
 def build_entry_lists_dict(
-    parts: Iterable[PlanPart],
+    items: Iterable[PlanItem],
     money: dict[int | tuple[int, int], PlannedAndSpent],
     calendar: PayCalendar,
     owner: OwnerAccounts,
     viewer: ListViewer,
-) -> dict[PartKey, PurchaseList]:
-    """Return the :class:`PurchaseList` of every envelope a screen draws, by its part.
+) -> dict[int, PurchaseList]:
+    """Return the :class:`PurchaseList` of every envelope a screen draws, by its row's id.
 
     Drawn with the page rather than fetched by each card: some 10 envelopes over 6
     paychecks was about 60 requests at once, over the entries endpoint's limit of 30 a
@@ -197,7 +213,7 @@ def build_entry_lists_dict(
     envelope.
 
     Args:
-        parts: What a screen draws; an envelope's definition loaded or loadable.
+        items: What a screen draws, each once; an envelope's definition loaded or loadable.
         money: ``{row id: its figures}`` covering every envelope, from the caller's
             one :func:`~app.services.cash_ledger.money_by_key` call.
         calendar: The rows' owner's pay calendar.
@@ -205,28 +221,28 @@ def build_entry_lists_dict(
         viewer: Who is looking, by whom a row says whether it takes another purchase.
 
     Returns:
-        One list per envelope and paycheck; empty when there is none.
+        One list per envelope; empty when there is none.
 
     Raises:
         KeyError: An envelope *money* does not cover: the caller built the map from other
             rows than it draws, and leaving the figure out would hide it.
     """
-    envelopes = [part for part in parts if part.item.tracks_purchases]
-    controls = purchase_controls([part.item for part in envelopes], viewer)
+    envelopes = [item for item in items if item.tracks_purchases]
+    controls = purchase_controls(envelopes, viewer)
     return {
-        part.key: entry_list_view(
-            part,
-            money[part.item.id],
+        envelope.id: entry_list_view(
+            envelope,
+            money[envelope.id],
             calendar,
-            purchase_choices(part.item, owner),
-            controls[part.item.id],
+            purchase_choices(envelope, owner),
+            controls[envelope.id],
         )
-        for part in envelopes
+        for envelope in envelopes
     }
 
 
 def entry_list_view(
-    part: PlanPart,
+    txn: Transaction,
     money: PlannedAndSpent,
     calendar: PayCalendar,
     choices: PurchaseChoices,
@@ -234,32 +250,32 @@ def entry_list_view(
 ) -> PurchaseList:
     """Return one envelope's :class:`PurchaseList`: the one place a list is made.
 
-    **The list is the part's**: what was bought that counts in its paycheck (step#6533).
-    **The mark over a purchase made outside its paycheck is the envelope's**, asked of the
-    one it was PLANNED for: moving the envelope or the purchase to another changes no day.
+    **The mark over a purchase made outside its paycheck** is asked of the one the envelope was
+    PLANNED for: moving the envelope or the purchase to another changes no day.
 
     Args:
-        part: What the row has in the paycheck the list is opened in.
-        money: What the row was to cost and what was used of it.
+        txn: The envelope, its definition loaded or loadable.
+        money: What it was to cost and what was used of it.
         calendar: The row's owner's pay calendar.
         choices: What the forms offer a purchase under this row, and the accounts its
             purchases were paid from.
-        controls: What the list's controls may do and say, read for the rows
-            these purchases are under.
+        controls: What was recorded for it, and what the list's controls may do and say
+            (:func:`~app.services.entry_service._controls.purchase_controls`).
 
     Returns:
         The list.
     """
-    planned_for = calendar.require_period(FiledRow.for_row(part.item))
+    planned_for = calendar.require_period(FiledRow.for_row(txn))
     return PurchaseList(
         lines=[
             _line(
                 share, choices.by_id[share.side.account_id], planned_for,
                 controls.matches.get(share.side.id),
             )
-            for share in part.purchases
+            for share in controls.recorded if share.is_purchase
         ],
-        money=part.against(money),
+        money=money,
+        closes_on_what_was_used=settles_from_entries(txn),
         accounts=choices.accounts,
         tick_cards=choices.cards if controls.card_item is None else (),
         closed=controls.closed,

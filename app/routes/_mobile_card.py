@@ -38,7 +38,7 @@ from app.services.entry_service import (
 from app.services.figure_notes import figure_notes_by_key
 from app.services.hand_paid_bills import marks_by_part
 from app.services.movement_account import owner_accounts
-from app.services.planned_and_spent import planned_amounts
+from app.services.plan_parts import planned_by_part
 from app.services.transfer_legs import PlanItem
 from app.utils.dates import display_today
 
@@ -220,7 +220,7 @@ def render_mobile_card(
         rk=row_keys[0],
         part=part,
         shown_in=shown_in,
-        budgets=planned_amounts(money),
+        planned_here=planned_by_part([part], money),
         figure_notes=figure_notes_by_key([item], read_pass),
         # The owner's own bills to pay (step#7066): a companion is shown none.
         bill_marks=(
@@ -231,7 +231,7 @@ def render_mobile_card(
         entry_lists=(
             {} if reopen_refusals is None
             else build_entry_lists_dict(
-                [part], money, read_pass.calendar(), accounts,
+                [item], money, read_pass.calendar(), accounts,
                 ListViewer(current_user.id, reopen_refusals),
             )
         ),

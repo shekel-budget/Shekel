@@ -261,9 +261,9 @@ def one_off_row_of(  # pylint: disable=too-many-arguments
       (``stated_due_date`` and ``occurs_on``, step#6536).  With none it is
       due on its paycheck's first day (``due_date``) and answers no
       occurrence, so ``idx_transactions_template_scenario_undated`` holds
-      one of its definition to a paycheck.  A fixture that wants an item on
-      the "anytime this period" shelf wants an ad-hoc transfer with no
-      ``due_date``.
+      one of its definition to a paycheck.  Nothing with an item is on the
+      "anytime this period" shelf: only
+      :func:`stored_transfer_of_no_item` draws it.
 
     The row is placed PROJECTED, which is the only state the producer
     writes.  A fixture wanting a SETTLED row pays this one as the app does
@@ -351,8 +351,8 @@ def generate_transfer_of(template, period):
     recurring definition has exactly one constructor in the application:
     ``transfer_recurrence._create_from_definition``, reached from the generate
     pass's ``_new_row`` and from the maintain pass's create arm alike, which
-    splats ``DerivedTransferFields`` (the two accounts, name, category, amount
-    OWNERSHIP and due date the definition derives) into a
+    states ``DerivedTransferFields`` (the two accounts, name, category and
+    due date the definition derives among them) in a
     ``transfer_service.TransferSpec`` and so gets the transfer from the one
     door that writes ``budget.transfers`` (with its two shadow legs, until
     plan step ``balance:X-bi-6-4d-2`` deleted the shadows).  This

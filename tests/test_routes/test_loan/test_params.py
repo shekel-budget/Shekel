@@ -20,7 +20,7 @@ from app.services import account_service
 
 from tests._empty import EMPTY_LIST
 from tests._ledger_reads import posted_loan_balance_at
-from tests._test_helpers import create_settled_transfer, create_transfer
+from tests._test_helpers import create_settled_transfer, create_transfer, installment_day
 
 from ._helpers import _TRACKED_FROM, _create_auto_loan, _create_mortgage, _create_other_loan
 
@@ -313,6 +313,7 @@ class TestRecordTrackingStartRoute:
             seed_user, seed_user["account"], acct,
             seed_periods[0], amount=Decimal("500.00"),
             settled_on=date(2026, 1, 2),
+            due_date=installment_day(acct, seed_periods[0]),
         )
         db.session.commit()
         before = len(self._tracking_start_events(db.session, acct))
@@ -353,6 +354,7 @@ class TestRecordTrackingStartRoute:
             seed_user, seed_user["account"], acct,
             seed_periods[0], amount=Decimal("500.00"),
             settled_on=date(2026, 1, 2),
+            due_date=installment_day(acct, seed_periods[0]),
         )
         db.session.commit()
         before = len(self._tracking_start_events(db.session, acct))
@@ -378,6 +380,7 @@ class TestRecordTrackingStartRoute:
             seed_user, seed_user["account"], acct,
             seed_periods[0], amount=Decimal("500.00"),
             settled_on=date(2026, 1, 2),
+            due_date=installment_day(acct, seed_periods[0]),
         )
         db.session.commit()
         before = len(self._tracking_start_events(db.session, acct))

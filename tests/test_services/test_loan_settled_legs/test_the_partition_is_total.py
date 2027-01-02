@@ -35,21 +35,18 @@ from sqlalchemy.engine import Engine
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
-from app.models.amount_ownership import AmountOwnership
 from app.models.transfer import Transfer
 from app.services import loan_loaders, status_seam
 from app.services.loan_loaders import _legs
-from app.services.transfer_service import (
-    TransferSpec,
-    create_transfer,
-    settle_transfer,
-)
+from app.services.transfer_service import settle_transfer, update_transfer
 from app.utils.balance_predicates import balance_excluded_status_ids, settled_status_ids
 from tests._test_helpers import (
     an_entered_day,
     create_loan_account,
+    create_transfer,
     generate_transfer_of,
     LoanSpec,
+    installment_day,
     make_transfer_template,
     on_both_sides,
 )
@@ -71,12 +68,10 @@ def _make_loan(seed_user):
 def _transfer_to_loan(
     seed_user, loan, period, amount, status_enum, settled_on=None,
 ):
-    """Create a transfer into *loan*, through the write door.
+    """Place a one-time transfer into *loan* in *status_enum*, due on its installment.
 
-    Through :func:`~app.services.transfer_service.create_transfer` rather than
-    by inserting rows, so the transfer this file reads is the one production
-    writes: one row since plan step balance:X-bi-6-4d-2 (ruling **R-BAL258**),
-    where it came with the pair of shadows this file read until then.
+    As the app makes one (:func:`create_transfer`) rather than by inserting rows, so
+    the transfer this file reads is the one production writes.
 
     **A SETTLED one is created Projected, then settled** through the settle
     verb, because the create makes no settled transfer (ruling **R-BAL379**);
@@ -102,21 +97,11 @@ def _transfer_to_loan(
     stated = None if settled_on is None else an_entered_day(settled_on)
     status_seam.reject_settle_day_without_settled_status(status_id, stated)
     transfer = create_transfer(
-        TransferSpec(
-            user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=loan.id,
-            pay_period_id=period.id,
-            scenario_id=seed_user["scenario"].id,
-            amount_ownership=AmountOwnership.own(amount),
-            status_id=(
-                ref_cache.status_id(StatusEnum.PROJECTED) if settled
-                else status_id
-            ),
-            category_id=seed_user["categories"]["Rent"].id,
-        ),
+        seed_user, seed_user["account"], loan, period,
+        amount=amount, due_date=installment_day(loan, period),
     )
     if not settled:
+        update_transfer(transfer.id, seed_user["user"].id, status_id=status_id)
         return transfer
     settle_transfer(
         transfer.id, seed_user["user"].id,
@@ -140,8 +125,7 @@ def _paid_payments(seed_user, loan, seed_periods):
     """Create :data:`_PAID_PAYMENTS` paid payments on *loan*, each of a definition of its own.
 
     Each is GENERATED, so it has a pricing chain a loader could walk
-    (``Transfer.template``): an ad-hoc transfer owns its figure and reaches no
-    table past ``budget.transfers``.  A definition is identity-mapped, so two
+    (``Transfer.template``).  A definition is identity-mapped, so two
     payments of one would lazy-load it once, which cannot be told from an eager
     load; two definitions make a lazy walk two statements.
     """

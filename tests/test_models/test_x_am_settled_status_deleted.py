@@ -48,8 +48,12 @@ from app.extensions import db
 from app.models.ref import Status
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.models.amount_ownership import AmountOwnership
-from tests._test_helpers import create_savings_account, load_migration_module, one_off_row_of
+from tests._test_helpers import (
+    create_savings_account,
+    load_migration_module,
+    one_off_row_of,
+    create_transfer,
+)
 
 _MIGRATION = load_migration_module(
     "f2a9c4d7e310_the_settled_band_has_two_members.py"
@@ -208,17 +212,12 @@ class TestTheUpgradeRePointsBeforeItDeletes:
             savings = create_savings_account(
                 seed_user, db.session, "Savings", Decimal("500.00"),
             )
-            xfer = Transfer(
-                user_id=seed_user["user"].id,
-                from_account_id=seed_user["account"].id,
-                to_account_id=savings.id,
-                pay_period_id=seed_periods_today[3].id,
-                scenario_id=seed_user["scenario"].id,
-                status_id=archive.id,
-                amount_ownership=AmountOwnership.own(Decimal("50.00")),
-                name="archived transfer",
+            xfer = create_transfer(
+                seed_user, seed_user["account"], savings, seed_periods_today[3],
+                amount=Decimal("50.00"), name="archived transfer",
             )
-            db.session.add(xfer)
+            # The app has no name for this status now, so no door sets it: it is laid on bare.
+            xfer.status_id = archive.id
             db.session.flush()
 
             db.session.execute(
@@ -272,17 +271,12 @@ class TestTheForeignKeyIsWhatMakesTheDeleteSafe:
             savings = create_savings_account(
                 seed_user, db.session, "Savings", Decimal("500.00"),
             )
-            xfer = Transfer(
-                user_id=seed_user["user"].id,
-                from_account_id=seed_user["account"].id,
-                to_account_id=savings.id,
-                pay_period_id=seed_periods_today[3].id,
-                scenario_id=seed_user["scenario"].id,
-                status_id=archive.id,
-                amount_ownership=AmountOwnership.own(Decimal("50.00")),
-                name="archived transfer",
+            xfer = create_transfer(
+                seed_user, seed_user["account"], savings, seed_periods_today[3],
+                amount=Decimal("50.00"), name="archived transfer",
             )
-            db.session.add(xfer)
+            # The app has no name for this status now, so no door sets it: it is laid on bare.
+            xfer.status_id = archive.id
             db.session.flush()
 
             # Only the TRANSACTION arm has run, so the transfer is what is left

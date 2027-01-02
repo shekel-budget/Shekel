@@ -108,8 +108,8 @@ def _get_owned_period(pay_period_id, user_id):
     row**, against the ~13 per row that loop already costs.  The caller HAS the
     resolved period (``transfer_recurrence._new_row`` is handed a
     ``DerivedPeriod`` and passes only its id), so the fix is to thread it
-    through :class:`~._create.TransferSpec` rather than to re-derive; that is a
-    signature change across 84 construction sites and is not this step's.
+    through :class:`~._create.TransferSpec` rather than to re-derive, and no step
+    has made that change.
 
     Args:
         pay_period_id: A submitted ``budget.pay_periods.id``.
@@ -167,14 +167,10 @@ def _get_owned_category(category_id, user_id):
 def _get_owned_transfer_template(template_id, user_id):
     """Load a TransferTemplate and verify ownership.
 
-    Returns None if *template_id* is None.
-
     Raises:
         NotFoundError: If the template does not exist or belongs to
             another user.
     """
-    if template_id is None:
-        return None
     tpl = db.session.get(TransferTemplate, template_id)
     if tpl is None or tpl.user_id != user_id:
         raise NotFoundError(f"Transfer template {template_id} not found.")

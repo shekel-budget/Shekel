@@ -33,9 +33,9 @@ about money beats decoration every time.
 2. **A figure and its caption never disagree.** If a number is a projection, say so; if it is "as
    of" a date, the number must be the value on that date. (This principle exists because the current
    balance card violates it; see `dashboard_card_audit.md`.)
-3. **As simple as possible without losing functionality.** Consolidate redundant surfaces, remove
-   cards that are not helpful, and reduce clicks, but never drop a number the user relies on.
-   Removal is a product decision, made explicitly, not a side effect of a redesign.
+3. **As simple as possible.** Consolidate redundant surfaces, remove cards that are not helpful, and
+   reduce clicks. A number or a control he uses stays. Whether anything else does is asked of him
+   (ruling#7927), never settled as a side effect of a redesign.
 4. **Every call to action goes somewhere useful.** A link or button resolves the thing it sits next
    to. No placeholder links to the home page.
 5. **Tabular money.** Monetary values use tabular numerals and right alignment so columns of figures
@@ -49,11 +49,12 @@ about money beats decoration every time.
 
 ## What a screen shows first (added 2026-12-30, step#7665)
 
-Josh asked for every screen to show what matters first, with fewer words and nothing lost
-(ruling#7757). The rule holds for a page, a card and a window alike:
+Josh asked for every screen to show what matters first, with fewer words (ruling#7757). The rule
+holds for a page, a card and a window alike:
 
 1. **In this order: the figure he came for, what needs him, one main act.** Everything else is
-   behind a press, and nothing is taken away.
+   behind a press, or goes: whether a thing belongs on the screen at all is asked of him, and it is
+   dropped on his word (ruling#7927).
 2. **A label only where the figure would be misread without it.** `$120.00` under "Electric" needs
    no "Estimated".
 3. **A fact a whole group shares is said once**, over the group and not on each line.

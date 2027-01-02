@@ -330,14 +330,15 @@ class TestTheColumnsAreWhatTheRulingSaid:
         }
 
     def test_every_column_is_not_null_in_the_database(self):
-        """The premise :func:`~._undisposed.skipped` rests on, asked of the DB.
+        """The premise :func:`~app.services.bank_record.lines_skipped_on` rests on,
+        asked of the DB.
 
         **That reader carries no ``IS NOT NULL`` guard**, which is only safe
         because this column cannot be NULL.  It is not a style point: in
         SQL, ``x NOT IN (subquery containing NULL)`` is NULL for every row, so
         ONE null here would make
-        :func:`~._undisposed.undisposed` admit nothing -- an empty Reconcile
-        inbox and a grid badge of 0 for every account, with no error anywhere
+        :func:`~app.services.bank_record.lines_not_answered_on` admit nothing -- an
+        empty Reconcile inbox and a grid badge of 0 for every account, with no error anywhere
         and a real ``off_by`` still on the hero.
 
         So the premise is graded rather than assumed, and it is asked of

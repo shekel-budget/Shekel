@@ -109,8 +109,9 @@ the SOURCE -- ``resolve_grid_account`` (plan step A1) and ``resolve_analytics_ca
 reintroduce exactly the partiality above.  **Two things are asked of an account's
 type**: whether it is revolving, and only to date a plan row
 (:mod:`._cash_plan`, ruling#2926), since a card still classifies PLAIN and rides this
-fold; and whether a balance typed for it sets it or only checks it, which its walk
-carries (step#1226).
+fold; and what a balance typed for it does, which its walk carries: whether it sets the
+account or only checks it (step#1226), and on a card which days go by the bank's own
+balance instead (:mod:`._closed_days`, step#7917).
 
 **WIRED since plan step X-c2b2.**  Every cash figure the app renders is one of
 these three readings: the seam's three cash-flow entries
@@ -157,6 +158,7 @@ from ._card_walk import walk_card
 from ._cash_estimate import EstimatedCashTier, EstimatedFlow, PricedOccurrence
 from ._cash_plan import _CashPlan, _cash_plan, planned_steps
 from ._cash_steps import card_lines, running_steps
+from ._closed_days import figures_the_bank_sets
 from ._memoize import _memoize_once
 from ._fold import sample_cumulative
 from ._lowered_payments import LoweredPayment, payments_lowered_by
@@ -699,6 +701,9 @@ def _assemble(account: Account, ctx: "BalanceContext") -> AssembledCashFold:
             (:meth:`~app.services.pay_calendar.PayCalendar.require_period`).
     """
     walk = walk_cash_ledger(account, ctx.amounts().scenario_id)
+    # Before any replay: a card's books are replayed with its interest and without it,
+    # and a day the bank sets is one figure in both (step#7917).
+    walk = replace(walk, set_by_bank=figures_the_bank_sets(account, walk))
     # No row's WORTH reads the walk since plan step X-f3b (ruling **R-FM**): a
     # purchase carrying a posting day is a movement in the walk itself, so the
     # reservation reads the purchase and the clearing rule is only ever asked

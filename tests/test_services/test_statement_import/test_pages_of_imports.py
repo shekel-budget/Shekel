@@ -13,11 +13,8 @@ import pytest
 
 from app.exceptions import NotFoundError
 from app.extensions import db
-from app.services.statement_import import (
-    bank_record,
-    import_history,
-    last_import_page,
-)
+from app.services.bank_record import bank_record
+from app.services.statement_import import import_history, last_import_page
 from app.services.statement_import._reads import IMPORTS_PER_PAGE
 
 from tests._empty import EMPTY_LIST

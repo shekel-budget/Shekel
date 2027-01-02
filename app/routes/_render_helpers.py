@@ -364,9 +364,8 @@ def transfer_budgets(xfer: Transfer) -> "dict[int, Decimal]":
             baseline lookup is all it costs, so there is nothing here to
             scope.  Every caller is a transfers-blueprint render (the quick
             edit, the full-edit popover, :func:`render_transfer_cell`) handed
-            a transfer its door loaded for the owner (``_get_owned_transfer``,
-            the ad-hoc create's own owner, or its dedupe query's
-            ``user_id``).  The one caller that established ownership
+            a transfer its door loaded for the owner
+            (``_get_owned_transfer``).  The one caller that established ownership
             TRANSITIVELY, ``routes/transactions/forms.get_full_edit`` through
             the transfer's shadow, rendered the transfer form until leaf
             ``X-bi-6-1``; an adversarial review had measured that difference.
@@ -687,9 +686,9 @@ def render_transfer_cell(xfer: Transfer, **extra: Any) -> str:
         xfer: The transfer to render.  Owner-established by the caller -- see
             :func:`transfer_budgets`, which states what that does and does not
             guarantee.
-        **extra: Forwarded to ``render_template`` -- ``wrap_div=True``,
-            ``conflict=True``, ``error=<message>``, the flags each caller adds
-            on top of the shared context.
+        **extra: Forwarded to ``render_template`` -- ``conflict=True``,
+            ``error=<message>``, the flags each caller adds on top of the
+            shared context.
 
     Returns:
         Rendered HTML string.

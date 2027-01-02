@@ -11,16 +11,12 @@ from app.extensions import db
 from app.models.category import Category
 from app.models.pay_period import PayPeriod
 from app.models.ref import Status
-from app.models.amount_ownership import AmountOwnership
 from app.models.transfer import Transfer
 from app.services.balance_at._cash_fold import assembled_fold, balances_at
 from app.services.cash_ledger import amounts_by_key
 from app.services.transfer_legs import leg_of, transfer_side_leg
-from app.services.transfer_service import (
-    TransferSpec,
-    create_transfer as create_transfer_from_spec,
-)
-from tests._test_helpers import create_savings_account, read_pass
+from app.services.transfer_service import update_transfer
+from tests._test_helpers import create_savings_account, create_transfer, read_pass
 
 
 #: The transfer every DB case below moves: checking -> savings.
@@ -41,21 +37,13 @@ def _savings(seed_user, name="Savings"):
 
 
 def _cancelled_transfer(seed_user, from_account, to_account, period):
-    """Create a CANCELLED transfer through the creation door.
-
-    It wrote the parent and both shadows until plan step
-    ``balance:X-bi-6-4d-2`` made a transfer one row (ruling **R-BAL258**).
-    """
-    return create_transfer_from_spec(TransferSpec(
-        user_id=seed_user["user"].id,
-        from_account_id=from_account.id,
-        to_account_id=to_account.id,
-        pay_period_id=period.id,
-        scenario_id=seed_user["scenario"].id,
-        amount_ownership=AmountOwnership.own(_AMOUNT),
+    """Place a one-time transfer and cancel it, through the app's doors."""
+    transfer = create_transfer(seed_user, from_account, to_account, period, amount=_AMOUNT)
+    update_transfer(
+        transfer.id, seed_user["user"].id,
         status_id=ref_cache.status_id(StatusEnum.CANCELLED),
-        category_id=seed_user["categories"]["Rent"].id,
-    ))
+    )
+    return transfer
 
 
 def _balance_on(account, scenario, day):
@@ -83,10 +71,12 @@ def _shown(leg, basis):
     }
 
 
-def _held(stored, is_income):
+def _held(stored, is_income, *, amount, due_date):
     """What the side *is_income* names of the *stored* row, as :func:`_shown` keys it.
 
-    *stored* is the row read by SQL, so its values are the database's own;
+    *amount* and *due_date* are the case's own, stated by hand: a transfer priced by its
+    definition stores no figure, and one nobody gave a day stores none.
+    *stored* is the row read by SQL, so its other values are the database's own;
     the status, period and category ROWS are the ones its id columns name,
     and a row filed under no category names no category row.  A side names
     no transaction definition, so its ``template_id`` is ``None`` whatever
@@ -95,12 +85,12 @@ def _held(stored, is_income):
     return {
         "account_id": stored["to_account_id" if is_income else "from_account_id"],
         "is_income": is_income,
-        "amount": stored["amount"],
+        "amount": amount,
         "status_id": stored["status_id"],
         "status": db.session.get(Status, stored["status_id"]),
         "pay_period_id": stored["pay_period_id"],
         "pay_period": db.session.get(PayPeriod, stored["pay_period_id"]),
-        "due_date": stored["due_date"],
+        "due_date": due_date,
         "category_id": stored["category_id"],
         "category": (
             None if stored["category_id"] is None

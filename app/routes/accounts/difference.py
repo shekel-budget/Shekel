@@ -256,14 +256,31 @@ def _previewed_day(
         return None, str(exc)
 
 
-def _records_and_questions(
+@dataclass(frozen=True)
+class _Would:
+    """What saving the balance typed would come to.
+
+    Attributes:
+        records: What it is compared with, ``None`` for a modelled account.
+        asked: What the save would ask, ``None`` for any account but a card.
+        by_the_bank: What a card's day would be set to by the bank's file in place of the
+            balance (step#7917), or ``None``.
+    """
+
+    records: balance_at.RecordsBalance | None
+    asked: transfer_service.PaymentsAsked | None = None
+    by_the_bank: Decimal | None = None
+
+
+def _what_it_would_be(
     account: Account, day: anchor_service.ObservationDay, typed: Decimal,
-) -> tuple[balance_at.RecordsBalance | None, transfer_service.PaymentsAsked | None]:
-    """Return what the balance typed is compared with, and what its save would ask.
+) -> _Would:
+    """Return what the balance typed is compared with, and what its save would do.
 
     **A card's is the save itself, taken back**
     (:func:`app.services.cash_anchor_service.what_a_card_is_asked`): what it asks about a
-    payment is read once the balance stands.  A render may write only in a
+    payment is read once the balance stands, and so is whether the bank's file shows that
+    whole day, which then sets it.  A render may write only in a
     :func:`~app.db_transaction.write_transaction`, so it runs in one, and leaves nothing.
 
     Args:
@@ -272,15 +289,14 @@ def _records_and_questions(
         typed: The held balance typed.
 
     Returns:
-        The records, ``None`` for a modelled account, and the questions, ``None`` for any
-        account but a card.
+        The :class:`_Would`.
     """
     if not is_revolving(account):
         ctx = balance_at.BalanceContext.build(current_user.id)
-        return balance_at.records_balance_at(account, ctx, day.civil_day), None
+        return _Would(balance_at.records_balance_at(account, ctx, day.civil_day))
     with write_transaction():
         would = cash_anchor_service.what_a_card_is_asked(account, typed, day)
-    return would.records, would.asked
+    return _Would(would.records, would.asked, would.by_the_bank)
 
 
 def _anchor_difference_context(account: Account) -> dict:
@@ -310,6 +326,9 @@ def _anchor_difference_context(account: Account) -> dict:
     * **a card with a payment still to be asked about** (**ruling#6697**).  The
       records come to one figure if the balance holds it and another if not, so
       the comparison waits, and says so.
+    * **a card's day its bank's file already shows whole** (step#7917's Decision).  The
+      save would go by the file and not by what is typed, so the region says that and
+      compares the file's figure.  Said beside the wait above too: no answer moves it.
     * **a reconciliation** -- the ordinary state.
     * **nothing typed yet** -- the balance box holds nothing parseable, so there
       is no comparison to draw.
@@ -331,7 +350,9 @@ def _anchor_difference_context(account: Account) -> dict:
         The template context: ``refusal`` (str or ``None``), and when there is a
         comparison to draw, ``observed_on`` / ``records`` / ``recorded`` /
         ``difference`` / ``verdict`` / ``only_checks`` / ``owes`` / ``on_top`` /
-        ``not_posted``.  ``difference`` is ``None`` whenever there is nothing to
+        ``not_posted``.  ``by_the_bank`` is what the day would be set to by the bank's
+        file in place of what was typed, which ``difference`` then measures, and
+        ``None`` where it would not.  ``difference`` is ``None`` whenever there is nothing to
         compare, ``on_top`` whenever nothing counts on top of the balance typed
         (ruling#5060), and ``not_posted`` whenever no purchase was taken off the
         records, an amount spent, positive.  ``waits_for`` is how many payments the
@@ -342,7 +363,7 @@ def _anchor_difference_context(account: Account) -> dict:
     """
     form = _preview_submission()
     day, refusal = _previewed_day(account, form)
-    empty = {"refusal": refusal, "difference": None}
+    empty = {"refusal": refusal, "difference": None, "by_the_bank": None}
     if day is None or form.recorded is None:
         return empty
 
@@ -357,15 +378,25 @@ def _anchor_difference_context(account: Account) -> dict:
     # nothing both ways.
     acct_type = account.account_type
     typed = liability_sign.held_balance(acct_type, form.recorded)
-    records, could_ask = _records_and_questions(account, day, typed)
+    would = _what_it_would_be(account, day, typed)
+    records = would.records
     if records is None:
         return empty
-    asked = () if could_ask is None else could_ask.asks({})
+    by_the_bank = None if would.by_the_bank is None else (
+        liability_sign.shown_figure(acct_type, would.by_the_bank)
+    )
+    asked = () if would.asked is None else would.asked.asks({})
     if asked:
-        return {**empty, "waits_for": len(asked)}
-    difference = typed - records.balance
+        return {
+            **empty, "waits_for": len(asked), "by_the_bank": by_the_bank,
+            "observed_on": day.civil_day,
+        }
+    difference = (
+        typed if would.by_the_bank is None else would.by_the_bank
+    ) - records.balance
     return {
         "refusal": None,
+        "by_the_bank": by_the_bank,
         "observed_on": day.civil_day,
         "records": liability_sign.shown_figure(acct_type, records.balance),
         "recorded": form.recorded,
@@ -392,7 +423,7 @@ def anchor_difference(account_id):
     Ruling **R-EU** (plan step X-f2-a).  A GET because it STORES NOTHING: it
     reads the two boxes off the query string, asks what the account was worth on
     the day they name, and renders the comparison.  A card's is the save itself,
-    taken back (:func:`_records_and_questions`).
+    taken back (:func:`_what_it_would_be`).
 
     **It is fetched by the editor rather than rendered with it.**
     ``anchor_form`` is one click on the grid, per account, and today it costs

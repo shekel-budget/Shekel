@@ -74,8 +74,8 @@ no test suite.
    making it changes nothing; else the step is not finished.
 2. **Repeat of step#M**: both cards name the same problem, and once M is built nothing of this step
    would be left. Read both whole. M is the lowest number of all that say the same.
-   - Compare what each would change in the code, never the titles. Two faults that one fix at their
-     root would end are one step.
+   - Compare what is wrong in each, traced in the code, never the titles nor what an older card says
+     to build. Two faults that one fix at their root would end are one step.
    - Alike is not a repeat: two tax years, two screens or two causes are two steps. Where two
      overlap in part, the shared part stays in one of them, and the other needs it.
    - A small mend is not a repeat of a larger step that will one day delete the thing it mends. The
@@ -111,9 +111,10 @@ no test suite.
    can find it.
 
 **What each kept step waits on** (ruling#6911). Most cards name no need, so its absence there says
-nothing. Trace in the code what the step changes and reads. It needs step#M where M makes what it
-stands on, or where building it before M would see it undone or built again. Name the file and line
-that shows it. A need its card names that the code no longer bears out is named too, to be removed.
+nothing. Trace in the code what mending its problem would change and read. It needs step#M where M
+makes what it stands on, or where building it before M would see it undone or built again. Name the
+file and line that shows it. A need its card names that the code no longer bears out is named too,
+to be removed.
 
 **A split step** is judged by what its open pieces still owe, and serves the first sub-goal any of
 them does, since the pieces go where it goes. A piece that is itself finished, or a repeat of any
@@ -130,11 +131,11 @@ Josh", and is judged like any other. A step or a piece he put back after a drop,
 that came back with it: none is dropped again until he says so.
 
 **A step "asked for by Josh"** in `quill unsorted` is one he added himself, and `quill show` prints
-his own words above its spec, or alone while it has none. It is judged by those words, and never
-adds nothing. No spec is written for it here: the session that builds it writes one. One he also put
-in its goal himself is sorted already, and is still read once, for the verdict Repeat alone, by the
-first run whose list holds it: one `quill show` says he added after the last finished run read its
-list, the time of that folder's `unsorted.txt`, never of its `finished`.
+his own words above whatever a session added. It is judged by those words, and never adds nothing.
+Nothing is written on it here. One he also put in its goal himself is sorted already, and is still
+read once, for the verdict Repeat alone, by the first run whose list holds it: one `quill show` says
+he added after the last finished run read its list, the time of that folder's `unsorted.txt`, never
+of its `finished`.
 
 **A step only Josh can judge**, because which sub-goal it serves, or whether to build it at all,
 turns on what his money means or what he wants, stays where it is, and its reason begins "Waits on
@@ -201,8 +202,8 @@ Then one of these:
 
 In the first two, before each other step (L) goes, the one that stays (S) takes over from it:
 
-- what L asks, or its comments say, that S does not is added to S (`quill edit`, or `quill comment`
-  for a measurement or a finding);
+- what L or its comments show to be wrong that S does not, its evidence and every word of Josh's,
+  goes to S in a comment; what L says to build goes nowhere (ruling#7931);
 - each open step on L's `needed by` lines is made to need S, and its need of L removed
   (`quill block step#K --by step#L --remove`); a need S has of L is removed; what else L needs and S
   does not is added to S;
@@ -210,8 +211,7 @@ In the first two, before each other step (L) goes, the one that stays (S) takes 
   would fix it where S is split;
 - each label S lacks goes to S.
 
-Where S is one Josh asked for that has no spec yet, L's text becomes its spec whole, by
-`quill edit`, which leaves his words above it, and L's Effort goes with it (`quill effort`).
+Where S is one Josh asked for that has no Effort yet, L's goes with it (`quill effort`).
 
 Then `quill drop step#L --why "..."`, naming S and saying that nothing of L is left.
 
@@ -249,8 +249,10 @@ quill goal step#N --to L --why "..." --goals-version V2
 
 **The work a sub-goal still lacks.** For each open sub-goal of an active goal, and of a goal Josh
 named, read its words against its steps, and against the code: where some of them no open step
-reaches, file the step that would, after a search of the open titles for it. For a goal you propose
-yourself, say in the report what is missing; filing it waits until he accepts.
+reaches, file the step that would, after a search of the open titles for it. Its text says which of
+the words are false today and what shows it, as CLAUDE.md says a step's is written, and never how to
+make them true. For a goal you propose yourself, say in the report what is missing; filing it waits
+until he accepts.
 
 **No run ends with a sub-goal left at "(no open step)"** in `quill goals`: the run is due again
 until each has a step or a reason. One whose words are true already, or that nothing can be filed

@@ -284,7 +284,7 @@ def remove_line(line_id: int, owner_id: int, account_id: int) -> LineRemoval:
 
     **The balances go BEFORE the coverage does**, because which balances
     rested on the day is read off the stretches the imports covered when each
-    was worked out (:func:`~._balance.placements_of`): read after the day is
+    was worked out (:func:`~._placements.placements_of`): read after the day is
     uncovered, a balance worked out across it would read as starting the day
     after, and stand.
 

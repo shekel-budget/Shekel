@@ -20,16 +20,13 @@ from datetime import date
 from decimal import Decimal
 
 from app.enums import StatementBalanceEvidenceEnum, StatementSourceEnum
+from app.services.bank_record import BankBalances, BankAnchor, RecordedRun, bank_levels
 from app.services.statement_import import (
-    BankBalances,
-    BankAnchor,
     CoverageGap,
     DayFinding,
     KnownOpening,
     ParsedStatement,
-    RecordedRun,
     StatementLine,
-    bank_levels,
     record_statement,
     resolve_anchor,
 )

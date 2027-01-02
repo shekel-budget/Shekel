@@ -243,11 +243,15 @@ class TestACorrectedZeroCloseIsDatedByItsDueDate:
             assert _days(xfer) == [guess, guess]
             assert event_of(xfer).amount == _AMOUNT
 
-    def test_with_no_due_date_both_sides_take_today(self, app, seed_user):
-        """The fallback's fallback: a transfer with no due date borrows today."""
+    def test_with_no_day_given_both_sides_take_its_payday(self, app, seed_user):
+        """One nobody gave a day is due on its paycheck's first day, so that is the day borrowed.
+
+        It expected today until step#1188, on a transfer of no item, which shows no due
+        date at all (Decision of 2027-01-01 on that card).
+        """
         with app.app_context():
             xfer = _transfer(seed_user)
-            assert xfer.due_date is None
+            assert xfer.stated_due_date is None
             owner = _owner(seed_user)
             transfer_service.settle_transfer(
                 xfer.id, owner, submitted=Decimal("0.00"),
@@ -258,8 +262,10 @@ class TestACorrectedZeroCloseIsDatedByItsDueDate:
                 xfer.id, owner, figure=_AMOUNT,
             )
             db.session.commit()
-            today = BankDay(display_today(), HowKnown.WORKED_OUT)
-            assert _days(xfer) == [today, today]
+            payday = BankDay(
+                seed_user["bootstrap_period"].start_date, HowKnown.WORKED_OUT,
+            )
+            assert _days(xfer) == [payday, payday]
 
 
 class TestTheTransfersCounterMovesWithItsSides:

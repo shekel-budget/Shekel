@@ -68,6 +68,7 @@ from tests._test_helpers import (
     create_settled_transfer,
     freeze_today,
     insert_tracking_start_event,
+    installment_day,
     last_covered_day,
     leftover_answer_for,
     LoanSpec,
@@ -110,6 +111,7 @@ def _settle(seed_user, loan, period, amount=Decimal("1000.00")):
     return create_settled_transfer(
         seed_user, seed_user["account"], loan, period,
         amount=amount, settled_on=period.start_date,
+        due_date=installment_day(loan, period),
     )
 
 

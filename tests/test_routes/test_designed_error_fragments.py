@@ -17,12 +17,12 @@ from decimal import Decimal
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
-from app.models.amount_ownership import AmountOwnership
 from app.models.ref import AccountType, Status, TransactionType
-from app.services import account_service, transfer_service
+from app.services import account_service
 from app.utils.error_fragments import DESIGNED_FRAGMENT_HEADER
 from tests._events import paid, transferred
 from tests._test_helpers import (
+    create_transfer,
     one_off_row_of,
     resolved_amount,
     unheld_status_id,
@@ -193,10 +193,10 @@ class TestMobileCardErrorFragment:
 
 
 def _create_transfer(seed_user, seed_periods_today):
-    """Create a projected transfer (with shadows) via the service.
+    """Create a projected transfer.
 
     Mirrors the ``test_transfers._helpers`` helper: a second Savings account
-    plus one ad-hoc transfer between it and the seeded checking
+    plus one one-time transfer between it and the seeded checking
     account.
     """
     savings_type = (
@@ -213,18 +213,9 @@ def _create_transfer(seed_user, seed_periods_today):
     )
     db.session.add(savings)
     db.session.flush()
-    xfer = transfer_service.create_transfer(
-        transfer_service.TransferSpec(
-            user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=savings.id,
-            pay_period_id=seed_periods_today[0].id,
-            scenario_id=seed_user["scenario"].id,
-            amount_ownership=AmountOwnership.own(Decimal("200.00")),
-            status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-            category_id=seed_user["categories"]["Rent"].id,
-            name="Fragment Transfer",
-        ),
+    xfer = create_transfer(
+        seed_user, seed_user["account"], savings, seed_periods_today[0],
+        amount=Decimal("200.00"), name="Fragment Transfer",
     )
     db.session.commit()
     return xfer

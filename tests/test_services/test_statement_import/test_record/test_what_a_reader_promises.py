@@ -29,13 +29,13 @@ from app.enums import StatementSourceEnum
 from app.extensions import db
 from app.models.merchant import Merchant
 from app.models.statement_import import BankStatementLine, StatementImport
+from app.services.bank_record import bank_levels
 from app.services.statement_import import (
     ParsedStatement,
     StatementAccountKindMismatch,
     StatementAccountMismatch,
     StatementLine,
     StatementParseError,
-    bank_levels,
 )
 # The registry is private to the package on purpose; replacing an entry of it is
 # how a case hands the real door a file no shipped reader could produce.

@@ -23,13 +23,13 @@ from app.services.transfer_legs import (
     leg_of,
     transfer_side_leg,
 )
-from app.services.transfer_service import (
-    TransferSpec,
-    create_transfer as create_transfer_from_spec,
-    settle_transfer,
-    update_transfer,
+from app.services.transfer_service import settle_transfer, update_transfer
+from tests._test_helpers import (
+    basis_for,
+    create_transfer,
+    generate_transfer_of,
+    make_transfer_template,
 )
-from tests._test_helpers import basis_for, generate_transfer_of
 
 from ._helpers import _savings, _shown, _held, _reread_sides
 
@@ -136,22 +136,22 @@ class TestBothSidesShowTheTransfer:
         scenario's reads.  The table also reads each side's
         ``template_id``, which no column answers: a side names no
         transaction definition, so the table expects ``None`` on every
-        side.  The three transfers are ad-hoc and committed, so a side that
-        answered a persisted id for a transfer with no definition -- its
-        transfer's own -- disagrees here, which neither case of
-        :class:`TestALegsDisplayProjections` can see: the label case's
-        transfers have no id, and the saved transfer there has a definition
-        (the mutant TMPL-ONEOFF-ID of the review of plan step
-        ``balance:X-bi-6-4d-2``'s checkpoint 2e-2b-1b-2a, which passes both).
+        side.  The three transfers are committed and each has a definition, so
+        a side that answered its definition's id, or its transfer's own,
+        disagrees here.
 
         Three transfers are written through the doors: Savings to Reserve
         at $1,062.48, Projected, in the sixth period, due nine days in,
         Rent, with notes, the override flag clear; Reserve to Savings at
         $437.19, Cancelled, in the fourth period, due four days in,
-        Groceries, with other notes and the flag set (through the edit door,
-        which the create door does not take); and Reserve to Savings at
+        Groceries, with other notes and the flag set; and Reserve to Savings at
         $83.06, Projected, in the second period, the flag clear, with no due
-        date, no category and no notes.  The third is the row whose optional
+        date, no category and no notes.  The first and third are one-time
+        transfers, priced by their items, so neither stores its figure; the
+        second is a recurring $400.00 whose figure and day the owner changed,
+        so it stores the $437.19 and answers another day than the one it is
+        due.  The third, nobody having given it a day, is due on its
+        paycheck's first day.  It is the row whose optional
         columns are empty, so a side that answers something for an empty
         one -- a default category, day or note -- disagrees with it.  It
         joined the table at plan step ``balance:X-bi-6-4d-2``'s checkpoint
@@ -163,7 +163,8 @@ class TestBothSidesShowTheTransfer:
         settled: a settled status writes the payment records this case is
         not about.  All three are committed; each side is read off the
         re-read row, and what the table expects is the row as independent
-        SQL reads it.
+        SQL reads it, but for the amount and the day it is due, which are the
+        case's own figures: the row may store neither.
 
         Two guards on the input come first: the doors stored every stated
         value, and over the three transfers no named column holds one value
@@ -187,7 +188,6 @@ class TestBothSidesShowTheTransfer:
         the producer the grid prices a leg's cell with.
         """
         with app.app_context():
-            owner_id = seed_user["user"].id
             # Two fresh accounts, not the seeded checking: its id is the
             # Cancelled status's, the kind of coincidence the guard below
             # refuses.
@@ -195,7 +195,7 @@ class TestBothSidesShowTheTransfer:
             savings = _savings(seed_user)
             stated = {
                 "projected": {
-                    "amount": Decimal("1062.48"),
+                    "amount": None,
                     "status_id": ref_cache.status_id(StatusEnum.PROJECTED),
                     "pay_period_id": seed_periods[5].id,
                     "due_date": seed_periods[5].start_date + timedelta(days=9),
@@ -217,7 +217,7 @@ class TestBothSidesShowTheTransfer:
                     "to_account_id": savings.id,
                 },
                 "unfiled": {
-                    "amount": Decimal("83.06"),
+                    "amount": None,
                     "status_id": ref_cache.status_id(StatusEnum.PROJECTED),
                     "pay_period_id": seed_periods[1].id,
                     "due_date": None,
@@ -228,22 +228,38 @@ class TestBothSidesShowTheTransfer:
                     "to_account_id": savings.id,
                 },
             }
-            ids = {
-                label: create_transfer_from_spec(TransferSpec(
-                    user_id=owner_id,
-                    from_account_id=value["from_account_id"],
-                    to_account_id=value["to_account_id"],
-                    pay_period_id=value["pay_period_id"],
-                    scenario_id=seed_user["scenario"].id,
-                    amount_ownership=AmountOwnership.own(value["amount"]),
-                    status_id=value["status_id"],
-                    category_id=value["category_id"],
-                    notes=value["notes"],
-                    due_date=value["due_date"],
-                )).id
-                for label, value in stated.items()
+            shown = {
+                "projected": (Decimal("1062.48"), stated["projected"]["due_date"]),
+                "cancelled": (Decimal("437.19"), stated["cancelled"]["due_date"]),
+                "unfiled": (Decimal("83.06"), seed_periods[1].start_date),
             }
-            update_transfer(ids["cancelled"], owner_id, is_override=True)
+            ids = {
+                "projected": create_transfer(
+                    seed_user, savings, reserve, seed_periods[5],
+                    amount=Decimal("1062.48"), due_date=stated["projected"]["due_date"],
+                ).id,
+                "cancelled": generate_transfer_of(
+                    make_transfer_template(
+                        db.session, {**seed_user, "account": reserve}, savings, amount="400.00",
+                    ),
+                    seed_periods[3],
+                ).id,
+                "unfiled": create_transfer(
+                    seed_user, reserve, savings, seed_periods[1], amount=Decimal("83.06"),
+                ).id,
+            }
+            update_transfer(
+                ids["projected"], seed_user["user"].id,
+                category_id=stated["projected"]["category_id"],
+                notes=stated["projected"]["notes"],
+            )
+            update_transfer(
+                ids["cancelled"], seed_user["user"].id, is_override=True,
+                amount_ownership=AmountOwnership.own(stated["cancelled"]["amount"]),
+                **{field: stated["cancelled"][field] for field in (
+                    "status_id", "due_date", "category_id", "notes",
+                )},
+            )
             db.session.commit()
             db.session.expire_all()
             table = Transfer.__table__
@@ -300,10 +316,11 @@ class TestBothSidesShowTheTransfer:
                 for label, row in rows.items()
             } == {
                 label: {
-                    "expense by side": _held(row, is_income=False),
-                    "income by side": _held(row, is_income=True),
-                    "expense by account": _held(row, is_income=False),
-                    "income by account": _held(row, is_income=True),
+                    f"{side} by {door}": _held(
+                        row, is_income=side == "income",
+                        amount=shown[label][0], due_date=shown[label][1],
+                    )
+                    for side in ("expense", "income") for door in ("side", "account")
                 }
                 for label, row in stored.items()
             }
@@ -334,11 +351,11 @@ class TestALegsDisplayProjections:
         case cannot see an answer gated on either.  For the link and
         ``recurs``, the next case asks a saved GENERATED transfer's sides
         while it is still Projected and again once it is settled, and the
-        projection table (:class:`TestBothSidesShowTheTransfer`) committed
-        AD-HOC ones; a saved PLACED transfer's sides are asked by no case
-        here.  Neither reads a label, so a label gated on a saved transfer
+        projection table (:class:`TestBothSidesShowTheTransfer`) asks two
+        saved PLACED ones and a generated one their link.  Neither reads a
+        label, so a label gated on a saved transfer
         or on a record is graded in other files, both sides in each of two
-        corners, and both catchers hold an AD-HOC transfer: a saved transfer
+        corners, and both catchers hold a PLACED transfer: a saved transfer
         whose sides hold no record (a Projected one) by
         ``test_statement_match/test_leg_candidates.py``'s
         ``TestAStillPlannedTransferIsOfferedAsItsLeg`` case
@@ -355,7 +372,7 @@ class TestALegsDisplayProjections:
         that fix's own review).  Two neighbouring states are asked their
         label by no case named here: a REVERTED transfer, then Projected over
         each side's kept record (step#6229 made it one holding none), and a saved
-        transfer of a definition, generated or placed.  A side answering its
+        GENERATED transfer.  A side answering its
         transfer's own name only in either state passed every file named
         here (measured by that fix's review).  ``test_calendar_service/test_month_detail.py``'s
         ``TestDayAssignment::test_due_date_none_fallback``,
@@ -449,15 +466,12 @@ class TestALegsDisplayProjections:
         ``balance:X-bi-6-4d-2``'s checkpoint 2e-2b-1b-2.  Then settled, each
         side carrying its RECORD (its payment).  Every leg the grid draws in
         production is persisted, and the grid's row match reads a side's
-        ``template_id`` (``grid_view_service._match_row_in_period``).  A
-        Cancelled GENERATED transfer is not asked: the grid's two readers of
-        a side's link skip a cancelled item before they read it
-        (``grid_view_service.build_row_keys`` and ``_match_row_in_period``),
-        and the calendar's two readers of a side's ``recurs``
+        ``template_id`` (``grid_view_service._match_row_in_period``).  The
+        projection table asks a Cancelled generated transfer's sides their
+        link, and no case asks them ``recurs``: the calendar's two readers of it
         (``calendar_infrequency.badge_cadence`` and ``is_infrequent``) never
         see one, since the calendar's loader leaves a Cancelled parent out
-        (``balance_predicates.balance_contributing_clause``).  The projection
-        table asks a Cancelled AD-HOC transfer's sides their link.
+        (``balance_predicates.balance_contributing_clause``).
         The label case's transfers are unsaved and carry no status
         (``Transfer.status_id`` has no default).  No production path makes an
         unsaved transfer whose side carries a record, since a settle needs a

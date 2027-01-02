@@ -75,7 +75,6 @@ from app.services import transfer_service
 from app.services.ledger_lines import linked_key
 from app.utils.balance_predicates import settled_status_ids
 from app.services import cash_ledger
-from app.models.amount_ownership import AmountOwnership
 from tests import _ledger_reads
 from tests._events import event_of
 from tests._ledger_reads import (
@@ -88,6 +87,7 @@ from tests._records_oracle import paid_transfers_effect, settled_transfer_effect
 from tests._test_helpers import (
     create_account_of_type,
     create_settled_transfer,
+    create_transfer,
 )
 
 
@@ -202,17 +202,9 @@ def _build_asset_and_liability_books(seed_user) -> tuple:
     )
     # An unsettled (Projected) transfer: it must post nothing and drop out of
     # the settled-shadow effect, so neither side of the oracle sees it.
-    transfer_service.create_transfer(
-        transfer_service.TransferSpec(
-            user_id=seed_user["user"].id,
-            from_account_id=checking.id,
-            to_account_id=savings.id,
-            pay_period_id=period.id,
-            scenario_id=seed_user["scenario"].id,
-            amount_ownership=AmountOwnership.own(Decimal("40.00")),
-            status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-            category_id=None,
-        ),
+    create_transfer(
+        seed_user, checking, savings, period,
+        amount=Decimal("40.00"),
     )
     db.session.commit()
     return savings, mortgage

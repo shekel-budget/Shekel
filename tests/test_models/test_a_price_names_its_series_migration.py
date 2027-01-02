@@ -26,13 +26,13 @@ from app.models.template_amount_version import TemplateAmountVersion
 from tests._test_helpers import (
     constraint_name_from,
     create_savings_account,
-    create_transfer,
     generate_row_of,
     generate_transfer_of,
     load_migration_module,
     make_expense_template,
     make_transfer_template,
     run_migration_callable,
+    stored_transfer_of_no_item,
 )
 
 _MIGRATION = load_migration_module(
@@ -64,8 +64,8 @@ def _planned(seed_user, seed_periods):
         ))
     generate_row_of(bill, seed_periods[1])
     generate_transfer_of(standing, seed_periods[1])
-    ad_hoc = create_transfer(
-        seed_user, seed_user["account"], savings,
+    ad_hoc = stored_transfer_of_no_item(
+        seed_user, savings,
         seed_periods[2], Decimal("40.00"),
     )
     db.session.commit()

@@ -27,6 +27,7 @@ from app.models.statement_import import StatementImport
 from app.models.transfer import Transfer
 from app.services import cash_anchor_service, ledger_report_service, transfer_service
 from app.services.ledger_report_service import StatementWindow
+from app.services.one_time_transfer import remove_one_time_transfer
 from app.utils.dates import display_today
 from tests._ledger_reads import route_pass
 from tests._test_helpers import (
@@ -34,9 +35,10 @@ from tests._test_helpers import (
     create_loan_account,
     create_loan_with_trueup,
     create_settled_transfer,
-    create_transfer,
     LoanSpec,
     StatedBalance,
+    installment_day,
+    stored_transfer_of_no_item,
 )
 
 
@@ -273,7 +275,8 @@ class TestItDeletesALoan:
         """A hidden payment goes through the transfer door, and the loan after it.
 
         It is unpaid, as every hidden one is, so guard 4 has nothing to archive on, and
-        step 1's hard delete takes it.
+        step 1's hard delete takes it.  Stored with no item: one of an item archives the
+        account on the item first (guard 2).
         """
         with app.app_context():
             loan = create_loan_account(
@@ -284,9 +287,10 @@ class TestItDeletesALoan:
                     payment_day=1, account_type=AcctTypeEnum.AUTO_LOAN,
                 ),
             )
-            transfer = create_transfer(
-                seed_user, seed_user["account"], loan,
+            transfer = stored_transfer_of_no_item(
+                seed_user, loan,
                 seed_user["bootstrap_period"], Decimal("400.00"),
+                due_date=installment_day(loan, seed_user["bootstrap_period"]),
             )
             db.session.commit()
             transfer_service.hide_transfer(transfer.id, seed_user["user"].id)
@@ -310,9 +314,9 @@ class TestASourceWhoseTransferWasDeleted:
     def test_it_goes_and_the_sheet_loses_only_its_opening(
         self, app, auth_client, seed_user,
     ):
-        """A $100.00 transfer settled, then hard-deleted, then its source deleted.
+        """A $100.00 transfer settled, then deleted with its item, then its source deleted.
 
-        The transfer's delete takes its records, so the source holds only its
+        The delete takes the transfer's records, so the source holds only its
         $200.00 opening and the door deletes it: Assets ``1,000.00 + 200.00 +
         300.00 = 1,500.00`` before, then ``1,500.00 - 200.00 = 1,300.00``.
         """
@@ -331,7 +335,7 @@ class TestASourceWhoseTransferWasDeleted:
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
             )
             db.session.commit()
-            transfer_service.delete_transfer(transfer.id, seed_user["user"].id)
+            remove_one_time_transfer(transfer, seed_user["user"].id)
             db.session.commit()
             source_id = source.id
             assert _sheet(seed_user).assets.total == Decimal("1500.00")

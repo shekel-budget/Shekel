@@ -34,12 +34,12 @@ from tests._card_terms import card_terms, named_card
 from tests._test_helpers import (
     constraint_name_from,
     create_savings_account,
-    create_transfer,
     generate_row_of,
     generate_transfer_of,
     make_expense_template,
     make_transfer_template,
     one_off_row_of,
+    stored_transfer_of_no_item,
 )
 
 from ._helpers import back_to_head, below_the_places
@@ -555,8 +555,8 @@ class TestTheKeysAndChecks:
         savings = create_savings_account(
             seed_user, db.session, "Place Savings", Decimal("0.00"),
         )
-        adhoc = create_transfer(
-            seed_user, seed_user["account"], savings, seed_periods[0],
+        adhoc = stored_transfer_of_no_item(
+            seed_user, savings, seed_periods[0],
         )
         db.session.flush()
 

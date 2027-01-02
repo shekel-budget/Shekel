@@ -18,10 +18,12 @@ from app.services.loan_ledger import (
 from app.services.ledger_lines import linked_key, loan_key
 from tests._empty import EMPTY_LIST
 from tests._ledger_reads import loan_correction_lines_at
+from tests._settle_days import press_paid_on_transfer
 from tests._test_helpers import (
     create_loan_account,
     create_settled_transfer,
     LoanSpec,
+    stored_transfer_of_no_item,
 )
 
 from ._helpers import _ORIGINATION, _PAYMENT_DAY, _DUE, _PERIOD, _CLOSED_ON, _loan
@@ -281,7 +283,7 @@ class TestTheReadPassBoundReadsTheLoansCalendar:
     def test_an_undated_close_enters_the_pass_on_its_installment(
         self, app, seed_user, seed_periods,
     ):
-        """An ad-hoc close with no due date in the 02-27 period: seen from 03-01.
+        """A close stored with no item and no due date in the 02-27 period: seen from 03-01.
 
         Its due date is the first due day on or after its period's start --
         03-01 on this loan due the 1st -- which is also that interval's
@@ -291,9 +293,11 @@ class TestTheReadPassBoundReadsTheLoansCalendar:
         """
         with app.app_context():
             loan = _loan(seed_user)
-            create_settled_transfer(
-                seed_user, seed_user["account"], loan,
-                seed_periods[_PERIOD], amount=Decimal("1000.00"),
+            press_paid_on_transfer(
+                stored_transfer_of_no_item(
+                    seed_user, loan,
+                    seed_periods[_PERIOD], amount=Decimal("1000.00"),
+                ),
                 settled_amount=Decimal("0.00"), settled_on=_CLOSED_ON,
             )
             db.session.commit()

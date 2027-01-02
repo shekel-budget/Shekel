@@ -181,8 +181,8 @@ class TestWhatIsWritten:
                 (4, None, date(2026, 4, 20)): Decimal("-200.00"),
                 (5, None, date(2026, 5, 20)): Decimal("-200.00"),
             }),
-            "Extra to the Visa": ((None, None, once.id), Decimal("0.00"), {
-                (None, None, _FEB_10): Decimal("-25.00"),
+            "Extra to the Visa": ((None, once.transfer_template_id, None), Decimal("0.00"), {
+                (None, once.id, _FEB_10): Decimal("-25.00"),
             }),
             "Groceries": (its_groceries, Decimal("-30.00"), {
                 (key_of(groceries).place, key_of(groceries).record_id, _JAN_18):

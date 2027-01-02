@@ -23,6 +23,7 @@ from tests._test_helpers import (
     create_settled_transfer,
     generate_row_of,
     insert_trueup_event,
+    installment_day,
     loan_params_for,
     make_every_period_rule,
     one_off_row_of,
@@ -234,6 +235,7 @@ def _paid_then_trued_loan(seed_user, db_session, periods):
             seed_user, seed_user["account"], loan,
             periods[idx], amount=Decimal("2000.00"),
             settled_on=paid,
+            due_date=installment_day(loan, periods[idx]),
         )
     db_session.commit()
     insert_trueup_event(

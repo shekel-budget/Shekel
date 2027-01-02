@@ -248,8 +248,10 @@ def anchor_facts_by_account(
             AccountAnchorHistory.account_id.in_(account_ids),
             # The owner's typed balances and nothing else (plan step
             # ``balance:X-bj-1``, ruling **R-JN**): a bank statement's
-            # placement sits in the same relation and is an observation
-            # that moves no balance (ruling **R-IS**).
+            # placement sits in the same relation and is no balance he
+            # typed (ruling **R-IS**).  What it says of a card's day is
+            # read beside these, never as one of them (step#7917,
+            # ``balance_at._closed_days``).
             owner_declared_clause(),
             from_the_opening_on_clause(),
         )

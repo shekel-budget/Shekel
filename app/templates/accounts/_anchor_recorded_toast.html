@@ -1,4 +1,4 @@
-{% from "_money_macros.html" import money %}
+{% from "_money_macros.html" import money, worded %}
 {# The balance-write acknowledgement (plan step X-f1e3, finding N-199;
    re-keyed at plan step X-f2-b, finding N-204).
 
@@ -57,6 +57,9 @@
                     reading "Balance recorded" over a write that wrote nothing
                     is the same class of untruth this acknowledgement exists to
                     remove.
+     by_the_bank -- what the day is set to by the bank's file in place of the balance,
+                    in the page's words (``liability_sign.WordedBalance``), on a card
+                    whose file shows that whole day (step#7917); else none.
      not_waiting -- how many of the ticks saved with a card's balance were on something
                     already ticked elsewhere, which the save left as it was. #}
 <div hx-swap-oob="beforeend:#anchor-ack-mount">
@@ -84,6 +87,12 @@
           as of {{ observed_on.strftime('%b %-d, %Y') }}
           {%- if not was_written %} &middot; already what you had recorded{% endif -%}
         </div>
+        {% if by_the_bank is not none %}
+        <div>
+          Your bank file shows that whole day, so Shekel goes by it:
+          <span class="font-mono">{{ worded(by_the_bank) }}</span>.
+        </div>
+        {% endif %}
         {% if not_waiting %}
         <div>
           {{ not_waiting }} of what you ticked had already been ticked elsewhere.

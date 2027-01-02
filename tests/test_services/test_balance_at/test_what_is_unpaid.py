@@ -75,7 +75,7 @@ class TestWhichItemsAreUnpaid:
         """Five items, the rows first and the transfers after, each known by what it is.
 
         A repeating item is known by its place (the third paycheck is its third), a one-time
-        bill and a transfer with no definition by their rows.
+        bill and a one-time transfer by their rows.
         """
         savings = _savings(seed_user)
         rent = make_expense_template(db.session, seed_user)
@@ -98,10 +98,10 @@ class TestWhichItemsAreUnpaid:
             ItemKey("transactions", pay.id, 3, None),
             ItemKey("transactions", gift.template_id, None, gift.id),
             ItemKey("transfers", saving.id, 3, None),
-            ItemKey("transfers", None, None, moved.id),
+            ItemKey("transfers", moved.transfer_template_id, None, moved.id),
         ]
         assert [item.definition for item in items] == [
-            rent, pay, gift.template, saving, None,
+            rent, pay, gift.template, saving, moved.template,
         ]
         assert {period.start_date for item in items for period in item.paychecks} == {_PAYDAYS[2]}
 

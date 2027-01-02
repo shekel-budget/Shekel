@@ -23,12 +23,8 @@ from app.models.statement_import import (
 )
 from app.models.account import AccountAnchorHistory
 from app.services.bank_file_coverage import covered_runs
-from app.services.statement_import import (
-    RecordedRun,
-    bank_balance_on,
-    fold_bank_balances,
-    release_anchors_from,
-)
+from app.services.bank_record import RecordedRun, bank_balance_on, fold_bank_balances
+from app.services.statement_import import release_anchors_from
 from app.services.statement_import._anchor import LineChange
 from tests._empty import EMPTY_DICT, EMPTY_LIST, EMPTY_TUPLE
 from tests._statement_rows import seed_import

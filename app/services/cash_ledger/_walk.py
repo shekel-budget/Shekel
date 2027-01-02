@@ -87,7 +87,8 @@ Plan step **X-a** (shipped at ``929b3a72``).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 from functools import cached_property
@@ -156,6 +157,11 @@ class CashLedgerWalk:
             the figure typed, or is a check that moves nothing
             (:func:`~app.services.account_projection.typed_balance_sets_it`,
             step#1226).
+        set_by_bank: ``{assertion id: what its day is set to}`` for each balance typed
+            for a card whose day goes by the bank's own balance and no longer by the
+            figure typed, signed into the account (step#7917).  Empty as the walk is
+            loaded, which reads no file: the seam fills it where it assembles the
+            account's fold (``balance_at._closed_days``).
         unread: The ids of the assertions whose figures are not read, none on an account's
             own walk.  A balance nobody has saved is one
             (:meth:`~app.services.typed_balances.CashAnchorFact.unsaved`), and so is
@@ -168,6 +174,7 @@ class CashLedgerWalk:
     anchor_facts: list[CashAnchorFact]
     opening: CashOpeningFact
     typed_balance_sets_it: bool
+    set_by_bank: Mapping[int, Decimal] = field(default_factory=dict)
     unread: frozenset[int] = frozenset()
 
     @property

@@ -28,6 +28,7 @@ from tests._test_helpers import (
     insert_tracking_start_event,
     insert_trueup_event,
     LoanSpec,
+    installment_day,
     make_loan_payment_template,
     StatedBalance,
 )
@@ -417,11 +418,13 @@ class TestPropertyEquityChartProducer:
                 seed_user, seed_user["account"], loan,
                 seed_periods[1], amount=Decimal("1500.00"),
                 settled_on=seed_periods[1].start_date,
+                due_date=installment_day(loan, seed_periods[1]),
             )
             create_settled_transfer(
                 seed_user, seed_user["account"], loan,
                 seed_periods[3], amount=Decimal("1500.00"),
                 settled_on=seed_periods[3].start_date,
+                due_date=installment_day(loan, seed_periods[3]),
             )
             db.session.commit()
 

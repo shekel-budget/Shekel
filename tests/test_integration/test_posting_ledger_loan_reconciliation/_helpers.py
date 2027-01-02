@@ -30,6 +30,7 @@ from tests._test_helpers import (
     create_loan_with_trueup,
     create_settled_transfer,
     LoanSpec,
+    installment_day,
     seam_confirmed_rows,
     SPLIT_LOAN,
     StatedBalance,
@@ -205,6 +206,7 @@ def _settle(
         user, user["account"], loan, period,
         amount=amount, scenario=scenario,
         settled_on=period.start_date if settled_on is None else settled_on,
+        due_date=installment_day(loan, period),
     )
 
 

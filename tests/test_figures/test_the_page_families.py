@@ -22,6 +22,7 @@ from app.extensions import db
 from app.models.account import Account
 from app.services.balance_at import BalanceContext
 from app.services.card_terms import set_terms
+from app.services.one_off import place_row_of
 from app.services.statement_import import last_import_page
 from app.utils.dates import days_in_range, display_today
 from tests._card_charges import plan_charge, post_charge
@@ -32,15 +33,18 @@ from tests._events import bought
 from tests._kept_forecasts import write_down
 from tests._statement_rows import seed_import
 from tests._test_helpers import (
+    add_txn,
     append_balance_assertion,
     create_account_via_service,
     create_settled_cash_transaction,
+    derived_span,
     enable_mfa,
     freeze_today,
     generate_row_of,
     make_expense_template,
     make_salary_profile,
     one_off_row_of,
+    row_to_place,
 )
 from tests._typed_balances import true_up_card
 from tests.figures import pages
@@ -582,6 +586,22 @@ class TestWhichPages:
         assert [day for path, day in asks if path == lines] == come
         assert [day for path, day in asks if path == "analytics/balance-sheet"] == [
             *come[:4], str(world.paydays[4] - _DAY), come[4]]
+
+    def test_a_list_of_what_a_cell_holds_is_asked_where_it_holds_several(
+        self, asked, seed_user, seed_periods_today,
+    ):
+        """Kobo is bought twice in the first paycheck, and once in the second: one list."""
+        first = add_txn(db.session, seed_user, seed_periods_today[0], "Kobo", "16.00")
+        for period in seed_periods_today[:2]:
+            place_row_of(
+                first.template, derived_span(period), row_to_place("6.35"),
+                scenario_id=first.scenario_id,
+            )
+        db.session.commit()
+
+        assert [name for name in asked() if name.endswith("/box")] == [
+            f"transactions/row-{first.id}/box",
+        ]
 
     def test_every_page_of_the_bank_files_is_read(self, asked, world):
         """Files are imported until the newest page holds no more, and one is on a second."""

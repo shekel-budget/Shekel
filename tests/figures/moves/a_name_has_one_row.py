@@ -16,7 +16,8 @@ one that stays is, in its cell and in the row it is drawn in.
 **What one row holds in one paycheck is one cell** (ruling#7985, ruling#8002).  It says what the
 purchases in it that are not cancelled come to, and how many they are or how many of them are
 paid, and it is the oldest one's; one alone beside cancelled ones says what it said.  The cells of
-the others are gone: the cell's list has them.
+the others are gone: the cell's list has them.  The grid's pages say what its cells now do, and
+each purchase answers with the cell it is in.
 
 No balance, paycheck total, amount left or ledger line moves.
 
@@ -32,6 +33,7 @@ from typing import NamedTuple
 
 from tests.figures.names import figure_text, plan_name
 from tests.figures.said import NO_AMOUNT
+from tests.figures.screens import RowsNow, draw_the_grids, rows_of
 
 #: Each item beside the one its name keeps.
 _STAYS = r"""
@@ -106,7 +108,7 @@ def expected(figures, records):
         if item != stays:
             for page in _ITS_PAGES:
                 del becomes[f"page/templates/{item}/{page}"]
-    return _one_cell_a_row(becomes | _renamed(figures, records), records)
+    return _one_cell_a_row(figures, becomes | _renamed(figures, records), records)
 
 
 def _renamed(figures, records):
@@ -143,21 +145,44 @@ class _Said(NamedTuple):
         return self.state != "Projected"
 
 
-def _one_cell_a_row(figures, records):
-    """Return *figures* with one cell for what a row holds in a paycheck of an account."""
+def _one_cell_a_row(figures, renamed, records):
+    """Return *renamed* with one cell for what a row holds in a paycheck of an account, and the
+    grid's pages drawn from them, where *figures* is the version before's."""
     rows = {plan: row for plan, *row in records.execute(_IN_A_ROW)}
+    becomes, drawn_in = dict(renamed), {}
+    for (account, payday, *_, is_income), plans in _by_cell(renamed, rows).items():
+        cells = {plan: f"cell/{account}/{payday}/{plan_name(plan)}" for plan in plans}
+        _join(becomes, cells, "received" if is_income else "paid")
+        lead = next(plan for plan in plans if f"{cells[plan]}/says" in becomes)
+        drawn_in |= {(plan_name(plan), payday): plan_name(lead) for plan in plans}
+    draw_the_grids(figures, becomes, records, RowsNow(_laid_out(records, rows), drawn_in))
+    return becomes
+
+
+def _by_cell(figures, rows):
+    """Return the plans of each cell that holds several, by its account, its payday and its row
+    of *rows*."""
     together = defaultdict(list)
     for name in figures:
         if name.startswith("cell/") and name.endswith("/says") and "/row-" in name:
             _, account, payday, cell, _ = name.split("/")
             plan = int(cell.removeprefix("row-"))
             together[account, payday, *rows[plan]].append(plan)
-    becomes = dict(figures)
-    for (account, payday, *_, is_income), plans in together.items():
-        if len(plans) > 1:
-            cells = {plan: f"cell/{account}/{payday}/{plan_name(plan)}" for plan in plans}
-            _join(becomes, cells, "received" if is_income else "paid")
-    return becomes
+    return {cell: plans for cell, plans in together.items() if len(plans) > 1}
+
+
+def _laid_out(records, rows):
+    """Return the row each plan is in as the version before has it, but for those of one item
+    now, which are all in the first of theirs."""
+    before = rows_of(records)
+    each = defaultdict(list)
+    for plan, row in rows.items():
+        if plan_name(plan) in before:
+            each[tuple(row)].append(plan_name(plan))
+    return before | {
+        plan: (*before[plan][:3], *min(before[one][3:] for one in plans))
+        for plans in each.values() for plan in plans
+    }
 
 
 def _join(becomes, cells, done):

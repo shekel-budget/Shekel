@@ -15,7 +15,8 @@ same page drawn for another box or another corner of the screen.
 """
 
 import re
-from collections.abc import Callable, Iterator, Mapping
+from collections import defaultdict
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
 from itertools import product
@@ -155,7 +156,8 @@ def _companions_of(user_id: int) -> "list[int]":
 def _ids(ctx: BalanceContext) -> "dict[tuple[str, ...], list[_Filled]]":
     """Return what fills each id, or ids that go together, by the names routes give them.
 
-    ``template_id`` names a row of two tables, so it is told apart by its blueprint.
+    ``template_id`` names a row of two tables, so it is told apart by its blueprint.  A route
+    that is asked for some ids alone says which by its endpoint.
     """
     owner = ctx.user_id
     return {
@@ -167,7 +169,8 @@ def _ids(ctx: BalanceContext) -> "dict[tuple[str, ...], list[_Filled]]":
         ("period_id",): [
             ((period.period_id,), (period.start_date,)) for period in saved_paychecks(ctx)
         ],
-        ("txn_id",): [((row.id,), (plan_name(row.id),)) for row in planned(Transaction, ctx)],
+        ("txn_id",): _by_plan(planned(Transaction, ctx)),
+        ("transactions.get_box.txn_id",): _by_plan(_first_of_several(planned(Transaction, ctx))),
         ("xfer_id",): [((row.id,), (f"transfer-{row.id}",)) for row in planned(Transfer, ctx)],
         ("templates.template_id",): _by_id(_owned(TransactionTemplate, owner)),
         ("transfers.template_id",): _by_id(_owned(TransferTemplate, owner)),
@@ -184,6 +187,22 @@ def _ids(ctx: BalanceContext) -> "dict[tuple[str, ...], list[_Filled]]":
 def _owned(model: type, owner: int) -> "list":
     """Return the owner's rows of *model*, by id."""
     return db.session.query(model).filter(model.user_id == owner).order_by(model.id).all()
+
+
+def _by_plan(rows: "Iterable[Transaction]") -> "list[_Filled]":
+    """Return what fills the id of each of *rows*, called what its plan is."""
+    return [((row.id,), (plan_name(row.id),)) for row in rows]
+
+
+def _first_of_several(rows: "list[Transaction]") -> "Iterator[Transaction]":
+    """Yield the first row of each item planned more than once in one paycheck.
+
+    The grid opens the list of what a cell holds only there, and any row in it names the list.
+    """
+    together = defaultdict(list)
+    for row in rows:
+        together[row.template_id, row.pay_period_id].append(row)
+    yield from (held[0] for held in together.values() if len(held) > 1)
 
 
 def _by_id(rows: "list") -> "list[_Filled]":
@@ -204,8 +223,9 @@ def _filled(
         NothingMeasured: *ids* has nothing for one the route takes.
     """
     taken = tuple(_TAKES_AN_ID.findall(rule.rule))
-    if taken in ids:
-        each = [ids[taken]]
+    its_own = tuple(f"{rule.endpoint}.{name}" for name in taken)
+    if its_own in ids or taken in ids:
+        each = [ids[its_own if its_own in ids else taken]]
     else:
         blueprint = rule.endpoint.partition(".")[0]
         each = [ids.get((name,), ids.get((f"{blueprint}.{name}",))) for name in taken]

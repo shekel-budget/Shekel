@@ -1,4 +1,4 @@
-"""What step#6532's module says an item's page and a purchase's cell say, and which pages go.
+"""What step#6532's module says an item's page, a purchase's cell and the grid say, and what goes.
 
 Graded as the runner asks it (:mod:`tests.figures.expect`), on made-up items, and then against the
 pages themselves: what the module makes of a page as it was is what it says now.
@@ -23,10 +23,12 @@ from tests._test_helpers import (
     load_migration_module,
     row_to_place,
     run_migration_callable,
+    set_default_grid_account,
 )
 from tests._the_only import the_only
-from tests.figures import grid_cells
-from tests.figures.families import read_figures
+from tests.figures import pages as figure_pages
+from tests.figures.addresses import addresses
+from tests.figures.families import FAMILIES, read_figures
 from tests.figures.names import figures_text
 from tests.figures.page import parsed
 from tests.figures.pages import amounts_on
@@ -53,6 +55,19 @@ _ITEMS = {
 _OLDER_STAYS = 57
 #: ``seed_periods_today``'s paycheck holding today, where what is paid as a test runs counts.
 _NOW = 4
+#: What every reading has, and no test here asks of: a day it was read on, and a paycheck then.
+_A_DAY = {
+    "sheet/2026-01-02/assets/total": "0.00", "income/paycheck-2026-01-02/called": "a paycheck",
+}
+
+
+@pytest.fixture(autouse=True)
+def _opens_on_checking(seed_user):
+    """The grid opens on checking, two paychecks wide."""
+    set_default_grid_account(
+        db.session, seed_user["user"].id, seed_user["account"].id,
+    ).grid_default_periods = 2
+    db.session.commit()
 
 
 @pytest.fixture(name="says")
@@ -68,9 +83,10 @@ def _says(auth_client):
 
 def _becomes(tmp_path, figures):
     """What the module makes of *figures* on the database as it stands."""
-    done, written = expect(tmp_path, _ONE_ROW.read_text(encoding="utf-8"), figures)
+    done, written = expect(tmp_path, _ONE_ROW.read_text(encoding="utf-8"), _A_DAY | figures)
     assert done.returncode == 0, done.stderr
-    return json.loads(written.read_text(encoding="utf-8"))
+    becomes = json.loads(written.read_text(encoding="utf-8"))
+    return {name: says for name, says in becomes.items() if name not in _A_DAY}
 
 
 def _placed(seed_user, period, name):
@@ -128,7 +144,10 @@ def _the_pages(*ids):
 def _said_of(figures, row):
     """What the cell of *row* says of it, in *figures*, and the words in it: the same on the page
     of each account that draws it."""
-    cells = {name.rpartition("/")[0] for name in figures if f"/row-{row.id}/" in name}
+    cells = {
+        name.rpartition("/")[0] for name in figures
+        if name.startswith("cell/") and f"/row-{row.id}/" in name
+    }
     return the_only(list({
         (figures[f"{cell}/says"], figures[f"{cell}/shows"]) for cell in cells
     }))
@@ -232,19 +251,41 @@ class TestTheItemsOfOneName:
             {gone: None, _OLDER_STAYS: "25.00"}, {_OLDER_STAYS: "25.00"},
         )
 
+    @pytest.fixture(name="the_grid")
+    def _the_grid(self, app, monkeypatch):
+        """Reads every cell of the grid, each of its pages, the cell each plan answers with, and
+        what the module reads those by."""
+        monkeypatch.setattr(figure_pages, "addresses", lambda asked, ctx: [
+            address for address in addresses(asked, ctx)
+            if address.page == ("grid",) or address.page[-1] == "cell"
+        ])
+        families = ("cell", "paycheck", "income", "sheet", "page")
+        return lambda: read_figures(app, {family: FAMILIES[family] for family in families})
+
     @pytest.fixture(name="cells")
-    def _cells(self, app, join, tmp_path):
-        """Joins the items of some rows, and returns every cell of the grid once they are, having
-        checked that the module makes them of the cells as they were."""
-        def cells(*rows):
+    def _cells(self, the_grid, join, tmp_path):
+        """Joins the items of some rows, and returns the grid once they are, having checked that
+        the module makes it of the grid as it was.
+
+        The version before drew two of one name in one row, a cancelled one after the other.
+        Here they are two rows until they are joined, so where the cancelled one is first its
+        *whole_pages* are not asked for.
+        """
+        def cells(*rows, whole_pages=True):
             ids = [row.template_id for row in rows]
-            before = read_figures(app, {"cell": grid_cells.read})
+            before = {
+                name: says for name, says in the_grid().items()
+                if whole_pages or not name.startswith("page/grid")
+            }
             becomes = _becomes(tmp_path, before | _the_pages(*ids))
             join(*ids)
-            now = read_figures(app, {"cell": grid_cells.read})
+            now = the_grid()
+            if not whole_pages:
+                now = {name: says for name, says in now.items() if name in before}
             assert now != before
             assert now == {
-                name: says for name, says in becomes.items() if not name.startswith("page/")
+                name: says for name, says in becomes.items()
+                if not name.startswith("page/templates/")
             }
             return now
         return cells
@@ -283,7 +324,7 @@ class TestTheItemsOfOneName:
             standing(amount, how) for amount, how in zip(("1016.00", "25.50"), held, strict=True)
         ]
 
-        now = cells(*rows)
+        now = cells(*rows, whole_pages=held != ("cancelled", "paid"))
 
         kept = rows[1] if held == ("cancelled", "paid") else rows[0]
         assert _said_of(now, kept) == (f"Kobo: {says}", shows)

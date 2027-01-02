@@ -25,22 +25,25 @@ WAITING = re.compile(
 #: The label of the money set aside for one-time expenses, which says what is left of it.
 _SET_ASIDE = re.compile(rf".*?: (?:{AMOUNT}|none) (?:left of|over|of) {AMOUNT}.*", re.DOTALL)
 #: The row of the grid each plan is in: whether a phone leaves its figure out where it is nothing,
-#: a payment into a card or a tax return; whether it is income; and what tells one from another
-#: that is filed and named alike, the first loaded of each repeating item, and of each that is not.
+#: a payment into a card or a tax return; whether it is income; the payday of the paycheck it is
+#: planned in; and what tells one from another that is filed and named alike, the first loaded of
+#: each repeating item, and of each that is not.
 _ROWS = """
 SELECT 'row-' || t.id, d.tax_return_kind_id IS NOT NULL AND t.estimated_amount IS NULL,
-    k.name = 'Income', false, min(t.id) OVER (
+    k.name = 'Income', p.start_date::text, false, min(t.id) OVER (
     PARTITION BY k.name, t.category_id, t.account_id, r.id IS NOT NULL,
         CASE WHEN r.id IS NOT NULL THEN t.template_id::text ELSE t.name END)
 FROM budget.transactions t
 JOIN ref.transaction_types k ON k.id = t.transaction_type_id
+JOIN budget.pay_periods p ON p.id = t.pay_period_id
 LEFT JOIN budget.transaction_templates d ON d.id = t.template_id
 LEFT JOIN budget.recurrence_rules r ON r.transaction_template_id = t.template_id
 WHERE NOT t.is_deleted
 UNION ALL
 SELECT 'transfer-' || x.id || '-on-' || a.id, c.has_revolving_credit, a.id = x.to_account_id,
-    true, 0
-FROM budget.transfers x JOIN budget.accounts a ON a.id IN (x.from_account_id, x.to_account_id)
+    p.start_date::text, true, 0
+FROM budget.transfers x JOIN budget.pay_periods p ON p.id = x.pay_period_id
+JOIN budget.accounts a ON a.id IN (x.from_account_id, x.to_account_id)
 JOIN budget.accounts into_it ON into_it.id = x.to_account_id
 JOIN ref.account_types c ON c.id = into_it.account_type_id
 WHERE NOT x.is_deleted
@@ -59,6 +62,18 @@ WHERE d.companion_visible AND NOT t.is_deleted AND s.name <> 'Cancelled'
 """
 _TOTALS = ("income", "expense", "net", "period_timing")
 _CENTS, _NOTHING, _WHOLE = Decimal("0.01"), "0.00", Decimal(100)
+
+
+class RowsNow(NamedTuple):
+    """How the later version's grid is laid out, where that is not how the earlier one's is.
+
+    Attributes:
+        rows: The row each plan is in, as :func:`rows_of` has it.
+        drawn_in: The plan whose cell draws another, by that other and its payday.
+    """
+
+    rows: "dict[str, tuple]"
+    drawn_in: "dict[tuple[str, str], str]"
 
 
 def _texts(words: str) -> "list[str]":
@@ -148,7 +163,7 @@ class _Shown:
             elif family == "cell" and parts[3] == "says":
                 account, payday, plan, _ = parts
                 cell = f"cell/{account}/{payday}/{plan}"
-                hides_nothing, is_income, *row = rows[plan]
+                hides_nothing, is_income, _, *row = rows[plan]
                 place = (
                     not is_income, *_filed(figures[f"{cell}/filed"], value, plan), *row, payday,
                     "Cancelled" in value, _loaded(plan),
@@ -166,6 +181,14 @@ class _Shown:
         """What the line of money that moved in another paycheck says: nothing where none did."""
         said = self.said(account, "period_timing", paydays)
         return said if any(amount != _NOTHING for amount in said) else []
+
+    def by_plan(self) -> "dict[str, dict[str, _Cell]]":
+        """Return every cell, by plan and then by payday."""
+        found = defaultdict(dict)
+        for cells in self.cells.values():
+            for (payday, plan), cell in cells.items():
+                found[plan][payday] = cell
+        return found
 
     def of_rows(self, plans: "set[str]") -> "dict[str, dict[str, _Cell]]":
         """Return the cells of *plans*, rows, by payday and then by plan, in a page's order."""
@@ -192,8 +215,42 @@ def draw_again(figures: "dict[str, str]", becomes: "dict[str, str]", records: ob
         ValueError: A page does not say what the earlier reading's cells and totals come to, so
             what it becomes cannot be said.
     """
-    rows = {plan: tuple(row) for plan, *row in records.execute(_ROWS)}
-    was, now = (_Shown(reading, rows) for reading in (figures, becomes))
+    both = draw_the_grids(figures, becomes, records)
+    shared = {plan for (plan,) in records.execute(_SHARED)}
+    _draw_the_companions(
+        figures, becomes, str(payday_before(figures, last_day_read(figures))),
+        [each.of_rows(shared) for each in both],
+    )
+
+
+def rows_of(records: object) -> "dict[str, tuple]":
+    """Return the row each plan of *records* is in, as the earlier version lays its grid out:
+    whether a phone leaves a figure of nothing out, whether it is income, the payday it is
+    planned in, and what tells two rows apart that are filed and named alike."""
+    return {plan: tuple(row) for plan, *row in records.execute(_ROWS)}
+
+
+def draw_the_grids(
+    figures: "dict[str, str]", becomes: "dict[str, str]", records: object,
+    laid_out: RowsNow | None = None,
+) -> "tuple[_Shown, _Shown]":
+    """Draw the grid's pages again, and the one cell each plan answers with.
+
+    Args:
+        figures: As :func:`draw_again`.
+        becomes: As :func:`draw_again`.
+        records: As :func:`draw_again`.
+        laid_out: How the later version lays its rows out; ``None`` as the earlier one does.
+
+    Returns:
+        What each of the two readings has.
+
+    Raises:
+        ValueError: As :func:`draw_again`.
+    """
+    rows = rows_of(records)
+    laid_out = laid_out or RowsNow(rows, {})
+    was, now = _Shown(figures, rows), _Shown(becomes, laid_out.rows)
     today = str(payday_before(figures, last_day_read(figures)))
     (opens_on, count), = records.execute(_OPENS_ON)
     for page in [name for name in figures if name.startswith("page/grid/on-")]:
@@ -206,9 +263,8 @@ def draw_again(figures: "dict[str, str]", becomes: "dict[str, str]", records: ob
             becomes["page/grid"] = drawn_again(
                 figures["page/grid"], _grid_page(both, ahead, ahead),
             )
-    _draw_each_rows_cell(figures, becomes, (was, now))
-    shared = {plan for (plan,) in records.execute(_SHARED)}
-    _draw_the_companions(figures, becomes, today, [each.of_rows(shared) for each in (was, now)])
+    _draw_each_rows_cell(figures, becomes, (was, now), laid_out)
+    return was, now
 
 
 # ── The grid ────────────────────────────────────────────────────────
@@ -288,23 +344,22 @@ def _loaded(plan: str) -> "tuple[bool, int]":
 
 def _draw_each_rows_cell(
     figures: "dict[str, str]", becomes: "dict[str, str]", both: "tuple[_Shown, _Shown]",
+    laid_out: RowsNow,
 ) -> None:
-    """Draw the one cell a row answers with: what it has in the paycheck it is planned in, or,
+    """Draw the one cell a plan answers with: what it has in the paycheck it is planned in, or,
     once it is paid and has nothing there, in the last one it has something in."""
-    was, now = ({
-        (plan, payday): cell for cells in each.cells.values()
-        for (payday, plan), cell in cells.items()
-    } for each in both)
-    for plan, payday in was:
+    was, now = (each.by_plan() for each in both)
+    for (plan, payday), lead in laid_out.drawn_in.items():
+        now[plan][payday] = now[lead][payday]
+    for plan, cells in was.items():
         page = f"page/transactions/{plan}/cell"
         if page in figures:
-            own = max(
-                (each for each in now if each[0] == plan),
-                key=lambda each, planned=payday: (each[1] == planned, each[1]),
+            before, after = (
+                each[max(each, key=lambda payday, own=laid_out.rows[plan][2]: (
+                    payday == own, payday,
+                ))].in_the_table for each in (cells, now[plan])
             )
-            becomes[page] = drawn_again(
-                figures[page], [(was[plan, payday].in_the_table, now[own].in_the_table)],
-            )
+            becomes[page] = drawn_again(figures[page], [(before, after)])
 
 
 # ── A companion's pages ─────────────────────────────────────────────

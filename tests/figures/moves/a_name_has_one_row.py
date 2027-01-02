@@ -19,7 +19,13 @@ paid, and it is the oldest one's; one alone beside cancelled ones says what it s
 the others are gone: the cell's list has them.  The grid's pages say what its cells now do, and
 each purchase answers with the cell it is in.
 
-No balance, paycheck total, amount left or ledger line moves.
+**Two bank charges are second payments of the bills beside them** (ruling#8075).  Each was the
+rest of its bill, filed in a plan of its own that nothing was planned for.  That plan is gone,
+with its cell, its figures and its pages, and its bill, on a card as it was, says what it was
+planned at and that it was paid that.
+
+No balance, paycheck total or ledger line moves, and no amount left but what those two plans were
+over by.
 
 Not stated here, so a run on a dump holding one fails on it: a one-time item with a purchase a
 schedule wrote, which keeps its prices; and two in one cell of which one is spending money still
@@ -90,6 +96,10 @@ _ONE = re.compile(
     r"(?P<name>.*): (?P<sign>-?)\$(?P<amount>[\d,]+\.\d\d)(?: \(est: [^)]*\))?"
     r" -- (?P<state>Projected|Paid|Received|Credit|Cancelled)(?: -- due [\d/]+)?"
 )
+#: The plan each bank charge was filed in that is now a second payment of a bill, and the bill.
+_PAID_FURTHER = {3109: 2579, 3113: 2730}
+#: What a cell says a bill was paid, before what was planned for it.
+_PAID_BEFORE = re.compile(r"\$[\d,]+\.\d\d \(est: (\$[\d,]+\.\d\d)\)")
 #: The pages that are an item's own.
 _ITS_PAGES = ("coming-dates", "edit")
 #: How the page of an item whose page is not its own to open begins: a card's own item.
@@ -131,6 +141,26 @@ def _renamed(figures, records):
     return cells
 
 
+def _paid_further(figures):
+    """Return *figures* once each of :data:`_PAID_FURTHER` is its bill's, which then has been paid
+    what was planned for it."""
+    gone = tuple(f"/{plan_name(plan)}/" for plan in _PAID_FURTHER)
+    becomes = {
+        name: says for name, says in figures.items() if not any(plan in name for plan in gone)
+    }
+    for bill in map(plan_name, _PAID_FURTHER.values()):
+        for name in [name for name in becomes if f"/{bill}/" in name]:
+            family, *_, part = name.split("/")
+            if (family, part) == ("cell", "says"):
+                becomes[name] = _PAID_BEFORE.sub(r"\1", figures[name])
+            elif (family, part) == ("cell", "shows"):
+                planned, _, how = figures[name].split()
+                becomes[name] = f"{planned} {how}"
+            elif (family, part) == ("plan", "counts"):
+                becomes[name] = figures[name.replace("/counts", "/budgeted")]
+    return becomes
+
+
 class _Said(NamedTuple):
     """What the cell of one plan says of it."""
 
@@ -149,13 +179,16 @@ def _one_cell_a_row(figures, renamed, records):
     """Return *renamed* with one cell for what a row holds in a paycheck of an account, and the
     grid's pages drawn from them, where *figures* is the version before's."""
     rows = {plan: row for plan, *row in records.execute(_IN_A_ROW)}
+    renamed = _paid_further(renamed)
     becomes, drawn_in = dict(renamed), {}
     for (account, payday, *_, is_income), plans in _by_cell(renamed, rows).items():
         cells = {plan: f"cell/{account}/{payday}/{plan_name(plan)}" for plan in plans}
         _join(becomes, cells, "received" if is_income else "paid")
         lead = next(plan for plan in plans if f"{cells[plan]}/says" in becomes)
         drawn_in |= {(plan_name(plan), payday): plan_name(lead) for plan in plans}
-    draw_the_grids(figures, becomes, records, RowsNow(_laid_out(records, rows), drawn_in))
+    was = {name: says for name, says in figures.items()
+           if name in becomes or not name.startswith("page/")}
+    draw_the_grids(was, becomes, records, RowsNow(_laid_out(records, rows), drawn_in))
     return becomes
 
 

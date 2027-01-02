@@ -5,18 +5,24 @@ pages themselves: what the module makes of a page as it was is what it says now.
 """
 
 import json
-from datetime import date
+from datetime import date, timedelta
+from decimal import Decimal
 
 import pytest
 from sqlalchemy import text
 
-from app.enums import StatusEnum
+from app.enums import StatementSourceEnum, StatusEnum
 from app.extensions import db
+from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services import transaction_service
 from app.services.one_off import place_row_of
-from tests._cards import add_card
+from app.services.statement_match import NewEnvelope, PurchaseCreation
+from tests._cards import add_card, give_it_its_payment
+from tests._events import matched, payment_of
+from tests._filed_lines import add_purchase
 from tests._recurring_items import monthly_bill
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     add_txn,
     derived_span,
@@ -53,6 +59,9 @@ _ITEMS = {
 
 #: The one name whose older item stays, by that item's id.
 _OLDER_STAYS = 57
+#: The two bank charges that are second payments of bills, as the module names them, each with its
+#: bill: a test's own stand in their place.
+_HIS_TWO = "{3109: 2579, 3113: 2730}"
 #: ``seed_periods_today``'s paycheck holding today, where what is paid as a test runs counts.
 _NOW = 4
 #: What every reading has, and no test here asks of: a day it was read on, and a paycheck then.
@@ -81,9 +90,14 @@ def _says(auth_client):
     return says
 
 
-def _becomes(tmp_path, figures):
-    """What the module makes of *figures* on the database as it stands."""
-    done, written = expect(tmp_path, _ONE_ROW.read_text(encoding="utf-8"), _A_DAY | figures)
+def _becomes(tmp_path, figures, further=None):
+    """What the module makes of *figures* on the database as it stands, the plans its owner made
+    second payments of bills being *further*'s."""
+    module = _ONE_ROW.read_text(encoding="utf-8")
+    assert _HIS_TWO in module
+    done, written = expect(
+        tmp_path, module.replace(_HIS_TWO, str(further or {})), _A_DAY | figures,
+    )
     assert done.returncode == 0, done.stderr
     becomes = json.loads(written.read_text(encoding="utf-8"))
     return {name: says for name, says in becomes.items() if name not in _A_DAY}
@@ -173,9 +187,10 @@ class TestTheItemsOfOneName:
 
     @pytest.fixture(name="join")
     def _join(self, monkeypatch):
-        """Joins the items of some ids."""
-        def join(*ids):
+        """Joins the items of some ids, the bank's charges in *further* paid to their bills."""
+        def join(*ids, further=()):
             monkeypatch.setattr(_ONE_ITEM, "SHOWN", frozenset(ids))
+            monkeypatch.setattr(_ONE_ITEM, "SECOND_PAYMENTS", frozenset(further))
             run_migration_callable(_ONE_ITEM.upgrade, db.session)
             db.session.expire_all()
         return join
@@ -253,13 +268,13 @@ class TestTheItemsOfOneName:
 
     @pytest.fixture(name="the_grid")
     def _the_grid(self, app, monkeypatch):
-        """Reads every cell of the grid, each of its pages, the cell each plan answers with, and
-        what the module reads those by."""
+        """Reads every cell of the grid, each of its pages, what each plan comes to and the cell
+        it answers with, and what the module reads those by."""
         monkeypatch.setattr(figure_pages, "addresses", lambda asked, ctx: [
             address for address in addresses(asked, ctx)
             if address.page == ("grid",) or address.page[-1] == "cell"
         ])
-        families = ("cell", "paycheck", "income", "sheet", "page")
+        families = ("cell", "paycheck", "income", "sheet", "plan", "page")
         return lambda: read_figures(app, {family: FAMILIES[family] for family in families})
 
     @pytest.fixture(name="cells")
@@ -271,14 +286,14 @@ class TestTheItemsOfOneName:
         Here they are two rows until they are joined, so where the cancelled one is first its
         *whole_pages* are not asked for.
         """
-        def cells(*rows, whole_pages=True):
+        def cells(*rows, whole_pages=True, further=None):
             ids = [row.template_id for row in rows]
             before = {
                 name: says for name, says in the_grid().items()
                 if whole_pages or not name.startswith("page/grid")
             }
-            becomes = _becomes(tmp_path, before | _the_pages(*ids))
-            join(*ids)
+            becomes = _becomes(tmp_path, before | _the_pages(*ids), further)
+            join(*ids, further=further or ())
             now = the_grid()
             if not whole_pages:
                 now = {name: says for name, says in now.items() if name in before}
@@ -329,11 +344,53 @@ class TestTheItemsOfOneName:
         kept = rows[1] if held == ("cancelled", "paid") else rows[0]
         assert _said_of(now, kept) == (f"Kobo: {says}", shows)
 
-    @pytest.fixture(name="standing")
-    def _standing(self, seed_user, item):
-        """Plans an amount under "Kobo" in one paycheck, and leaves it as it is to stand."""
-        card = add_card(seed_user)
+    @pytest.fixture(name="paid_in_two")
+    def _paid_in_two(self, seed_user, seed_periods_today, card, standing):
+        """Kobo, planned at $50.00 on the card, which took $30.00 and $20.00 for it: the bill,
+        and the $20.00 as spending money of its own."""
+        ahead = seed_periods_today[-1].start_date + timedelta(weeks=2)
+        give_it_its_payment(card, seed_user["account"], since=ahead)
+        day = seed_periods_today[_NOW].start_date
+        statement = an_import(
+            seed_user, card, declared=(day, day), source=StatementSourceEnum.CAPITAL_ONE_CARD_OFX,
+        )
+        first, second = (
+            a_bank_line(seed_user, statement, amount=amount, posted_on=day)
+            for amount in ("-30.00", "-20.00")
+        )
+        charge = db.session.get(Transaction, add_purchase(seed_user, PurchaseCreation(
+            line_id=second.id,
+            new_envelope=NewEnvelope(
+                name="Item of the line", category_id=seed_user["categories"]["Groceries"].id,
+            ),
+        ), account=card).transaction_id)
+        bill = standing("50.00", "on the card")
+        matched(first, payment_of(bill), difference=Decimal("20.00"))
+        for made, other in ((charge, bill), (charge.template, bill.template)):
+            made.name, made.category_id = other.name, other.category_id
+        db.session.commit()
+        return bill, charge
 
+    def test_a_banks_second_charge_is_its_bills(self, paid_in_two, cells):
+        """The bill is paid the $50.00 planned for it, and its cell is as it would be had the card
+        taken it at once.  Nothing says the other one any more."""
+        bill, charge = paid_in_two
+        gone = f"/row-{charge.id}/"
+
+        now = cells(bill, charge, further={charge.id: bill.id})
+
+        assert _said_of(now, bill) == ("Kobo: $50.00 -- Credit", "$50 CC")
+        assert now[f"plan/row-{bill.id}/counts"] == "50.00"
+        assert not [name for name in now if gone in name]
+
+    @pytest.fixture(name="card")
+    def _card(self, seed_user):
+        """The card some are put on."""
+        return add_card(seed_user)
+
+    @pytest.fixture(name="standing")
+    def _standing(self, card, item):
+        """Plans an amount under "Kobo" in one paycheck, and leaves it as it is to stand."""
         def standing(amount, how):
             status = StatusEnum.CANCELLED if how == "cancelled" else StatusEnum.PROJECTED
             row = item("Kobo", amount, _NOW, status_enum=status).transactions[0]

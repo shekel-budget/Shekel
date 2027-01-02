@@ -256,7 +256,7 @@ class TestTheQuestion:
 
 def test_the_statements_page(client, seed_user, visa):
     """On a card a file can set a day he typed; on checking a file moves nothing."""
-    moves = "Shekel goes by the file for that day once the lines up to it are answered."
+    moves = "Shekel may go by the file for that day, and the card's Balance history says so."
     nothing = "That part changes no balance."
 
     card = _page(client, f"/accounts/{visa.card.id}/statements")

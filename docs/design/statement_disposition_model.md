@@ -90,7 +90,7 @@ column. TRANSFER lands nowhere.
 | Explained is not a row's existence | `_candidates.act_still_names_a_row` | deleting the app rows a match names leaves the act holding its line forever, so every read filters on an `EXISTS`, and `match_withdrawal` cleans up at five enumerated doors: *"a sixth door written next year will not know to call it"*. **Settled since**: both are deleted, and no act can hold a line and no row |
 | Authorship is per-store | `statement_line_skip.py` | the column ruling **R-GT** requires exists on one store and not the other |
 | The rule receipt cannot itemise a skip | `_filing.import_filed_acts` | it selects `StatementMatch.filed_at_import.is_(True)`; a skip leaves no `StatementMatch`, so it gets no receipt item and no one-click undo -- which is exactly what rulings **R-GH** and **R-GG** promise |
-| Undisposed is two anti-joins | `_undisposed.undisposed` | *"two acts are two facts"* |
+| Undisposed is two anti-joins | `_undisposed.undisposed`, now `bank_record.lines_not_answered_on` | *"two acts are two facts"* |
 | The screen grew a third card kind | `_cards.CardKind` | it *"replaced a BOOLEAN"*, `Tab.holds_settled_acts`, because a recorded skip is an act with no `StatementMatch` behind it and a bank line the reader can print |
 | Two undo doors | `statement_reconcile.py` | *"Six routes"*, two of them undos over two tables with two schemas |
 
@@ -191,7 +191,7 @@ Not "simplifies". Deletes.
 |---|---|
 | `_skipping._line_on`'s `FOR NO KEY UPDATE` lock, and the interleaving argument beside it | the app-tier half of `R-HP` under concurrency |
 | `_undisposed.matched_among` and `_undisposed.skipped_among` | the two directions of the same exclusivity |
-| one of the two `NOT IN` terms in `_undisposed.undisposed` | *"two acts are two facts"* |
+| one of the two `NOT IN` terms in `bank_record.lines_not_answered_on` | *"two acts are two facts"* |
 | `_candidates.act_still_names_a_row` and `app/services/match_withdrawal` | deleted since, without this design: see section 5 |
 | the second undo door, its schema and its route | one act, one undo |
 | `_cards.CardKind`'s third arm | one card, with a verb-keyed argument block |

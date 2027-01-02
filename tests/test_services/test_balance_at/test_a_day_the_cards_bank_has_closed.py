@@ -151,6 +151,22 @@ class TestTheBankHasClosedTheDay:
 
         assert visa.owed(jan(20), jan(24)) == ["0.00", "0.00"]
 
+    def test_the_file_of_that_noon_said_what_was_typed(self, visa):
+        """A file of Jan 20 says $0.00 owed, so does he, and $30.00 posts that evening.
+
+        The file to Jan 24 holds the line and says $30.00, so Jan 20 closed at $30.00: the
+        first file's own balance was of its noon too.
+        """
+        bill = visa.bill("30.00", jan(20))
+        visa.file("0.00", through=jan(20))
+        visa.types("0.00", jan(20))
+        [line] = visa.file("30.00", (jan(20), "-30.00"), through=jan(24))
+        assert visa.owed(jan(20), jan(24)) == ["0.00", "0.00"]
+
+        answered(line, bill)
+
+        assert visa.owed(jan(19), jan(20), jan(24)) == ["0.00", "30.00", "30.00"]
+
     def test_a_line_removed_from_the_day_after_opens_it_again(self, visa):
         """Jan 21's $7.00 taken off: no file covers Jan 21 any more, nor closes Jan 20."""
         bill = visa.bill("30.00", jan(20))
@@ -287,6 +303,20 @@ class TestWhatWasTypedIsExplained:
             visa.skips(line)
 
         assert visa.owed(jan(17), jan(19)) == ["600.00", "600.00"]
+
+    @pytest.mark.parametrize(("posted", "owed"), [
+        (jan(22), "600.00"), (jan(23), "800.00"),
+    ], ids=["the fifth day after", "the sixth"])
+    def test_its_line_may_post_on_the_fifth_day_and_no_later(self, visa, posted, owed):
+        """$200.00 back, on no record: money sent Jan 17 posts by Jan 22, so a later one is not it.
+
+        The bank held ``600 + 200 = $800.00`` on Jan 17.
+        """
+        visa.charged("800.00")
+        visa.types("600.00", jan(17))
+        visa.file("600.00", (posted, "200.00"), through=jan(24))
+
+        assert visa.owed(jan(17)) == [owed]
 
     def test_a_purchase_of_the_next_day_explains_nothing(self, visa):
         """$200.00 bought Jan 18 is no reason for $600.00 typed Jan 17: it stands, then $800.00."""

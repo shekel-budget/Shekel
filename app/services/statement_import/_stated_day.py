@@ -109,7 +109,7 @@ def disagreement_on_record(
         latest among equals, which is the order a walk chooses in
         (:func:`~app.services.bank_record.walk_rank`); ``None`` when there is none.
     """
-    # Exactly one run holds a standing balance (``_balance._recorded_runs``).
+    # Exactly one run holds a standing balance (``bank_record``'s ``_walk._recorded_runs``).
     [balances] = [
         balances for balances in map(_balances_in, record.runs)
         if import_id in balances

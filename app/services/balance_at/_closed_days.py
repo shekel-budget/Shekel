@@ -24,6 +24,10 @@ until then:
      (:data:`~app.services.bank_file_coverage.LONGEST_TO_POST`), and every line of them is
      matched, so that payment would be recorded.
 
+   A payment not recorded, of the very sum of some of the day's purchases, reads as the first
+   of these: $600.00 owed, $200.00 bought and $200.00 sent, $600.00 typed.  The card then owes
+   $800.00 until the payment's own line is matched.
+
 **The figure** is the bank's balance of the day, plus the recorded money the typed balance
 held and the bank took later, less the recorded money the bank took by then that he said
 was not in it::
@@ -61,7 +65,7 @@ from app.services.bank_record import BankRecord, answers_by_day, bank_record
 from app.services.cash_ledger import CashAnchorFact, CashLedgerWalk
 from app.utils.money import ZERO
 
-from ._assertions import _true_up_holding, _waits_to_post
+from ._assertions import _true_up_holding
 
 
 def figures_the_bank_sets(account: Account, walk: CashLedgerWalk) -> dict[int, Decimal]:
@@ -127,10 +131,7 @@ def _held_apart_from_the_bank(walk: CashLedgerWalk, anchor: CashAnchorFact) -> D
     net = ZERO
     for share in walk.moved:
         taken = share.side.bank_day
-        if (
-            taken.basis is not SettledDayBasisEnum.OBSERVED
-            or _waits_to_post(share, on_a_card=True)
-        ):
+        if taken.basis is not SettledDayBasisEnum.OBSERVED:
             continue
         held = _true_up_holding(share, walk.coverage, on_a_card=True) in typed_by_then
         if held and taken.civil > day:

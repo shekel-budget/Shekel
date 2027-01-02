@@ -11,7 +11,7 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.statement_import import BankStatementLine
 from app.models.ref import AccountType
-from app.services.statement_import import bank_levels
+from app.services.bank_record import bank_levels
 from app.services.statement_match import NEW_ENVELOPE, Verb
 from tests import _csv_builder as build
 from tests._review_pass import as_shown

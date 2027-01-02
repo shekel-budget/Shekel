@@ -82,7 +82,7 @@ from app.services.account_projection import (
     typed_balance_sets_it,
 )
 from app.services.anchor_service import AnchorTrueUpOutcome, earliest_observable_day
-from app.services.balance_at import BalanceContext
+from app.services.balance_at import BalanceContext, set_by_the_bank
 from app.services.bank_check import bank_check
 from app.services.cash_anchor_service import (
     AnchorTrueUpReport,
@@ -290,7 +290,9 @@ def _true_up_success_response(
     governing balance and so is a strict subset of the new condition.
 
     **On a card it also fires where something ticked with the balance had already
-    been ticked elsewhere** (step#7183), which nothing else on the page would say.
+    been ticked elsewhere** (step#7183), which nothing else on the page would say, and
+    where the day goes by the bank's file and not by what was just typed (step#7917): a
+    save pressed before the form had drawn its own warning would say nothing of it.
 
     The comparison is on the BALANCE alone, deliberately, not on
     ``(balance, day)``.  Including the day would count the same-balance-later-day
@@ -361,15 +363,18 @@ def _true_up_success_response(
         )
         else ""
     )
+    day = _submitted_or_resolved_day(submission, after)
+    by_the_bank = set_by_the_bank(
+        account, BalanceContext.build(current_user.id), day,
+    )
     if not typed_balance_sets_it(account):
         # The balance only checks this account, so what there is to say is whether it
         # matched, for the day it was typed for (ruling#7032).
         feedback += check_message(
-            account, submission.balance,
-            _submitted_or_resolved_day(submission, after), after,
+            account, submission.balance, day, after,
             list_opened=bool(feedback),
         )
-    elif report.not_waiting or (
+    elif by_the_bank is not None or report.not_waiting or (
         not feedback and before is not None and after.balance == before.balance
     ):
         feedback = render_template(
@@ -386,7 +391,10 @@ def _true_up_success_response(
             # the user's today, and the acknowledgement names the day the
             # balance is about rather than leaving it to be guessed from a
             # figure that did not move.
-            observed_on=_submitted_or_resolved_day(submission, after),
+            observed_on=day,
+            by_the_bank=None if by_the_bank is None else (
+                liability_sign.worded_balance(account.account_type, by_the_bank)
+            ),
             was_written=report.outcome is AnchorTrueUpOutcome.COMMITTED,
             not_waiting=report.not_waiting,
         )

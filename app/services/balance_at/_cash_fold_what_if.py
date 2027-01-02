@@ -56,6 +56,11 @@ def fold_without_movement(
     left out earns nothing, and the automatic redemptions are worked out
     again without it.
 
+    **A day the bank sets is set to the same figure** (:mod:`._closed_days`, step#7917).
+    One matched to a bank line is taken off by neither act until the match is undone
+    (ruling#563), and money no line dates is in no such figure, nor asked by what
+    decides one.
+
     **Never stored on the pass**: ``ctx._cash_folds`` holds the account's
     REAL fold, and every other reading of the account on this pass reads
     that.  The walk is the memo's, read once, and the what-if replays it

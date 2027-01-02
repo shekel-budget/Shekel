@@ -28,6 +28,7 @@ from app.models.statement_import import (
 )
 from app.models.statement_line_skip import StatementLineSkip
 from app.models.statement_match import StatementMatch
+from app.services.bank_record import BankRecord, file_names_of
 
 from ._adapters import (
     adapter_for,
@@ -39,7 +40,6 @@ from ._anchor import (
     PlacementRelease,
     dated_outside,
 )
-from ._balance import BankRecord, file_names_of
 
 
 @dataclass(frozen=True)
@@ -132,7 +132,7 @@ def recorded_span(account_id: int, record: BankRecord) -> RecordedSpan:
 
     Args:
         account_id: The account to summarise.
-        record: Its :func:`~._balance.bank_record`, taken from the caller
+        record: Its :func:`~app.services.bank_record.bank_record`, taken from the caller
             because :func:`import_history` needs the same one.
 
     Returns:
@@ -541,7 +541,7 @@ def import_history(account_id: int, record: BankRecord, page: int = 1) -> Import
 
     Args:
         account_id: The account whose imports to list.
-        record: The account's :func:`~._balance.bank_record`, for which figure
+        record: The account's :func:`~app.services.bank_record.bank_record`, for which figure
             stands and how firmly, and which was withdrawn and why.  ONE read
             for every import on the page (plan step ``balance:X-bj-1``), and the
             caller's, because :func:`recorded_span` states its days from it.
@@ -617,7 +617,7 @@ def _imported_balances(
 
     Args:
         imports: The imports the page renders.
-        record: The account's whole :class:`~._balance.BankRecord`.
+        record: The account's whole :class:`~app.services.bank_record.BankRecord`.
 
     Returns:
         ``{import_id: ImportedBalance}``, ``None`` for an import whose file

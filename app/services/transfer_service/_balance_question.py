@@ -277,6 +277,13 @@ class BalanceQuestion:
         return liability_sign.worded_owed(self.owed)
 
     @property
+    def by_the_bank(self) -> liability_sign.WordedBalance | None:
+        """Return the same by the bank's file where :attr:`drop` is measured from that."""
+        if self.drop is None or self.drop.by_the_bank is None:
+            return None
+        return liability_sign.worded_owed(liability_sign.owed(self.drop.by_the_bank))
+
+    @property
     def holds_paid(self) -> bool:
         """Return whether Paid waits for an answer nobody has given."""
         return self.decides and self.already_in is None

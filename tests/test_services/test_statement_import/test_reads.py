@@ -33,9 +33,9 @@ from app.models.ref import AccountType, StatementSource
 from app.models.statement_import import BankStatementLine
 from app.ref_seeds import _REF_TABLE_SEEDS
 from app.services import account_service
+from app.services.bank_record import bank_record
 from app.services.statement_import import (
     available_sources,
-    bank_record,
     delete_import,
     import_history,
     recent_lines,

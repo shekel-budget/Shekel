@@ -6,12 +6,8 @@ from datetime import date
 from decimal import Decimal
 
 from app.enums import StatementBalanceEvidenceEnum
-from app.services.statement_import import (
-    BankAnchor,
-    KnownOpening,
-    ParsedStatement,
-    StatementLine,
-)
+from app.services.bank_record import BankAnchor
+from app.services.statement_import import KnownOpening, ParsedStatement, StatementLine
 
 
 _FILE_CHAIN = StatementBalanceEvidenceEnum.FILE_CHAIN

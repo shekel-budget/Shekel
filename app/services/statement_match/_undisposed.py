@@ -8,8 +8,10 @@ the lines with none yet.  This module is the one statement of *none yet*.
 match answers a line (MATCH and ADD both leave a
 :class:`~app.models.statement_match.StatementMatch`), and a recorded skip
 answers one with nothing
-(:class:`~app.models.statement_line_skip.StatementLineSkip`).  :func:`undisposed`
-is the clause that joins them, and :func:`undisposed_lines` is its one reader.
+(:class:`~app.models.statement_line_skip.StatementLineSkip`).
+:func:`app.services.bank_record.lines_not_answered_on` is the clause that joins them
+(below the balance seam since step#7917, whose card balances ask it too), and
+:func:`undisposed_lines` is its reader here.
 
 **Since plan step ``bank_import:X-gm`` this module also states what the INBOX
 is** (:func:`inbox_partition`), which is *no act has answered it, both day
@@ -46,6 +48,7 @@ from typing import TYPE_CHECKING
 from app.extensions import db
 from app.models.statement_import import BankStatementLine
 from app.models.statement_line_skip import StatementLineSkip
+from app.services.bank_record import lines_not_answered_on, lines_skipped_on
 from app.services.cash_ledger import required_books_start
 from app.services.money_moved import lines_explaining_money_on
 
@@ -77,7 +80,7 @@ def matched_among(
     :func:`skipped_among`'s twin for the other act that answers a line, asked by
     each door before it answers one: a match, an ADD or a TRANSFER through
     :func:`~._resolve.load_line`, and a SKIP in :mod:`._skipping`.  The same
-    clause narrows the list the page draws (:func:`undisposed`), so a door cannot
+    clause narrows the list the page draws (:func:`undisposed_lines`), so a door cannot
     refuse what the page offered.
 
     Args:
@@ -95,31 +98,6 @@ def matched_among(
             BankStatementLine.id.in_(line_ids),
             lines_explaining_money_on(account_id),
         )
-    )
-
-
-def skipped(account_id: int):
-    """Return the query naming *account_id*'s lines a recorded skip answers.
-
-    Plan step ``bank_import:X-gj-4a``, ruling **bank_import:R-JG**.  **The
-    owner deciding a line is explained by nothing is an ANSWER**, so a skipped
-    line leaves the inbox exactly as a matched one does -- which is the whole
-    of what the store is for: a skip nothing reads is a line that comes back on
-    the next visit.
-
-    A skip names NO app row, so there is nothing for it to outlive: it stands
-    until the owner undoes it, or until its own line goes
-    (``fk_statement_line_skips_line_account``, ``ON DELETE CASCADE``).
-
-    Args:
-        account_id: The account.
-
-    Returns:
-        The query of skipped ``bank_statement_line_id`` values.
-    """
-    return (
-        db.session.query(StatementLineSkip.bank_statement_line_id)
-        .filter(StatementLineSkip.account_id == account_id)
     )
 
 
@@ -149,40 +127,16 @@ def skipped_among(
     """
     if not line_ids:
         return frozenset()
-    # **NARROWED FROM** :func:`skipped` **rather than re-spelled.**  A clause
-    # added to that reader later would reach :func:`undisposed` and silently
+    # **NARROWED FROM** :func:`lines_skipped_on` **rather than re-spelled.**  A clause
+    # added to that reader later would reach :func:`undisposed_lines` and silently
     # miss this refusal, which is the drift a module named for one statement
     # of a predicate exists to prevent.  Named by adversarial design review
     # 2026-09-02.
-    rows = (
-        skipped(account_id)
-        .filter(StatementLineSkip.bank_statement_line_id.in_(line_ids))
-        .all()
-    )
-    return frozenset(row[0] for row in rows)
-
-
-def undisposed(account_id: int):
-    """Return the clause admitting only lines no act has answered.
-
-    **The one statement of ruling R-HP's "with none yet"**, so the pass and the
-    grid's badge cannot come to mean different things by it.  Two terms rather
-    than one over a union, because the two acts are two facts: a reader looking
-    for why a line is absent from the inbox is told which of them answered it.
-    Whether a match has is the one reader's clause
-    (:func:`app.services.money_moved.lines_explaining_money_on`).
-
-    Args:
-        account_id: The account.
-
-    Returns:
-        A SQLAlchemy clause over :class:`~app.models.statement_import
-        .BankStatementLine`, ready to hand to ``filter``.
-    """
-    return db.and_(
-        ~lines_explaining_money_on(account_id),
-        BankStatementLine.id.notin_(skipped(account_id)),
-    )
+    return frozenset(db.session.scalars(
+        lines_skipped_on(account_id).where(
+            StatementLineSkip.bank_statement_line_id.in_(line_ids),
+        )
+    ))
 
 
 @dataclass(frozen=True)
@@ -529,8 +483,9 @@ def undisposed_lines(account_id: int) -> "list[BankStatementLine]":
 
     *It was ``unmatched_lines``, and said "that no match explains", until
     plan step ``bank_import:X-gj-4a``.*  A match is now one of two answers
-    rather than the only one (:func:`undisposed`), so the old name claimed
-    a narrower set than the body returns -- in the module named for the
+    rather than the only one
+    (:func:`~app.services.bank_record.lines_not_answered_on`), so the old name
+    claimed a narrower set than the body returns -- in the module named for the
     wider one.  Renamed rather than re-documented, because a name that has
     to be corrected in prose is a name the next reader trusts anyway.
     Named by adversarial design review 2026-09-02.
@@ -545,7 +500,7 @@ def undisposed_lines(account_id: int) -> "list[BankStatementLine]":
         db.session.query(BankStatementLine)
         .filter(
             BankStatementLine.account_id == account_id,
-            undisposed(account_id),
+            lines_not_answered_on(account_id),
         )
         .order_by(BankStatementLine.posted_on, BankStatementLine.id)
         .all()

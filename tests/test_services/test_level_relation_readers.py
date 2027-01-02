@@ -23,7 +23,7 @@ from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.models.statement_import import StatementImport
 from app.services import cash_ledger
-from app.services.statement_import import bank_levels
+from app.services.bank_record import bank_levels
 
 
 def _bank_level(account, *, amount, day, period):

@@ -606,10 +606,11 @@ def owner_declared_clause():
     **R-JN**).  Since that step ``budget.account_anchor_history`` holds the
     bank's statement placements beside the owner's true-ups, and a balance he
     typed is the owner's row alone: where one sets the balance (a card, an
-    account whose value is estimated) the cash fold resets at his and never at a
-    bank's closing, which is an observation that moves no balance (ruling
-    **R-IS**), and where one only checks it (step#1226) his is the figure
-    checked.  So the
+    account whose value is estimated) the cash fold resets on the days of his and
+    of no other (ruling **R-IS**), on a card to the bank's own balance of such a
+    day once a file has shown it whole (step#7917,
+    ``balance_at._closed_days``); and where one only checks it (step#1226) his is
+    the figure checked.  So the
     resolver (``cash_ledger._facts._governing_row``), the clearing boundary
     (``reconciled_through``), the replay (``cash_anchor_facts``) and the
     books bound (``earliest_assertion_day``) all filter through this clause

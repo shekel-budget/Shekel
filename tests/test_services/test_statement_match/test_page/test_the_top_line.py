@@ -17,7 +17,7 @@ from app.services.balance_at import BalanceContext
 from app.services.bank_agreement import (
     AgreementDay, BankAgreement, ComparedSpan, bank_agreement,
 )
-from app.services.statement_import import RecordedRun
+from app.services.bank_record import RecordedRun
 from app.services.statement_match._compared import comparison
 from tests._dated_books import a_row_settled_on, an_account_opened_on
 from tests._made_transfers import a_card

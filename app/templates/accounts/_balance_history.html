@@ -57,6 +57,9 @@
      owes          -- whether the figures are what the account owes (a card's
                       page alone, ``liability_sign.page_speaks_owed``), so the
                       footer says which way a correction runs there.
+     by_the_bank   -- whether any row's day goes by the bank's file (a card's
+                      alone, step#7917): the row keeps what was recorded and shows
+                      the file's under it, and the footer says what that is.
      total         -- how many assertions the account carries in all.  The
                       opening is NOT counted: the header says "recorded", and
                       nobody recorded the books opening.
@@ -84,7 +87,12 @@
     </div>
     {% endif %}
   </td>
-  <td class="text-end font-mono">{{ worded(row.recorded) }}</td>
+  <td class="text-end font-mono">
+    {{ worded(row.recorded) }}
+    {% if row.by_the_bank is not none %}
+    <div class="fs-xs text-body-secondary">by your bank file {{ worded(row.by_the_bank) }}</div>
+    {% endif %}
+  </td>
   {% if reconcilable %}
   <td class="text-end font-mono">
     {%- if row.ledger is none %}<span class="text-muted">--</span>
@@ -220,6 +228,13 @@
     This account's balance includes modelled growth its recorded transactions
     do not carry, so there is nothing here to reconcile against. The log is
     what you recorded, and when.
+    {% endif %}
+    {% if history.by_the_bank %}
+    <div class="mt-2">
+      Where a balance is also shown by your bank file, the file covers that
+      whole day, so Shekel goes by it and takes the correction from it. It has
+      the same payments in it as the balance you recorded.
+    </div>
     {% endif %}
   </div>
 </div>

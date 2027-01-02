@@ -121,7 +121,7 @@ def records_balance_at(
     balance sets what it owes.
 
     **The distinction exists there because the fold applies an assertion as a RESET**
-    (``balance_at._assertions``: ``running = anchor.anchor_balance``, merged
+    (``balance_at._assertions``: ``running = correction.resets_to``, merged
     into the step list by ``_cash_steps.running_steps``).
     So :func:`~._cash_flow.cash_balance_at` on a day that already carries an
     assertion answers with that assertion, and a difference measured against it
@@ -211,7 +211,7 @@ def records_balance_at(
     ]
     taken_in_since = sum(
         (
-            later.balance_before - earlier.anchor.anchor_balance
+            later.balance_before - earlier.resets_to
             for earlier, later in pairwise(of_the_day)
         ),
         ZERO,

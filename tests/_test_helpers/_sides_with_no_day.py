@@ -16,7 +16,6 @@ from sqlalchemy import text
 from app.enums import SettledDayBasisEnum
 from app.extensions import db
 from app.models.account import Account
-from app.models.transfer_template import TransferTemplate
 
 from ._accounts import create_account_via_service
 from ._anchors import append_balance_assertion
@@ -32,23 +31,19 @@ class _Due(NamedTuple):
     """When a payment is due.
 
     Attributes:
-        given: The day somebody gave it, counted as :data:`_TYPED_ON` is, or ``None``.
-        is_placed: Whether a definition placed it: with no day given it is then due on its
-            paycheck's first day, or the day it came onto the card where that is later.
+        given: The day somebody gave it, counted as :data:`_TYPED_ON` is, or ``None``: it is
+            then due on its paycheck's first day, or the day it came onto the card where that
+            is later.
         came_on: That day, or ``None``.
     """
 
     given: int | None = None
-    is_placed: bool = False
     came_on: int | None = None
 
 
-#: Due on no day, on one the card's books cannot hold, and on three they can, one of them a
-#: day a balance closes; then given none, by the paycheck and by the day it came on.
-_DUE = (
-    _Due(), _Due(0), _Due(3), _Due(5), _Due(9),
-    _Due(is_placed=True), _Due(is_placed=True, came_on=4),
-)
+#: Due on a day the card's books cannot hold, and on three they can, one of them a day a
+#: balance closes; then given none, by the paycheck and by the day it came on.
+_DUE = (_Due(0), _Due(3), _Due(5), _Due(9), _Due(), _Due(came_on=4))
 
 
 class _Left(NamedTuple):
@@ -125,7 +120,7 @@ class _Copied(NamedTuple):
         left: The side it left checking by.
         reached: The side it reached the card by.
         share: How much it moved.
-        definition: The repeating transfer a placed one is made by.
+        definition: The item that transfer is of, which each one's own is a copy of.
         opened_on: The day the card's books open.
         balances: The balance typed for checking on each day a tick names, by day.
     """
@@ -152,15 +147,15 @@ class _Copied(NamedTuple):
             after_balance_id: The balance typed for the card that it came after, or ``None``.
             left: The :class:`_Left` checking says of it.
         """
-        placed_by = {} if not due.is_placed else {
-            "transfer_template_id": _copy_of(
-                "transfer_templates", self.definition, name=f"Definition {number}",
-            ),
-            "series_number": 1,
-        }
+        given = self.day(due.given)
         planted = _copy_of(
-            "transfers", self.transfer, amount=number, name=f"State {number}",
-            due_date=self.day(due.given), on_card_from=self.day(due.came_on), **placed_by,
+            "transfers", self.transfer, name=f"State {number}",
+            transfer_template_id=_copy_of(
+                "transfer_templates", self.definition, name=f"Item {number}",
+            ),
+            # A figure of its own, as one typed on a repeating transfer is.
+            amount=number, amount_source_id=None,
+            due_date=given, occurs_on=given, on_card_from=self.day(due.came_on),
         )
         bank_day = left.paid_on if left.on is None else left.on
         ticked = left.known is SettledDayBasisEnum.ASSERTED
@@ -217,20 +212,14 @@ def plant_sides_with_no_day(seed_user, paycheck) -> SidesWithNoDay:
     first = create_settled_transfer(
         seed_user, checking, card, paycheck,
         amount=Decimal("9999.00"), settled_on=opened_on + timedelta(days=2),
-    ).id
-    definition = TransferTemplate(
-        user_id=checking.user_id, name="Every state",
-        newest_from_account_id=checking.id, newest_to_account_id=card.id,
     )
-    db.session.add(definition)
-    db.session.flush()
-    event = _the_one("financial_events", "transfer_id", first)
+    event = _the_one("financial_events", "transfer_id", first.id)
     copied = _Copied(
-        transfer=first, event=event,
-        left=_the_one("financial_event_sides", "from_transfer_id", first),
-        reached=_the_one("financial_event_sides", "to_transfer_id", first),
+        transfer=first.id, event=event,
+        left=_the_one("financial_event_sides", "from_transfer_id", first.id),
+        reached=_the_one("financial_event_sides", "to_transfer_id", first.id),
         share=_the_one("financial_event_shares", "event_id", event),
-        definition=definition.id, opened_on=opened_on,
+        definition=first.transfer_template_id, opened_on=opened_on,
         balances={
             left.paid_on: typed(checking, left.paid_on) for left in _LEFT
             if left.known is SettledDayBasisEnum.ASSERTED

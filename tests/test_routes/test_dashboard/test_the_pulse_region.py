@@ -27,11 +27,11 @@ from tests._test_helpers import (
     add_anchor_history as _add_anchor_history,
     add_txn as _add_txn,
     create_savings_account,
-    create_transfer,
     current_pay_period,
     generate_row_of,
     make_expense_template,
     restate_opening_equity,
+    stored_transfer_of_no_item,
 )
 from tests._unplanned import bought_once, set_aside
 
@@ -326,21 +326,21 @@ class TestDashboardPulseRendering:
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_an_undated_transfer_sits_on_the_shelf(self, app, auth_client, seed_user):
-        """A $50.00 transfer to savings with no due date: on the shelf at $50.00.
+        """A $50.00 transfer to savings with no due date and no item: on the shelf at $50.00.
 
-        It has no day to be drawn on, so no box holds it.
+        It has no day to be drawn on, so no box holds it.  One of an item is drawn on its
+        paycheck's first day (``test_the_street_and_due_soon.py``).
         """
         with app.app_context():
             savings = create_savings_account(
                 seed_user, db.session, "Rainy Day", Decimal("0.00"),
             )
-            transfer = create_transfer(
-                seed_user, seed_user["account"], savings,
+            stored_transfer_of_no_item(
+                seed_user, savings,
                 current_pay_period(seed_user["user"].id),
                 amount=Decimal("50.00"),
             )
             db.session.commit()
-            assert transfer.due_date is None, "precondition: undated"
 
             html = auth_client.get("/dashboard").data.decode()
 

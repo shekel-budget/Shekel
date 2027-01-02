@@ -55,7 +55,7 @@ from app.services.pay_period_locks import (
     classify_schedule_locks,
 )
 from app.utils.archive_helpers import HeldMovements
-from tests._events import Plan, bought, event, events_of, match_on, unmatched
+from tests._events import Plan, bought, event, events_of, match_on, unmatched, transferred
 from tests._explained import lines_explained_on
 from tests._filed_lines import a_one_off_envelope, filed_by
 from tests._statement_rows import a_bank_line, an_import
@@ -63,7 +63,6 @@ from tests._test_helpers import (
     LoanSpec,
     create_loan_account,
     create_account_of_type,
-    create_settled_transfer,
     generate_row_of,
     generate_transfer_of,
     make_expense_template,
@@ -71,6 +70,7 @@ from tests._test_helpers import (
     one_off_row_of,
     rhythm_of,
     a_later_period,
+    stored_transfer_of_no_item,
 )
 from tests.test_routes._undo_button import why_not
 
@@ -245,8 +245,8 @@ class TestTheAccountDoor:
         step#5217, as no act hides a paid one.  **Re-expressed a third time under rule 5,
         ruling#2784**: Savings archived on the settle's stored entries until that
         ruling deleted the guard, since the worked-out ledger holds no line for
-        a payment that left the books.  An ad-hoc transfer, because a recurring
-        transfer's definition refuses the account first (guard 2).
+        a payment that left the books.  Stored with no item, because an item
+        that names the account archives it first (guard 2).
         """
         with app.app_context():
             savings = create_account_of_type(
@@ -254,11 +254,11 @@ class TestTheAccountDoor:
                 anchor_balance=Decimal("0.00"),
             )
             db.session.commit()
-            xfer = create_settled_transfer(
-                seed_user, seed_user["account"], savings,
+            xfer = stored_transfer_of_no_item(
+                seed_user, savings,
                 seed_user["bootstrap_period"], amount=Decimal("60.00"),
-                settled_on=_day(seed_user),
             )
+            transferred(xfer, on=_day(seed_user))
             db.session.commit()
             transfer_service.undo_transfer(xfer.id, seed_user["user"].id)
             transfer_service.hide_transfer(xfer.id, seed_user["user"].id)

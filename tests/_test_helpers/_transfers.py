@@ -10,8 +10,9 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.amount_ownership import AmountOwnership
 from app.models.scenario import Scenario
+from app.models.transfer import Transfer
 from app.models.user import UserSettings
-from app.services import balance_at, transfer_service
+from app.services import balance_at
 # Pylint: ``shekel-private-module-import`` -- the seam publishes the contract line's projections
 # over a stored loan alone (``balance_at.loan_contract_installments``), so the line replayed with
 # an extra is replayed by the seam module's own what-if, as the contract line's own tests do.
@@ -19,6 +20,12 @@ from app.services.balance_at._loan_stream import (  # pylint: disable=shekel-pri
     replayed_with,
 )
 from app.services.loan_ledger import contract_line
+from app.services.one_time_transfer import (
+    OneTimeTransferToPlace,
+    free_name,
+    place_one_time_transfer,
+)
+from app.services.pay_calendar import calendar_for
 from tests._events import paid, transferred
 from tests._settle_days import press_paid_on_transfer
 
@@ -164,25 +171,27 @@ def create_transfer(
     seed_user, from_account, to_account, period,
     amount=Decimal("100.00"), *, due_date=None, name=None, scenario=None,
 ):
-    """Create a PROJECTED transfer via the real service; it is one row.
+    """Place a PROJECTED one-time transfer, as the app makes one.
 
-    It came with two shadow rows until plan step ``balance:X-bi-6-4d-2`` made a
-    transfer one row (ruling **R-BAL258**).
+    **The suite's one builder for a transfer that does not repeat**, the twin of
+    :func:`one_off_row_of`.  A one-time transfer is an ITEM with no repeat plus
+    the one transfer it places (ruling **R-BAL20**), and the app has one maker of
+    it: :func:`app.services.one_time_transfer.place_one_time_transfer`, which the
+    Transfers page, a card's payment toward a statement and a bank line's
+    Transfer button all call.  This calls it too, with the paycheck read off the
+    owner's own calendar, so a test cannot check a kind of transfer no owner has.
+    It made a transfer of NO item until step#1188, which no page could.
 
-    The create half of :func:`create_settled_transfer`, which now builds on this
-    one -- so both helpers route through ``transfer_service.create_transfer``,
-    the sole transfer-creation chokepoint, and a test cannot accidentally
-    construct a transfer that bypasses a write guard production enforces.
+    Two things follow, as for a one-off:
 
-    Exposed separately because a test may need a transfer that is NOT settled
-    (a projection), or one carrying an explicit ``due_date``: on a LOAN payment
-    the due date is the installment the payment satisfies, which decides whether
-    the write is even allowed (ruling R-C, plan step C9b) and which installment
-    the fold splits it against.
+    * **Its price is its item's.**  The transfer stores no figure:
+      ``transfer.amount`` is ``None``, and :func:`transfer_amount` is what it
+      moves.
+    * **One nobody gave a day is due on its paycheck's first day**
+      (``transfer.due_date``), and ``transfer.stated_due_date`` is ``None``.  A
+      payment into a loan states its day (:func:`installment_day`).
 
-    Flushes via the service; the caller commits.  It took the test
-    ``db.session`` as its second argument until task#3084, and read
-    nothing of it: the service owns the session.
+    Flushes; the caller commits.
 
     Args:
         seed_user: The ``seed_user`` fixture dict (supplies ``user_id`` and the
@@ -190,56 +199,98 @@ def create_transfer(
         from_account: The account money leaves (the from-side).
         to_account: The account money enters (the to-side).
         period: The :class:`~app.models.pay_period.PayPeriod` to place the
-            transfer in.
-        amount: The transfer amount (Decimal).  Defaults to
-            ``Decimal("100.00")``.
-        due_date: Optional due date stored on the transfer.  ``None`` (the
-            default) leaves it unset, which is what the
-            ad-hoc transfer form produces; a loan payment's installment then
-            falls back to the loan's first payment day on or after its
-            pay-period start
-            (:func:`app.services.installment_calendar.monthly_due_date`).
-        name: Optional transfer display name.
+            transfer in.  Must be one of the owner's saved paychecks.
+        amount: What it moves, the item's price (Decimal).
+        due_date: The day somebody gave it, or ``None`` for one nobody did.
+        name: What the item is called, passed as typed, so one the owner already
+            has is refused as on the page.  ``None`` names it for its accounts,
+            numbered by the app's own rule where that name is taken.
         scenario: The :class:`~app.models.scenario.Scenario` to place the
             transfer in.  Defaults to the seed user's baseline.
 
     Returns:
-        The created (Projected) :class:`~app.models.transfer.Transfer`.
+        The placed (Projected) :class:`~app.models.transfer.Transfer`, with
+        ``transfer.template`` its item.
+
+    Raises:
+        AssertionError: *period* is not in the owner's calendar, refused before
+            anything is written.
     """
-    scenario_id = (
-        seed_user["scenario"].id if scenario is None else scenario.id
+    user_id = seed_user["user"].id
+    placed_in = calendar_for(user_id).period_by_id(period.id)
+    assert placed_in is not None, (
+        f"pay period {period.id} is not in user {user_id}'s calendar -- it "
+        f"was never flushed, or it belongs to someone else"
     )
-    return transfer_service.create_transfer(
-        transfer_service.TransferSpec(
-            user_id=seed_user["user"].id,
+    return place_one_time_transfer(
+        OneTimeTransferToPlace(
+            user_id=user_id,
             from_account_id=from_account.id,
             to_account_id=to_account.id,
-            pay_period_id=period.id,
-            scenario_id=scenario_id,
-            amount_ownership=AmountOwnership.own(amount),
-            status_id=ref_cache.status_id(StatusEnum.PROJECTED),
+            name=(
+                free_name(user_id, f"{from_account.name} to {to_account.name}")
+                if name is None else name
+            ),
+            amount=amount,
             category_id=None,
-            name=name,
-            due_date=due_date,
         ),
+        placed_in,
+        scenario_id=(seed_user["scenario"] if scenario is None else scenario).id,
+        due_date=due_date,
     )
+
+
+def stored_transfer_of_no_item(
+    seed_user, to_account, period, amount=Decimal("100.00"), *, due_date=None,
+):
+    """Store a PROJECTED transfer out of checking that belongs to no item, written by hand.
+
+    **No door of the app makes one** (step#1188) and production holds none, but the
+    table still allows it: ``transfer_template_id`` may be empty.  So this is only for
+    a test whose subject is that row: a constraint on it, a migration that meets it, or
+    a reader's answer for it.  Any other test takes :func:`create_transfer`, the kind an
+    owner has.  It goes with the migration that closes the column.
+
+    It owns its figure (``ck_transfers_adhoc_owns_amount``), and with no day given it
+    shows none.  Flushes; the caller commits.
+
+    Args:
+        seed_user: The ``seed_user`` fixture dict (supplies ``user_id``, the
+            checking account it leaves and the baseline scenario).
+        to_account: The account money enters.
+        period: The :class:`~app.models.pay_period.PayPeriod` it is in.
+        amount: The figure it stores (Decimal).
+        due_date: The day it stores, or ``None``.
+
+    Returns:
+        The stored :class:`~app.models.transfer.Transfer`.
+    """
+    from_account = seed_user["account"]
+    transfer = Transfer(
+        user_id=seed_user["user"].id,
+        from_account_id=from_account.id,
+        to_account_id=to_account.id,
+        pay_period_id=period.id,
+        scenario_id=seed_user["scenario"].id,
+        status_id=ref_cache.status_id(StatusEnum.PROJECTED),
+        name=f"{from_account.name} to {to_account.name}",
+        amount_ownership=AmountOwnership.own(amount),
+        stated_due_date=due_date,
+    )
+    db.session.add(transfer)
+    db.session.flush()
+    return transfer
 
 
 def create_settled_transfer(
     seed_user, from_account, to_account, period, amount=Decimal("100.00"), settled_amount=None,
     settled_on=None, name=None, scenario=None, due_date=None,
 ):
-    """Create an ad-hoc transfer and settle it (Paid), returning the parent.
+    """Place a one-time transfer and settle it (Paid), returning it.
 
-    The shared settled-transfer builder, first written for the posting-ledger
-    (Build-Order Step 2) backfill / lifecycle suites.  Routes the whole thing through
-    ``transfer_service`` -- the sole transfer writer -- so the transfer and
-    each side's payment record obey every transfer invariant, exactly as
-    production produces them.  The transfer is created Projected, then
-    transitioned to Paid via ``update_transfer`` (the same ``mark_done``
-    chokepoint the route uses).  It built "a settled transfer with two real
-    shadows" until plan step ``balance:X-bi-6-4d-2`` made a transfer one row
-    (ruling **R-BAL258**).
+    :func:`create_transfer`'s transfer, then Paid through ``update_transfer``
+    (the same ``mark_done`` chokepoint the route uses), so the transfer and each
+    side's payment record are what production produces.
 
     **It PRESSES Paid, and a Paid press states no day** (ruling **R-BAL163**,
     plan step ``balance:X-bi-6-4c-3``): neither side stores a day, and both are worked out
@@ -276,15 +327,10 @@ def create_settled_transfer(
             in ``settle_instant_on``; the column stores the day now, so the
             day is passed directly.
         name: Optional transfer display name.
-        due_date: Optional due date stored on the transfer, passed straight
-            through to :func:`create_transfer`.
-            ``None`` (the default) leaves it unset, and a loan payment's
-            installment then falls back to the loan's first payment day on or
-            after its pay-period start
-            (:func:`app.services.installment_calendar.monthly_due_date`).  Pass
-            it when a test needs two settled loan payments in ONE accrual
-            period at DIFFERENT installments -- that fallback resolves both to
-            the same date, so it cannot express that shape.
+        due_date: The day somebody gave it, or ``None``, as :func:`create_transfer`
+            takes it.  A payment into a loan states its day
+            (:func:`installment_day`), and two in ONE accrual period state
+            DIFFERENT ones.
         scenario: The :class:`~app.models.scenario.Scenario` to place the
             transfer in.  Defaults to ``None``, which uses
             the seed user's baseline scenario (``seed_user["scenario"]``);

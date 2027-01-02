@@ -17,13 +17,13 @@ from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from tests._test_helpers import (
     create_account_of_type,
-    create_transfer,
     LogCapture,
     make_cadence_rule,
     record_paydays_across_a_hole,
     rhythm_of,
     state_template_price,
     transfer_amount,
+    stored_transfer_of_no_item,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 
@@ -280,7 +280,7 @@ class TestTransferResolveConflicts:
     ):
         """A transfer naming no definition is never handed back (ledger row N-440).
 
-        An ad-hoc one here: a transfer that never had a definition and one
+        One stored with none here: a transfer that never had a definition and one
         whose definition is gone are the same state to the rule.
 
         The transaction twin's guard, which this resolver lacked until it
@@ -296,13 +296,12 @@ class TestTransferResolveConflicts:
                 seed_user, db.session, "Savings", "Savings",
                 anchor_balance=Decimal("500.00"),
             )
-            live = create_transfer(
-                seed_user, seed_user["account"], savings,
+            live = stored_transfer_of_no_item(
+                seed_user, savings,
                 seed_periods[0],
             )
             db.session.commit()
             live_id = live.id
-            assert db.session.get(Transfer, live_id).transfer_template_id is None
             before = _transfer_as_stored(live_id)
 
             with LogCapture("app.services.transfer_recurrence") as cap:

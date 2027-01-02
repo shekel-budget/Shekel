@@ -261,9 +261,9 @@ def one_off_row_of(  # pylint: disable=too-many-arguments
       (``stated_due_date`` and ``occurs_on``, step#6536).  With none it is
       due on its paycheck's first day (``due_date``) and answers no
       occurrence, so ``idx_transactions_template_scenario_undated`` holds
-      one of its definition to a paycheck.  A fixture that wants an item on
-      the "anytime this period" shelf wants an ad-hoc transfer with no
-      ``due_date``.
+      one of its definition to a paycheck.  Nothing with an item is on the
+      "anytime this period" shelf: only
+      :func:`stored_transfer_of_no_item` draws it.
 
     The row is placed PROJECTED, which is the only state the producer
     writes.  A fixture wanting a SETTLED row pays this one as the app does

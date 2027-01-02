@@ -372,9 +372,8 @@ class TestTheAttributionSpan:
 
         Filed in period 2 but due on period 0's start: in neither period 2's
         span nor period 0's membership answer for the span.  A transfer with
-        no due date falls back to its period's start (period 2's), so it is
-        in period 2's span; a row cannot be built undated, so the fallback is
-        graded on the transfer.
+        nobody gave a day is due on its period's start (period 2's), so it is
+        in period 2's span.
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -398,7 +397,7 @@ class TestTheAttributionSpan:
                 amount=Decimal("203.00"),
             )
             db.session.commit()
-            assert undated.due_date is None
+            assert undated.stated_due_date is None
 
             items = load_plan_items(
                 _scope(
@@ -502,7 +501,7 @@ class TestTheDrawnSpan:
     def test_an_undated_transfer_is_held_by_its_paycheck_alone(
         self, app, seed_user, seed_periods,
     ):
-        """Two unpaid transfers with no due date, and period 2's span holds the one in it."""
+        """Two unpaid transfers nobody gave a day, and period 2's span holds the one in it."""
         with app.app_context():
             checking = seed_user["account"]
             savings = create_savings_account(
@@ -516,7 +515,7 @@ class TestTheDrawnSpan:
                 for period in (seed_periods[0], late)
             )
             db.session.commit()
-            assert inside.due_date is None
+            assert inside.stated_due_date is None
 
             items = load_plan_items(
                 _scope(

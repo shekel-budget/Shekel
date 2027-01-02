@@ -4,6 +4,8 @@ writer, and the eager load that keeps a priced leg set off an N+1.
 
 from decimal import Decimal
 
+from app import ref_cache
+from app.enums import AmountSourceEnum
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.services.cash_ledger import (
@@ -23,44 +25,29 @@ from tests.test_integration._live_loan_transfer import first_loan_payment
 from ._helpers import _CONTRACT, _plain_transfer
 
 
-class TestATransferIsBornOwningItsFigure:
+class TestATransferIsBornPricedByItsItem:
     """The declaration is made by the constructor, not by a later writer.
 
-    Since plan step balance:X-bi-6-4d-2 the constructor makes ONE row, so what
-    the case asked of the two legs it built is asked of the transfer (ruling
-    **R-BAL167** class 1).  It also asserted either twin refused, and a second
-    case asserted a twin carrying a figure refused (class 2), until plan step
-    balance:X-bi-6-5 dropped the column a twin named its transfer by: no
-    statement can write a twin now, so that refusal and that case went with
-    it (ruling#1850).
+    A transfer is born of an item whichever door makes it (step#1188), and its item's
+    price is its figure: it stores none of its own.
     """
 
-    def test_the_transfer_is_born_owning_its_figure(
+    def test_the_transfer_is_born_storing_no_figure(
         self, app, seed_user, seed_periods,
     ):
-        """``create_transfer`` births one row, and it owns its figure.
+        """A one-time `$250.00`: the item's price, which the transfer names and does not copy.
 
-        **Renamed and re-expressed at plan step balance:X-bi-6-4d-2** (it was
-        ``test_both_legs_declare_their_parent_and_store_nothing``; ruling
-        **R-BAL167** class 1).  It asserted three things per leg -- declared
-        ``PARENT_TRANSFER``, stored nothing, worth the transfer's figure --
-        because the leg was a ROW that could hold a copy.  No leg row is born
-        now and none can be stored, so the copy is not merely derived but
-        absent.  What each leg is worth is the transfer's own resolution
-        (**R-BAL13**), asserted as `$250.00` here where it was asserted per
-        leg.  "Owns its figure" is the stored `$250.00`
-        (``ck_transfers_amount_ownership`` pairs a stored figure with no
-        source): an ``owns_its_amount`` read of this AD-HOC transfer could
-        not fail under ``ck_transfers_adhoc_owns_amount``, so none is taken
-        (the cp2c review's L-4; the AD-HOC retype case asserts that CHECK's
-        refusal).  **Renamed again at plan step balance:X-bi-6-5** (it was
-        ``test_the_transfer_owns_its_figure_and_neither_twin_can_be_stored``):
-        its refusal of either twin went with the column (ruling#1850).
+        It asserted the opposite, a transfer born owning a stored `$250.00`, until
+        step#1188: that was the transfer of NO item the builder made, a kind the app
+        makes nowhere.  What it moves is the same `$250.00`.
         """
         with app.app_context():
             xfer = _plain_transfer(seed_user, seed_periods)
 
-            assert xfer.amount == Decimal("250.00")
+            assert xfer.amount is None
+            assert xfer.amount_source_id == ref_cache.amount_source_id(
+                AmountSourceEnum.TEMPLATE,
+            )
             assert transfer_amount(xfer) == Decimal("250.00")
 
 

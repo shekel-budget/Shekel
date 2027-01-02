@@ -1,0 +1,29 @@
+{% from "_money_macros.html" import money %}
+{% from "grid/_grid_row_macros.html" import bill_detail, bill_words, box_count, box_state_icon, box_words %}
+{#- **A cell that holds several purchases: their total, and how many they are** (ruling#7985,
+    ruling#8002).  A press lists them (`item_window/_box.html`), and each is marked paid
+    there, so there is no check here.
+
+    Context: `_cell.html`'s.  The chip and its marks are `_transaction_cell.html`'s. -#}
+{% set sums = box_sums[box.key] %}
+{% set mark = sums.mark %}
+{% set on_fill = mark and mark.is_to_pay_now %}
+{% set says_first %}{% if error is defined and error %}{{ error }} {% elif conflict is defined and conflict %}This was changed by another action; click to retry. {% endif %}{% endset %}
+{% set detail %}{{ money(sums.total) }} -- {{ box_words(box, sums) }}{% if mark %} -- {{ bill_detail(mark) }}{% endif %}{% endset %}
+<div class="txn-chip st-{{ 'credit' if sums.on_card else ('done' if sums.is_finished else 'projected') }}{% if mark %} bill-{{ mark.state.value }}{% endif %}{% if error is defined and error %} text-danger{% elif conflict is defined and conflict %} text-warning{% endif %}">
+  <span class="txn-open" data-txn-id="{{ box.lead.item.id }}" data-box="1" role="button" tabindex="0"
+        aria-label="{{ says_first }}{{ box.lead.item.template.name }}: {{ detail }}"
+        title="{{ says_first }}{{ detail }}">
+    {% if error is defined and error %}
+    <i class="bi bi-exclamation-octagon{% if not on_fill %} text-danger{% endif %} small me-1" aria-label="Action rejected"></i>
+    {% elif conflict is defined and conflict %}
+    <i class="bi bi-exclamation-triangle{% if not on_fill %} text-warning{% endif %} small me-1" aria-label="Edit conflict"></i>
+    {% endif %}
+    <span class="font-mono">{{ money(sums.total, cents=false) }}</span>
+    {{ box_state_icon(sums) }}
+    {{ box_count(sums) }}
+  </span>
+</div>
+{% if mark and bill_words(mark) %}
+  <small class="cell-caption bill-words d-block fs-mini">{{ bill_words(mark) }}</small>
+{% endif %}

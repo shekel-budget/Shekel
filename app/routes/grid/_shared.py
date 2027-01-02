@@ -97,7 +97,7 @@ def _build_grid_view(cash_flow: CashFlowSet | None, balance_ctx):
     subtotals alike, so Total Expenses is what leaves that account and a bill
     on a card counts once, through the card's payment.  The set is what every
     caller holds, so it is what this takes; its other members decide which
-    ROWS the grid draws (:func:`~app.routes.grid._items.load_grid_items`), and
+    ROWS the grid draws (:func:`~app.routes._grid_items.load_grid_items`), and
     none of them reaches the seam.  From plan step CC-4-1 the seam took the
     set and summed every member's rows into the subtotals beside an "On other
     accounts" term, which counted a purchase on the card twice once the card's
@@ -116,7 +116,7 @@ def _build_grid_view(cash_flow: CashFlowSet | None, balance_ctx):
     override build this route no longer does.
 
     The grid keeps its own ``all_transactions`` query (in
-    :func:`~app.routes.grid._items.load_grid_items`) for display purposes: the route needs the
+    :func:`~app.routes._grid_items.load_grid_items`) for display purposes: the route needs the
     ``template`` eager-load for row-key generation and the same entries for
     ``entry_sums`` / cell rendering, neither of which is in the producer's
     remit.  It no longer builds its own live override map -- the view carries

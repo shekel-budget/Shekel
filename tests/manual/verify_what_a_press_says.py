@@ -98,7 +98,7 @@ class Grid(AppWindow):
         """Press *item*'s amount or its row, and wait for its window to take a press."""
         self.page.locator(
             f'.mobile-txn-card[data-txn-id="{item.id}"]:visible' if self.is_a_phone
-            else f'[id^="txn-cell-{item.id}-"] .txn-open'
+            else f'.txn-open[data-txn-id="{item.id}"]'
         ).first.click()
         self.page.wait_for_selector("#txn-popover [data-item-name]")
         self.page.wait_for_timeout(OPENED_MS)
@@ -116,7 +116,7 @@ class Grid(AppWindow):
 
     def check(self, item: Transaction) -> None:
         """Press the check beside *item*'s amount, on a computer."""
-        cell = f'[id^="txn-cell-{item.id}-"]'
+        cell = f'[id^="txn-cell-"]:has([data-txn-id="{item.id}"])'
         self.page.locator(f"{cell} .txn-open").hover()
         self.page.locator(f"{cell} .paybtn").click()
         self.settle()

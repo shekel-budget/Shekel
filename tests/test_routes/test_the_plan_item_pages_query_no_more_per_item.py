@@ -30,7 +30,7 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.routes.grid._items import load_grid_items
+from app.routes._grid_items import load_grid_items
 from app.services import cash_flow_set, transfer_service
 from app.services.cash_flow_set import CashFlowSet, load_plan_items
 from app.utils.dates import display_today

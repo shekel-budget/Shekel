@@ -23,11 +23,8 @@ from flask_login import current_user
 
 from app.extensions import db
 from app.models.category import Category
-from app.routes._render_helpers import (
-    fragment_pass,
-    render_transaction_cell,
-    what_is_drawn,
-)
+from app.routes._grid_cells import box_drawn, plan_alone, render_transaction_cell
+from app.routes._render_helpers import fragment_pass
 from app.services import grid_view_service, transaction_service
 from app.services.cash_ledger import money_by_key
 from app.services.entry_service import (
@@ -36,6 +33,7 @@ from app.services.entry_service import (
     build_entry_sums_dict,
 )
 from app.services.figure_notes import figure_notes_by_key
+from app.services.grid_box import sums_by_box
 from app.services.hand_paid_bills import marks_by_part
 from app.services.movement_account import owner_accounts
 from app.services.planned_and_spent import planned_amounts
@@ -97,14 +95,15 @@ def render_mobile_card(
     and the page is not loaded again.
 
     **Whose row it is decides which card it is** (step#7758): the owner's is one
-    row whose tap opens the item's window, and a companion's opens in place, onto
+    row for all its row holds in the paycheck (:func:`~app.routes._grid_cells.box_drawn`),
+    whose tap opens the plan's window or lists them, and a companion's is *item*'s own and
+    opens in place, onto
     the purchases and what they may do.  Never a posted field: the browser said
     which until then.
 
     Reuses the canonical producers so the swapped-in card is identical
     to the page-load card: :func:`grid_view_service.build_row_keys` for
-    the row label, :func:`~app.routes._render_helpers.what_is_drawn` for what
-    the item has in the card's paycheck and which one the card says it is in,
+    the row label,
     :func:`build_entry_sums_dict` for the progress aggregate, and
     :func:`build_entry_lists_dict` for the purchases a companion's
     envelope opens onto.  Ownership scoping uses ``item.user_id`` (the data
@@ -187,8 +186,9 @@ def render_mobile_card(
         return render_transaction_cell(item)
     owns_it = owner_id == current_user.id
     read_pass = fragment_pass(item)
-    part, shown_in = what_is_drawn(item, read_pass)
-    money = money_by_key([item], read_pass.amounts())
+    box, shown_in = (box_drawn if owns_it else plan_alone)(item, read_pass)
+    items = [part.item for part in box.parts]
+    money = money_by_key(items, read_pass.amounts())
     # **The READ ORDER, stated here because a part's paycheck is asked of the
     # calendar by ``require_period``, which requires every caller to state its
     # own**: the ROW is read first (the refresh after a
@@ -215,23 +215,25 @@ def render_mobile_card(
         None if owns_it
         else transaction_service.companion_reopen_refusals([item], money)
     )
+    # The owner's own bills to pay (step#7066): a companion is shown none.
+    marks = (
+        marks_by_part(box.parts, money, read_pass, display_today()) if owns_it else {}
+    )
     return render_template(
         "grid/_mobile_card_single.html",
         rk=row_keys[0],
-        part=part,
+        box=box,
         shown_in=shown_in,
         budgets=planned_amounts(money),
-        figure_notes=figure_notes_by_key([item], read_pass),
-        # The owner's own bills to pay (step#7066): a companion is shown none.
-        bill_marks=(
-            marks_by_part([part], money, read_pass, display_today()) if owns_it else {}
-        ),
-        entry_sums=build_entry_sums_dict([part], money, accounts),
+        figure_notes=figure_notes_by_key(items, read_pass),
+        bill_marks=marks,
+        box_sums=sums_by_box([box], money, marks),
+        entry_sums=build_entry_sums_dict(box.parts, money, accounts),
         # What a companion's envelope opens onto; the owner's purchases are in its window.
         entry_lists=(
             {} if reopen_refusals is None
             else build_entry_lists_dict(
-                [part], money, read_pass.calendar(), accounts,
+                box.parts, money, read_pass.calendar(), accounts,
                 ListViewer(current_user.id, reopen_refusals),
             )
         ),

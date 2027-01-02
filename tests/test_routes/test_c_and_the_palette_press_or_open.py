@@ -39,6 +39,7 @@ from app.services.transfer_legs import cell_key, leg_of
 from app.utils.dates import display_today
 from tests._cards import add_card, add_savings
 from tests._events import payment_of
+from tests._grid_reads import cell_id
 from tests._test_helpers import (
     add_txn,
     create_transfer,
@@ -300,7 +301,7 @@ class TestTheGridPageSaysTheSame:
         db.session.commit()
         row = _groceries(seed_user, seed_periods_today)
 
-        span = _grid_span(auth_client, f"txn-cell-{row.id}-{row.pay_period_id}")
+        span = _grid_span(auth_client, cell_id(row))
 
         assert _CAN_CREDIT in span
         assert "data-credit-opens-popover" not in span
@@ -314,7 +315,7 @@ class TestTheGridPageSaysTheSame:
         db.session.commit()
         row = _groceries(seed_user, seed_periods_today)
 
-        span = _grid_span(auth_client, f"txn-cell-{row.id}-{row.pay_period_id}")
+        span = _grid_span(auth_client, cell_id(row))
 
         assert _CAN_CREDIT in span
         assert _OPENS_POPOVER in span
@@ -358,7 +359,7 @@ class TestTheGridPageSaysTheSame:
         response = auth_client.get(f"/grid?account_id={savings.id}")
 
         assert response.status_code == 200
-        span = _span(response.get_data(as_text=True), f"txn-cell-{row.id}-{row.pay_period_id}")
+        span = _span(response.get_data(as_text=True), cell_id(row))
         assert _CAN_CREDIT in span
         assert "data-credit-opens-popover" not in span
 

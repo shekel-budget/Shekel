@@ -39,10 +39,10 @@
                             prev / next arrow hrefs.
      income_row_keys *   -- list[RowKey] in render order.
      expense_row_keys *  -- list[RowKey] in render order.
-     matched_by_row_period * -- precomputed
-                            `(category_id, template_id, txn_name,
-                            period_id) -> list[PlanPart]` dict
-                            from the grid route (Phase 1, Commit 2).
+     boxes *             -- what each row holds in each paycheck,
+                            `{(row, period_id): [GridBox]}`
+                            (`grid_box.boxes_by_cell`).
+     box_sums *          -- what each box with a total comes to.
      entry_sums *        -- dict[part.key -> entry summary]; consumed
                             by `render_row_card` for what an envelope
                             has spent.
@@ -133,8 +133,7 @@
            consistently across views. #}
         {% set ns_inc = namespace(current_group='', current_item=none) %}
         {% for rk in income_row_keys %}
-          {% set matched = matched_by_row_period.get((rk.category_id, rk.template_id, rk.txn_name, period.period_id), []) %}
-          {% if matched %}
+          {% if boxes.get((rk.row, period.period_id)) %}
             {% if rk.group_name != ns_inc.current_group %}
               {% set ns_inc.current_group = rk.group_name %}
               {% set ns_inc.current_item = none %}
@@ -158,7 +157,7 @@
                 {% endif %}
               {% endif %}
             {% endif %}
-            {{ render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, figure_notes, bill_marks, true, 'tp') }}
+            {{ render_row_card(rk, period, boxes, entry_sums, budgets, figure_notes, bill_marks, box_sums, true, 'tp') }}
           {% endif %}
         {% endfor %}
       </ul>
@@ -183,8 +182,7 @@
            income list above. #}
         {% set ns_exp = namespace(current_group='', current_item=none) %}
         {% for rk in expense_row_keys %}
-          {% set matched = matched_by_row_period.get((rk.category_id, rk.template_id, rk.txn_name, period.period_id), []) %}
-          {% if matched %}
+          {% if boxes.get((rk.row, period.period_id)) %}
             {% if rk.group_name != ns_exp.current_group %}
               {% set ns_exp.current_group = rk.group_name %}
               {% set ns_exp.current_item = none %}
@@ -208,7 +206,7 @@
                 {% endif %}
               {% endif %}
             {% endif %}
-            {{ render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, figure_notes, bill_marks, true, 'tp') }}
+            {{ render_row_card(rk, period, boxes, entry_sums, budgets, figure_notes, bill_marks, box_sums, true, 'tp') }}
           {% endif %}
         {% endfor %}
       </ul>

@@ -13,9 +13,10 @@
 
    Expected context (from grid.index route):
      periods           -- the visible `PeriodWindow` of DerivedPeriods
-     income_row_keys   -- list[RowKey] (category_id, template_id, txn_name, group_name, display_name, ...)
+     income_row_keys   -- list[RowKey] (row, label, group_name, display_name, ...)
      expense_row_keys  -- list[RowKey]
-     matched_by_row_period -- dict[(category_id, template_id, txn_name, period_id) -> list[PlanPart]]
+     boxes             -- dict[(row, period_id) -> list[GridBox]]
+     box_sums          -- what each box with a total comes to
      columns           -- dict[period_id -> GridColumn] (balance, income,
                           expense, net, period_timing, book_vs_bank,
                           contribution, accrual)

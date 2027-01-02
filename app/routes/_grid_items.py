@@ -1,21 +1,13 @@
 """
-Shekel Budget App -- Grid route package: what the page DRAWS.
-
-The grid's window, moved out of :mod:`~app.routes.grid.page` at plan step
-``balance:X-bi-6-1`` (ruling **R-BAL87**), the leaf that widened the window from
-one shape to two: the cash-flow set's OWN plan rows, and one
-:class:`~app.services.transfer_legs.TransferLeg` per transfer the set shows,
-read off ``budget.transfers`` rather than off a shadow row.  The page module
-crossed pylint's 1000-line ceiling under that widening, and this is the
-responsibility that grew -- so it is the one that moved, by the sibling-split
-convention rather than by shaving prose.
+Shekel Budget App -- What the grid draws, loaded.
 
 :func:`load_grid_items` answers "what does this render draw" -- one list of
 plan items, rows then transfer sides, from the one loader every reader of the
-set's plan items calls since **step#2130**.  Only
-:func:`~app.routes.grid._figures._read_figures` calls it, for the page and
-for a phone's read after a change; the partials that draw totals alone read
-the balance seam, not the window.
+set's plan items calls since **step#2130**.  The page and a phone's read after a change
+load every saved paycheck by it (:func:`~app.routes.grid._figures._read_figures`), and a
+door that draws one box again loads that box's paycheck by it
+(:func:`~app.routes._grid_cells.boxes_at`), so an answer holds what the page would.  The
+partials that draw totals alone read the balance seam.
 """
 
 from sqlalchemy.orm import joinedload
@@ -76,7 +68,7 @@ def load_grid_items(cash_flow, balance_ctx, all_periods) -> list[PlanItem]:
     only for an owner holding no row.  The step's adversarial review found
     the difference; the design was decided under ruling **R-BAL207**.
 
-    ``all_periods`` is the pass's reported window, every member of which is
+    ``all_periods`` are saved paychecks, each
     MATERIALISED -- so ``period_id`` is never ``None`` and the ``IN`` clause
     cannot be silently scoped by a null.
 

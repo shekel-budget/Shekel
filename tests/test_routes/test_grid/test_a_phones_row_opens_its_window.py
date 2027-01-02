@@ -19,7 +19,7 @@ from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from tests._cards import add_card, add_savings
 from tests._events import bought
-from tests._grid_reads import by_id, grid_page
+from tests._grid_reads import by_id, grid_page, heading_id
 from tests._hand_paid_bills import monthly_bill
 from tests._test_helpers import (
     add_txn,
@@ -93,7 +93,7 @@ def test_every_row_names_what_a_tap_opens(auth_client, seed_user, rows):
     """Each one item's: the id the window is asked for, and that a tap opens a dialog."""
     checking = seed_user["account"].id
     expected = {
-        f"card-heading-tp-{row.id}": {"data-txn-id": str(row.id)}
+        heading_id(row): {"data-txn-id": str(row.id)}
         for row in rows.transactions.values()
     } | {
         f"card-heading-tp-xfer-{rows.transfer.id}-{checking}": {

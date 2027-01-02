@@ -13,7 +13,10 @@ from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.extensions import db
 from app.services import balance_at
+from app.services.grid_box import sums_by_box
+from app.services.grid_view_service import GridRow
 from app.services.pay_calendar import DerivedPeriod
+from app.services.planned_and_spent import PlannedAndSpent, planned_amounts
 
 from tests._dropdowns import read_dropdowns
 from tests._test_helpers import (
@@ -23,7 +26,8 @@ from tests._test_helpers import (
     derived_span,
     one_off_row_of,
 )
-from tests.test_routes._drawn_parts import still_unpaid
+from tests.figures.page import parsed
+from tests.test_routes._drawn_parts import boxes_of, still_unpaid
 
 
 class TestMobilePlanTab:
@@ -53,9 +57,8 @@ class TestMobilePlanTab:
         ``_mobile_card_actions.html`` include.
       - Empty income / expense sections are hidden (less clutter on
         a scan-oriented view).
-      - Carry-forward: when one ``(rk, period)`` cell matches
-        multiple transactions, each renders as its own static
-        ``<li>``.
+      - Several plans in one cell are one static ``<li>`` with their
+        total.
     """
 
     @staticmethod
@@ -191,7 +194,7 @@ class TestMobilePlanTab:
                 plan_periods=[p_neg, p_low, p_ok],
                 plan_income_row_keys=[],
                 plan_expense_row_keys=[],
-                plan_matched_by_row_period={},
+                plan_boxes={},
                 plan_columns=plan_columns,
                 plan_row_flags=balance_at.GridRowFlags(
                     period_timing=False, book_vs_bank=False,
@@ -304,8 +307,8 @@ class TestMobilePlanTab:
                 end_is_projected=False,
             )
             rk_exp = SimpleNamespace(
-                category_id=1, template_id=None,
-                txn_name="Rent", display_name="Rent",
+                row=GridRow(False, 1, 1, None),
+                label="Rent", display_name="Rent",
                 group_name="Housing",
             )
             txn_exp = SimpleNamespace(
@@ -319,12 +322,7 @@ class TestMobilePlanTab:
                 plan_periods=[period],
                 plan_income_row_keys=[],
                 plan_expense_row_keys=[rk_exp],
-                plan_matched_by_row_period={
-                    (rk_exp.category_id, rk_exp.template_id,
-                     rk_exp.txn_name, period.period_id): [
-                         still_unpaid(txn_exp, period),
-                     ],
-                },
+                plan_boxes=boxes_of(rk_exp.row, still_unpaid(txn_exp, period)),
                 # The Plan row reads its amount off a published map since
                 # plan step X-au-c2b (it read a transient
                 # ``txn.live_estimated_amount`` behind an ``is defined``
@@ -376,8 +374,8 @@ class TestMobilePlanTab:
                 end_is_projected=False,
             )
             rk_inc = SimpleNamespace(
-                category_id=2, template_id=None,
-                txn_name="Salary", display_name="Salary",
+                row=GridRow(True, 2, 1, None),
+                label="Salary", display_name="Salary",
                 group_name="Income",
             )
             txn_inc = SimpleNamespace(
@@ -391,12 +389,7 @@ class TestMobilePlanTab:
                 plan_periods=[period],
                 plan_income_row_keys=[rk_inc],
                 plan_expense_row_keys=[],
-                plan_matched_by_row_period={
-                    (rk_inc.category_id, rk_inc.template_id,
-                     rk_inc.txn_name, period.period_id): [
-                         still_unpaid(txn_inc, period),
-                     ],
-                },
+                plan_boxes=boxes_of(rk_inc.row, still_unpaid(txn_inc, period)),
                 # The Plan row reads its amount off a published map since
                 # plan step X-au-c2b (it read a transient
                 # ``txn.live_estimated_amount`` behind an ``is defined``
@@ -431,16 +424,10 @@ class TestMobilePlanTab:
             assert "mobile-section-expense" not in html
             assert "Salary" in html
 
-    def test_plan_preserves_carry_forward(self, app):
-        """A ``(rk, period)`` cell with multiple matched transactions
-        renders each as its own static ``<li>`` row.
+    def test_two_in_one_cell_are_one_line_with_their_total(self, app):
+        """$100.00 and $25.00 of Groceries in one paycheck: one line, $125 and a small 2.
 
-        Carry-forward and similar multi-txn-per-cell scenarios are
-        load-bearing for envelope reporting (a period can hold both
-        the canonical envelope row and a sibling carry-forward
-        sweep).  ``render_row_static`` iterates the matched list
-        rather than flattening it, mirroring the interactive
-        ``render_row_card`` contract.
+        As the table and This Period say them (ruling#7985).
         """
         with app.app_context():
             period = DerivedPeriod(
@@ -449,47 +436,32 @@ class TestMobilePlanTab:
                 end_is_projected=False,
             )
             rk = SimpleNamespace(
-                category_id=3, template_id=42,
-                txn_name="Groceries", display_name="Groceries",
+                row=GridRow(False, 3, 42, None),
+                label="Groceries", display_name="Groceries",
                 group_name="Food",
             )
-            txn_a = SimpleNamespace(
-                id=10, name="Groceries", settled_amount=None,
-                estimated_amount=Decimal("100.00"),
-                status=SimpleNamespace(is_settled=False),
-                status_id=99, transfer_id=None,
-            )
-            txn_b = SimpleNamespace(
-                id=11, name="Groceries", settled_amount=None,
-                estimated_amount=Decimal("25.00"),
-                status=SimpleNamespace(is_settled=False),
-                status_id=99, transfer_id=None,
-            )
+            money = {
+                10: PlannedAndSpent(Decimal("100.00"), Decimal("0.00"), Decimal("0.00")),
+                11: PlannedAndSpent(Decimal("25.00"), Decimal("0.00"), Decimal("0.00")),
+            }
+            boxes = boxes_of(rk.row, *(
+                still_unpaid(
+                    SimpleNamespace(
+                        id=txn_id, name="Groceries", status_id=99, tracks_purchases=False,
+                    ), period,
+                ) for txn_id in money
+            ))
             html = self._render_plan_partial(
                 app,
                 plan_periods=[period],
                 plan_income_row_keys=[],
                 plan_expense_row_keys=[rk],
-                plan_matched_by_row_period={
-                    (rk.category_id, rk.template_id,
-                     rk.txn_name, period.period_id): [
-                         still_unpaid(txn_a, period), still_unpaid(txn_b, period),
-                     ],
-                },
-                # The Plan row reads its amount off a published map since
-                # plan step X-au-c2b (it read a transient
-                # ``txn.live_estimated_amount`` behind an ``is defined``
-                # guard).  A literal here rather than a resolve: these rows are
-                # ``SimpleNamespace`` stand-ins and the assertions below are
-                # STRUCTURAL -- which sections render, how many rows -- so what
-                # the map contains is not the subject.
+                plan_boxes=boxes,
+                box_sums=sums_by_box([box for cell in boxes.values() for box in cell], money, {}),
                 entry_sums={},
                 bill_marks={},
-                budgets={
-                    txn_a.id: txn_a.estimated_amount,
-                    txn_b.id: txn_b.estimated_amount,
-                },
-                figure_notes={txn_a.id: (), txn_b.id: ()},
+                budgets=planned_amounts(money),
+                figure_notes={10: (), 11: ()},
                 plan_columns={
                     period.period_id: balance_at.GridColumn(
                         balance=Decimal("3000.00"),
@@ -509,9 +481,8 @@ class TestMobilePlanTab:
                 low_balance_threshold=500,
             )
 
-            # Each amount renders separately -- one <li> per match.
-            assert "$100" in html
-            assert "$25" in html
+        lines = [line.text() for line in parsed(html).inside("justify-content-between")]
+        assert [line for line in lines if line.startswith("Groceries")] == ["Groceries 2 $125"]
 
 
 class TestMobileJumpToPeriod:

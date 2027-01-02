@@ -38,9 +38,9 @@
                                   plan window.
      plan_expense_row_keys *   -- list[RowKey] for expense across the
                                   plan window.
-     plan_matched_by_row_period * -- dict[(category_id, template_id,
-                                  txn_name, period_id) -> list[PlanPart]]
-                                  scoped to plan_periods.
+     plan_boxes *              -- what each row holds in each of them,
+                                  `{(row, period_id): [GridBox]}`.
+     box_sums *                -- what each box with a total comes to.
      plan_columns *            -- dict[period_id -> GridColumn] for the
                                   whole recap: the income / expense / net
                                   headline, the three conditional figures,
@@ -88,7 +88,7 @@
     {% set _income_rows = [] %}
     {% if plan_income_row_keys is defined %}
       {% for rk in plan_income_row_keys %}
-        {% if plan_matched_by_row_period.get((rk.category_id, rk.template_id, rk.txn_name, period.period_id)) %}
+        {% if plan_boxes.get((rk.row, period.period_id)) %}
           {% set _ = _income_rows.append(rk) %}
         {% endif %}
       {% endfor %}
@@ -96,7 +96,7 @@
     {% set _expense_rows = [] %}
     {% if plan_expense_row_keys is defined %}
       {% for rk in plan_expense_row_keys %}
-        {% if plan_matched_by_row_period.get((rk.category_id, rk.template_id, rk.txn_name, period.period_id)) %}
+        {% if plan_boxes.get((rk.row, period.period_id)) %}
           {% set _ = _expense_rows.append(rk) %}
         {% endif %}
       {% endfor %}
@@ -199,7 +199,7 @@
                       {{ rk.group_name }}
                     </li>
                   {% endif %}
-                  {{ render_row_static(rk, period, plan_matched_by_row_period, entry_sums, budgets, figure_notes, bill_marks) }}
+                  {{ render_row_static(rk, period, plan_boxes, entry_sums, budgets, figure_notes, bill_marks, box_sums) }}
                 {% endfor %}
               </ul>
             </div>
@@ -219,7 +219,7 @@
                       {{ rk.group_name }}
                     </li>
                   {% endif %}
-                  {{ render_row_static(rk, period, plan_matched_by_row_period, entry_sums, budgets, figure_notes, bill_marks) }}
+                  {{ render_row_static(rk, period, plan_boxes, entry_sums, budgets, figure_notes, bill_marks, box_sums) }}
                 {% endfor %}
               </ul>
             </div>

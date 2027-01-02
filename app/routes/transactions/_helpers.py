@@ -23,15 +23,17 @@ from app.models.transaction import Transaction
 from app.models.category import Category
 from app.models.ref import Status
 from app.routes._act_said import say_what_was_done
+from app.routes._grid_cells import render_changed_cells, render_transaction_cell
 from app.routes._mobile_card import RenderTarget, render_mobile_card
+from app.routes._render_helpers import fragment_pass
 from app.routes._refused_press import (
     answer_a_vanished_row,
     not_found,
     said_it_changed_elsewhere,
     said_where_it_was_pressed,
 )
-from app.routes._render_helpers import render_transaction_cell
 from app.routes.transactions._bp import transactions_bp
+from app.routes.transactions._box_window import render_box
 from app.schemas.validation import (
     MarkDoneSchema,
     TransactionDeleteSchema,
@@ -132,6 +134,9 @@ def _mark_done_success_response(txn, target, receipt):
         its other figures again: the header's balance, the totals, the
         other cards and the Plan tab (step#4866).  To a COMPANION it
         carries no event: the page shows none of those.
+      * ``target.render_mode == "box"``: a Paid in the list of what a box
+        holds (step#6532).  The list drawn again, which stays open, and the
+        box's cell beside it, sent to its place by its id.
       * otherwise (desktop grid / full-edit popover): the desktop cell +
         ``HX-Trigger: balanceChanged`` -- a targeted swap, no reload.
         The freshly settled cell swaps in place (``hx-target`` is the
@@ -167,6 +172,14 @@ def _mark_done_success_response(txn, target, receipt):
         if txn.user_id == current_user.id:
             return say_what_was_done(card, "balanceChanged", receipt, txn)
         return card, 200, {}
+    # The list is its owner's: no page of a companion's draws one.
+    if target.render_mode == "box" and txn.user_id == current_user.id:
+        read_pass = fragment_pass(txn)
+        return say_what_was_done(
+            render_box(txn, read_pass)
+            + render_changed_cells(txn, None, read_pass, wrap_div=True, wrap_oob=True),
+            "balanceChanged", receipt, txn,
+        )
     return say_what_was_done(
         render_transaction_cell(txn), "balanceChanged", receipt, txn,
     )
@@ -537,7 +550,7 @@ def _get_owned_transaction(txn_id):
     its paycheck's on every write.
 
     **Dropping the walk drops a HYDRATION the callers used to inherit**, and
-    :func:`app.routes._render_helpers.render_transaction_cell` is the one that
+    :func:`app.routes._grid_cells.render_transaction_cell` is the one that
     names it -- see its own docstring, which this step re-measured.
 
     **A DELETED row answers ``None`` too**, through the one predicate

@@ -22,6 +22,11 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
+from app.routes._grid_cells import boxes_at
+from app.services.account_resolver import resolve_cash_flow_set
+from app.services.balance_at import BalanceContext
+from app.services.grid_box import BoxKey
+from app.services.grid_view_service import row_of
 from app.utils.dates import display_today
 from tests._another_paycheck import (
     everything_is_one_paycheck_on,
@@ -30,6 +35,7 @@ from tests._another_paycheck import (
 from tests._cards import add_savings
 from tests._empty import EMPTY_DICT, EMPTY_LIST
 from tests._events import bought, paid
+from tests._grid_reads import cell_id, phone_id
 from tests._test_helpers import (
     create_transfer,
     generate_row_of,
@@ -135,13 +141,13 @@ class TestEachCellAndCardSaysItsPaycheck:
             everything_is_one_paycheck_on(monkeypatch, seed_user["user"].id)
         paycheck = world.after if moved else world.now
         cells = {
-            f"txn-cell-{world.rent.id}-{paycheck}": paycheck,
-            f"txn-cell-{world.groceries.id}-{paycheck}": paycheck,
+            cell_id(world.rent, paycheck): paycheck,
+            cell_id(world.groceries, paycheck): paycheck,
             f"xfer-leg-{xfer.id}-{checking}-{paycheck}": paycheck,
         }
         cards = {} if moved else {
-            f"card-tp-{world.rent.id}": world.now,
-            f"card-tp-{world.groceries.id}": world.now,
+            phone_id(world.rent): world.now,
+            phone_id(world.groceries): world.now,
             f"card-tp-xfer-{xfer.id}-{checking}": world.now,
         }
 
@@ -191,7 +197,7 @@ class TestThePopupLandsInTheCellThatOpenedIt:
             db.session.commit()
         if state == "cancelled":
             _html(auth_client.post(f"/transactions/{world.rent.id}/cancel"))
-        cell = f"txn-cell-{world.rent.id}-{world.after}"
+        cell = cell_id(world.rent, world.after)
 
         popup = _html(auth_client.get(
             f"/transactions/{world.rent.id}/full-edit?shown_in={world.after}",
@@ -242,7 +248,7 @@ class TestThePopupLandsInTheCellThatOpenedIt:
             f"/transfers/{xfer.id}/full-edit{query or '?'}&leg_account_id={checking}",
         ))
 
-        assert _targets(bills) == {f"#txn-cell-{world.rent.id}-{world.now}"}
+        assert _targets(bills) == {f"#{cell_id(world.rent, world.now)}"}
         assert _targets(side) == {f"#xfer-leg-{xfer.id}-{checking}-{world.now}"}
 
     def test_one_drawn_again_after_a_refused_press(self, auth_client, world):
@@ -257,7 +263,7 @@ class TestThePopupLandsInTheCellThatOpenedIt:
 
         assert answer.status_code == 400
         drawn = answer.get_data(as_text=True)
-        assert _targets(drawn) == {f"#txn-cell-{world.groceries.id}-{world.after}"}
+        assert _targets(drawn) == {f"#{cell_id(world.groceries, world.after)}"}
         assert _said(drawn) == {f"txn-full-edit-{world.groceries.id}": world.after}
 
     def test_a_purchase_added_in_it_draws_that_cell_again(self, auth_client, world):
@@ -270,7 +276,7 @@ class TestThePopupLandsInTheCellThatOpenedIt:
             },
         ))
 
-        cell = f"txn-cell-{world.groceries.id}-{world.after}"
+        cell = cell_id(world.groceries, world.after)
         assert _said(answer) == {
             cell: world.after, f"txn-full-edit-{world.groceries.id}": world.after,
         }
@@ -297,7 +303,7 @@ class TestACardDrawnAgainIsTheCardOnThePage:
         )
 
         assert answer.status_code == status
-        assert _said(answer.get_data(as_text=True)) == {f"card-tp-{world.rent.id}": world.after}
+        assert _said(answer.get_data(as_text=True)) == {phone_id(world.rent): world.after}
 
     def test_a_transfers(self, auth_client, seed_user, world):
         """The same of checking's side of a transfer."""
@@ -339,6 +345,26 @@ class TestAPlanInTwoPaychecksIsAnsweredForTheOneAsked:
 
         assert "$40 / $100" in after
         assert "$100" in now and "/ $100" not in now
+
+    def test_a_box_read_by_itself_is_the_pages(self, seed_user, world):
+        """Asked for one paycheck alone, its box holds what the page's would, and no other's.
+
+        Groceries is still open in today's, so the next one finds it by its $40.00 alone; and
+        finding it for today's finds that $40.00 too, which is another box's.
+        """
+        row = row_of(world.groceries)
+        read_pass = BalanceContext.build(seed_user["user"].id)
+        cash_flow = resolve_cash_flow_set(seed_user["user"].id, seed_user["settings"], None)
+
+        now, after = (
+            [
+                (box.key, [part.spent for part in box.parts])
+                for box in boxes_at({BoxKey(row, paycheck)}, cash_flow, read_pass)
+            ] for paycheck in (world.now, world.after)
+        )
+
+        assert now == [(BoxKey(row, world.now), [Decimal("0")])]
+        assert after == [(BoxKey(row, world.after), [Decimal("40.00")])]
 
     def test_its_purchase_list(self, auth_client, world):
         """The next paycheck's lists the $40.00; today's lists nothing."""

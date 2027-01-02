@@ -18,7 +18,7 @@ from sqlalchemy.orm.exc import StaleDataError
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.routes._act_said import say_what_was_done
-from app.routes._render_helpers import render_transaction_cell
+from app.routes._grid_cells import render_transaction_cell
 from app.routes.transactions._bp import transactions_bp
 from app.routes.transactions._helpers import (
     _INVALID_REFERENCE_MSG,

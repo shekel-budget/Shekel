@@ -25,6 +25,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.utils.dates import display_today
 from tests._events import bought, paid, payment_of, purchases_of
+from tests._grid_reads import phone_id
 from tests._popups import bills_popup
 from tests._unplanned import bought_once, set_aside
 
@@ -275,7 +276,7 @@ class TestWhoIsAsked:
         """His row says what is spent of it, and closes in the window: the question is theirs."""
         row = gas_with(seed_user, ("57.75",), period=now)
         page = auth_client.get("/grid").get_data(as_text=True)
-        card = page[page.index(f'id="card-tp-{row.id}"'):]
+        card = page[page.index(f'id="{phone_id(row)}"'):]
         card = card[:card.index("</li>")]
 
         assert auth_client.post(

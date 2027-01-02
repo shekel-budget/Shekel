@@ -12,9 +12,12 @@ from app.enums import TxnTypeEnum
 from app.extensions import db
 from app.routes._render_helpers import fragment_basis
 from app.services.cash_ledger import amounts_by_key
+from app.services.grid_box import boxes_by_cell, grid_boxes
+from app.services.grid_view_service import row_of
 from app.services.pay_calendar import DerivedPeriod, calendar_for
 
 from tests._events import paid
+from tests._grid_reads import phone_id
 from tests._test_helpers import (
     APP_PACKAGE_DIR,
     current_pay_period,
@@ -497,13 +500,13 @@ class TestMobileCardActionBar:
                 category_id=seed_user["categories"]["Groceries"].id,
             )
             db.session.commit()
-            txn_id = txn.id
+            row_id = phone_id(txn)
 
             response = auth_client.get("/grid")
             assert response.status_code == 200
             body = response.data.decode("utf-8")
 
-            assert f'id="card-tp-{txn_id}"' in body
+            assert f'id="{row_id}"' in body
             assert "mobile-card-expansion" not in body
             assert "data-mobile-txn-id" not in body
 
@@ -533,23 +536,13 @@ class TestMobileCardActionBar:
             )
             db.session.commit()
 
-            rk = SimpleNamespace(
-                category_id=txn.category_id,
-                template_id=None,
-                txn_name=txn.name,
-                display_name=txn.name,
-            )
+            rk = SimpleNamespace(row=row_of(txn), label=txn.name, display_name=txn.name)
             period = DerivedPeriod(
                 period_id=current.id, period_index=derived_span(current).period_index,
                 start_date=current.start_date, end_date=last_covered_day(current),
                 end_is_projected=False,
             )
-            matched = {
-                (
-                    rk.category_id, rk.template_id, rk.txn_name,
-                    period.period_id,
-                ): parts_of(txn),
-            }
+            boxes = boxes_by_cell(grid_boxes(parts_of(txn)), {period.period_id})
 
             # The card reads its amount off a published ``budgets`` map
             # since plan step X-au-c2b, where it read a transient
@@ -560,23 +553,23 @@ class TestMobileCardActionBar:
             tmpl = app.jinja_env.from_string(
                 "{% from 'grid/_grid_row_macros.html'"
                 " import render_row_card %}"
-                "{{ render_row_card(rk, period, matched, {}, budgets,"
-                " notes, {}, can_edit, prefix) }}",
+                "{{ render_row_card(rk, period, boxes, {}, budgets,"
+                " notes, {}, {}, can_edit, prefix) }}",
             )
             notes = {txn.id: ()}
             with app.test_request_context("/"):
                 no_prefix = tmpl.render(
-                    rk=rk, period=period, matched=matched, budgets=budgets,
+                    rk=rk, period=period, boxes=boxes, budgets=budgets,
                     notes=notes,
                     can_edit=False, prefix="",
                 )
                 tp_prefix = tmpl.render(
-                    rk=rk, period=period, matched=matched, budgets=budgets,
+                    rk=rk, period=period, boxes=boxes, budgets=budgets,
                     notes=notes,
                     can_edit=False, prefix="tp",
                 )
                 plan_prefix = tmpl.render(
-                    rk=rk, period=period, matched=matched, budgets=budgets,
+                    rk=rk, period=period, boxes=boxes, budgets=budgets,
                     notes=notes,
                     can_edit=False, prefix="plan",
                 )

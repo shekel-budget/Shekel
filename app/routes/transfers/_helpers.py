@@ -28,6 +28,7 @@ from app.schemas.validation import (
 )
 from app.enums import RecurrenceUnitEnum
 from app.routes._act_said import say_what_was_done
+from app.routes._grid_cells import render_transaction_cell
 from app.routes._mobile_card import RenderTarget, render_mobile_card
 from app.routes._next_due import settle_next_due_for_update
 from app.routes._redirect_target import RedirectTarget
@@ -38,7 +39,6 @@ from app.routes._refused_press import (
     said_where_it_was_pressed,
 )
 from app.routes._render_helpers import (
-    render_transaction_cell,
     render_transfer_cell,
 )
 from app.routes.transfers._bp import transfers_bp
@@ -612,7 +612,7 @@ def _render_leg_surface(xfer, leg: _LegRequest, **extra):
     a row with (**ruling#1983**):
     :func:`~app.routes._mobile_card.render_mobile_card` for the card, which
     takes only the refusal of *extra*, as a row's card does, and
-    :func:`~app.routes._render_helpers.render_transaction_cell` for the
+    :func:`~app.routes._grid_cells.render_transaction_cell` for the
     cell.  :func:`_resolve_leg_request` has already confirmed the account is
     one of the transfer's endpoints, so the build does not refuse it.
 

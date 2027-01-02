@@ -15,7 +15,7 @@
   {% endif %}
   <ul class="list-group list-group-flush">
     {% for rk in row_keys %}
-    {{ render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, figure_notes, bill_marks, false, "tp", entry_lists, today, reopen_refusals) }}
+    {{ render_row_card(rk, period, boxes, entry_sums, budgets, figure_notes, bill_marks, {}, false, "tp", entry_lists, today, reopen_refusals) }}
     {% endfor %}
   </ul>
 </section>

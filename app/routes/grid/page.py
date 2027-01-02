@@ -494,14 +494,14 @@ def index():
         # rejects.
         today=display_today(),
         all_periods=ctx.all_periods,
-        matched_by_row_period=row_data.matched_by_row_period,
+        boxes=row_data.boxes,
         # What the C key and the palette's Credit do on each cell drawn (
         # task#3114, ruling#3112): press at once, or open the
         # popover.  The producer the cell fragment asks too
-        # (``_render_helpers.render_transaction_cell``), over the OWNER's
+        # (``_grid_cells.render_transaction_cell``), over the OWNER's
         # accounts, the ones ``credit_cards`` takes.
         credit_opens_popover=credit_opens_the_popover_by_key(
-            _drawn_items(row_data.matched_by_row_period), figures.owner,
+            _drawn_items(row_data.boxes), figures.owner,
         ),
     )
 

@@ -1,0 +1,84 @@
+{% from "_money_macros.html" import money %}
+{% from "grid/_grid_row_macros.html" import bill_detail, says_its_paycheck %}
+{#- **What a box of several holds** (ruling#7985, step#6532): its total, how much of that is
+    paid, and a line for each thing in it, drawn by `routes.transactions._box_window`.
+
+    A line opens that purchase's own window in this one's place, whose "Back to" comes back
+    here (`_window.html`).  Paid marks the one it stands beside, and is answered with this
+    list drawn again and its cell beside it; a press refused is said at the top, where a
+    phone's is (`routes/_refused_press.said_where_it_was_pressed`).
+
+    Context:
+      box      -- the box (`grid_box.GridBox`)
+      shown_in -- the paycheck of the cell it was opened from
+      sums     -- what its live plans come to (`grid_box.BoxSums`)
+      lines    -- what it says of each thing in it (`box_lines.BoxLine`) -#}
+{% set name = box.lead.item.template.name %}
+{% set is_income = box.row.is_income %}
+{% set waits = sums.box.unpaid | rejectattr("item.tracks_purchases") | list %}
+<div class="txn-full-edit-content item-window" id="box-window" data-item-name="{{ name }}" {{ says_its_paycheck(shown_in) }}>
+  <div class="item-window__top">
+    <h2 class="item-window__name">
+      {{ name }}
+      <span class="item-window__when">{{ box.paycheck.start_date.strftime('%b %-d') }} paycheck</span>
+    </h2>
+    <button type="button" class="item-window__shut" aria-label="Close" data-action="close-popover"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+  </div>
+
+  {#- Where a refused press says why. -#}
+  <div id="popup-refusal"></div>
+
+  {% if sums.count %}
+  <div class="item-window__amount{{ ' item-window__amount--done' if sums.is_finished and not sums.on_card else '' }}">
+    <span class="item-window__figure">{{ money(sums.total) }}</span>
+    {% if sums.planned is not none %}<small>planned {{ money(sums.planned) }}</small>{% endif %}
+  </div>
+  <div class="item-window__said{{ ' item-window__said--card' if sums.on_card else '' }}">
+    <i class="bi bi-{{ 'circle-half' if not sums.is_finished else ('credit-card' if sums.on_card else 'check-circle-fill') }}" aria-hidden="true"></i>
+    <span>
+      {%- if sums.is_finished %}All {{ 'received' if is_income else 'paid' }}
+      {%- elif waits %}{% if sums.paid %}{{ money(sums.paid) }} {{ 'received' if is_income else 'paid' }}, {% endif %}{{ money(sums.left) }} still to {{ 'come' if is_income else 'pay' }}
+      {%- else %}{{ money(sums.paid) }} spent, {{ money(sums.left) }} left
+      {%- endif -%}
+    </span>
+  </div>
+  {% endif %}
+
+  <ul class="box-list">
+    {% for line in lines %}
+    {% set item = line.part.item %}
+    <li>
+      <button type="button" class="box-line" id="box-line-{{ item.id }}"
+              hx-get="{{ url_for('transactions.get_full_edit', txn_id=item.id) }}"
+              hx-target="#box-window" hx-swap="outerHTML">
+        <span>
+          {%- if line.is_cancelled %}{{ drawn_status(item).name }}
+          {%- elif line.is_refund %}Refund{% if line.day %}, {{ line.day.strftime('%b %-d') }}{% endif %}
+          {%- elif line.is_finished %}{{ 'Closed' if item.closed_on else ('Received' if is_income else 'Paid') }}{% if line.day %} {{ line.day.strftime('%b %-d') }}{% endif %}
+          {%- elif item.tracks_purchases %}Still open
+          {%- else %}Not {{ 'received' if is_income else 'paid' }} yet
+          {%- endif -%}
+        </span>
+        <span class="box-line__amount">{% if not line.is_cancelled %}{{ money(line.amount) }}{% endif %}</span>
+        <small>
+          {%- if item.name != name %}{{ item.name }} &middot; {% endif -%}
+          {{ line.accounts | join(', ') }}
+          {%- if line.store %} &middot; {{ line.store }}{% endif %}
+          {%- if not line.is_finished and not line.is_cancelled and line.part.recorded %} &middot; {{ money(line.part.spent) }} {{ 'spent' if item.tracks_purchases else ('received' if is_income else 'paid') }}, {{ money(line.left) }} left{% endif %}
+          {%- if line.mark %} &middot; {{ bill_detail(line.mark) }}
+          {%- elif line.can_be_paid and due_caption(line.part) %} &middot; due {{ due_caption(line.part).strftime('%-m/%-d') }}
+          {%- endif -%}
+        </small>
+        <i class="bi bi-chevron-right" aria-hidden="true"></i>
+      </button>
+      {% if line.can_be_paid %}
+      <button type="button" class="btn btn-sm btn-outline-success"
+              hx-post="{{ url_for('transactions.mark_done', txn_id=item.id) }}"
+              hx-vals='{"render": "box"}' hx-target="#box-window" hx-swap="outerHTML"
+              hx-disabled-elt="#box-window [hx-post]"
+              aria-label="Mark {{ money(line.amount) }} {{ 'received' if is_income else 'paid' }}">{{ 'Received' if is_income else 'Paid' }}</button>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</div>

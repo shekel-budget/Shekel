@@ -26,6 +26,8 @@
       undo_question -- what an Undo asks first, or none where the item is not paid.
       match_accounts -- `{account id: name}` of a transfer, or none.
       says_where  -- the attribute that says which paycheck's cell opened it.
+      back_url    -- the list of what its cell holds, where that is more than this item,
+                     and `back_to`, what the list is called (step#6532); none elsewhere.
       acts, card_id, refusal_says, refusal_is_an_answer, paid_waits -- the route's.
     The child draws: `when`, `said` (what its last press is answered with), `face` (outside
     the form), `boxes` (inside it) and `more_folds`.
@@ -39,6 +41,10 @@
   <button type="submit" form="{{ form_id }}" class="visually-hidden" tabindex="-1" aria-hidden="true"
           {%- if paid_waits %} name="act" value="paid"{% endif %}></button>
 
+  {% if back_url %}
+  <button type="button" class="box-back" hx-get="{{ back_url }}"
+          hx-target="#{{ card_id }}" hx-swap="outerHTML"><i class="bi bi-chevron-left" aria-hidden="true"></i> Back to {{ back_to }}</button>
+  {% endif %}
   <div class="item-window__top">
     <h2 class="item-window__name">
       {{ name }}

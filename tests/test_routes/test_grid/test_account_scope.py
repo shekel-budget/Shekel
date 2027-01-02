@@ -15,7 +15,7 @@ from app.services.account_resolver import resolve_cash_flow_set
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from app.models.amount_ownership import AmountOwnership
-from tests._grid_reads import grid_page, read_address, table_read
+from tests._grid_reads import cell_id, grid_page, read_address, table_read
 from tests._test_helpers import (
     current_pay_period,
     make_expense_template,
@@ -542,7 +542,7 @@ class TestAccountScopedGrid:
         html = resp.data.decode()
         # The active transaction's cell should be rendered with its ID.
         for row in (active, cancelled):
-            assert f'<div id="txn-cell-{row.id}-{row.pay_period_id}"' in html
+            assert f'<div id="{cell_id(row)}"' in html
 
     def test_soft_deleted_transactions_excluded_from_account_grid(
         self, auth_client, seed_user, seed_periods_today,
@@ -579,14 +579,15 @@ class TestAccountScopedGrid:
                                seed_user["scenario"], "Archived Rent", 1234,
                                category=seed_user["categories"]["Rent"])
         db.session.commit()
-        assert f"txn-cell-{row.id}-" in auth_client.get("/grid").data.decode()
+        cell = cell_id(row)
+        assert cell in auth_client.get("/grid").data.decode()
 
         assert auth_client.post(f"/accounts/{checking.id}/archive").status_code == 302
         assert resolve_cash_flow_set(seed_user["user"].id) is None
 
         resp = auth_client.get("/grid")
         assert resp.status_code == 200
-        assert f"txn-cell-{row.id}-" not in resp.data.decode()
+        assert cell not in resp.data.decode()
 
     # --- Carry forward interaction test ---
 

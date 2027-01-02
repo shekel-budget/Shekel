@@ -19,6 +19,7 @@ from app.services.cash_flow_set import CashFlowSet
 from app.services.cash_ledger import AnchorPoint, money_by_key
 from app.services.entry_service import build_entry_sums_dict
 from app.services.figure_notes import figure_notes_by_key
+from app.services.grid_box import grid_boxes, sums_by_box
 from app.services.hand_paid_bills import marks_by_part
 from app.services.movement_account import OwnerAccounts, owner_accounts
 from app.services.pay_calendar import DerivedPeriod
@@ -27,8 +28,8 @@ from app.services.planned_and_spent import PlannedAndSpent, planned_amounts
 from app.services.transfer_legs import PlanItem
 from app.utils.dates import display_today
 
+from app.routes._grid_items import load_grid_items
 from app.routes._low_balance import low_balance_threshold
-from app.routes.grid._items import load_grid_items
 from app.routes.grid._rows import _build_plan_view
 from app.routes.grid._shared import (
     _accrual_row_label,
@@ -138,11 +139,17 @@ def _phone_figures(
 
     Returns:
         The template context: the price map, what a cell says of its figure, the mark of
-        each bill the owner pays by hand, each envelope's spending against its budget, the
+        each bill the owner pays by hand, what each box of several purchases comes to, each
+        envelope's spending against its budget, the
         columns with the flags and label of their conditional rows, the paychecks whose end
         balance opens How close, and the ``plan_*`` names of
         :func:`~app.routes.grid._rows._build_plan_view`.
     """
+    # Over every item, for the Plan rows (step#7066).  The owner's own day: a bill is
+    # late once THEIR day has passed, whatever day the read pass is held on.
+    marks = marks_by_part(
+        figures.parts, figures.money, figures.balance_ctx, display_today(),
+    )
     return {
         "account": figures.account,
         "budgets": planned_amounts(figures.money),
@@ -152,11 +159,10 @@ def _phone_figures(
         # window reaches further, all index it.  Only a card's worked-out payment and a tax
         # return's row ask the pass anything.
         "figure_notes": figure_notes_by_key(figures.items, figures.balance_ctx),
-        # Over every item too, for the Plan rows (step#7066).  The owner's own day: a bill is
-        # late once THEIR day has passed, whatever day the read pass is held on.
-        "bill_marks": marks_by_part(
-            figures.parts, figures.money, figures.balance_ctx, display_today(),
-        ),
+        "bill_marks": marks,
+        # Over every paycheck too.  A cancelled plan adds nothing to a box, so the Plan rows,
+        # which leave them out, read the same figures.
+        "box_sums": sums_by_box(grid_boxes(figures.parts), figures.money, marks),
         # Each envelope's "spent / budget", over every item too: a transfer side tracks no
         # purchase, so the builder draws none for it (finding#2050).
         "entry_sums": build_entry_sums_dict(figures.parts, figures.money, figures.owner),

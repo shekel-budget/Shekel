@@ -602,6 +602,74 @@
   --bs-btn-hover-border-color: var(--shekel-danger);
 }
 
+/* --- What a box of several holds, a line each (ruling#7985), and the way back to it --- */
+.box-list {
+  margin: 8px 0 0;
+  border-top: 1px solid var(--shekel-border-subtle);
+  padding: 0;
+  list-style: none;
+}
+
+.box-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid var(--shekel-border-subtle);
+}
+
+.box-list li:last-child {
+  border-bottom: 0;
+}
+
+/* Two lines: the day and the amount, and under them what tells it from the others. */
+.box-line {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  flex: 1;
+  gap: 2px 12px;
+  min-width: 0;
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 2px;
+  background: none;
+  color: var(--shekel-text-primary);
+  text-align: start;
+}
+
+.box-line:hover {
+  background: var(--shekel-surface-raised);
+}
+
+.box-line__amount {
+  font-family: "JetBrains Mono", monospace;
+  font-weight: 600;
+  text-align: end;
+}
+
+.box-line small {
+  color: var(--shekel-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.box-line .bi {
+  color: var(--shekel-text-muted);
+  font-size: 0.75rem;
+  text-align: end;
+}
+
+.box-back {
+  border: 0;
+  padding: 0 0 6px;
+  background: none;
+  color: var(--shekel-accent);
+  font-size: 0.85rem;
+  text-align: start;
+}
+
+.box-back:hover {
+  text-decoration: underline;
+}
+
 /* --- A phone: a sheet at the screen's foot --- */
 @media (max-width: 767.98px) {
   /* `transform: translateY(0)` is what the finger's drag starts from (item_window.js);
@@ -685,6 +753,16 @@
 
   .item-window__purchase {
     padding: 11px 10px;
+  }
+
+  .box-line {
+    padding: 12px 2px;
+  }
+
+  .box-list .btn,
+  .box-back {
+    min-width: 46px;
+    min-height: 46px;
   }
 
   .item-window__item {

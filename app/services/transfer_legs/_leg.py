@@ -312,7 +312,7 @@ class TransferLeg:  # pylint: disable=too-many-public-methods
         (``entry_service.build_entry_sums_dict``) sums whatever purchases an
         item holds without asking :attr:`tracks_purchases`, so one cell
         renderer and one card renderer draw a row and a leg through the one
-        call (``routes._render_helpers.render_transaction_cell``,
+        call (``routes._grid_cells.render_transaction_cell``,
         ``routes._mobile_card.render_mobile_card``, **ruling#1983**),
         where each leg renderer passed an empty map by hand until then.
         """

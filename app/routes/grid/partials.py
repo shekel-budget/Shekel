@@ -20,7 +20,7 @@ figure of the table's and the phone's comes off the one
 reads (ruling R-K): a fragment computed by a second producer could disagree
 with the row above it and the user would see the contradiction, not the cause.  The
 cells come off the one drawing of a cell that every door's answer is
-(:func:`~app.routes._render_helpers.render_cells_in`).
+(:func:`~app.routes._grid_cells.render_cells_at`).
 
 They answer ``204 No Content`` rather than ``404`` on a transient miss --
 an idempotent GET refresh must leave a live DOM alone.
@@ -35,13 +35,15 @@ from app.models.account import Account
 from app.services.cash_flow_set import CashFlowSet
 from app.services.account_resolver import resolve_cash_flow_set
 from app.services.balance_at import BalanceContext
+from app.services.grid_box import BoxKey
+from app.services.grid_view_service import row_of
 from app.services.one_time_expenses import rows_set_aside
 from app.services.pay_calendar import DerivedPeriod
 from app.utils.auth_helpers import require_owner
 from app.utils.digit_strings import integer_arg
 
+from app.routes._grid_cells import render_cells_at
 from app.routes._low_balance import low_balance_threshold
-from app.routes._render_helpers import render_cells_in
 from app.routes.grid._bp import grid_bp
 from app.routes.grid._figures import _phone_figures, _read_figures
 from app.routes.grid._rows import _build_grid_row_data
@@ -210,8 +212,9 @@ def unplanned_cells():
         row for row in rows_set_aside(current_user.id, base.balance_ctx.scenario_id)
         if row.account_id in base.cash_flow.member_ids
     ]
-    return render_cells_in(
-        rows, {period.period_id for period in periods}, base.balance_ctx,
+    return render_cells_at(
+        {BoxKey(row_of(row), period.period_id) for row in rows for period in periods},
+        base.cash_flow, base.balance_ctx,
     )
 
 
@@ -258,7 +261,7 @@ def phone_figures():
         period=period,
         income_row_keys=row_data.income_row_keys,
         expense_row_keys=row_data.expense_row_keys,
-        matched_by_row_period=row_data.matched_by_row_period,
+        boxes=row_data.boxes,
     )
 
 

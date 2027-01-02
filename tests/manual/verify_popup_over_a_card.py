@@ -43,7 +43,7 @@ from tests._popups import bills_popup
 from tests._test_helpers import add_txn, create_envelope_txn, create_transfer
 
 #: The header ``item_window.js`` sends on a press in a window a row opened, as a browser names it.
-OVER_A_CARD = "shekel-popup-over-card"
+OVER_A_CARD = "shekel-said-in-the-window"
 
 #: What a press says when the row was changed elsewhere since its popup opened.
 CHANGED_ELSEWHERE = (

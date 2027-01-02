@@ -21,6 +21,7 @@ from app.services.row_valuation import settled_figure
 from app.utils.dates import day_with_year_if_not_this
 from tests._empty import EMPTY_TUPLE
 from tests._events import Kind, event_of, payment_of, purchases_of, shown, unmatched
+from tests._grid_reads import cell_id
 from tests._popups import bills_popup
 from tests._test_helpers import one_off_row_of, leftover_answer_for
 from tests._the_only import the_only
@@ -169,7 +170,7 @@ def test_the_window_is_drawn_again_whole(app, auth_client, seed_user, seed_perio
         assert f'name="version_id" value="{row.version_id}"' in window
         listed = the_only(purchases_of(row)).ref
         assert f'hx-get="/transactions/{row.id}/entries?editing={listed}"' in window
-        assert f'id="txn-cell-{row.id}-{row.pay_period_id}" hx-swap-oob="true"' in window
+        assert f'id="{cell_id(row)}" hx-swap-oob="true"' in window
 
 
 def test_no_page_says_anything_of_it(app, auth_client, seed_user, seed_periods):

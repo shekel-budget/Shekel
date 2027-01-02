@@ -24,6 +24,8 @@ Module map:
   they answer with live in :mod:`app.routes._mobile_card`, shared with the
   transfer routes.
 * :mod:`app.routes.transactions.forms` -- read-only GET HTMX partials.
+* :mod:`app.routes.transactions._box_window` -- the list a box of several purchases
+  opens (step#6532).
 * :mod:`app.routes.transactions.answer_to_add` -- what an expense being added will
   say of Unplanned money, asked again as its form changes (step#6129).
 * :mod:`app.routes.transactions.create` -- create handlers.

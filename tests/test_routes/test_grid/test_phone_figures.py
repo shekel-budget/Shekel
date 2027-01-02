@@ -25,7 +25,7 @@ from app.models.transaction import Transaction
 from tests._cards import add_savings, payoffs_around_a_charge
 from tests._events import event_of
 from tests._form_controls import press, rendered_form_choices, rendered_form_controls
-from tests._grid_reads import by_id, grid_page, read_address, read_again, whole
+from tests._grid_reads import by_id, grid_page, phone_id, read_address, read_again, whole
 from tests._popups import bills_popup
 from tests._test_helpers import (
     add_txn,
@@ -87,7 +87,8 @@ def _world(auth_client, seed_user, seed_periods_today):
     return _World(
         client=auth_client, card=card.id, groceries_id=groceries.id,
         water_id=water.id,
-        groceries=f"tp-{groceries.id}", water=f"tp-{water.id}",
+        groceries=phone_id(groceries).removeprefix("card-"),
+        water=phone_id(water).removeprefix("card-"),
         savings=f"tp-xfer-{transfer.id}-{seed_user['account'].id}",
         this_paycheck=now.id, next_paycheck=payoffs[1].pay_period_id,
     )

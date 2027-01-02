@@ -29,7 +29,7 @@ from app.models.transfer import Transfer
 from app.routes._refused_press import (
     CHANGED_ELSEWHERE_MSG,
     PICK_NO_LONGER_EXISTS_MSG,
-    POPUP_OVER_CARD_HEADER,
+    SAID_IN_THE_WINDOW_HEADER,
     answer_refused_press,
 )
 from app.services import transfer_service
@@ -53,7 +53,7 @@ _NOW = 4
 #: An id no row holds.
 _NO_ROW = "999999999"
 
-_FROM_A_CARD = {POPUP_OVER_CARD_HEADER: "1"}
+_FROM_A_CARD = {SAID_IN_THE_WINDOW_HEADER: "1"}
 
 
 @dataclass(frozen=True)

@@ -125,7 +125,7 @@ def _close(grid: Grid, window: Locator) -> None:
 
 def _click_the_cell(grid: Grid, item_id: int) -> None:
     """Click a row's cell in the table and close its popup, so the keyboard's cell is that one."""
-    grid.page.locator(f'[id^="txn-cell-{item_id}-"] .txn-open').click()
+    grid.page.locator(f'.txn-open[data-txn-id="{item_id}"]').click()
     grid.page.wait_for_timeout(OPENED_MS)
     grid.page.keyboard.press("Escape")
     grid.settle()
@@ -173,7 +173,7 @@ def _says_what_a_reload_says(grid: Grid, layout: str) -> None:
 
 def _cell(grid: Grid, item_id: int) -> str | None:
     """What a screen reader is told of a row's cell in the table."""
-    return grid.page.locator(f'[id^="txn-cell-{item_id}-"] .txn-open').get_attribute("aria-label")
+    return grid.page.locator(f'.txn-open[data-txn-id="{item_id}"]').get_attribute("aria-label")
 
 
 #: What can be ticked on checking's list: the fields and ids of each kind.
@@ -276,7 +276,7 @@ class TestOnAComputer:
         reads = _totals_reads(computer)
         assert reads
         assert [computer.sent.count(f"GET {read}") for read in reads] == [1] * len(reads)
-        computer.page.locator(f'[id^="txn-cell-{world.water.id}-"] .txn-open').click()
+        computer.page.locator(f'.txn-open[data-txn-id="{world.water.id}"]').click()
         computer.page.wait_for_timeout(OPENED_MS)
         assert "Water" in computer.page.locator("#txn-popover").inner_text()
         computer.page.keyboard.press("Escape")
@@ -416,7 +416,7 @@ class TestOnAComputer:
         _save(computer, window)
         _close(computer, window)
         computer.page.locator(
-            f'[id^="txn-cell-{world.groceries.id}-"] .txn-open',
+            f'.txn-open[data-txn-id="{world.groceries.id}"]',
         ).click()
         computer.page.wait_for_timeout(OPENED_MS)
         box = computer.page.locator('#txn-popover input[type="number"]').first

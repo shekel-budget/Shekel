@@ -1,4 +1,4 @@
-"""Grid route tests: a row matched by its own period, and a one-off's rows grouped by name."""
+"""Grid route tests: what each row holds in each paycheck, and a name's purchases in its row."""
 
 import re
 from decimal import Decimal
@@ -9,9 +9,7 @@ from flask import template_rendered
 from app import ref_cache
 from app.enums import StatusEnum, TxnTypeEnum
 from app.extensions import db
-from app.models.transaction import Transaction
 from app.services.one_off import OneOffToPlace, place_one_off
-from app.services.plan_parts import PlanPart
 
 from tests._test_helpers import (
     current_pay_period,
@@ -32,7 +30,7 @@ def _capture_grid_context(app, auth_client):
 
     Uses Flask's ``template_rendered`` signal to record what the
     grid route handed to ``render_template`` so the test can
-    inspect ``matched_by_row_period`` (and any other context key)
+    inspect ``boxes`` (and any other context key)
     without parsing rendered HTML.  Returns the first
     ``grid/grid.html`` record; raises ``AssertionError`` if the
     route rendered a different template (the ``no_setup`` or
@@ -62,229 +60,60 @@ def _capture_grid_context(app, auth_client):
     return grid_records[0]
 
 
-class TestGridMatchedByRowPeriod:
-    """Commit 2 (mobile-first v3): ``matched_by_row_period`` route context.
+def _held(boxes):
+    """What a page's *boxes* hold: ``{(item, paycheck): the plans of each box, by id}``."""
+    return {
+        (key.row.item_id, key.period_id): [
+            [part.item.id for part in box.parts] for box in cell
+        ]
+        for key, cell in boxes.items()
+    }
 
-    The matching predicate previously hand-coded in four blocks of
-    Jinja (``grid.html`` income + expense, ``_mobile_grid.html`` income +
-    expense) is precomputed once in the route as a dict keyed by
-    ``(category_id, template_id, txn_name, period_id)``.  Commit 1
-    introduced the macros that read it; Commit 2 (this commit) adds
-    the dict to the route context; Commits 3 and 4 wire the templates
-    to consume it.
 
-    These tests lock in the route contract: the dict is in the
-    rendered context, its keys are 4-tuples, its values are non-empty
-    lists of ``Transaction`` ORM objects, and its contents mirror the
-    Jinja predicate text-for-text (category match, income/expense per
-    section, not-deleted, not-cancelled, a recurring definition's row
-    matched by the definition and every other row by name -- ruling
-    R-BAL34's fork on ``recurs``).
-    """
+class TestWhatEachRowHolds:
+    """``boxes``, the page's map of what each of its rows holds in each paycheck it shows."""
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_index_renders_with_new_context(self, app, auth_client):
-        """C2-1: GET /grid still returns 200 with the new precomputation.
+    def test_every_plan_but_a_deleted_one_is_in_its_items_row(self, app, auth_client, seed_user):
+        """A paycheck's deposit, a purchase and a cancelled one are each in a box of their own.
 
-        Pure smoke test that adding the precomputation and the new
-        ``matched_by_row_period`` kwarg to ``render_template`` did not
-        break the existing rendering pipeline.  No assertion on the
-        dict's contents -- C2-2 and C2-3 cover that.
+        The cancelled one's box is where its cancel is undone (ruling#6683); the deleted one is
+        in none.
         """
         with app.app_context():
-            response = auth_client.get("/grid")
-            assert response.status_code == 200
-            assert b"your bank should show" in response.data
-            assert b"Projected End Balance" in response.data
-
-    @pytest.mark.usefixtures("seed_periods_today")
-    def test_matched_by_row_period_in_context(self, app, auth_client, seed_user):
-        """C2-2: ``matched_by_row_period`` is present in the render context.
-
-        Setup: seed one Projected expense in the current period so the
-        dict has at least one entry.  Asserts the dict exists, is a
-        ``dict``, every key is a 4-tuple of ``(int, int | None, str,
-        int)``, and every value is a non-empty list of ``Transaction``
-        ORM objects.
-        """
-        with app.app_context():
-            current = current_pay_period(
-                seed_user["user"].id,
-            )
-            assert current is not None
-            one_off_row_of(
-                current,
-                name="Weekly Groceries",
-                amount=Decimal("123.45"),
-                user_id=current.user_id,
-                account_id=seed_user["account"].id,
-                scenario_id=seed_user["scenario"].id,
-                transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-                category_id=seed_user["categories"]["Groceries"].id,
-            )
-            db.session.commit()
-
-            _, context = _capture_grid_context(app, auth_client)
-
-            assert "matched_by_row_period" in context, (
-                "render_template kwargs missing matched_by_row_period; "
-                "Commit 2 of mobile-first v3 adds it as the canonical "
-                "matching producer for the grid macros"
-            )
-            matched = context["matched_by_row_period"]
-            assert isinstance(matched, dict), (
-                f"matched_by_row_period must be a dict, got {type(matched)!r}"
-            )
-            assert matched, (
-                "Seeded one txn in the current period; "
-                "matched_by_row_period should be non-empty"
-            )
-            for key, value in matched.items():
-                assert isinstance(key, tuple) and len(key) == 4, (
-                    f"matched_by_row_period key {key!r} is not a 4-tuple"
-                )
-                category_id, template_id, txn_name, period_id = key
-                assert isinstance(category_id, int)
-                assert template_id is None or isinstance(template_id, int)
-                assert isinstance(txn_name, str)
-                assert isinstance(period_id, int)
-                assert isinstance(value, list) and value, (
-                    "matched_by_row_period values must be non-empty lists"
-                )
-                for part in value:
-                    assert isinstance(part, PlanPart), (
-                        "matched_by_row_period values must contain what a "
-                        f"plan has in the paycheck, got {type(part)!r}"
-                    )
-                    assert isinstance(part.item, Transaction)
-                    assert part.paycheck.period_id == period_id
-
-    @pytest.mark.usefixtures("seed_periods_today")
-    def test_matched_dict_mirrors_jinja_predicate(self, app, auth_client, seed_user):
-        """C2-3: dict contents mirror the Jinja matching predicate.
-
-        Seeds four transactions exercising each predicate branch:
-          (a) a template-linked income (Salary template) in the
-              current period -- must match via the template-id branch.
-          (b) a one-off in Groceries -- must match via the name arm
-              (its definition does not recur, so its key carries no
-              template_id although the row has one).
-          (c) a cancelled expense in Groceries -- must match like any
-              other (ruling#6683: its cell is where a cancel is undone).
-          (d) a soft-deleted expense in Groceries -- must NOT appear
-              (the ``not is_deleted`` guard).
-
-        Asserts: matched_by_row_period contains the expected keys for
-        (a), (b) and (c); the matched lists include only the correct txn;
-        (d) does not appear in any matched list.
-        """
-        with app.app_context():
-            current = current_pay_period(
-                seed_user["user"].id,
-            )
-            assert current is not None
-            cancelled_id = ref_cache.status_id(StatusEnum.CANCELLED)
-            expense_type_id = ref_cache.txn_type_id(TxnTypeEnum.EXPENSE)
-            salary_cat = seed_user["categories"]["Salary"]
-            groceries_cat = seed_user["categories"]["Groceries"]
-
-            # (a) Template-linked income: the definition's own row (the
-            # engine's, plan step balance:X-cf-4).
-            salary_template = make_income_template(
+            current = current_pay_period(seed_user["user"].id)
+            groceries = seed_user["categories"]["Groceries"]
+            salary = generate_row_of(make_income_template(
                 db.session, seed_user, amount="2500.00",
                 name="Biweekly Salary", category_key="Salary",
+            ), current)
+            bought, cancelled, deleted = (
+                one_off_row_of(
+                    current, name=name, amount=Decimal(amount), user_id=current.user_id,
+                    account_id=seed_user["account"].id, scenario_id=seed_user["scenario"].id,
+                    transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+                    category_id=groceries.id,
+                ) for name, amount in (
+                    ("Bought", "85.00"), ("Cancelled", "50.00"), ("Deleted", "60.00"),
+                )
             )
-            txn_a = generate_row_of(salary_template, current)
-            # (b) A one-off (a rule-less definition's row).
-            txn_b = one_off_row_of(
-                current,
-                name="Adhoc Groceries",
-                amount=Decimal("85.00"),
-                user_id=current.user_id,
-                account_id=seed_user["account"].id,
-                scenario_id=seed_user["scenario"].id,
-                transaction_type_id=expense_type_id,
-                category_id=groceries_cat.id,
-            )
-            # (c) Cancelled expense.
-            txn_c = one_off_row_of(
-                current,
-                name="Cancelled Groceries",
-                amount=Decimal("50.00"),
-                user_id=current.user_id,
-                account_id=seed_user["account"].id,
-                scenario_id=seed_user["scenario"].id,
-                transaction_type_id=expense_type_id,
-                category_id=groceries_cat.id,
-            )
-            txn_c.status_id = cancelled_id
-            # (d) Soft-deleted expense.
-            txn_d = one_off_row_of(
-                current,
-                name="Deleted Groceries",
-                amount=Decimal("60.00"),
-                user_id=current.user_id,
-                account_id=seed_user["account"].id,
-                scenario_id=seed_user["scenario"].id,
-                transaction_type_id=expense_type_id,
-                category_id=groceries_cat.id,
-            )
-            txn_d.is_deleted = True
+            cancelled.status_id = ref_cache.status_id(StatusEnum.CANCELLED)
+            deleted.is_deleted = True
             db.session.commit()
-            txn_a_id = txn_a.id
-            txn_b_id = txn_b.id
-            txn_c_id = txn_c.id
-            txn_d_id = txn_d.id
-            template_id = salary_template.id
 
             _, context = _capture_grid_context(app, auth_client)
-            matched = context["matched_by_row_period"]
 
-            # (a) Template-linked: key uses template_id, txn_name from row
-            # key is the template name; the matched list contains txn_a.
-            key_a = (
-                salary_cat.id, template_id, "Biweekly Salary", current.id,
-            )
-            assert key_a in matched, (
-                f"Template-linked match missing; expected key {key_a!r} "
-                f"in dict; got keys {list(matched.keys())!r}"
-            )
-            assert [part.item.id for part in matched[key_a]] == [txn_a_id], (
-                f"Template-linked match must contain only txn_a "
-                f"(id={txn_a_id}); got "
-                f"{[part.item.id for part in matched[key_a]]!r}"
-            )
-
-            # (b) The one-off: key uses template_id=None (the name arm),
-            # txn_name from row key is the instance name; matched list
-            # contains txn_b.
-            key_b = (
-                groceries_cat.id, None, "Adhoc Groceries", current.id,
-            )
-            assert key_b in matched, (
-                f"One-off match missing; expected key {key_b!r} "
-                f"in dict; got keys {list(matched.keys())!r}"
-            )
-            assert [part.item.id for part in matched[key_b]] == [txn_b_id], (
-                "One-off match must contain only txn_b "
-                f"(id={txn_b_id}); got "
-                f"{[part.item.id for part in matched[key_b]]!r}"
-            )
-
-            # (c) Cancelled: the name arm, a row key of its own.
-            key_c = (
-                groceries_cat.id, None, "Cancelled Groceries", current.id,
-            )
-            assert [part.item.id for part in matched.get(key_c, [])] == [txn_c_id]
-
-            # (d) Soft-deleted: must not appear in any matched list.
-            all_matched_ids = {
-                part.item.id for v in matched.values() for part in v
+            assert _held(context["boxes"]) == {
+                (row.template_id, current.id): [[row.id]] for row in (salary, bought, cancelled)
             }
-            assert txn_d_id not in all_matched_ids, (
-                f"Soft-deleted txn (id={txn_d_id}) must not appear in "
-                "matched_by_row_period (not is_deleted guard)"
-            )
+            assert {
+                (key.row.item_id, key.row.is_income, key.row.category_id)
+                for key in context["boxes"]
+            } == {
+                (salary.template_id, True, seed_user["categories"]["Salary"].id),
+                (bought.template_id, False, groceries.id),
+                (cancelled.template_id, False, groceries.id),
+            }
 
     def test_no_balance_resolver_reads(self):
         """C2-4: NO direct reads of canonical-producer source columns.
@@ -379,9 +208,12 @@ class TestTheGridGroupsAOneOffsRowsByName:
 
     @staticmethod
     def _expense_rows(app, auth_client):
-        """Return ``(expense_row_keys, matched_by_row_period)`` off ``/grid``."""
+        """Return ``/grid``'s expense rows, as ``(label, item)``, and what each holds."""
         _, context = _capture_grid_context(app, auth_client)
-        return context["expense_row_keys"], context["matched_by_row_period"]
+        return (
+            [(rk.label, rk.row.item_id) for rk in context["expense_row_keys"]],
+            _held(context["boxes"]),
+        )
 
     def test_two_same_named_one_offs_are_one_row_with_two_cells(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -393,19 +225,12 @@ class TestTheGridGroupsAOneOffsRowsByName:
             db.session.commit()
             assert first.template_id == second.template_id
 
-            row_keys, matched = self._expense_rows(app, auth_client)
-            coffee = [rk for rk in row_keys if rk.txn_name == "Coffee"]
-            assert len(coffee) == 1
-            rk = coffee[0]
-            assert rk.template_id is None
-            cells = {
-                period_id: [part.item.id for part in parts]
-                for (cat, tid, name, period_id), parts in matched.items()
-                if (cat, tid, name) == (rk.category_id, None, "Coffee")
-            }
-            assert cells == {
-                seed_periods_today[4].id: [first.id],
-                seed_periods_today[5].id: [second.id],
+            rows, held = self._expense_rows(app, auth_client)
+
+            assert rows == [("Coffee", first.template_id)]
+            assert held == {
+                (first.template_id, seed_periods_today[4].id): [[first.id]],
+                (first.template_id, seed_periods_today[5].id): [[second.id]],
             }
 
     def test_a_one_off_of_a_recurring_definitions_name_is_in_its_row(
@@ -422,15 +247,10 @@ class TestTheGridGroupsAOneOffsRowsByName:
             one_off = self._place(seed_user, seed_periods_today[4], "Streaming")
             db.session.commit()
 
-            row_keys, matched = self._expense_rows(app, auth_client)
-            streaming = [rk for rk in row_keys if rk.txn_name == "Streaming"]
-            assert [rk.template_id for rk in streaming] == [template.id]
-            by_key = {
-                (tid, period_id): [part.item.id for part in parts]
-                for (cat, tid, name, period_id), parts in matched.items()
-                if name == "Streaming"
-            }
-            assert by_key == {
-                (template.id, seed_periods_today[4].id): [gen_0.id, one_off.id],
-                (template.id, seed_periods_today[5].id): [gen_1.id],
+            rows, held = self._expense_rows(app, auth_client)
+
+            assert rows == [("Streaming", template.id)]
+            assert held == {
+                (template.id, seed_periods_today[4].id): [[gen_0.id, one_off.id]],
+                (template.id, seed_periods_today[5].id): [[gen_1.id]],
             }

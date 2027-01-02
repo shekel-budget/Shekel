@@ -263,6 +263,21 @@ thead .sticky-col {
   padding: 0;
 }
 
+/* How many purchases a box holds, beside their total, in its cell, on a phone's row and on the
+   Plan tab (ruling#8002).  It takes the ink it stands in, a filled chip's too. */
+.box-count {
+  display: inline-block;
+  min-width: 1.15rem;
+  margin-left: 0.3rem;
+  border: 1px solid currentcolor;
+  border-radius: 999px;
+  padding: 0 0.25rem;
+  font-size: 0.68rem;
+  line-height: 1.05rem;
+  text-align: center;
+  opacity: 0.8;
+}
+
 /* A cancelled item's one word, in its cell and on its phone card
    (ruling#6683): grey, since it counts for nothing.  Hover outlines it,
    as it does a projected amount, since it opens a card too. */

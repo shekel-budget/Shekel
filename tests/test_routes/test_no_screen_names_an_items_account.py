@@ -211,44 +211,45 @@ def test_renaming_the_accounts_changes_no_items_markup(world):
     assert "Wombat" in listed_after
 
 
-def _answers(world, bill):
+def _answers(world, name):
     """What the grid's presses answer: Mark Paid refused, then taken, and a bill made in a cell.
 
-    Each names the row it drew, so its id is taken out: two rows alike in all but
-    the id answer alike.
+    The bill is $20.00 on the card, called *name*.  Each answer names the item it drew, so its
+    name and ids are taken out: two alike in all else answer alike.
     """
+    bill = world.bill(name, "20.00", account=world.card)
     form = {"render": "mobile_card", "card_prefix": "tp"}
-    door = f"/transactions/{bill}/mark-done"
+    door = f"/transactions/{bill.id}/mark-done"
     refused = _phone_rows(_body(world.client.post(
         door, data={**form, "settled_amount": "not money"},
     ), 422))
     paid = _phone_rows(_body(world.client.post(door, data=form)))
     made = _body(world.client.post("/transactions/inline", data={
-        "estimated_amount": "33.00", "account_id": str(world.card.id),
+        "name": f"{name} towel", "estimated_amount": "33.00", "account_id": str(world.card.id),
         "category_id": world.seed_user["categories"]["Groceries"].id,
         "pay_period_id": world.period.id,
         "scenario_id": world.seed_user["scenario"].id,
         "transaction_type_id": ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
         "leftover_answer_id": leftover_answer_for(),
     }), 201)
-    newest = db.session.query(db.func.max(Transaction.id)).scalar()
-    assert "Gym" in refused and 'role="alert"' in refused
-    assert "Gym" in paid and _CC_MARK in paid
+    newest = db.session.query(Transaction).order_by(Transaction.id.desc()).first()
+    assert name in refused and 'role="alert"' in refused
+    assert name in paid and _CC_MARK in paid
     assert "$33" in made
     return [
-        re.sub(rf"(?<=[-/\"]){drawn}(?=[-/\"])", "ID", body)
+        re.sub(
+            rf"(?<=[-/\"])(?:{drawn.id}|{drawn.template_id})(?=[-/\"])", "ID", body,
+        ).replace(name, "NAME")
         for body, drawn in ((refused, bill), (paid, bill), (made, newest))
     ]
 
 
 def test_what_a_press_on_the_grid_answers_names_no_account(world):
-    """Two $20.00 bills on the card, one pressed under each set of names: the same answers."""
-    first, second = (world.bill("Gym", "20.00", account=world.card).id for _ in range(2))
-
-    before = _answers(world, first)
+    """Two bills alike but for what they are called, one pressed under each set of names."""
+    before = _answers(world, "Gym")
     _name_accounts(world, _RENAMED)
 
-    assert _answers(world, second) == before
+    assert _answers(world, "Spa") == before
 
 
 def test_a_transfers_side_holds_the_accounts_name_in_its_own_name_alone(

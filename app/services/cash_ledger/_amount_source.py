@@ -112,7 +112,7 @@ flag (``routes/transactions/mutations.py:251``), carry-forward sets it in a bulk
 ``query.update`` no ORM validator sees (``carry_forward_service._discrete``),
 and Cancelled (and Credit, a status until step#1034) left Projected WITHOUT entering
 the settled band, so no freeze ever fired.  Production carried 7 Cancelled and 2 Credit
-template-linked rows then and ``routes/grid/_items.py``'s ``load_grid_items`` loads every one
+template-linked rows then and ``routes/_grid_items.py``'s ``load_grid_items`` loads every one
 of them with no status predicate,
 so the first bucket to derive would have taken out the whole screen.  Asking the
 column instead makes the two agree by construction: the state the CHECK pairs a

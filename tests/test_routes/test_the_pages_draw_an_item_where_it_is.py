@@ -9,7 +9,6 @@ paid; and Groceries, a $100.00 envelope with $40.00 bought from it today.  All t
 that paycheck's payday, and a companion sees them.
 """
 
-import re
 from dataclasses import dataclass
 from datetime import timedelta
 from decimal import Decimal
@@ -18,6 +17,7 @@ import pytest
 
 from app.extensions import db
 from app.models.transaction import Transaction
+from app.services.grid_view_service import card_dom_id
 from app.utils.dates import display_today
 from tests._another_paycheck import (
     everything_is_one_paycheck_on,
@@ -27,6 +27,7 @@ from tests._another_paycheck import (
 from tests._cards import add_savings
 from tests._empty import EMPTY_LIST
 from tests._events import bought, paid
+from tests._grid_reads import cell_id, phone_id
 from tests._purchase_list import list_page, list_url
 from tests._reconcile_ticks import panel_typed_for
 from tests._test_helpers import (
@@ -56,9 +57,9 @@ class _World:
     then: int
 
     @property
-    def names(self):
-        """Each row's name, by its id."""
-        return {row.id: row.name for row in (self.rent, self.internet, self.groceries)}
+    def rows(self):
+        """Its three rows."""
+        return self.rent, self.internet, self.groceries
 
     @property
     def paychecks(self):
@@ -91,10 +92,6 @@ def _world(seed_user, seed_periods_today):
     )
 
 
-#: A row's cell, by its item and the paycheck whose column it stands in.
-_CELL = re.compile(r"txn-cell-(?P<row>\d+)-(?P<paycheck>\d+)")
-
-
 def _html(client, url, headers=None):
     """Return the page at *url*, or the part of one that a page asks for with *headers*."""
     answer = client.get(url, headers=headers)
@@ -113,17 +110,22 @@ def _desktop(client, world):
     What it says is the label a screen reader reads, which names the day it is due, and then
     what it draws.
     """
+    drawn_as = {
+        cell_id(row, paycheck): row.name
+        for row in world.rows
+        for paycheck in world.paychecks.values()
+    }
     said = {}
     for row in _every(parsed(_html(client, "/grid?periods=2")), "tr"):
         for column, cell in enumerate(held for held in row.children if held.tag == "td"):
             for held in cell.children:
-                named = _CELL.fullmatch(held.attributes.get("id") or "")
-                if named and int(named["row"]) in world.names:
+                name = drawn_as.get(held.attributes.get("id"))
+                if name is not None:
                     [opener] = [
                         one for one in _every(held, "span")
                         if "txn-open" in (one.attributes.get("class") or "").split()
                     ]
-                    said[world.names[int(named["row"])], column] = (
+                    said[name, column] = (
                         f"{opener.attributes['aria-label']} | {held.text()}"
                     )
     return said
@@ -138,11 +140,14 @@ def _every(element, *tags):
 
 
 def _phone(client, world, url):
-    """Return which of the example's cards the phone page at *url* holds, in name order."""
+    """Return which of the example's rows the phone page at *url* holds, in name order.
+
+    The owner's page names one by its row of the grid, and a companion's by the plan.
+    """
     page = _html(client, url)
     return sorted(
-        name for row_id, name in world.names.items()
-        if f'id="card-tp-{row_id}"' in page or f'id="card-{row_id}"' in page
+        row.name for row in world.rows
+        if f'id="{phone_id(row)}"' in page or f'id="{card_dom_id(row, "tp")}"' in page
     )
 
 
@@ -154,7 +159,7 @@ def _plan_tab(client, world):
         if (element.attributes.get("id") or "").startswith("plan-period-")
     }
     return {
-        word: sorted(name for name in world.names.values() if name in lists[f"plan-period-{one}"])
+        word: sorted(row.name for row in world.rows if row.name in lists[f"plan-period-{one}"])
         for word, one in world.paychecks.items()
     }
 

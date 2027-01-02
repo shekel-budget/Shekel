@@ -13,6 +13,7 @@ from app.utils.dates import display_today
 
 from tests._cards import add_card
 from tests._events import bought, event, in_balance
+from tests._grid_reads import cell_id
 from tests._popups import bills_popup
 from tests._test_helpers import append_balance_assertion, settle_instant_on
 from tests._two_factor_sign_in import sign_in_seed_companion
@@ -28,7 +29,7 @@ from ._helpers import (
 
 def _the_cell_out_of_band(txn):
     """How the answer opens the grid cell of *txn* that it swaps in beside the list."""
-    return f'<div id="txn-cell-{txn.id}-{txn.pay_period_id}" hx-swap-oob="true"'
+    return f'<div id="{cell_id(txn)}" hx-swap-oob="true"'
 
 
 class TestTheSettledOnEditPath:

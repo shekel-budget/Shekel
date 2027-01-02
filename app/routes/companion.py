@@ -19,9 +19,8 @@ Rendering pipeline (mobile-first v3 plan Commit 13):
     a ``DerivedPeriod``, and the paychecks either side of it for the
     navigation header.
   * ``grid_view_service.build_row_keys`` collapses those into
-    one row per (category, template) for income + expense
-    sections; ``grid_view_service.build_matched_by_row_period``
-    builds the per-cell match dict.
+    one row an item, for income and for expenses, and
+    ``grid_box.boxes_by_cell`` says what each holds in the paycheck.
   * ``entry_service.build_entry_sums_dict`` produces the unified
     entry aggregate (credit, total, count, left, over,
     over_budget, pct) consumed by the mobile progress bar.
@@ -55,6 +54,7 @@ from app.services.entry_service import (
     build_entry_sums_dict,
 )
 from app.services.figure_notes import figure_notes_by_key
+from app.services.grid_box import boxes_by_cell, grid_boxes
 from app.services.planned_and_spent import planned_amounts
 from app.utils.dates import display_today
 from app.exceptions import NotFoundError
@@ -97,7 +97,7 @@ def _build_partial_context(
     """Assemble the ``companion/_paycheck.html`` context for one paycheck.
 
     Centralises the rendering inputs shared by :func:`index` and
-    :func:`period_view`: row-key generation, cell-match dict, and
+    :func:`period_view`: the rows, what each holds, and the
     entry-sums dict.  Builds the linked owner's category list for
     row-key grouping; ``build_row_keys`` needs the full category
     set (active + archived) so transactions on archived categories
@@ -124,9 +124,7 @@ def _build_partial_context(
     expense_row_keys = grid_view_service.build_row_keys(
         transactions, all_categories, is_income_section=False,
     )
-    matched_by_row_period = grid_view_service.build_matched_by_row_period(
-        income_row_keys, expense_row_keys, [view.period], view.parts,
-    )
+    boxes = boxes_by_cell(grid_boxes(view.parts), {view.period.period_id})
     # The LINKED OWNER's own pricing, off the pass that listed the rows: the
     # salary profiles and loans that price them are the owner's (plan step
     # X-au-c2b).  Both builders below read the same map, so a card's amount and
@@ -154,7 +152,7 @@ def _build_partial_context(
     return {
         "income_row_keys": income_row_keys,
         "expense_row_keys": expense_row_keys,
-        "matched_by_row_period": matched_by_row_period,
+        "boxes": boxes,
         "budgets": planned_amounts(money),
         "figure_notes": figure_notes_by_key(transactions, ctx),
         # The bills the OWNER has to pay are the owner's to see to (step#7066).

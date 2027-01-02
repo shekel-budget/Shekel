@@ -4,10 +4,10 @@
 
    TWO groups, and they share only this file:
 
-     * the MATCHING-DRIVEN row renderers (`render_row_cells`,
-       `render_row_card`, `render_one_card`, `render_row_static`),
+     * the row renderers (`render_row_cells`, `render_row_card`,
+       `render_box_card`, `render_one_card`, `render_row_static`),
        described below, and the pieces of a phone's page that
-       `_phone_figures.html` draws again after a change (`card_heading`,
+       `_phone_figures.html` draws again after a change (`row_heading`,
        `section_total`);
      * the grid's shared CELL rules -- `mstart` (the month spine) and
        `accrual_class` / `accrual_money` (the modelled-return row's sign
@@ -18,37 +18,28 @@
        two predicates that answer slightly different questions is the move
        Section 8 of the balance plan warns costs money.
 
-   The matching-driven macros consume `matched_by_row_period`, the precomputed
-   dict that app/routes/grid.py::index will build in Commit 2 of
-   the mobile-first v3 implementation; key shape is
-   `(category_id, template_id, txn_name, period_id) ->
-   list[part]` with `.get(key, [])` for the empty case.  A part is what one
-   item has in that paycheck (`plan_parts.PlanPart`, step#6533), and its item
-   is a Transaction row or, since plan step balance:X-bi-6-1 (ruling
+   **The row renderers draw boxes** (step#6532): `boxes` is the page's map
+   `{(row, paycheck id): what the row holds there}`, from
+   `grid_box.boxes_by_cell`, `.get(key, [])` for a cell with nothing in it, and
+   `box_sums` is what each box with a total comes to (`grid_box.sums_by_box`).
+   A box holds parts: what one plan
+   has in that paycheck (`plan_parts.PlanPart`, step#6533), the plan
+   a Transaction row or, since plan step balance:X-bi-6-1 (ruling
    R-BAL87), a TransferLeg -- one side of a transfer read off its parent
-   rather than a shadow row.  A PRICE is the item's: `budgets`,
+   rather than a shadow row.  A PRICE is the plan's: `budgets`,
    `credit_opens_popover` and `figure_notes` are keyed by `cell_key(item)`
    -- a row's `id`, a leg's `(transfer id, account id)`.  What is DRAWN is
    the part's: `entry_sums` and `entry_lists` are keyed by `part.key`, and
    what its money did is `part.settled`.  Every DOM id is spelled by
-   `cell_dom_id` / `card_dom_id`, so the identity of each shape is
-   spelled in `grid_view_service` and nowhere in here, and the element
+   `cell_dom_id` / `box_card_dom_id` / `card_dom_id`, in `grid_view_service` and
+   nowhere in here, and the element
    around each says which paycheck it is in (`says_its_paycheck`).  The `transfer_leg`
    test guards the row-only affordances and the leg's doors.
-   The macros reuse the existing cell partials
-   (grid/_transaction_cell.html for desktop matched cells,
-   grid/_transaction_empty_cell.html for empty desktop cells);
-   no cell markup is duplicated here.
-
-   This commit (Phase 1, Commit 1) adds the macros alongside the
-   inline matching loops in grid.html and _mobile_grid.html.  No
-   template imports them yet -- Commits 3 and 4 switch each side
-   to the macro.  Output stays byte-equivalent for now.
 
    THE TWO AMOUNTS, and why every row macro takes `budgets` as a PARAMETER
    rather than reading it from context (plan steps X-au-c2b / X-au-c3):
 
-     * `budgets` answers what a row's amount IS -- the resolved figure, which
+     * `budgets` answers what a plan's amount IS -- the resolved figure, which
        for a derived row is stored in no column at all;
      * `part.settled` answers what its money DID -- the figure the row
        RECORDED as having moved, or `none` when it has not settled.
@@ -59,9 +50,9 @@
    because every caller imports this file with a bare `{% from %}` -- WITHOUT
    context -- so a name the calling template happens to hold is not in scope
    in here: `render_row_cells`'s `{% include ... with context %}` of
-   `grid/_transaction_cell.html` passes the macro's own locals, and the
+   `grid/_cell.html` passes the macro's own locals, and the
    partial indexes the map.  A route that renders any of these macros must
-   publish it (`grid/page.py`, `companion.py`, `_render_helpers.py`,
+   publish it (`grid/page.py`, `companion.py`, `_grid_cells.py`,
    `_mobile_card.py`).
 
    Jinja globals consumed (registered in app/jinja_globals.py):
@@ -196,7 +187,29 @@ bi-{{ 'question-circle' if note.raises is not defined else ('percent' if note.ra
 data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
 {%- endmacro %}
 
-{% macro render_row_cells(rk, periods, matched_by_row_period, entry_sums, budgets, credit_opens_popover, figure_notes, bill_marks, txn_type_id, account, today, current_period_id=none, band=none) -%}
+{#- **How a box's plans stand, in the mark a paid cell has** (`grid_box.BoxSums`): nothing
+    while one is unpaid, the tick once all are paid, CC where all went on a card, and the
+    hourglass where a bill he sent is not shown by his bank yet. -#}
+{% macro box_state_icon(sums) -%}
+{%- if sums.mark and sums.mark.is_sent %}<i class="bi bi-hourglass-split bill-waits ms-1" title="Your bank has not shown it yet"></i>
+{%- elif sums.on_card %}<span class="badge-credit ms-1" aria-label="Credit card">CC</span>
+{%- elif sums.is_finished %}<span class="badge-done ms-1" aria-label="Paid">&#10003;</span>{% endif -%}
+{%- endmacro %}
+
+{#- The small number beside a box's total (ruling#8002): how many it holds, or how many of
+    them are paid while another waits to be. -#}
+{% macro box_count(sums) -%}
+<span class="box-count">{% if sums.is_part_paid %}{{ sums.finished }}/{% endif %}{{ sums.count }}</span>
+{%- endmacro %}
+
+{#- The same in words, for a title and a screen reader. -#}
+{% macro box_words(box, sums) -%}
+{%- if sums.is_part_paid %}{{ sums.finished }} of {{ sums.count }} {{ 'received' if box.row.is_income else 'paid' }}
+{%- else %}{{ sums.count }} {{ 'deposits' if box.row.is_income else 'purchases' }}
+{%- if sums.is_finished %}, all {{ 'received' if box.row.is_income else 'paid' }}{% endif %}{% endif -%}
+{%- endmacro %}
+
+{% macro render_row_cells(rk, periods, boxes, entry_sums, budgets, credit_opens_popover, figure_notes, bill_marks, box_sums, txn_type_id, account, today, current_period_id=none, band=none) -%}
 {#- Desktop grid row.  Emits one <tr> containing the sticky row
     label (<th scope="row">) followed by one <td class="text-end
     cell"> per visible period.  Group-header rows are emitted by
@@ -205,9 +218,10 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
     outside this row), as are the child-category
     `<tr class="item-header-row">` rows of the S12 category spine.
 
-    Each matched part's cell is drawn with the element around it
+    Each box is drawn with the element around it
     (`wrap_div`), which has its id and says which paycheck it is in, so the
-    page and an answer that draws a whole cell name it by one rule.
+    page and an answer that draws a whole cell name it by one rule.  An item's row
+    holds one box a paycheck; a transfer's holds one for each transfer.
 
     `budgets` is the page's price map, threaded as a PARAMETER -- see the
     file header for why it cannot be context.
@@ -227,6 +241,8 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
     `{part.key: its mark}` for each bill its owner pays by hand, from
     `hand_paid_bills.marks_by_part`.  A bill that is not one has none, so it
     is read with `.get`, which raises where a surface published no map.
+
+    `box_sums` is a fifth: what each box with a total comes to.
 
     `account` is the account the grid shows: an empty cell's create URL
     names it.
@@ -255,13 +271,13 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
     {{ rk.display_name }}
   </th>
   {% for period in periods %}
-    {% set matched = matched_by_row_period.get((rk.category_id, rk.template_id, rk.txn_name, period.period_id), []) %}
+    {% set held = boxes.get((rk.row, period.period_id), []) %}
     <td class="text-end cell{{ ' cur' if period.period_id == current_period_id else '' }}{{ mstart(periods, loop.index0) }}">
-      {% if matched %}
+      {% if held %}
         {% set wrap_div = true %}
-        {% for part in matched %}
-          {% set shown_in = part.paycheck.period_id %}
-          {% include "grid/_transaction_cell.html" with context %}
+        {% for box in held %}
+          {% set shown_in = box.paycheck.period_id %}
+          {% include "grid/_cell.html" with context %}
         {% endfor %}
       {% else %}
         {% set category = rk.category %}
@@ -285,32 +301,30 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
 </tr>
 {%- endmacro %}
 
-{% macro render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, figure_notes, bill_marks, can_edit=True, id_prefix='', entry_lists=none, today=none, reopen_refusals=none) -%}
-{#- Mobile grid cards for one (rk, period) cell.
+{% macro render_row_card(rk, period, boxes, entry_sums, budgets, figure_notes, bill_marks, box_sums, can_edit=True, id_prefix='', entry_lists=none, today=none, reopen_refusals=none) -%}
+{#- A phone's rows for one (rk, period) cell: one for each box on the owner's grid
+    (`render_box_card`), one for each plan on a companion's page (`render_one_card`).
+    Nothing where the cell holds nothing.
 
-    Looks up the matched parts for the cell and emits one card
-    per match by delegating to `render_one_card` (the per-part
-    body lives there so a single card can also be re-rendered on its
-    own by the mark-done response path; see that macro's docstring).
-    Emits nothing when the cell has no matched transactions.
-
-    Group-header rows (the v1
+    Group-header rows (the
     `<li class="... mobile-group-header">` that appears once per
-    rk.group_name change) remain the caller's responsibility,
-    matching the v1 _mobile_grid.html pattern where the header
-    lives inside the `{% if matched %}` guard.
+    rk.group_name change) are the caller's.
 
     `budgets` is the page's price map, threaded as a PARAMETER -- see the
     file header for why it cannot be context.
 
-    `period` is read ONLY to key the cell lookup below -- `render_one_card`
-    renders one part, which carries its own paycheck.  Every other
-    parameter is forwarded verbatim; see that macro for `can_edit` /
-    `id_prefix` / `entry_lists` / `today` semantics.
+    `period` is read ONLY to key the cell lookup below.  Every other
+    parameter is forwarded verbatim; see the two macros for `id_prefix` /
+    `entry_lists` / `today` semantics.
 -#}
-{% set matched = matched_by_row_period.get((rk.category_id, rk.template_id, rk.txn_name, period.period_id), []) %}
-{% for part in matched %}
-{{ render_one_card(rk, part, part.paycheck.period_id, entry_sums, budgets, figure_notes, bill_marks, can_edit, id_prefix, entry_lists, today, reopen_refusals=reopen_refusals) }}
+{% for box in boxes.get((rk.row, period.period_id), []) %}
+{% if can_edit %}
+{{ render_box_card(rk, box, box.paycheck.period_id, entry_sums, budgets, figure_notes, bill_marks, box_sums, id_prefix) }}
+{% else %}
+{% for part in box.parts %}
+{{ render_one_card(rk, part, part.paycheck.period_id, entry_sums, budgets, figure_notes, bill_marks, id_prefix, entry_lists, today, reopen_refusals=reopen_refusals) }}
+{% endfor %}
+{% endif %}
 {% endfor %}
 {%- endmacro %}
 
@@ -402,14 +416,49 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
 {%- if mark.day is not none %}, due {{ mark.day.strftime('%-m/%-d') }}{% endif %}{% endif -%}
 {%- endmacro %}
 
-{% macro card_heading(rk, part, entry_sums, budgets, figure_notes, bill_marks, id_prefix='', oob=False, is_open=False, can_edit=True) -%}
+{% macro row_heading(rk, box, entry_sums, budgets, figure_notes, bill_marks, box_sums, id_prefix='', oob=False) -%}
+{#- The owner's phone row of a box: its total where it has one (`box_heading`), else the one
+    plan it is drawn as (`card_heading`).  Drawn by the card (`render_box_card`) and drawn
+    AGAIN by the phone's read after any change (`_phone_figures.html`, step#4866), which puts
+    it back in its place by its id, `card-heading-<prefix->...`.
+
+    oob: True in the phone's read alone. -#}
+{% if box.has_a_total %}{{ box_heading(rk, box, box_sums[box.key], id_prefix, oob) }}
+{% else %}{{ card_heading(rk, box.lead, entry_sums, budgets, figure_notes, bill_marks, id_prefix, oob=oob, lists=box.lists_what_is_in_it) }}{% endif %}
+{%- endmacro %}
+
+{% macro box_heading(rk, box, sums, id_prefix='', oob=False) -%}
+{#- A phone's row of several purchases: their total and how many they are, as the table's
+    cell says them (`grid/_box_total.html`).  A tap lists them. -#}
+  {% set mark = sums.mark %}
+  <li id="{{ box_card_dom_id(box.lead.item, id_prefix or "") | replace("card-", "card-heading-", 1) }}"{% if oob %} hx-swap-oob="true"{% endif %}
+      class="list-group-item d-flex justify-content-between align-items-center py-2 px-3 mobile-txn-card{% if mark %} bill-{{ mark.state.value }}{% endif %}"
+      role="button" tabindex="0" data-txn-id="{{ box.lead.item.id }}" data-box="1" aria-haspopup="dialog"
+      aria-label="{{ rk.label }}: {{ money(sums.total) }} -- {{ box_words(box, sums) }}{% if mark %} -- {{ bill_detail(mark) }}{% endif %}">
+    {{ box_line(rk, sums) }}
+  </li>
+{%- endmacro %}
+
+{#- What a phone's row and the Plan tab's line of several purchases both say. -#}
+{% macro box_line(rk, sums) -%}
+<span class="text-truncate me-2">
+  {{ rk.display_name }}
+  {{ box_state_icon(sums) }}
+  {{ box_count(sums) }}
+  {% if sums.mark and bill_words(sums.mark) %}<span class="bill-words d-block small">{{ bill_words(sums.mark) }}</span>{% endif %}
+</span>
+<span class="font-mono fw-semibold text-nowrap">{{ money(sums.total, cents=false) }}</span>
+{%- endmacro %}
+
+{% macro card_heading(rk, part, entry_sums, budgets, figure_notes, bill_marks, id_prefix='', oob=False, is_open=False, can_edit=True, lists=False) -%}
 {#- A phone's row: its name, its marks and its figure.  On the owner's grid a tap on it
     opens the item's window (`static/js/grid_edit.js`, step#7758); on a companion's page,
     which has no window, it opens the row in place (`static/js/mobile_grid.js`).
 
-    Drawn by the card itself (`render_one_card`) and drawn AGAIN by the phone's read after
-    any change (`_phone_figures.html`, step#4866), which puts it back in its place by its
-    id, `card-heading-<prefix->...`.
+    Drawn on the owner's grid for a box drawn as one plan (`row_heading`), and by a
+    companion's card (`render_one_card`).
+
+    lists: a tap lists what the row holds, where a cancelled plan is beside this one.
 
     `aria-expanded` is a companion's row alone: drawn `false` but for one answered open
     (`is_open`), and `mobile_grid.js` keeps it to what the row is.
@@ -464,7 +513,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
   {% if show_progress %}
     {% set over_budget = es.over_budget %}
   {% endif %}
-  {% set _card_id = card_dom_id(txn, id_prefix or "") %}
+  {% set _card_id = (box_card_dom_id if can_edit else card_dom_id)(txn, id_prefix or "") %}
   {% set mark = bill_marks.get(part.key) %}
   {#- No Paid button on the money set aside for one-time expenses, as in the table: Paid is
       not what closing it does (step#6129). -#}
@@ -473,7 +522,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
       class="list-group-item d-flex justify-content-between align-items-center py-2 px-3 mobile-txn-card{% if mark %} bill-{{ mark.state.value }}{% endif %}"
       role="button" tabindex="0"
       {%- if can_edit %}
-      {% if is_leg %}data-xfer-id="{{ txn.transfer.id }}" data-leg-account-id="{{ txn.account_id }}"{% else %}data-txn-id="{{ txn.id }}"{% endif %} aria-haspopup="dialog"
+      {% if is_leg %}data-xfer-id="{{ txn.transfer.id }}" data-leg-account-id="{{ txn.account_id }}"{% else %}data-txn-id="{{ txn.id }}"{% if lists %} data-box="1"{% endif %}{% endif %} aria-haspopup="dialog"
       {%- else %}
       data-mobile-txn-id="{{ txn.id }}"
       aria-expanded="{{ 'true' if is_open else 'false' }}"
@@ -550,30 +599,43 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
   {% endif %}
 {%- endmacro %}
 
-{% macro render_one_card(rk, part, shown_in, entry_sums, budgets, figure_notes, bill_marks, can_edit=True, id_prefix='', entry_lists=none, today=none, error=none, reopen_refusals=none, is_open=False) -%}
-{#- Render exactly one mobile transaction card: `part`, what one item has in
-    one paycheck.
+{% macro render_box_card(rk, box, shown_in, entry_sums, budgets, figure_notes, bill_marks, box_sums, id_prefix='', error=none) -%}
+{#- One row of the owner's phone grid: a box (`row_heading`).  A tap on it opens the plan's
+    window, or the list of what it holds (step#7758, ruling#7985).
 
-    **On the owner's grid it is one row, and a tap on it opens the item's window** (step#7758,
-    `card_heading`).  A companion's page has no window, so theirs holds what a tap opens in
+    A macro of its own so that one row can be drawn again alone: a press on it is answered
+    with it (`grid/_mobile_card_single.html`), in place of this element.
+
+    shown_in: the paycheck the row on the page is in, which it says with every
+    press.  A page passes the box's own; one drawn again, the one it was
+    drawn in, though its plan was moved since (`_render_helpers.what_is_drawn`).
+
+    error (default none): why a press on it was refused, drawn over it, INSIDE the element
+    the next answer replaces. -#}
+  <div class="mobile-card-wrapper" id="{{ box_card_dom_id(box.lead.item, id_prefix or "") }}" {{ says_its_paycheck(shown_in) }}>
+    {% if error %}
+    {{ refusal_banner(error) }}
+    {% endif %}
+    {{ row_heading(rk, box, entry_sums, budgets, figure_notes, bill_marks, box_sums, id_prefix) }}
+  </div>
+{%- endmacro %}
+
+{% macro render_one_card(rk, part, shown_in, entry_sums, budgets, figure_notes, bill_marks, id_prefix='', entry_lists=none, today=none, error=none, reopen_refusals=none, is_open=False) -%}
+{#- One card of a companion's page: `part`, what one plan has in one paycheck.
+
+    Their page has no window, so a card holds what a tap opens in
     place under the row: how much is spent, the purchases with the form that adds one, and a
     bill's Mark Paid or an envelope's close (ruling#7349).
 
-    A macro of its own, called by `render_row_card` once for each matched part, so that one
+    A macro of its own, called by `render_row_card` once for each plan, so that one
     card can be drawn again alone: a press on it is answered with it
     (`grid/_mobile_card_single.html`), swapped over the wrapper by its id,
-    `card_dom_id(txn, id_prefix)`: `card-tp-42` for a row, `card-tp-xfer-7-3` for a transfer's
-    side.
+    `card_dom_id(txn, id_prefix)`.
 
-    shown_in: the paycheck the card on the page is in, which it says with every
-    press.  A page passes the part's own; a card drawn again, the one it was
-    drawn in, though its item was moved since (`_render_helpers.Drawn`).
+    shown_in: as `render_box_card`'s.
 
     `budgets` is the page's price map, threaded as a PARAMETER -- see the
     file header for why it cannot be context.
-
-    can_edit (default True): the owner's grid.  False is a companion's page, whose alone
-    are `entry_lists`, `today`, `reopen_refusals` and `is_open`.
 
     id_prefix (default ''): the namespace of the card's ids and of its purchase list's,
     `tp` on both pages.
@@ -605,8 +667,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
     {% if error %}
     {{ refusal_banner(error) }}
     {% endif %}
-    {{ card_heading(rk, part, entry_sums, budgets, figure_notes, bill_marks, id_prefix, is_open=is_open, can_edit=can_edit) }}
-    {% if not can_edit %}
+    {{ card_heading(rk, part, entry_sums, budgets, figure_notes, bill_marks, id_prefix, is_open=is_open, can_edit=false) }}
     <div class="collapse mobile-card-expansion{% if is_open %} show{% endif %}" id="{{ _card_id | replace("card-", "card-expansion-", 1) }}">
       {#- What each mark on their row says; the owner's window says it under the amount. -#}
       {% for note in figure_notes[cell_key(txn)] if txn.status_id != STATUS_CANCELLED %}
@@ -630,14 +691,14 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
       {% endif %}
       {% include "grid/_mobile_card_actions.html" with context %}
     </div>
-    {% endif %}
   </div>
 {%- endmacro %}
 
-{% macro render_row_static(rk, period, matched_by_row_period, entry_sums, budgets, figure_notes, bill_marks) -%}
-{#- Mobile Plan tab static row.  Emits zero or more non-interactive
-    `<li class="list-group-item">` rows, one per matched part
-    for the given (rk, period) cell.  Used exclusively by the read-
+{% macro render_row_static(rk, period, boxes, entry_sums, budgets, figure_notes, bill_marks, box_sums) -%}
+{#- Mobile Plan tab static row.  Emits a non-interactive
+    `<li class="list-group-item">` for each box of the given (rk, period)
+    cell: its total where it has one, as This Period's row says it, else the
+    one plan in it.  Used exclusively by the read-
     only Plan tab in `_mobile_plan.html` to surface upcoming line
     items inside a period accordion body.
 
@@ -655,13 +716,6 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
     `budgets` is the page's price map, threaded as a PARAMETER -- see the
     file header for why it cannot be context.
 
-    Carry-forward preservation: if `matched_by_row_period[(rk, period)]`
-    contains more than one part (the carry-forward case where
-    a leftover envelope amount has a row of its own beside a closed one), the
-    macro emits one static `<li>` per match -- same shape as
-    `render_row_card` -- so the Plan view does not silently flatten
-    the multi-row reality.
-
     Badges preserved from the interactive card header so a glance at
     the Plan tab still distinguishes transfer legs
     (`bi-arrow-left-right`) and rows on a card (`badge-credit`) from
@@ -672,8 +726,14 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
     in a "future" period that has nevertheless been advanced) renders
     consistently with This Period.
 -#}
-{% set matched = matched_by_row_period.get((rk.category_id, rk.template_id, rk.txn_name, period.period_id), []) %}
-{% for part in matched %}
+{% for box in boxes.get((rk.row, period.period_id), []) %}
+  {% if box.has_a_total %}
+  {% set sums = box_sums[box.key] %}
+  <li class="list-group-item d-flex justify-content-between align-items-center py-2 px-3{% if sums.mark %} bill-{{ sums.mark.state.value }}{% endif %}">
+    {{ box_line(rk, sums) }}
+  </li>
+  {% else %}
+  {% set part = box.lead %}
   {% set txn = part.item %}
   {#- The row's amount comes off the page's ``budgets`` map (plan step
       X-au-c2b).  It was a transient ``txn.live_estimated_amount`` the route
@@ -736,5 +796,6 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
     </span>
     {% endif %}
   </li>
+  {% endif %}
 {% endfor %}
 {%- endmacro %}

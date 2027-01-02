@@ -18,7 +18,7 @@ import pytest
 from app.enums import TxnTypeEnum
 from app.extensions import db
 from tests._empty import EMPTY_LIST
-from tests._grid_reads import by_id, grid_page
+from tests._grid_reads import by_id, cell_id, grid_page
 from tests._popups import bills_popup
 from tests._statement_forms import form_fields
 from tests._tax_returns import FEDERAL, STATE, row_of, tax_return_item, year_end_stub, years_of_pay
@@ -79,7 +79,7 @@ def _says(element):
 
 def _cell(page, row):
     """``(its label, what is drawn in it, what its marks say)`` of *row*'s cell in the table."""
-    cell = dict(by_id(parsed(page)))[f"txn-cell-{row.id}-{row.pay_period_id}"]
+    cell = dict(by_id(parsed(page)))[cell_id(row)]
     opener = the_only(list(cell.inside("txn-open")))
     chip = the_only(list(cell.inside("txn-chip")))
     return opener.attributes["aria-label"], _seen(opener), _says(chip)

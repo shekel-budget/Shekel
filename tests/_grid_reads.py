@@ -10,7 +10,29 @@ from collections.abc import Iterator
 from flask.testing import FlaskClient
 from werkzeug.test import TestResponse
 
+from app.models.transaction import Transaction
+from app.services.grid_view_service import box_card_dom_id, cell_dom_id
 from tests.figures.page import Element, parsed
+
+
+def cell_id(row: Transaction, period_id: int | None = None) -> str:
+    """The id of the table's cell *row* is drawn in.
+
+    Args:
+        row: The row.
+        period_id: The paycheck whose column it is in, its own where none is given.
+    """
+    return cell_dom_id(row, row.pay_period_id if period_id is None else period_id)
+
+
+def phone_id(row: Transaction) -> str:
+    """The id of the owner's phone row *row* is drawn in."""
+    return box_card_dom_id(row, "tp")
+
+
+def heading_id(row: Transaction) -> str:
+    """The id of the heading of the owner's phone row *row* is drawn in."""
+    return phone_id(row).replace("card-", "card-heading-", 1)
 
 
 def by_id(element: Element) -> Iterator[tuple[str, Element]]:

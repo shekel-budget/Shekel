@@ -22,6 +22,7 @@ from app.models.transaction import Transaction
 from app.services import transaction_service
 from tests._cards import add_card, add_savings
 from tests._events import bought, purchases_of
+from tests._grid_reads import cell_id
 from tests._popups import bills_popup
 from tests._purchase_list import groceries_envelope
 from tests._test_helpers import current_pay_period
@@ -243,7 +244,7 @@ class TestTheWholeWindowAnswers:
         assert page.lstrip().startswith(
             f'<div class="txn-full-edit-content item-window" id="txn-full-edit-{groceries.id}"')
         assert "$250.00 left of $300.00" in said(page)
-        cell = f"txn-cell-{groceries.id}-{groceries.pay_period_id}"
+        cell = cell_id(groceries)
         assert f'<div id="{cell}" hx-swap-oob="true"' in page
 
     def test_one_deleted_draws_it_too(self, auth_client, groceries, payday):

@@ -34,6 +34,7 @@ from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from tests._cards import add_card
 from tests._form_controls import press
+from tests._grid_reads import cell_id
 from tests._popups import bills_popup, recorded
 from tests.manual._app_window import COMPUTER, AppWindow
 from tests.manual._grid_items import three_items
@@ -231,12 +232,12 @@ def _phone(browser, auth_client, world, moved) -> Iterator[Grid]:
 
 def _water(world: World) -> str:
     """The name of Water's cell in today's paycheck, where the page drew it."""
-    return f"txn-cell-{world.water.id}-{world.now}"
+    return cell_id(world.water, world.now)
 
 
 def _groceries(world: World) -> str:
     """The name of Groceries' cell in today's paycheck."""
-    return f"txn-cell-{world.groceries.id}-{world.now}"
+    return cell_id(world.groceries, world.now)
 
 
 def _transfer(world: World) -> str:

@@ -2,7 +2,7 @@
 Shekel Budget App -- Grid route package: the rows of a window, and the Plan tab's.
 
 What turns what each loaded item has in each paycheck (:func:`~app.services.plan_parts
-.plan_parts`) into what a template lists: the row keys and matched parts of a window
+.plan_parts`) into what a template lists: the rows of a window and what each holds
 (:func:`_build_grid_row_data`) and the phone's Plan tab (:func:`_build_plan_view`).
 
 Moved out of :mod:`~app.routes.grid.page` at step#4866, whose read of a phone's figures
@@ -12,8 +12,8 @@ Moved out of :mod:`~app.routes.grid.page` at step#4866, whose read of a phone's 
 from typing import NamedTuple
 
 from app.services import grid_view_service
+from app.services.grid_box import BoxKey, GridBox, boxes_by_cell, grid_boxes
 from app.services.grid_view_service import RowKey
-from app.services.plan_parts import PlanPart
 from app.services.transfer_legs import PlanItem
 from app.utils.balance_predicates import is_cancelled
 from app.utils.period_projections import SIX_MONTHS
@@ -52,35 +52,31 @@ class _GridRowData(NamedTuple):
             window (the visible window, or the full projection when
             ``show_all``).
         expense_row_keys: Ordered expense-section row keys.
-        matched_by_row_period: ``(category_id, template_id, txn_name,
-            period_id) -> matched parts`` index read by the cell
-            template.
+        boxes: What each row holds in each paycheck of the window
+            (:func:`~app.services.grid_box.boxes_by_cell`).
     """
 
     income_row_keys: list[RowKey]
     expense_row_keys: list[RowKey]
-    matched_by_row_period: dict[tuple[int, int | None, str, int], list[PlanPart]]
+    boxes: dict[BoxKey, list[GridBox]]
 
 
 def _build_grid_row_data(parts, periods, show_all, all_categories):
-    """Build row keys and the (row_key, period) match index.
+    """Build a window's rows, and what each holds in each of its paychecks.
 
-    Row keys + the (row_key, period) -> matched-parts dict are
-    produced by the pure :mod:`app.services.grid_view_service`.  The
-    service is also called from :func:`app.routes.companion.index` so
-    the owner mobile grid and the companion view share one definition
-    of the row-key dedup, sort order, and cell-matching predicate
-    (mobile-first v3 plan Commit 13 / D-B).
+    The rows come from :mod:`app.services.grid_view_service`, which
+    :func:`app.routes.companion.index` asks too, so
+    the owner's grid and the companion's page share one definition
+    of a row and its order; and what a row holds from
+    :mod:`app.services.grid_box`, by the same rule of which row a plan is in.
 
     Row generation is scoped to the visible window by default so the
     grid stays uncluttered when planning far in advance.  ``show_all``
     opts back in to the full forward projection for full-picture
-    review.  Cell matching works off the un-filtered ``parts`` list --
-    an item hidden from row-key generation has nothing in the visible
-    window, so its cells were never going to render.
+    review.
 
     Returns a :class:`_GridRowData` carrying ``income_row_keys``,
-    ``expense_row_keys`` and ``matched_by_row_period``.
+    ``expense_row_keys`` and ``boxes``.
     """
     visible_period_ids = {p.period_id for p in periods}
     row_source_items = [
@@ -97,16 +93,12 @@ def _build_grid_row_data(parts, periods, show_all, all_categories):
     return _GridRowData(
         income_row_keys=income_row_keys,
         expense_row_keys=expense_row_keys,
-        matched_by_row_period=grid_view_service.build_matched_by_row_period(
-            income_row_keys, expense_row_keys, periods, parts,
-        ),
+        boxes=boxes_by_cell(grid_boxes(parts), visible_period_ids),
     )
 
 
-def _drawn_items(
-    matched_by_row_period: dict[tuple[int, int | None, str, int], list[PlanPart]],
-) -> list[PlanItem]:
-    """Return every item the page draws a cell for: the match index's values.
+def _drawn_items(boxes: dict[BoxKey, list[GridBox]]) -> list[PlanItem]:
+    """Return every item in a cell the page draws.
 
     The row set what the C key does (task#3114) is asked of, rather than every
     loaded item, which carries rows outside the visible window: a map built over
@@ -114,12 +106,12 @@ def _drawn_items(
     a row it never draws.
 
     Args:
-        matched_by_row_period: ``_GridRowData.matched_by_row_period``.
+        boxes: ``_GridRowData.boxes``.
 
     Returns:
         The items, rows and transfer sides, in the index's order.
     """
-    return [part.item for cell in matched_by_row_period.values() for part in cell]
+    return [part.item for cell in boxes.values() for box in cell for part in box.parts]
 
 
 def _build_plan_view(
@@ -145,7 +137,7 @@ def _build_plan_view(
             reads of the table.
         current_period: The paycheck the owner is in, the plan window's anchor.
         all_parts: What the items (rows and legs) already loaded by
-            :func:`~app.routes.grid._items.load_grid_items` have in each
+            :func:`~app.routes._grid_items.load_grid_items` have in each
             paycheck.  Re-used here instead of
             re-querying; ``_build_grid_row_data`` filters by visible
             window internally so the same list works for the wider
@@ -170,9 +162,8 @@ def _build_plan_view(
             the user has fewer remaining generated periods.
           - ``plan_income_row_keys`` / ``plan_expense_row_keys``:
             row-key lists scoped to the plan window.
-          - ``plan_matched_by_row_period``: same shape as the
-            interactive ``matched_by_row_period`` -- keys are
-            ``(category_id, template_id, txn_name, period_id)``.
+          - ``plan_boxes``: what each row holds in each paycheck of the
+            plan window, a cancelled plan left out.
           - ``plan_columns``: dict[period_id ->
             :class:`~app.services.balance_at.GridColumn`], the view's own
             columns for the plan window.
@@ -214,7 +205,7 @@ def _build_plan_view(
         "plan_periods": plan_periods,
         "plan_income_row_keys": row_data.income_row_keys,
         "plan_expense_row_keys": row_data.expense_row_keys,
-        "plan_matched_by_row_period": row_data.matched_by_row_period,
+        "plan_boxes": row_data.boxes,
         "plan_columns": {
             p.period_id: grid_view.columns[p.period_id]
             for p in plan_periods if p.period_id in grid_view.columns

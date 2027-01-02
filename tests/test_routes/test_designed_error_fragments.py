@@ -21,6 +21,7 @@ from app.models.ref import AccountType, Status, TransactionType
 from app.services import account_service
 from app.utils.error_fragments import DESIGNED_FRAGMENT_HEADER
 from tests._events import paid, transferred
+from tests._grid_reads import phone_id
 from tests._test_helpers import (
     create_transfer,
     one_off_row_of,
@@ -167,7 +168,7 @@ class TestMobileCardErrorFragment:
         """A mobile Mark Paid rejection re-renders THAT card with a banner.
 
         The request carries ``render=mobile_card`` + ``card_prefix``,
-        so the 400 body must be the ``#card-tp-<id>`` wrapper (a cell
+        so the 400 body must be the row's own wrapper (a cell
         fragment would not resolve against the card's hx-target) with
         the danger banner inside the wrapper -- outside it, the next
         successful swap would orphan the banner.
@@ -187,7 +188,7 @@ class TestMobileCardErrorFragment:
             assert resp.status_code == 400
             assert resp.headers.get(DESIGNED_FRAGMENT_HEADER) == "1"
             body = resp.data.decode()
-            assert f'id="card-tp-{txn.id}"' in body
+            assert f'id="{phone_id(txn)}"' in body
             assert "alert-danger" in body
             assert "Cancelled" in body
 

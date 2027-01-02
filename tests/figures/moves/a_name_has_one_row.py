@@ -13,11 +13,22 @@ does.  The pages of the others are gone, and the page of a one-time item that st
 newest purchase of any of them was planned at.  A purchase of one that goes is called what the
 one that stays is, in its cell and in the row it is drawn in.
 
+**What one row holds in one paycheck is one cell** (ruling#7985, ruling#8002).  It says what the
+purchases in it that are not cancelled come to, and how many they are or how many of them are
+paid, and it is the oldest one's; one alone beside cancelled ones says what it said.  The cells of
+the others are gone: the cell's list has them.
+
 No balance, paycheck total, amount left or ledger line moves.
 
-Not stated here, so a run on a dump holding one fails on that item's page: a one-time item with a
-purchase a schedule wrote, which keeps its prices.
+Not stated here, so a run on a dump holding one fails on it: a one-time item with a purchase a
+schedule wrote, which keeps its prices; and two in one cell of which one is spending money still
+open, is a bill its owner pays by hand, or says a note of its figure.
 """
+
+import re
+from collections import defaultdict
+from decimal import Decimal
+from typing import NamedTuple
 
 from tests.figures.names import figure_text, plan_name
 from tests.figures.said import NO_AMOUNT
@@ -63,6 +74,20 @@ FROM budget.transactions plan JOIN kept ON kept.id = plan.template_id
 JOIN budget.transaction_templates item ON item.id = kept.stays
 WHERE kept.stays <> kept.id AND plan.name <> item.name
 """
+#: Each purchase or bill: the row it is in once its item is the one that stays, and whether it is
+#: money received.
+_IN_A_ROW = f"""
+WITH kept (id, stays) AS ({_STAYS})
+SELECT plan.id, kept.stays, plan.category_id, kind.name = 'Income'
+FROM budget.transactions plan JOIN kept ON kept.id = plan.template_id
+JOIN ref.transaction_types kind ON kind.id = plan.transaction_type_id
+"""
+#: What a cell says of one purchase: its name, its amount, what it was planned at where that was
+#: another, how it stands and its day.
+_ONE = re.compile(
+    r"(?P<name>.*): (?P<sign>-?)\$(?P<amount>[\d,]+\.\d\d)(?: \(est: [^)]*\))?"
+    r" -- (?P<state>Projected|Paid|Received|Credit|Cancelled)(?: -- due [\d/]+)?"
+)
 #: The pages that are an item's own.
 _ITS_PAGES = ("coming-dates", "edit")
 #: How the page of an item whose page is not its own to open begins: a card's own item.
@@ -81,7 +106,7 @@ def expected(figures, records):
         if item != stays:
             for page in _ITS_PAGES:
                 del becomes[f"page/templates/{item}/{page}"]
-    return becomes | _renamed(figures, records)
+    return _one_cell_a_row(becomes | _renamed(figures, records), records)
 
 
 def _renamed(figures, records):
@@ -102,3 +127,79 @@ def _renamed(figures, records):
         elif part == "filed":
             cells[name] = says.removesuffix(was.strip()) + now.strip()
     return cells
+
+
+class _Said(NamedTuple):
+    """What the cell of one plan says of it."""
+
+    plan: int
+    name: str
+    amount: Decimal
+    state: str
+
+    @property
+    def is_finished(self) -> bool:
+        """Whether it is paid, received or on a card."""
+        return self.state != "Projected"
+
+
+def _one_cell_a_row(figures, records):
+    """Return *figures* with one cell for what a row holds in a paycheck of an account."""
+    rows = {plan: row for plan, *row in records.execute(_IN_A_ROW)}
+    together = defaultdict(list)
+    for name in figures:
+        if name.startswith("cell/") and name.endswith("/says") and "/row-" in name:
+            _, account, payday, cell, _ = name.split("/")
+            plan = int(cell.removeprefix("row-"))
+            together[account, payday, *rows[plan]].append(plan)
+    becomes = dict(figures)
+    for (account, payday, *_, is_income), plans in together.items():
+        if len(plans) > 1:
+            cells = {plan: f"cell/{account}/{payday}/{plan_name(plan)}" for plan in plans}
+            _join(becomes, cells, "received" if is_income else "paid")
+    return becomes
+
+
+def _join(becomes, cells, done):
+    """Put the cells of several plans in one, in *becomes*, where each says no more than it is.
+
+    Args:
+        becomes: The figures.
+        cells: What the cell of each plan is called, by the plan.
+        done: What one that is over is: ``paid``, or ``received``.
+    """
+    each = []
+    for plan in sorted(cells):
+        found = _ONE.fullmatch(becomes[f"{cells[plan]}/says"])
+        if found is None:
+            return
+        each.append(_Said(
+            plan, found["name"], Decimal(found["sign"] + found["amount"].replace(",", "")),
+            found["state"],
+        ))
+    live = [one for one in each if one.state != "Cancelled"]
+    stays = cells[(live or each)[0].plan]
+    for name in cells.values():
+        if name != stays:
+            for part in ("says", "shows", "filed"):
+                del becomes[f"{name}/{part}"]
+    if len(live) > 1:
+        becomes[f"{stays}/says"], becomes[f"{stays}/shows"] = _told(live, done)
+
+
+def _told(live, done):
+    """Return what the cell of several plans says, and the words in it."""
+    total, count = sum(one.amount for one in live), len(live)
+    finished = sum(one.is_finished for one in live)
+    number, words = f"{count}", f"{count} {'purchases' if done == 'paid' else 'deposits'}"
+    mark = ""
+    if finished == count:
+        words += f", all {done}"
+        mark = "CC " if all(one.state == "Credit" for one in live) else "\u2713 "
+    elif finished:
+        number, words = f"{finished}/{count}", f"{finished} of {count} {done}"
+    sign = "-" if total < 0 else ""
+    return (
+        f"{live[0].name}: {sign}${abs(total):,.2f} -- {words}",
+        f"{sign}${abs(total):,.0f} {mark}{number}",
+    )

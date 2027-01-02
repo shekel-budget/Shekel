@@ -39,6 +39,7 @@ from app.utils.dates import display_today
 from tests._card_items import held_cash_back_item
 from tests._empty import EMPTY_LIST
 from tests._events import events_of
+from tests._grid_reads import cell_id
 from tests._statement_forms import form_fields
 from tests.test_routes._grid_rows import row_figures
 from tests.test_routes.test_card_cash_back_redeem import _redeem, _redemptions, _row_of
@@ -132,7 +133,7 @@ class TestTheGrid:
             f"/grid?account_id={card.id}&periods=1&offset=0",
         ).get_data(as_text=True)
 
-        assert f'id="txn-cell-{row.id}-{row.pay_period_id}"' in page
+        assert f'id="{cell_id(row)}"' in page
         assert row_figures(page, "Total Income") == ["$0"]
         assert row_figures(page, "Total Expenses") == [
             f"${shown}" if in_this_paycheck > 0 else f"-${shown}",
@@ -144,7 +145,7 @@ class TestTheGrid:
 
         page = auth_client.get("/grid?periods=1&offset=0").get_data(as_text=True)
 
-        assert f'id="txn-cell-{row.id}-{row.pay_period_id}"' in page
+        assert f'id="{cell_id(row)}"' in page
         assert row_figures(page, "Total Income") == ["$0"]
         assert row_figures(page, "Total Expenses") == ["$0"]
 

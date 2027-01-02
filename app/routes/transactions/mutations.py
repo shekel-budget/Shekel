@@ -63,15 +63,11 @@ from app.routes.transactions._press import (
 )
 from app.routes._act_said import say_what_was_done
 from app.routes._authored_figure import figure_was_authored
+from app.routes._grid_cells import render_changed_cells, render_transaction_cell
 from app.routes._popup_act import take_act
 from app.routes._refused_press import PICK_NO_LONGER_EXISTS_MSG, said_where_it_was_pressed
 from app.utils.rendered_figure import as_rendered_field
-from app.routes._render_helpers import (
-    fragment_pass,
-    refresh_after,
-    render_changed_cells,
-    render_transaction_cell,
-)
+from app.routes._render_helpers import fragment_pass, refresh_after
 from app.routes.transactions._helpers import (
     _door_naming_a_gone_row,
     _error_transaction_response,

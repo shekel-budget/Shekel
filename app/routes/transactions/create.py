@@ -43,7 +43,7 @@ from app.utils.auth_helpers import require_owner
 from app.utils.dates import display_today
 from app.utils.error_fragments import INVALID_REFERENCE_MSG, refused_with_a_message
 from app.routes._authored_figure import take_a_pick
-from app.routes._render_helpers import render_transaction_cell
+from app.routes._grid_cells import render_transaction_cell
 from app.routes.transactions._bp import transactions_bp
 from app.routes.transactions._helpers import (
     _create_schema,

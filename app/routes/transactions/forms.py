@@ -25,11 +25,10 @@ from app.services.unplanned_answer import answer_to_add
 from app.utils.auth_helpers import require_owner
 from app.utils.dates import display_today
 from app.utils.digit_strings import integer_arg
-from app.routes._render_helpers import (
-    fragment_basis,
-    render_transaction_cell,
-)
+from app.routes._grid_cells import render_transaction_cell
+from app.routes._render_helpers import fragment_basis, fragment_pass
 from app.routes.transactions._bp import transactions_bp
+from app.routes.transactions._box_window import render_box
 from app.routes.transactions._helpers import (
     _get_owned_transaction,
     _resolve_owned_fks,
@@ -97,6 +96,20 @@ def get_full_edit(txn_id):
     return render_window(txn)
 
 
+@transactions_bp.route("/transactions/<int:txn_id>/box", methods=["GET"])
+@require_owner
+def get_box(txn_id):
+    """HTMX partial: return the window a box of several opens, which lists what is in it.
+
+    The box *txn_id* is in, in the paycheck of the cell pressed (ruling#7985).  Any plan in
+    it names it: the cell sends the one it is drawn by, and a purchase's own window its own.
+    """
+    txn = _get_owned_transaction(txn_id)
+    if txn is None:
+        return "Not found", 404
+    return render_box(txn, fragment_pass(txn))
+
+
 # ---- the empty-cell family ------------------------------------------
 #
 # The three fragments a cell with no transaction in it can show -- the blank,
@@ -160,7 +173,7 @@ def _resolve_grid_cell():
     ledger row **P75** counted, beside EIGHT more that fetched the row by
     primary key.  **Plan step ``pay_calendar:C13-b`` retired all nineteen**,
     and what it did to THESE three is documented where the hydration now
-    happens: :func:`app.routes._render_helpers.render_transaction_cell`, which
+    happens: :func:`app.routes._grid_cells.render_transaction_cell`, which
     reads ``pay_period.start_date`` for the due caption and used to get it
     free off the ownership walk.  The count did not fall; the load MOVED, and
     that docstring carries the re-measurement.

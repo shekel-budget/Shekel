@@ -216,7 +216,7 @@ class TestWriteDoorsResolveOwnershipStructurally:
     assertion that cannot hold while the old guard exists.
 
     **The REFUSAL path, deliberately.**  A successful create renders the grid
-    cell, and ``_render_helpers.render_transaction_cell`` reads
+    cell, and ``_grid_cells.render_transaction_cell`` reads
     ``pay_period.start_date`` for its due caption -- one hydration this step
     did not remove, only MOVED (see that function's docstring).  Asking the
     question on the refusal keeps the measurement about the ownership door.

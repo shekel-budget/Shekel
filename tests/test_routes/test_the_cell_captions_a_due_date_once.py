@@ -7,7 +7,7 @@ decision keeps a line there for a bill its owner pays by hand alone
 (ruling#7687, ruling#7694; ``test_grid/test_the_bills_he_pays_are_lit.py``).
 Two surfaces draw that
 cell -- the desktop grid's row macro on a page render, and
-``routes/_render_helpers.render_transaction_cell`` on every HTMX swap -- and
+``routes/_grid_cells.render_transaction_cell`` on every HTMX swap -- and
 until pay-calendar plan step **C4-a-1** both answered the question the same
 wrong way: the template read ``t.pay_period.start_date``, a lazy relationship
 load issued from inside the render.

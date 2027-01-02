@@ -21,18 +21,19 @@ var activePopoverOnClose = null;
 // open closes first.
 var activePopoverFetchController = null;
 
-// Whether a phone's row opened the window, not a cell of the table: its answers land in
-// cells a phone hides, so a refusal is said in the window (step#6598).  Never asked of the
+// Whether a refused press is said in the window and not in the cell it would land in: where a
+// phone's row opened it, whose cells a phone hides (step#6598), and where it lists what a box
+// holds, whose cell could not say which of them was refused (step#6532).  Never asked of the
 // screen's width, since a phone can be turned with it open.  A change here runs
 // tests/manual/verify_popup_over_a_card.py: pytest sees none of it.
-var popupOverCard = false;
+var saysRefusals = false;
 
 // The presses in a window not yet answered, each by its request, and whether the page is to
 // be read again once nothing is left to wait for.
 const waitingPresses = new Set();
 var pageReadOwed = false;
 
-// How long an unanswered press may hold a card's window open: a phone with no signal hears
+// How long an unanswered press may hold such a window open: a phone with no signal hears
 // neither an answer nor a failure.
 const LONGEST_WAIT_MS = 20000;
 
@@ -40,8 +41,9 @@ const LONGEST_WAIT_MS = 20000;
 // window is fixed to the screen, so once that box scrolls it would stand beside no cell.
 const SCROLLS_ITS_CELLS = '.grid-scroll-wrapper, .list-scroll-sm';
 
-// A phone's sheet, and the shade before it, come up over the row that was tapped, and a tap
-// made this soon after they come was meant for the row.
+// A phone's sheet, and the shade before it, come up over the row that was tapped, and a
+// purchase's window over the line of the list it was opened from: a press made this soon after
+// was meant for what was there before.
 const TOO_SOON_MS = 500;
 let cameUpAt = 0;
 
@@ -157,7 +159,7 @@ function attachPopoverResizeHandling() {
 function positionPopover(opener) {
     const popover = document.getElementById('txn-popover');
     if (!popover || !closeFullEdit()) return null;
-    popupOverCard = Boolean(opener.closest('.mobile-card-wrapper'));
+    saysRefusals = Boolean(opener.closest('.mobile-card-wrapper') || opener.dataset.box);
     // A paycheck's date is in its column's heading.
     activePopoverAnchor = opener.closest('td, th');
     if (activePopoverAnchor) activePopoverAnchor.classList.add('item-window-open');
@@ -174,13 +176,13 @@ function positionPopover(opener) {
     return popover;
 }
 
-// The second tap of an impatient finger lands on whatever has come up under it, a button that
+// The second press of an impatient finger lands on whatever has come up under it, a button that
 // pays or the shade that shuts the sheet: too soon after, it does nothing.  A key's click,
 // which counts 0, was meant.  Its "mousedown" too, which would put the keyboard in a box.
 // Capture: before the button's own listeners.
 ['mousedown', 'click'].forEach(function(press) {
     document.addEventListener(press, function(e) {
-        if (!isSheet() || e.detail === 0 || e.timeStamp - cameUpAt > TOO_SOON_MS) return;
+        if (e.detail === 0 || e.timeStamp - cameUpAt > TOO_SOON_MS) return;
         if (!e.target.closest('#txn-popover, #bottom-sheet-backdrop')) return;
         e.preventDefault();
         e.stopPropagation();
@@ -342,8 +344,8 @@ function openItemWindow(opener, url, options) {
 /**
  * Shut the window and undo what opening it set up.
  *
- * One a phone's row opened stays while a press in it is unanswered, since its refusal has
- * nowhere else to be said; a sheet being dragged shut goes back up.  Closed after a press that
+ * One that says its own refusals stays while a press in it is unanswered, since there is
+ * nowhere else to say one; a sheet being dragged shut goes back up.  Closed after a press that
  * did not go through, it reads the page again, which may show what is no longer so.  One that
  * did is drawn by its own answer and mobile_grid.js's read, or says itself that the page must
  * be read again, as a computer's does.
@@ -351,7 +353,7 @@ function openItemWindow(opener, url, options) {
  * Returns whether it closed.
  */
 function closeFullEdit() {
-    if (popupOverCard && activePopover && waitingPresses.size) {
+    if (saysRefusals && activePopover && waitingPresses.size) {
         activePopover.style.transform = '';
         return false;
     }
@@ -396,17 +398,16 @@ function closeFullEdit() {
     const wrapper = document.querySelector(SCROLLS_ITS_CELLS);
     if (wrapper) wrapper.removeEventListener('scroll', closeFullEdit);
 
-    popupOverCard = false;
+    saysRefusals = false;
     readThePageIfOwed();
     return true;
 }
 
-// Every request of a card's window says what opened it: the server says a refusal in the
-// window then (routes/_refused_press.py, POPUP_OVER_CARD_HEADER -- the two names must stay
-// in sync).
+// Every request of such a window says so: the server says a refusal in it then
+// (routes/_refused_press.py, SAID_IN_THE_WINDOW_HEADER -- the two names must stay in sync).
 document.addEventListener('htmx:configRequest', function(e) {
-    if (popupOverCard && activePopover?.contains(e.target)) {
-        e.detail.headers['Shekel-Popup-Over-Card'] = '1';
+    if (saysRefusals && activePopover?.contains(e.target)) {
+        e.detail.headers['Shekel-Said-In-The-Window'] = '1';
         e.detail.timeout = LONGEST_WAIT_MS;
     }
 });
@@ -421,14 +422,14 @@ document.addEventListener('htmx:beforeRequest', function(e) {
     if (e.detail.requestConfig.verb === 'get') return;
     const press = e.detail.xhr;
     const button = e.target;
-    const overCard = inWindow && popupOverCard;
+    const saidHere = inWindow && saysRefusals;
     let holder = null;
     waitingPresses.add(press);
     press.addEventListener('readystatechange', function() {
         if (press.readyState !== XMLHttpRequest.DONE) return;
         waitingPresses.delete(press);
         // Refused, the item changed since the page was drawn; lost (0), it may have been stored.
-        if (overCard && (press.status < 200 || press.status >= 300)) pageReadOwed = true;
+        if (saidHere && (press.status < 200 || press.status >= 300)) pageReadOwed = true;
         if (!button.isConnected) holder = putBackUnseen(button);
     });
     press.addEventListener('loadend', function() {
@@ -447,9 +448,12 @@ document.addEventListener('htmx:beforeSwap', function(e) {
 });
 
 // A press answered with the window drawn again, a purchase's or one refused as out of date,
-// leaves the keyboard nowhere, and what the answer says can stand above what is in view.
+// leaves the keyboard nowhere, and what the answer says can stand above what is in view.  A
+// line of a box's list, and the way back to it, put another window in its place.
 document.addEventListener('htmx:afterSwap', function(e) {
     if (!activePopover?.contains(e.target) || !e.target.matches('.item-window')) return;
+    activePopover.setAttribute('aria-label', e.target.dataset.itemName);
+    if (e.detail.requestConfig.verb === 'get') cameUpAt = performance.now();
     focusTheWindow(activePopover);
     const says = e.target.querySelector('#popup-refusal [role="alert"]');
     if (says) says.scrollIntoView({ block: 'nearest' });

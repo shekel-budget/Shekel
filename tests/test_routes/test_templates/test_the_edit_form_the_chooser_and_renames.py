@@ -677,13 +677,13 @@ class TestGridRowKeyBuilder:
             )
 
             matches = [
-                rk for rk in row_keys if rk.template_id == template.id
+                rk for rk in row_keys if rk.row.item_id == template.id
             ]
             assert len(matches) == 1, (
                 f"Expected one row for template; got {len(matches)}: "
-                f"{[rk.txn_name for rk in matches]}"
+                f"{[rk.label for rk in matches]}"
             )
-            assert matches[0].txn_name == "Apartment Rent"
+            assert matches[0].label == "Apartment Rent"
             assert matches[0].display_name == "Apartment Rent"
 
     def test_row_key_keeps_standalone_txns_separate_by_name(
@@ -747,6 +747,6 @@ class TestGridRowKeyBuilder:
                 [txn_a, txn_b, twin], all_cats, is_income_section=False,
             )
 
-            labels = sorted(rk.txn_name for rk in row_keys)
-            assert labels == ["One-off A", "One-off B"]
-            assert all(rk.template_id is None for rk in row_keys)
+            assert [(rk.label, rk.row.item_id) for rk in row_keys] == [
+                ("One-off A", txn_a.template_id), ("One-off B", txn_b.template_id),
+            ]

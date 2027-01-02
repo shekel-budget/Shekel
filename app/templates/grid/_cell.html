@@ -1,0 +1,21 @@
+{% from "grid/_grid_row_macros.html" import says_its_paycheck %}
+{#- **One cell of the table that holds something: a box** (`services.grid_box.GridBox`,
+    step#6532).  The element around it has its id (`cell_dom_id`) and says which paycheck it
+    is in; what is inside names neither, so a press in it targets the element around it.
+
+    The page draws it, and so does every answer that draws a cell again
+    (`routes._grid_cells`).
+
+    Expected context: `box`; `shown_in`, the paycheck of the cell on the page this is drawn
+    into, the box's own but where its plan was moved in another tab since the page was
+    drawn; `box_sums`, what each box with a total comes to (`grid_box.sums_by_box`); and the
+    maps `_transaction_cell.html` names.  Optional:
+      wrap_div -- draws the element around it too.
+      wrap_oob -- with `wrap_div`, sends it to its place by its id, beside an answer whose
+                  own place is another: the purchase list's, and the cells a carried budget
+                  went into.  A plain <div>, so it parses at the top of an htmx fragment.
+      conflict, error -- `_transaction_cell.html`'s. -#}
+{% set part = box.lead %}
+{% if wrap_div is defined and wrap_div %}<div id="{{ cell_dom_id(part.item, shown_in) }}"{% if wrap_oob is defined and wrap_oob %} hx-swap-oob="true"{% endif %} {{ says_its_paycheck(shown_in) }}>{% endif %}
+{% if box.has_a_total %}{% include "grid/_box_total.html" %}{% else %}{% include "grid/_transaction_cell.html" %}{% endif %}
+{% if wrap_div is defined and wrap_div %}</div>{% endif %}

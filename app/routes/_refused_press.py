@@ -28,7 +28,9 @@ surface answers with.
 
 **A popover opened from a phone's card says every other refusal itself**
 (:func:`said_where_it_was_pressed`, step#6598).  The door's designed error is the grid
-cell, which a phone hides, so the popup closed and the press said nothing.  **So does the
+cell, which a phone hides, so the popup closed and the press said nothing.  **So does one
+opened from a box of several** (step#6532), whose cell is the whole box's and could not say
+which of its purchases was refused.  **So does the
 Undo of the short message a press leaves behind** (step#7758), which stands in no cell: its
 refusal joins the page's own messages.
 """
@@ -44,10 +46,10 @@ from app.extensions import db
 from app.utils.error_fragments import designed_error, refused_with_a_message
 
 
-# The header a press carries when its popup was opened from a phone's card.
-# ``static/js/item_window.js`` adds it, since what opened the popup is a fact of the
-# page and of no form in it -- the two names must stay in sync.
-POPUP_OVER_CARD_HEADER = "Shekel-Popup-Over-Card"
+# The header a press carries when its popup says its own refusals: one opened from a phone's
+# card or from a box of several.  ``static/js/item_window.js`` adds it, since what opened the
+# popup is a fact of the page and of no form in it -- the two names must stay in sync.
+SAID_IN_THE_WINDOW_HEADER = "Shekel-Said-In-The-Window"
 
 # The header the Undo of a short message carries (``templates/_act_said.html``): the two
 # names must stay in sync.
@@ -87,10 +89,10 @@ def _is_a_messages_undo() -> bool:
 def said_where_it_was_pressed(message: str, status: int) -> ResponseReturnValue | None:
     """Say a refusal where its press can hear it, when that is no cell of the table.
 
-    At the top of the popup a phone's card opened, which stays open with everything typed
-    in it: ``static/js/app.js`` closes it only for an answer that lands outside it.  Or
-    among the page's own messages, for the Undo of a short message.  A caller whose press
-    wrote anything has rolled it back.
+    At the top of the popup a phone's card or a box of several opened, which stays open with
+    everything typed in it: ``static/js/app.js`` closes it only for an answer that lands
+    outside it.  Or among the page's own messages, for the Undo of a short message.  A caller
+    whose press wrote anything has rolled it back.
 
     Args:
         message: The refusal, in the words the grid's cell would give.
@@ -102,7 +104,7 @@ def said_where_it_was_pressed(message: str, status: int) -> ResponseReturnValue 
     """
     if _is_a_messages_undo():
         return refused_with_a_message(message, status)
-    if request.headers.get(POPUP_OVER_CARD_HEADER) != "1":
+    if request.headers.get(SAID_IN_THE_WINDOW_HEADER) != "1":
         return None
     return designed_error(
         render_template("grid/_popup_refusal.html", message=message), status,

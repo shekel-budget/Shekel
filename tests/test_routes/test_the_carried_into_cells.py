@@ -19,16 +19,16 @@ from sqlalchemy import event
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
-from app.models.transaction import Transaction
 from app.services import carry_forward_service, transaction_service
 from app.services.balance_at import BalanceContext
 from tests._another_paycheck import recorded_money_counts_one_paycheck_on
 from tests._events import bought
+from tests._grid_reads import cell_id
 from tests._test_helpers import generate_row_of, make_expense_template
 
 _PURCHASED_ON = date(2026, 1, 5)
 
-_OOB_CELL = re.compile(r'<div id="txn-cell-(\d+-\d+)" hx-swap-oob="true"')
+_OOB_CELL = re.compile(r'<div id="(txn-cell-[\w-]+)" hx-swap-oob="true"')
 
 
 @pytest.fixture(name="reads")
@@ -109,19 +109,15 @@ def _post_purchase(client, row, amount, *, host="", shown_in=None):
 
 
 def _oob_cells(response):
-    """Return ``{row id: its markup}`` for each cell *response* swaps out of band.
+    """Return ``{cell's id: its markup}`` for each cell *response* swaps out of band, in order.
 
-    Raises on a cell sent twice, since the second would overwrite the first, and on one
-    named by another paycheck than its row's, which no cell of the page is.
+    Raises on a cell sent twice, since the second would overwrite the first.
     """
     assert response.status_code == 200, response.data.decode()
     pieces = _OOB_CELL.split(response.data.decode())
-    named = [tuple(int(part) for part in name.split("-")) for name in pieces[1::2]]
-    ids = [row_id for row_id, _paycheck in named]
-    assert len(ids) == len(set(ids)), f"a cell was sent twice: {ids}"
-    for row_id, paycheck in named:
-        assert paycheck == db.session.get(Transaction, row_id).pay_period_id
-    return dict(zip(ids, pieces[2::2]))
+    names = pieces[1::2]
+    assert len(names) == len(set(names)), f"a cell was sent twice: {names}"
+    return dict(zip(names, pieces[2::2]))
 
 
 class TestThePurchaseListRedrawsTheNextPaycheck:
@@ -134,9 +130,9 @@ class TestThePurchaseListRedrawsTheNextPaycheck:
 
             cells = _oob_cells(_post_purchase(auth_client, source, "10.00"))
 
-            assert set(cells) == {source.id, target.id}
-            assert "$75.00" in cells[source.id]
-            assert "Spending Money: $125.00 -- Projected" in cells[target.id]
+            assert set(cells) == {cell_id(source), cell_id(target)}
+            assert "$75.00" in cells[cell_id(source)]
+            assert "Spending Money: $125.00 -- Projected" in cells[cell_id(target)]
 
     def test_a_purchase_deleted(
         self, app, auth_client, seed_user, seed_periods,
@@ -151,8 +147,8 @@ class TestThePurchaseListRedrawsTheNextPaycheck:
                 f"/transactions/{source.id}/entries/{errant.ref}",
             ))
 
-            assert set(cells) == {source.id, target.id}
-            assert "Spending Money: $160.00 -- Projected" in cells[target.id]
+            assert set(cells) == {cell_id(source), cell_id(target)}
+            assert "Spending Money: $160.00 -- Projected" in cells[cell_id(target)]
 
     def test_a_purchase_edited(self, app, auth_client, seed_user, seed_periods):
         """`$65.00` corrected to `$75.00`: the target is ``100 + (100 - 75) = $125.00``.
@@ -170,9 +166,9 @@ class TestThePurchaseListRedrawsTheNextPaycheck:
                 data={"amount": "75.00", "direction": "charge"},
             ))
 
-            assert set(cells) == {source.id, target.id}
-            assert "$75.00" in cells[source.id]
-            assert "Spending Money: $125.00 -- Projected" in cells[target.id]
+            assert set(cells) == {cell_id(source), cell_id(target)}
+            assert "$75.00" in cells[cell_id(source)]
+            assert "Spending Money: $125.00 -- Projected" in cells[cell_id(target)]
 
     def test_every_paycheck_of_a_chain(
         self, app, auth_client, seed_user, seed_periods,
@@ -194,9 +190,9 @@ class TestThePurchaseListRedrawsTheNextPaycheck:
 
             cells = _oob_cells(_post_purchase(auth_client, first, "10.00"))
 
-            assert list(cells) == [first.id, second.id, third.id]
-            assert "$50.00 (est: $125.00)" in cells[second.id]
-            assert "Spending Money: $175.00 -- Projected" in cells[third.id]
+            assert list(cells) == [cell_id(first), cell_id(second), cell_id(third)]
+            assert "$50.00 (est: $125.00)" in cells[cell_id(second)]
+            assert "Spending Money: $175.00 -- Projected" in cells[cell_id(third)]
 
 
     def test_one_read_draws_them_all(self, app, auth_client, seed_user, seed_periods, reads):
@@ -206,7 +202,7 @@ class TestThePurchaseListRedrawsTheNextPaycheck:
 
             cells = _oob_cells(_post_purchase(auth_client, source, "10.00"))
 
-            assert set(cells) == {source.id, target.id}
+            assert set(cells) == {cell_id(source), cell_id(target)}
             assert len(reads) == 1
 
     def test_the_next_ones_cell_is_where_it_is_unpaid(
@@ -216,7 +212,8 @@ class TestThePurchaseListRedrawsTheNextPaycheck:
 
         `$65.00` then `$10.00` spent on the source, so `$25.00` is added to the target's own
         `$100.00` where it waits, in the second paycheck: that cell is drawn, with nothing bought
-        in it, and never the third's.
+        in it, and never the third's.  The source's `$75.00` counts there too, and the two are
+        purchases of one item, so they are one cell: ``75 + 125 = $200.00``.
         """
         with app.app_context():
             source, target, _ = _carried(seed_user, seed_periods, "65.00")
@@ -228,8 +225,8 @@ class TestThePurchaseListRedrawsTheNextPaycheck:
             ).get_data(as_text=True)
 
             _before, _sources, _source_cell, name, cell = _OOB_CELL.split(answer)
-            assert name == f"{target.id}-{seed_periods[1].id}"
-            assert "Spending Money: $125.00 -- Projected" in cell
+            assert name == cell_id(target, seed_periods[1].id)
+            assert "Spending Money: $200.00 -- 2 purchases" in cell
             assert "$30" not in cell
 
 
@@ -261,8 +258,8 @@ class TestTheEditCardRedrawsTheNextPaycheck:
 
             cells = _oob_cells(response)
             assert response.headers["HX-Trigger"] == "balanceChanged"
-            assert list(cells) == [target.id]
-            assert "Spending Money: $180.00 -- Projected" in cells[target.id]
+            assert list(cells) == [cell_id(target)]
+            assert "Spending Money: $180.00 -- Projected" in cells[cell_id(target)]
 
     def test_a_carried_envelope_set_back(
         self, app, auth_client, seed_user, seed_periods,
@@ -279,8 +276,8 @@ class TestTheEditCardRedrawsTheNextPaycheck:
 
             cells = _oob_cells(response)
             assert response.headers["HX-Trigger"] == "balanceChanged"
-            assert list(cells) == [target.id]
-            assert "Spending Money: $100.00 -- Projected" in cells[target.id]
+            assert list(cells) == [cell_id(target)]
+            assert "Spending Money: $100.00 -- Projected" in cells[cell_id(target)]
             db.session.expire_all()
             assert source.rolled_into is None
             assert source.closed_on is None
@@ -290,7 +287,7 @@ class TestTheEditCardRedrawsTheNextPaycheck:
         with app.app_context():
             source, target, _ = _carried(seed_user, seed_periods, "65.00")
 
-            assert list(_oob_cells(_set_back(auth_client, source))) == [target.id]
+            assert list(_oob_cells(_set_back(auth_client, source))) == [cell_id(target)]
             assert len(reads) == 1
 
     def test_setting_it_back_is_refused_once_the_next_one_is_paid(

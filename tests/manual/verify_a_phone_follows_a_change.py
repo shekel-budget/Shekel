@@ -192,7 +192,7 @@ def _buy(grid: Grid, envelope: Transaction, amount: str, *, on_the_card: bool = 
 
 def _press_paid(grid: Grid, item: Transaction) -> None:
     """Press Paid in *item*'s cell of the table."""
-    cell = f'[id^="txn-cell-{item.id}-"]'
+    cell = f'[id^="txn-cell-"]:has([data-txn-id="{item.id}"])'
     grid.page.locator(f"{cell} .txn-open").hover()
     grid.page.locator(f"{cell} .paybtn").click()
     grid.page.wait_for_timeout(OPENED_MS)
@@ -465,7 +465,7 @@ class TestThePhoneIsTurned:
         phone.settle()
         assert not phone.sent
         phone.page.locator(
-            f'[id^="txn-cell-{world.water.id}-"] .paybtn',
+            f'[id^="txn-cell-"]:has([data-txn-id="{world.water.id}"]) .paybtn',
         ).evaluate("(b) => b.click()")
         phone.settle()
         assert "GET /grid/phone" not in phone.sent

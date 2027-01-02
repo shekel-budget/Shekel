@@ -16,7 +16,7 @@ from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.services.balance_at import BalanceContext
 
-from tests._grid_reads import grid_page, table_read
+from tests._grid_reads import cell_id, grid_page, phone_id, table_read
 from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
@@ -113,7 +113,7 @@ class TestTheGridReadsCheckingAndItsCards:
         with app.app_context():
             checking, card, paycheck, phone = _card_example(seed_user, seed_periods_today)
             del checking, card
-            phone_cell = f"txn-cell-{phone}-{paycheck.id}"
+            phone_cell = cell_id(db.session.get(Transaction, phone))
             response = auth_client.get("/grid?periods=1&offset=2")
         html = response.get_data(as_text=True)
         assert response.status_code == 200
@@ -179,7 +179,7 @@ class TestTheGridReadsCheckingAndItsCards:
         """
         with app.app_context():
             checking, card, paycheck, phone = _card_example(seed_user, seed_periods_today)
-            phone_cell = f"txn-cell-{phone}-{paycheck.id}"
+            phone_cell = cell_id(db.session.get(Transaction, phone))
             del checking, paycheck
             response = auth_client.get(f"/grid?periods=1&offset=2&account_id={card}")
         html = response.get_data(as_text=True)
@@ -202,6 +202,7 @@ class TestTheGridReadsCheckingAndItsCards:
         with app.app_context():
             checking, card, paycheck, phone = _card_example(seed_user, seed_periods_today)
             del checking, card, paycheck
+            phone_cell = cell_id(db.session.get(Transaction, phone))
             savings = create_savings_account(
                 seed_user, db.session, "Savings", Decimal("5000.00"),
             )
@@ -211,7 +212,7 @@ class TestTheGridReadsCheckingAndItsCards:
         html = response.get_data(as_text=True)
         assert response.status_code == 200
         assert 'aria-label="Savings: your bank should show $5,000.00 today.' in html
-        assert f'id="txn-cell-{phone}-' not in html
+        assert phone_cell not in html
         assert "Grocery" not in html
         assert self._ROW not in self._tfoot(html)
 
@@ -259,7 +260,8 @@ class TestTheCardsRowsSeenFromEachSide:
 
         Returns ``(card_id, transfer_id, rows)`` where ``rows`` maps
         ``"phone"`` / ``"grocery"`` to the two one-offs' transaction ids,
-        ``"phone_cell"`` / ``"grocery_cell"`` to their cells' ids, and
+        ``"phone_cell"`` / ``"grocery_cell"`` to their cells' ids, ``"phone_row"`` to
+        the phone bill's on a phone, and
         ``"checking_leg"`` / ``"card_leg"`` to those of the payment's two LEGS
         (plan step balance:X-bi-6-1: the grid draws a transfer's leg off its
         parent, so the leg's cell is keyed by the transfer and the account).
@@ -278,8 +280,9 @@ class TestTheCardsRowsSeenFromEachSide:
         )
         return card, payment.id, {
             "phone": phone, "grocery": grocery,
-            "phone_cell": f"txn-cell-{phone}-{paycheck.id}",
-            "grocery_cell": f"txn-cell-{grocery}-{paycheck.id}",
+            "phone_cell": cell_id(db.session.get(Transaction, phone)),
+            "phone_row": phone_id(db.session.get(Transaction, phone)),
+            "grocery_cell": cell_id(db.session.get(Transaction, grocery)),
             "checking_leg": leg_dom_id(payment.id, checking, paycheck.id),
             "card_leg": leg_dom_id(payment.id, card, paycheck.id),
         }
@@ -393,10 +396,10 @@ class TestTheCardsRowsSeenFromEachSide:
         banner = refused.get_data(as_text=True)
         assert refused.status_code == 422, banner
         assert 'role="alert"' in banner
-        assert f'id="card-tp-{rows["phone"]}"' in banner
+        assert f'id="{rows["phone_row"]}"' in banner
         body = settled.get_data(as_text=True)
         assert settled.status_code == 200, body
-        assert f'id="card-tp-{rows["phone"]}"' in body
+        assert f'id="{rows["phone_row"]}"' in body
 
     def test_the_companion_sees_the_owners_row_on_the_card(
         self, app, seed_user, seed_periods_today, companion_client,

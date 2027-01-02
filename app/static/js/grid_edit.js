@@ -37,6 +37,11 @@ function openFullEdit(txnId, triggerEl) {
     });
 }
 
+/** Open the list of everything a cell or a phone's row of several holds (step#6532). */
+function openBox(txnId, triggerEl) {
+    openItemWindow(triggerEl, '/transactions/' + txnId + '/box?' + openedFrom(triggerEl));
+}
+
 /**
  * Open the window of a transfer.
  *
@@ -209,7 +214,8 @@ document.addEventListener('keydown', function(e) {
 
 /**
  * Open the action card for whatever a grid cell holds: a transaction (the
- * opener carries data-txn-id) or a transfer LEG (data-xfer-id plus
+ * opener carries data-txn-id), several of them, listed (data-box beside it,
+ * step#6532), or a transfer LEG (data-xfer-id plus
  * data-leg-account-id, balance:X-bi-6-1).  The one dispatch every opener --
  * the cell's amount, a phone's row, the Enter key and the command palette --
  * goes through, so a leg cannot reach the transaction popover by any of them.
@@ -221,7 +227,8 @@ function openCellFullEdit(opener) {
             opener.dataset.legAccountId);
         return;
     }
-    openFullEdit(parseInt(opener.dataset.txnId, 10), opener);
+    const open = opener.dataset.box ? openBox : openFullEdit;
+    open(parseInt(opener.dataset.txnId, 10), opener);
 }
 
 // A one-click Paid -- the cell's tick, the phone row's Paid -- on a payment

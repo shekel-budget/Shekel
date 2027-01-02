@@ -738,8 +738,9 @@ def load_plan_items(
 
     **The ONE loader of a screen's plan items** (**step#2130**), in two halves
     (step#5219).  **What is still unpaid** is the read pass's one answer
-    (:func:`_unpaid_in`), taken where the band holds it.  **Everything else** is
-    asked of the saved rows (:func:`_saved_in`), each part of the scope a clause
+    (:func:`_unpaid_in`), taken where the band holds it.  **Everything else, and what is
+    unpaid with money recorded for it,** is asked of the saved rows
+    (:func:`_saved_in`), each part of the scope a clause
     on both parent tables: the scenario, the window, live (not deleted) and the
     band through :func:`_scoped`; the set through :func:`own_rows_clause` and
     :func:`touched_transfers_clause`, and the rows outside it with money on the
@@ -807,8 +808,11 @@ def load_plan_items(
 
 
 def _by_id(*halves: list[_Parent]) -> list[_Parent]:
-    """Return the halves of one table's rows as one list, by id."""
-    return sorted((record for half in halves for record in half), key=lambda one: one.id)
+    """Return the halves of one table's rows as one list, by id, a row in both once."""
+    return sorted(
+        {record.id: record for half in halves for record in half}.values(),
+        key=lambda one: one.id,
+    )
 
 
 def _unpaid_in(
@@ -846,10 +850,12 @@ def _saved_in(
     on_the_set: ColumnElement[bool],
     drawn: ColumnElement[bool],
 ) -> list[_Parent]:
-    """Return *model*'s rows the scope holds that :func:`_unpaid_in` does not answer.
+    """Return *model*'s rows the scope holds that :func:`_unpaid_in` may not answer.
 
-    Those paid or cancelled, and any off the set drawn for the money it holds on an
-    account the scope names, paid or not: that money is always saved.
+    Those paid or cancelled, and any holding money, paid or not: that money is always saved,
+    and it can count in a paycheck the plan is not waiting in, so an envelope still open in
+    one is found in the other by its purchases.  One off the set is drawn for the money it
+    holds on an account the scope names.
 
     Args:
         scope: The screen's :class:`PlanScope`.
@@ -866,7 +872,9 @@ def _saved_in(
         return []
     query = _scoped(scope, model).options(*loads).filter(drawn)
     if scope.band.takes_unpaid:
-        query = query.filter(~and_(on_the_set, is_projected_clause(model)))
+        query = query.filter(
+            ~and_(on_the_set, is_projected_clause(model), ~holds_money(model)),
+        )
     return query.all()
 
 

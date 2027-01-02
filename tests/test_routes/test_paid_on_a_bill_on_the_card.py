@@ -28,6 +28,7 @@ from app.utils.dates import display_today
 from tests._cards import DRAWN_CREDIT, DRAWN_PAID, add_card
 from tests._events import events_of, payment_of
 from tests._form_controls import press
+from tests._grid_reads import phone_id
 from tests._test_helpers import add_txn, generate_row_of, make_expense_template
 from tests.test_routes._undo_button import said
 from tests.test_routes.test_a_row_on_the_card_is_drawn_as_credit import _popover, _the_save
@@ -81,7 +82,7 @@ class TestEveryPaidDoor:
         )
 
         assert response.status_code == 200
-        assert f'id="card-tp-{row.id}"' in response.get_data(as_text=True)
+        assert f'id="{phone_id(row)}"' in response.get_data(as_text=True)
         assert _payment(row.id)[1] == (card.id, _JAN_3)
 
     def test_the_popovers_paid_with_the_card_picked(self, auth_client, seed_user, seed_periods):

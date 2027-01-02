@@ -20,6 +20,7 @@ from app.services.balance_at import BalanceContext, grid_balance_view
 from tests import _money_moved as money_moved
 from tests._events import events_of
 from tests._form_controls import press
+from tests._grid_reads import cell_id
 from tests.test_routes.test_cc5_4a5b_purchase_and_credit_doors import _edit_form, _list
 from tests.test_routes.test_the_cc_tick_moves_a_recorded_purchase import _ticked
 
@@ -42,7 +43,7 @@ def _grid_url(account=None):
 def _cell(world, row, account=None):
     """What *row*'s cell says on *account*'s grid, or ``None`` where no row holds it."""
     page = world.client.get(_grid_url(account)).get_data(as_text=True)
-    _, found, after = page.partition(f'id="txn-cell-{row.id}-{row.pay_period_id}"')
+    _, found, after = page.partition(f'id="{cell_id(row)}"')
     return " ".join(after.partition("</td>")[0].split()) if found else None
 
 

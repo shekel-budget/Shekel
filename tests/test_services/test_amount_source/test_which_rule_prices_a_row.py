@@ -350,7 +350,7 @@ class TestTheDeclarationDecides:
         raised on its empty column -- and production carried 7 Cancelled and
         2 Credit template-linked rows against a grid route that loads every
         row in the window with no status predicate
-        (``routes/grid/_items.py``'s ``load_grid_items``), so the first
+        (``routes/_grid_items.py``'s ``load_grid_items``), so the first
         bucket to derive would have taken out the whole screen.  An old
         Credit row was the other unsettled member until step#1034 put every
         such row on the card, stored Paid (ruling#5552).

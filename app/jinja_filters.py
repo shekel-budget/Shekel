@@ -28,6 +28,7 @@ from decimal import Decimal
 from flask import Flask
 
 from app.services.grid_view_service import (
+    box_card_dom_id,
     card_dom_id,
     cell_dom_id,
     edit_form_id,
@@ -290,6 +291,7 @@ def register_template_filters(app: Flask) -> None:
     app.add_template_global(cell_key, "cell_key")
     app.add_template_global(cell_dom_id, "cell_dom_id")
     app.add_template_global(edit_form_id, "edit_form_id")
+    app.add_template_global(box_card_dom_id, "box_card_dom_id")
     app.add_template_global(card_dom_id, "card_dom_id")
     app.add_template_global(leg_dom_id, "leg_dom_id")
     # What an item's status is drawn as (task#3054): Credit for a row

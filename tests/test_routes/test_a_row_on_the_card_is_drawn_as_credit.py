@@ -31,6 +31,7 @@ from app.services.grid_view_service import DrawnStatus, drawn_status
 from app.utils.dates import display_today
 from tests._cards import DRAWN_CREDIT, DRAWN_PAID, add_card, add_savings
 from tests._events import payment_of
+from tests._grid_reads import phone_id
 from tests._statement_forms import ReconcileFormReader
 from tests._test_helpers import add_txn
 from tests.test_routes._undo_button import said, undo_button
@@ -390,7 +391,7 @@ class TestTheMobileCardAndThePlanRow:
 
         assert response.status_code == 200
         html = response.get_data(as_text=True)
-        start = html.index(f'id="card-tp-{row.id}"')
+        start = html.index(f'id="{phone_id(row)}"')
         following = html.find('class="mobile-card-wrapper"', start)
         card = html[start:following if following != -1 else len(html)]
         assert '<span class="badge-credit ms-1">CC</span>' in card

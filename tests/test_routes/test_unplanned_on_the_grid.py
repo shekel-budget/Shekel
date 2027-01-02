@@ -18,7 +18,16 @@ from tests._cards import add_savings
 from tests._carried_envelopes import envelope_item, press_carry_forward, spend_on_payday
 from tests._events import paid, purchases_of
 from tests._form_controls import press
-from tests._grid_reads import by_id, grid_page, read_address, read_again, whole
+from tests._grid_reads import (
+    by_id,
+    cell_id,
+    grid_page,
+    heading_id,
+    phone_id,
+    read_address,
+    read_again,
+    whole,
+)
 from tests._popups import bills_popup
 from tests._test_helpers import generate_row_of
 from tests._unplanned import bought_once, set_aside
@@ -39,11 +48,6 @@ def _groceries(seed_user, period):
     row = generate_row_of(envelope_item(seed_user, name="Groceries"), period)
     db.session.commit()
     return row
-
-
-def _cell_id(row):
-    """The id of *row*'s cell in its own paycheck."""
-    return f"txn-cell-{row.id}-{row.pay_period_id}"
 
 
 def _pieces(html):
@@ -93,7 +97,7 @@ class TestItsCell:
 
         page = grid_page(auth_client)
 
-        assert _pieces(page)[_cell_id(unplanned)].text() == words
+        assert _pieces(page)[cell_id(unplanned)].text() == words
         assert f'title="{title} -- Projected"' in page
 
     def test_with_more_back_than_was_bought(self, auth_client, seed_user, unplanned):
@@ -102,7 +106,7 @@ class TestItsCell:
 
         page = grid_page(auth_client)
 
-        assert _pieces(page)[_cell_id(unplanned)].text() == "$384 left with refunds"
+        assert _pieces(page)[cell_id(unplanned)].text() == "$384 left with refunds"
         assert 'title="$384.40 left of $350.00, with refunds -- Projected"' in page
 
     def test_once_it_is_closed(self, auth_client, seed_user, unplanned):
@@ -112,7 +116,7 @@ class TestItsCell:
         paid(unplanned)
         db.session.commit()
 
-        cell = _pieces(grid_page(auth_client))[_cell_id(unplanned)]
+        cell = _pieces(grid_page(auth_client))[cell_id(unplanned)]
 
         assert cell.text() == "$20 ✓ $100 of $350 used"
 
@@ -126,7 +130,7 @@ class TestItsCell:
 
         page = grid_page(auth_client)
 
-        assert _pieces(page)[_cell_id(unplanned)].text() == "$0 ✓ none of $350 used"
+        assert _pieces(page)[cell_id(unplanned)].text() == "$0 ✓ none of $350 used"
         assert 'title="none of $350.00 used -- Paid"' in page
 
     def test_it_has_no_one_click_tick(self, auth_client, seed_user, unplanned):
@@ -135,8 +139,8 @@ class TestItsCell:
 
         pieces = _pieces(grid_page(auth_client))
 
-        assert "paybtn" in _classes(pieces[_cell_id(groceries)])
-        assert "paybtn" not in _classes(pieces[_cell_id(unplanned)])
+        assert "paybtn" in _classes(pieces[cell_id(groceries)])
+        assert "paybtn" not in _classes(pieces[cell_id(unplanned)])
 
 
 class TestAfterAChange:
@@ -152,14 +156,14 @@ class TestAfterAChange:
     def test_the_cell_is_drawn_again_as_the_page_draws_it(self, auth_client, seed_user, unplanned):
         """The order is added after the page loaded: 350 - 80 = $270.00."""
         page = grid_page(auth_client)
-        assert _pieces(page)[_cell_id(unplanned)].text() == "$350"
+        assert _pieces(page)[cell_id(unplanned)].text() == "$350"
         _ordered(seed_user, unplanned, "80.00")
 
-        again = self._read(auth_client, page)[_cell_id(unplanned)]
+        again = self._read(auth_client, page)[cell_id(unplanned)]
 
         assert again.text() == "$270 left of $350"
         assert again.attributes["hx-swap-oob"] == "true"
-        assert whole(again) == whole(_pieces(grid_page(auth_client))[_cell_id(unplanned)])
+        assert whole(again) == whole(_pieces(grid_page(auth_client))[cell_id(unplanned)])
 
     def test_every_one_the_page_shows_and_no_other(
         self, auth_client, seed_user, seed_periods_today,
@@ -170,7 +174,7 @@ class TestAfterAChange:
         drawn = self._read(auth_client, grid_page(auth_client, "?periods=3"))
 
         assert [name for name in drawn if name.startswith("txn-cell-")] == [
-            _cell_id(row) for row in rows[1:4]
+            cell_id(row) for row in rows[1:4]
         ]
 
     def test_a_later_ones_cell_follows_what_was_carried_into_it(
@@ -186,11 +190,11 @@ class TestAfterAChange:
         )
         press_carry_forward(seed_user, before, running)
         page = grid_page(auth_client)
-        assert _pieces(page)[_cell_id(now)].text() == "$700"
+        assert _pieces(page)[cell_id(now)].text() == "$700"
 
         bought_once(seed_user, before, "Order", "80.00", planned="80.00")
 
-        assert self._read(auth_client, page)[_cell_id(now)].text() == "$620"
+        assert self._read(auth_client, page)[cell_id(now)].text() == "$620"
 
     def test_not_one_on_an_account_the_page_does_not_show(
         self, auth_client, seed_user, unplanned,
@@ -199,7 +203,7 @@ class TestAfterAChange:
         savings = add_savings(seed_user)
         db.session.commit()
         page = grid_page(auth_client, f"?account_id={savings.id}")
-        assert _cell_id(unplanned) not in page
+        assert cell_id(unplanned) not in page
         assert "unplanned-read" not in page
 
         address = read_address(grid_page(auth_client), "unplanned-read")
@@ -220,7 +224,7 @@ class TestAfterAChange:
     ):
         """The same address, asked by someone else."""
         address = read_address(grid_page(auth_client), "unplanned-read")
-        assert _cell_id(unplanned) in read_again(auth_client, address).get_data(as_text=True)
+        assert cell_id(unplanned) in read_again(auth_client, address).get_data(as_text=True)
 
         answer = read_again(second_auth_client, address)
 
@@ -372,7 +376,7 @@ class TestAPurchaseStraightFromIt:
         assert "hx-swap-oob" not in panel.attributes
         assert "Put $337.66 back" in panel.text()
         assert "Bought straight from it $12.34 Left $337.66" in panel.text()
-        assert drawn[_cell_id(unplanned)].text() == "$338 left of $350"
+        assert drawn[cell_id(unplanned)].text() == "$338 left of $350"
 
     def test_another_envelope_has_no_such_figures(
         self, auth_client, seed_user, seed_periods_today,
@@ -393,7 +397,7 @@ class TestOnAPhone:
         _ordered(seed_user, unplanned, "80.00")
         pieces = _pieces(grid_page(auth_client))
 
-        heading = pieces[f"card-heading-tp-{unplanned.id}"]
+        heading = pieces[heading_id(unplanned)]
         assert heading.text() == "Unplanned $270 left of $350"
         assert heading.attributes["data-txn-id"] == str(unplanned.id)
         assert heading.attributes["aria-label"].startswith(
@@ -411,10 +415,10 @@ class TestOnAPhone:
             read_again(auth_client, read_address(page, "phone-read")).get_data(as_text=True),
         )
 
-        mine = [name for name in read if name.endswith(f"-tp-{unplanned.id}")]
-        assert f"card-heading-tp-{unplanned.id}" in mine
+        mine = [name for name in read if name.endswith(phone_id(unplanned).removeprefix("card"))]
+        assert heading_id(unplanned) in mine
         assert set(mine) <= set(_pieces(page))
-        assert read[f"card-heading-tp-{unplanned.id}"].text() == "Unplanned $270 left of $350"
+        assert read[heading_id(unplanned)].text() == "Unplanned $270 left of $350"
 
     def test_the_plan_tab(self, auth_client, seed_user, seed_periods_today):
         """A later paycheck's, once an expense its owner says comes out of it is planned there."""

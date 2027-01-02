@@ -1,18 +1,14 @@
 """
-Shekel Budget App -- Shared Transaction-Cell Render Helper
+Shekel Budget App -- What a fragment of the grid is drawn from, shared by every door.
 
-The cross-blueprint home for rendering a plan item's grid cell -- a row's,
-or a transfer side's.  Every HTMX response that re-renders a cell -- the
-transaction CRUD and status routes, the transfer doors answering a side's
-cell, and the entries CRUD routes' out-of-band cell refresh -- must ship
-the same context (notably ``entry_sums`` and ``budgets``, which drive
-the amount display and the envelope progress), so the render has exactly one
-definition with a public name instead of a module-private helper imported across
-blueprint packages.  Follows the package-level shared-helper convention
-of ``app/routes/_commit_helpers.py``.
+The read pass one fragment's plan is priced on, the paycheck of the cell or card its
+request came from, what the plan has there, both of its amounts, and a transfer's own
+figures and dates.  Each has one definition with a public name here instead of a
+module-private helper imported across blueprint packages.  Follows the package-level
+shared-helper convention of ``app/routes/_commit_helpers.py``.  A cell of the grid itself
+is drawn by :mod:`app.routes._grid_cells`, from these.
 """
 
-from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any, NamedTuple
@@ -37,17 +33,10 @@ from app.services.cash_ledger import (
 from app.services.account_resolver import resolve_cash_flow_set
 from app.services.cash_flow_set import CashFlowSet, draws_with_its_money
 from app.services.money_moved import shares_in_hand
-from app.services.movement_account import owner_accounts
-from app.services.entry_service import build_entry_sums_dict
-from app.services.figure_notes import figure_notes_by_key
-from app.services.hand_paid_bills import marks_by_part
 from app.services.row_valuation import settled_figure
 from app.services.settle_day import SettleDay, settle_day_of
 from app.services.plan_parts import PlanPart, plan_parts
 from app.services.planned_and_spent import PlannedAndSpent, planned_amounts
-from app.services.transaction_service import (
-    credit_opens_the_popover_by_key,
-)
 from app.services.transfer_legs import (
     PlanItem,
     cell_key,
@@ -57,7 +46,6 @@ from app.services.transfer_legs import (
     preload_side_records,
     side_legs,
 )
-from app.utils.dates import display_today
 from app.utils.digit_strings import integer_arg, parse_row_id
 
 
@@ -544,7 +532,7 @@ def _page_account_override() -> int | None:
     **What makes reading ``account_id`` off ANY host page safe is a census,
     and the census is this paragraph** (the re-review of CC-4-2 asked for
     it; re-taken at step#6210 and step#4602): two answers reach
-    :func:`_page_cash_flow`.  One is a row's changed on a grid
+    :func:`page_cash_flow`.  One is a row's changed on a grid
     (:func:`refresh_after`), whose cell and purchase list only ``/grid`` draws
     for the row's owner.  The other is the transfer cell
     (:func:`render_transfer_cell`).  No page draws that cell (step#6222): a
@@ -607,11 +595,11 @@ def fragment_balance_line() -> Account | None:
         owner with no grid-eligible account, as the page's own context is,
         which the template reads as "no arrow".
     """
-    view = _page_cash_flow()
+    view = page_cash_flow()
     return view.balance if view is not None else None
 
 
-def _page_cash_flow() -> CashFlowSet | None:
+def page_cash_flow() -> CashFlowSet | None:
     """Return the cash-flow set of the grid the request came from, as that page resolved it.
 
     Returns:
@@ -642,7 +630,7 @@ def refresh_after(txn: Transaction) -> str:
     Returns:
         The event's name.
     """
-    page = _page_cash_flow()
+    page = page_cash_flow()
     if page is None or draws_with_its_money(page, txn):
         return "balanceChanged"
     return "gridRefresh"
@@ -651,14 +639,13 @@ def refresh_after(txn: Transaction) -> str:
 def render_transfer_cell(xfer: Transfer, **extra: Any) -> str:
     """Render a parent transfer's grid cell with the context it must carry.
 
-    **The transfer twin of :func:`render_transaction_cell`, and this module's
-    own opening paragraph is what it satisfies**: every HTMX response that
-    re-renders a cell must ship the same context, *so the render has exactly one
-    definition with a public name*.  The transaction cell had that; the transfer
-    cell had SIX hand-assembled ``render_template`` calls across three modules
-    and two blueprints, each repeating ``xfer``, a ``resolve_grid_account``
-    lookup, and -- once plan step **X-au-f-1** made the figure a resolved one --
-    a ``budgets`` map.
+    **The transfer twin of :func:`~app.routes._grid_cells.render_transaction_cell`**:
+    every HTMX response that re-renders a cell must ship the same context, *so the
+    render has exactly one definition with a public name*.  The transaction cell
+    had that; the transfer cell had SIX hand-assembled ``render_template`` calls
+    across three modules and two blueprints, each repeating ``xfer``, a
+    ``resolve_grid_account`` lookup, and -- once plan step **X-au-f-1** made the
+    figure a resolved one -- a ``budgets`` map.
 
     **It was extracted at the moment the required context GREW, which is the
     only moment the omission is cheap.**  A seventh site added later without
@@ -706,188 +693,3 @@ def render_transfer_cell(xfer: Transfer, **extra: Any) -> str:
         settled=transfer_settled_amount(xfer, current_user.id),
         **extra,
     )
-
-
-def render_transaction_cell(item: PlanItem, **extra: Any) -> str:
-    """Render a row's or a transfer side's grid cell with its amount and entry context.
-
-    Wraps render_template so every HTMX cell response includes everything the
-    partial reads: what the item has in the paycheck the cell is in
-    (:func:`what_is_drawn`), the price map, and the ``entry_sums`` dict the progress
-    indicator on tracked transactions needs.
-
-    **One renderer for both shapes** (**ruling#1983**): the partial,
-    ``grid/_transaction_cell.html``, draws a row and a transfer side and tells
-    them apart by its ``transfer_leg`` test, the way the grid page draws them.
-    A side's ``entry_sums`` is empty because a side holds no purchase
-    (:attr:`~app.services.transfer_legs.TransferLeg.purchases`).  The
-    transfer doors hand it the side
-    :func:`~app.services.transfer_legs.leg_of` builds after the act, because
-    the act may have just moved it
-    (``routes/transfers/_helpers._render_leg_surface``).
-
-    **What the C key and the palette's Credit do** (task#3114, ruling#3112):
-    ``credit_opens_popover``, the map the grid
-    page publishes from the same producer
-    (``transaction_service.credit_opens_the_popover_by_key``), read off the
-    OWNER's accounts (:func:`~app.services.movement_account.owner_accounts`),
-    so the fragment a click swaps in stamps what the page stamped.
-
-    **It is the cell the request came from**, so where the element around it is
-    drawn too (``wrap_div``), that one is named by the paycheck sent
-    (:func:`what_is_drawn`).  A cell of another row is
-    :func:`render_changed_cells`'s.
-
-    Args:
-        item: The row, or the transfer side, to render.
-        **extra: Additional keyword arguments forwarded to
-            render_template (e.g. ``wrap_div=True``, ``wrap_oob=True``,
-            ``conflict=True``, ``error=<message>``).
-
-    Returns:
-        Rendered HTML string.
-
-    Raises:
-        AmountUnresolvable: From the resolver, for a parent whose rule cannot
-            answer.
-        BaselineMissingError: The owner has no baseline scenario (ruling R-BW).
-    """
-    read_pass = fragment_pass(item)
-    return _draw_cells([what_is_drawn(item, read_pass)], read_pass, **extra)
-
-
-def _draw_cells(
-    drawn: Sequence[Drawn], read_pass: BalanceContext, **extra: Any,
-) -> str:
-    """Draw some cells of one owner's, with everything the partial reads.
-
-    What each item is worth, and what the rest of its cell says, is asked once for them
-    all.
-
-    Args:
-        drawn: What each item has there, and the paycheck of its cell on the page.
-        read_pass: The pass they were read on.
-        **extra: :func:`render_transaction_cell`'s, for each.
-    """
-    parts = [cell.part for cell in drawn]
-    items = [part.item for part in parts]
-    money = money_by_key(items, read_pass.amounts())
-    owner = owner_accounts(read_pass.user_id)
-    context = {
-        # What the C key and the palette's Credit do on this cell, from the
-        # producer the grid page asks (task#3114): read off the
-        # OWNER's accounts, the ones ``credit_cards`` takes.
-        "credit_opens_popover": credit_opens_the_popover_by_key(items, owner),
-        "budgets": planned_amounts(money),
-        "entry_sums": build_entry_sums_dict(parts, money, owner),
-        "figure_notes": figure_notes_by_key(items, read_pass),
-        "bill_marks": marks_by_part(parts, money, read_pass, display_today()),
-        **extra,
-    }
-    return "".join(
-        render_template(
-            "grid/_transaction_cell.html",
-            part=cell.part, shown_in=cell.shown_in, **context,
-        )
-        for cell in drawn
-    )
-
-
-def render_cells_in(
-    items: Iterable[PlanItem], paycheck_ids: Collection[int], read_pass: BalanceContext,
-) -> str:
-    """Render every cell *items* have in some paychecks, out of band.
-
-    For the grid's read that draws again the money set aside for one-time expenses
-    (``grid.partials.unplanned_cells``): a change to any of them moves what is left in a
-    cell the door that made it knows nothing of.
-
-    Args:
-        items: Rows and transfer sides of the pass's owner, each once.
-        paycheck_ids: The paychecks the page shows.
-        read_pass: The read pass.
-    """
-    return _draw_cells(
-        [
-            Drawn(part, part.paycheck.period_id)
-            for part in plan_parts(items, read_pass)
-            if part.paycheck.period_id in paycheck_ids
-        ],
-        read_pass, wrap_div=True, wrap_oob=True,
-    )
-
-
-def render_changed_cells(
-    txn: Transaction, carried_into: Transaction | None, read_pass: BalanceContext,
-    **extra: Any,
-) -> str:
-    """Render *txn*'s cell, then every cell its budget was carried on to, out of band.
-
-    An envelope Carry Forward Unpaid settled is linked to the next paycheck's
-    row, *carried_into*, whose figure is worked out from what the envelope recorded
-    (plan step ``balance:X-ax``, **ruling#3973**).  So a door that changes
-    that record moves a figure in ANOTHER paycheck's column, which neither its
-    own cell nor the ``balanceChanged`` refreshes (the balance row, the
-    subtotals) redraw.
-    After a ``$30.00`` purchase the projected balance was ``$30.00`` lower over
-    a cell still showing the old total, until the page reloaded.
-
-    The whole chain is drawn: a row carried into and then carried on passes the
-    change along, and a settled one shows its plan beside what it recorded.
-
-    **The doors that owe it are the grid's doors onto a settled row's record**:
-    the purchase list's add, edit and delete
-    (``entries._entry_mutation_response``) and the edit card's Save
-    (``transactions.mutations._apply_regular_update``), whose Actual box states
-    what an envelope with no purchases cost and whose Status sets one back,
-    undoing its carry (**ruling#3977**).  Mark Paid on a row
-    already paid changes nothing, a delete or a cancel reloads the page, and
-    the bank-statement screens draw no grid cell.
-
-    **It does not ask whether the page shows those paychecks.**  htmx drops a
-    fragment whose element is not on the page and logs
-    ``htmx:oobErrorNoTarget``; nothing else happens.  Working the window out
-    again here could answer for other columns than the ones drawn (a page left
-    open across a payday), and a cell withheld on that answer is the stale
-    figure this exists to prevent.
-
-    Owner's desktop surface only: the markup carries the rows' notes, so the
-    caller holds the gate.
-
-    **All on the caller's one read pass.**  Where an item is comes from the
-    owner's one list of unpaid items, which each pass lists for itself, so a
-    pass a cell would list it again for each (step#6533).
-
-    **It takes the row the carry landed in, not the envelope it came from**,
-    because undoing a carry clears the link: asked of the envelope afterwards,
-    the one save that moves the next paycheck by the whole carried amount would
-    find nothing to draw.  A door that can clear it reads the link before it
-    writes.
-
-    Args:
-        txn: The row a save changed.
-        carried_into: The row its budget was carried into
-            (``Transaction.rolled_into``), read before the write where the
-            write may clear it and rendered after the commit; ``None`` for a
-            row that carried nothing forward.
-        read_pass: *txn*'s pass (:func:`fragment_pass`), opened after the commit.
-        **extra: :func:`render_transaction_cell`'s, for *txn*'s own cell.
-
-    Returns:
-        The rendered cells, *txn*'s first and then the nearest paycheck's.
-
-    Raises:
-        AmountUnresolvable: As :func:`render_transaction_cell`.
-    """
-    cells = [_draw_cells([what_is_drawn(txn, read_pass)], read_pass, **extra)]
-    target = carried_into
-    while target is not None:
-        # In its own paycheck, never the one the request came from, which is
-        # the changed envelope's.
-        part = plan_parts([target], read_pass)[0]
-        cells.append(_draw_cells(
-            [Drawn(part, part.paycheck.period_id)], read_pass,
-            wrap_div=True, wrap_oob=True,
-        ))
-        target = target.rolled_into
-    return "".join(cells)

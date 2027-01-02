@@ -23,16 +23,13 @@ from sqlalchemy.orm.exc import StaleDataError
 from app.extensions import db
 from app.models.mixins import is_out_of_date
 from app.models.transaction import Transaction
+from app.routes._grid_cells import render_changed_cells
 from app.routes._mobile_card import render_mobile_card
 from app.routes._purchase_form import compose_the_amount, pair_the_posting_day
 from app.routes._purchase_list import purchase_controls_of, purchase_list_of
 from app.routes._refused_press import answer_a_vanished_row
 from app.enums import CardItemKindEnum
-from app.routes._render_helpers import (
-    fragment_pass,
-    refresh_after,
-    render_changed_cells,
-)
+from app.routes._render_helpers import fragment_pass, refresh_after
 from app.routes.transactions import PurchaseNotice, render_window, window_dom_id
 from app.schemas.validation import (
     EntryCreateSchema,

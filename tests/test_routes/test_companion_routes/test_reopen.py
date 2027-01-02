@@ -31,6 +31,7 @@ from tests._empty import EMPTY_TUPLE
 from tests._events import (
     in_balance, matched, matches, paid, paid_in_part, payment_of, payments_of, purchases_of, shown,
 )
+from tests._grid_reads import phone_id
 from tests._ledger_rows import an_assertion
 from tests._popup_presses import dialog_delete_values
 from tests._statement_forms import ReconcileFormReader
@@ -218,7 +219,7 @@ class TestTheCard:
             data={"render": "mobile_card", "card_prefix": "tp"},
         ).get_data(as_text=True)
         page = auth_client.get("/grid").get_data(as_text=True)
-        assert f"card-tp-{gas.id}" in answer and f"card-tp-{gas.id}" in page
+        assert phone_id(gas) in answer and phone_id(gas) in page
         for drawn in (answer, page):
             assert "/reopen" not in drawn
             assert "account owner can" not in drawn

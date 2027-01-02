@@ -156,7 +156,7 @@ class TestAnOwnerTypedFigureShowsBeforeItSettles:
         What the grid publishes for a transfer's legs is asked here: it was
         ``amounts_by_key`` over the shadow rows (ruling **R-Q**), and since
         plan step ``balance:X-bi-6-1`` it is ``amounts_by_key`` over the
-        legs (``routes/grid/_items.py``); this case asked the first until plan
+        legs (``routes/_grid_items.py``); this case asked the first until plan
         step balance:X-bi-6-4d-2 stopped the shadows being born (ruling
         R-BAL167 class 1).
         """

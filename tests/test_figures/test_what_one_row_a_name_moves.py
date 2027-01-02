@@ -10,9 +10,12 @@ from datetime import date
 import pytest
 from sqlalchemy import text
 
+from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction_template import TransactionTemplate
+from app.services import transaction_service
 from app.services.one_off import place_row_of
+from tests._cards import add_card
 from tests._recurring_items import monthly_bill
 from tests._test_helpers import (
     add_txn,
@@ -21,6 +24,7 @@ from tests._test_helpers import (
     row_to_place,
     run_migration_callable,
 )
+from tests._the_only import the_only
 from tests.figures import grid_cells
 from tests.figures.families import read_figures
 from tests.figures.names import figures_text
@@ -119,6 +123,15 @@ def _the_pages(*ids):
     }
 
 
+def _said_of(figures, row):
+    """What the cell of *row* says of it, in *figures*, and the words in it: the same on the page
+    of each account that draws it."""
+    cells = {name.rpartition("/")[0] for name in figures if f"/row-{row.id}/" in name}
+    return the_only(list({
+        (figures[f"{cell}/says"], figures[f"{cell}/shows"]) for cell in cells
+    }))
+
+
 class TestTheItemsOfOneName:
     """One page is left of each name's, and says what the module says it does."""
 
@@ -127,9 +140,10 @@ class TestTheItemsOfOneName:
         """Makes an item of one purchase under a name another may have, and returns the item."""
         run_migration_callable(_ONE_ITEM.downgrade, db.session)
 
-        def item(name, amount):
+        def item(name, amount, paycheck=1, **said):
             made = add_txn(
-                db.session, seed_user, seed_periods_today[1], f"Item at {amount}", amount,
+                db.session, seed_user, seed_periods_today[paycheck], f"Item at {amount}",
+                amount, **said,
             )
             made.template.name = made.name = name
             db.session.commit()
@@ -216,23 +230,87 @@ class TestTheItemsOfOneName:
             {gone: None, _OLDER_STAYS: "25.00"}, {_OLDER_STAYS: "25.00"},
         )
 
-    def test_a_purchase_is_called_what_the_item_that_stays_is(self, app, item, join, tmp_path):
-        """$16.00 under "KOBO " and then $25.00 under "Kobo", both unpaid in one paycheck.
+    @pytest.fixture(name="cells")
+    def _cells(self, app, join, tmp_path):
+        """Joins the items of some rows, and returns every cell of the grid once they are, having
+        checked that the module makes them of the cells as they were."""
+        def cells(*rows):
+            ids = [row.template_id for row in rows]
+            before = read_figures(app, {"cell": grid_cells.read})
+            becomes = _becomes(tmp_path, before | _the_pages(*ids))
+            join(*ids)
+            now = read_figures(app, {"cell": grid_cells.read})
+            assert now != before
+            assert now == {
+                name: says for name, says in becomes.items() if not name.startswith("page/")
+            }
+            return now
+        return cells
+
+    def test_a_purchase_is_called_what_the_item_that_stays_is(self, item, cells):
+        """$16.00 under "KOBO " and then $25.00 under "Kobo" a paycheck on, both unpaid.
 
         The second stays, so the first one's cell says "Kobo: $16.00", and is filed under it.
         """
-        older, newer = item("KOBO ", "16.00"), item("Kobo", "25.00")
-        ids, cell = (older.id, newer.id), f"row-{older.transactions[0].id}"
-        before = read_figures(app, {"cell": grid_cells.read})
+        rows = [
+            item("KOBO ", "16.00").transactions[0],
+            item("Kobo", "25.00", paycheck=2).transactions[0],
+        ]
 
-        becomes = _becomes(tmp_path, before | _the_pages(*ids))
-        join(*ids)
+        now = cells(*rows)
 
-        now = read_figures(app, {"cell": grid_cells.read})
-        assert becomes == now | _the_pages(newer.id) | {
-            f"page/templates/{newer.id}/edit": "25.00",
-        }
-        said = {name.split("/", 3)[3]: says for name, says in now.items() if f"/{cell}/" in name}
-        assert said[f"{cell}/says"] == "Kobo: $16.00 -- Projected"
-        assert said[f"{cell}/filed"].endswith(" / Kobo")
-        assert now != before
+        assert _said_of(now, rows[0]) == ("Kobo: $16.00 -- Projected", "$16 \u2713")
+        assert all(
+            filed.endswith(" / Kobo") for name, filed in now.items() if name.endswith("/filed")
+        )
+
+    @pytest.mark.parametrize("held, says, shows", (
+        (("unpaid", "unpaid"), "$1,041.50 -- 2 purchases", "$1,042 2"),
+        (("paid", "unpaid"), "$1,041.50 -- 1 of 2 paid", "$1,042 1/2"),
+        (("paid", "on the card"), "$1,041.50 -- 2 purchases, all paid", "$1,042 \u2713 2"),
+        (("on the card", "on the card"), "$1,041.50 -- 2 purchases, all paid", "$1,042 CC 2"),
+        (("cancelled", "paid"), "$25.50 -- Paid", "$26 \u2713"),
+        (("cancelled", "cancelled"), "$1,016.00 -- Cancelled", "Cancelled"),
+    ))
+    def test_two_in_one_paycheck_are_one_cell(self, standing, cells, held, says, shows):
+        """$1,016.00 and $25.50 under "Kobo": what the one cell says of them, by how each stands.
+
+        $1,041.50 in all, but for what is cancelled, which counts for nothing.
+        """
+        rows = [
+            standing(amount, how) for amount, how in zip(("1016.00", "25.50"), held, strict=True)
+        ]
+
+        now = cells(*rows)
+
+        kept = rows[1] if held == ("cancelled", "paid") else rows[0]
+        assert _said_of(now, kept) == (f"Kobo: {says}", shows)
+
+    @pytest.fixture(name="standing")
+    def _standing(self, seed_user, item):
+        """Plans an amount under "Kobo" in one paycheck, and leaves it as it is to stand."""
+        card = add_card(seed_user)
+
+        def standing(amount, how):
+            status = StatusEnum.CANCELLED if how == "cancelled" else StatusEnum.PROJECTED
+            row = item("Kobo", amount, status_enum=status).transactions[0]
+            if how == "paid":
+                transaction_service.settle_transaction(row)
+            elif how == "on the card":
+                transaction_service.mark_as_credit(row, card_account_id=card.id)
+            db.session.commit()
+            return row
+        return standing
+
+    def test_two_deposits_are_one_cell(self, item, cells):
+        """$75.00 received and $20.00 to come."""
+        rows = [
+            item("Odd jobs", amount, is_income=True).transactions[0]
+            for amount in ("75.00", "20.00")
+        ]
+        transaction_service.settle_transaction(rows[0])
+        db.session.commit()
+
+        now = cells(*rows)
+
+        assert _said_of(now, rows[0]) == ("Odd jobs: $95.00 -- 1 of 2 received", "$95 1/2")

@@ -22,6 +22,7 @@ from app.enums import StatementSourceEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.utils.dates import display_today
+from tests._grid_reads import cell_id
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import create_account_of_type
 from tests._bank_page import BankPage
@@ -41,7 +42,7 @@ def _cash_back_recorded(auth_client, seed_user, paycheck):
         paycheck: The paycheck holding today, which the row must be filed in.
 
     Returns:
-        The id of the row the page recorded on the card.
+        The row the page recorded on the card.
     """
     card = create_account_of_type(
         seed_user, db.session, "Credit Card", "Everyday Card",
@@ -66,7 +67,7 @@ def _cash_back_recorded(auth_client, seed_user, paycheck):
     (row,) = db.session.query(Transaction).filter_by(account_id=card.id).all()
     assert row.pay_period_id == paycheck.id
     assert row.status.is_settled
-    return row.id
+    return row
 
 
 def test_the_checking_grid_totals_carry_none_of_a_cards_cash_back(
@@ -77,11 +78,11 @@ def test_the_checking_grid_totals_carry_none_of_a_cards_cash_back(
     Nothing else is in the paycheck, so before the cash back both read ``$0``
     and after it the same: $15.00 moved on the card and nothing on checking.
     """
-    row_id = _cash_back_recorded(auth_client, seed_user, seed_periods_today[4])
+    row = _cash_back_recorded(auth_client, seed_user, seed_periods_today[4])
 
     page = auth_client.get("/grid?periods=1&offset=0").get_data(as_text=True)
 
-    assert f'id="txn-cell-{row_id}-{seed_periods_today[4].id}"' in page
+    assert f'id="{cell_id(row)}"' in page
     assert row_figures(page, "Total Income") == ["$0"]
     assert row_figures(page, "Total Expenses") == ["$0"]
     assert row_figures(page, "Net Cash Flow") == ["$0"]

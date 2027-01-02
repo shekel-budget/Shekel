@@ -1,5 +1,5 @@
 {% from "_money_macros.html" import money %}
-{% from "grid/_grid_row_macros.html" import bill_detail, bill_words, figure_markers, how_many, says_its_paycheck, set_aside_detail, set_aside_figure, set_aside_words %}
+{% from "grid/_grid_row_macros.html" import bill_detail, bill_words, figure_markers, how_many, set_aside_detail, set_aside_figure, set_aside_words %}
 {# Transaction cell -- displays amount with status badge.
    Clicking anywhere in its cell but the check opens its action card.
 
@@ -11,14 +11,19 @@
    `due_date`), so the chip, the badges and the due caption below draw
    either without branching.  Where the item's
    IDENTITY is spelled the partial asks the `transfer_leg` Jinja test: the
-   wrapper id (`cell_dom_id`), the price maps' subscripts
+   price maps' subscripts
    (`cell_key`: a row's `id`, a leg's `(transfer id, account id)`), the
    popover opener's data attributes, and the Mark Paid door -- a leg's is
    the TRANSFER's route, carrying `leg_account_id` so the response is this
    cell.  The row-only affordances (purchases, the credit shortcut, the CC
    badge) are behind the same test.
 
+   Drawn by `grid/_cell.html`, which is the element around it, for a box whose one live
+   plan this is, or whose every plan is cancelled.
+
    Expected context:
+     box      -- what the cell holds (`services.grid_box.GridBox`).  Where a cancelled plan
+                 is beside the one drawn, a press on the amount lists both.
      part     -- what one item has in the paycheck this cell is in
                  (`plan_parts.PlanPart`, step#6533).  `part.item` is the
                  Transaction or the TransferLeg; what was recorded, the due
@@ -44,27 +49,7 @@
                  hand, from `hand_paid_bills.marks_by_part` (step#7066):
                  amber to pay, red once late, dashed once sent.  REQUIRED,
                  and read with `.get`, which raises where it is not published.
-     shown_in -- the paycheck of the cell on the page this is drawn into.
-                 The part's own, but where the item was moved in another tab
-                 since the page was drawn (`_render_helpers.Drawn`).
    Optional:
-     wrap_div -- if true, draws the element around the cell too: its id
-                 (`cell_dom_id`) and the paycheck it is in.  **It is the one
-                 place that says either.**  What is drawn inside names no
-                 cell: a press in it targets the element around it.
-     wrap_oob -- if true (requires wrap_div), the wrapper div also
-                 carries hx-swap-oob="true" so the cell rides along as
-                 an out-of-band fragment on a response whose primary
-                 swap targets something else.  Used by the entries CRUD
-                 routes: an envelope purchase changes the cell's
-                 "spent / budget" progress display, but the primary
-                 swap only replaces the entry list inside the popover.
-                 Also by every door that changes what a carried envelope
-                 recorded, for the cells its budget rolled into
-                 (`_render_helpers.render_changed_cells`).
-                 The wrapper is a plain <div>, so it parses safely at
-                 the top level of an htmx fragment (unlike bare
-                 table-section elements; see grid/_table_figures.html).
      conflict -- if true, surfaces a small warning indicator and an
                  aria/title hint that the row was changed by another
                  action.  Set by routes that catch a stale-form
@@ -153,7 +138,6 @@
 {#- On a filled chip nothing in a colour of its own is readable, so everything here takes the
     chip's ink (`to_pay.css`). -#}
 {% set on_fill = mark and mark.is_to_pay_now %}
-{% if wrap_div is defined and wrap_div %}<div id="{{ cell_dom_id(t, shown_in) }}"{% if wrap_oob is defined and wrap_oob %} hx-swap-oob="true"{% endif %} {{ says_its_paycheck(shown_in) }}>{% endif %}
 <div class="txn-chip st-{{ chip_state }}{% if mark %} bill-{{ mark.state.value }}{% endif %}{% if error_msg %} text-danger{% elif is_conflict %} text-warning{% endif %}">
   {# Clicking the amount, or its cell beside it, opens the anchored action
      card (rebuild decision 2): grid_edit.js's delegated handler reads data-txn-id
@@ -181,7 +165,7 @@
       `none` where Credit is not offered (task#3114). -#}
   {% set opens_popover = credit_opens_popover[key] %}
   <span class="txn-open"
-        {% if is_leg %}data-xfer-id="{{ t.transfer.id }}" data-leg-account-id="{{ t.account_id }}"{% else %}data-txn-id="{{ t.id }}"{% endif %}
+        {% if is_leg %}data-xfer-id="{{ t.transfer.id }}" data-leg-account-id="{{ t.account_id }}"{% else %}data-txn-id="{{ t.id }}"{% if box.lists_what_is_in_it %} data-box="1"{% endif %}{% endif %}
         {% if opens_popover is not none %}data-can-credit="1"{% if opens_popover %} data-credit-opens-popover="1"{% endif %}{% endif %}
         {% if not is_leg and t.tracks_purchases and not cancelled %}data-envelope="1"{% endif %}
         role="button"
@@ -324,4 +308,3 @@
        aria-valuemax="100"></div>
 </div>
 {% endif %}
-{% if wrap_div is defined and wrap_div %}</div>{% endif %}

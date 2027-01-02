@@ -22,7 +22,7 @@ from flask_login import current_user
 from app.rate_limits import limiter
 from app.services.account_resolver import resolve_cash_flow_set
 from app.services.balance_at import BalanceContext
-from app.services.grid_view_service import card_dom_id, cell_dom_id
+from app.services.grid_view_service import box_card_dom_id, cell_dom_id
 from app.services.hand_paid_bills import to_pay_now
 from app.services.pay_calendar import DerivedPeriod
 from app.services.unpaid_item import UnpaidSide
@@ -51,7 +51,7 @@ class _WhereItStands(NamedTuple):
     Attributes:
         address: The grid, opened at the bill's paycheck.
         cell_id: Its cell in the table (:func:`~app.services.grid_view_service.cell_dom_id`).
-        card_id: Its card on a phone (:func:`~app.services.grid_view_service.card_dom_id`).
+        card_id: Its card on a phone (:func:`~app.services.grid_view_service.box_card_dom_id`).
     """
 
     address: str
@@ -135,5 +135,5 @@ def _where_it_stands(bill: UnpaidSide, current_period: DerivedPeriod) -> _WhereI
             _anchor=_THE_BILL,
         ),
         cell_id=cell_dom_id(plan, paycheck.period_id),
-        card_id=card_dom_id(plan, _PHONE_TAB),
+        card_id=box_card_dom_id(plan, _PHONE_TAB),
     )

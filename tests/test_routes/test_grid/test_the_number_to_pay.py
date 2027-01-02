@@ -19,7 +19,7 @@ import pytest
 from app.extensions import db
 from tests._cards import add_savings
 from tests._empty import EMPTY_LIST
-from tests._grid_reads import by_id, grid_page, read_address, read_again, whole
+from tests._grid_reads import by_id, cell_id, grid_page, phone_id, read_address, read_again, whole
 from tests._hand_paid_bills import monthly_bill
 from tests._limited_app import limited_app, signed_in_browser, through_nginx
 from tests._test_helpers import (
@@ -115,7 +115,7 @@ class TestWhatItSays:
         said = _said_on_the_grid(auth_client)
 
         where = "/grid?offset=0#to-pay", (
-            f"txn-cell-{phone.id}-{calendar[_FROM_JAN_16].id}", f"card-tp-{phone.id}",
+            cell_id(phone, calendar[_FROM_JAN_16].id), phone_id(phone),
         )
         assert said == {
             "to-pay-menu": _Said("2", *where),
@@ -132,7 +132,7 @@ class TestWhatItSays:
         link = _says(_answer(auth_client, _page(auth_client, _ANOTHER_PAGE))["to-pay-menu"])
 
         assert link == _Said("1", "/grid?offset=-1#to-pay", (
-            f"txn-cell-{water.id}-{calendar[_FROM_JAN_2].id}", f"card-tp-{water.id}",
+            cell_id(water, calendar[_FROM_JAN_2].id), phone_id(water),
         ))
         assert set(link.names) <= set(dict(by_id(parsed(_page(auth_client, link.address)))))
 

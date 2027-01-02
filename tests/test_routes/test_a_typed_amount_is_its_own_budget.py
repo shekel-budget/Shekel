@@ -24,6 +24,7 @@ from app.services import transaction_service
 from app.services.amount_ownership import owns_its_amount
 from tests._empty import EMPTY_LIST
 from tests._events import events_of
+from tests._grid_reads import cell_id
 from tests._statement_forms import ReconcileFormReader
 from tests._test_helpers import (
     generate_row_of,
@@ -265,7 +266,7 @@ class TestWhatIsTypedStaysWhatWasTyped:
         assert saved.status_code == 200
         assert "Spending Money: $357.60 -- Projected" in saved.get_data(as_text=True)
         cells = _oob_cells(_post_purchase(auth_client, source, "30.00"))
-        assert "Spending Money: $327.60 -- Projected" in cells[target.id]
+        assert "Spending Money: $327.60 -- Projected" in cells[cell_id(target)]
         reopened = _form(auth_client, target, form)
         assert _submitted(reopened)["estimated_amount"] == "200.00"
 

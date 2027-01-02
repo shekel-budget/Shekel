@@ -27,6 +27,8 @@ from app.models.transaction import Transaction
 from app.services import companion_service, transaction_service, transfer_service
 from app.services.balance_at import BalanceContext
 from tests._empty import EMPTY_LIST
+from tests._empty import EMPTY_DICT
+from tests._grid_reads import cell_id, phone_id
 from tests._popups import bills_popup
 from tests._the_only import the_only
 from tests._test_helpers import (
@@ -63,8 +65,7 @@ def _bill(seed_user, *, name="Water", amount="61.00", **fields):
 
 def _cell_of(html, txn_id):
     """The desktop cell of a row in the paycheck today is in, where every row here is."""
-    paycheck = db.session.get(Transaction, txn_id).pay_period_id
-    return _cell(html, f"txn-cell-{txn_id}-{paycheck}")
+    return _cell(html, cell_id(db.session.get(Transaction, txn_id)))
 
 
 def _cell(html, dom_id):
@@ -101,7 +102,7 @@ def _of_the_page(app, auth_client, query, *names):
     seen = []
 
     def _keep(_sender, context, **_said):
-        if "matched_by_row_period" in context:
+        if "expense_row_keys" in context:
             seen.append(context)
 
     with template_rendered.connected_to(_keep, app):
@@ -184,19 +185,22 @@ class TestTheDesktopCell:
         assert "data-envelope" not in cell
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_the_live_item_comes_first_in_a_shared_cell(self, app, auth_client, seed_user):
-        """Enter on a cell opens its first item: the live Water, though it was added second."""
+    def test_a_live_item_beside_it_is_what_the_cell_draws(self, app, auth_client, seed_user):
+        """Water at $61.00 cancelled, and $75.00 of it added: the cell says $75, and lists both.
+
+        The cancelled one counts for nothing, so the cell has no total and no count, and its
+        check is the live one's.  A press lists the two, where the cancel can be undone.
+        """
         with app.app_context():
             cancelled = _bill(seed_user)
             _cancel(auth_client, cancelled)
             live = _bill(seed_user, amount="75.00")
-            html = _grid(auth_client)
-        first, second = (
-            html.index(f'<div id="txn-cell-{one}-') for one in (live, cancelled)
-        )
-        assert first < second
-        between = html[first:second]
-        assert "</td>" not in between, "the two are not in one cell"
+            cell = _cell_of(_grid(auth_client), cancelled)
+        assert '<span class="font-mono">$75</span>' in cell
+        assert f'data-txn-id="{live}"' in cell and 'data-box="1"' in cell
+        assert f'hx-post="/transactions/{live}/mark-done"' in cell
+        assert _THE_WORD not in cell
+        assert "box-count" not in cell
 
 
 @pytest.mark.usefixtures("seed_periods_today")
@@ -217,7 +221,7 @@ def test_the_row_is_drawn_and_the_money_leaves_the_total(app, auth_client, seed_
         )
         after = columns[period_id].expense
     assert not show_all
-    assert [key.txn_name for key in keys] == ["Phone", "Water"]
+    assert [key.label for key in keys] == ["Phone", "Water"]
     assert (before, after) == (Decimal("101.00"), Decimal("40.00"))
 
 
@@ -230,7 +234,7 @@ class TestThePhone:
         with app.app_context():
             txn_id = _bill(seed_user)
             _cancel(auth_client, txn_id)
-            card = _card(_grid(auth_client), f"card-tp-{txn_id}")
+            card = _card(_grid(auth_client), phone_id(db.session.get(Transaction, txn_id)))
         assert '<span class="cancelled-word text-nowrap">Cancelled</span>' in card
         assert 'aria-label="Water: $61.00 -- Cancelled"' in card
         assert f'data-txn-id="{txn_id}" aria-haspopup="dialog"' in card
@@ -261,14 +265,14 @@ class TestThePhone:
         """Water is in Plan while it is planned, and gone from it once cancelled."""
         with app.app_context():
             txn_id = _bill(seed_user)
-            names = ("plan_expense_row_keys", "plan_matched_by_row_period")
-            keys, matched = _of_the_page(app, auth_client, "", *names)
-            assert "Water" in [key.txn_name for key in keys]
-            assert txn_id in [part.item.id for cell in matched.values() for part in cell]
+            names = ("plan_expense_row_keys", "plan_boxes")
+            keys, boxes = _of_the_page(app, auth_client, "", *names)
+            assert "Water" in [key.label for key in keys]
+            assert [box.lead.item.id for cell in boxes.values() for box in cell] == [txn_id]
             _cancel(auth_client, txn_id)
-            keys, matched = _of_the_page(app, auth_client, "", *names)
-        assert "Water" not in [key.txn_name for key in keys]
-        assert not matched
+            keys, boxes = _of_the_page(app, auth_client, "", *names)
+        assert "Water" not in [key.label for key in keys]
+        assert boxes == EMPTY_DICT
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_the_companion_is_not_shown_it(self, app, seed_user, seed_companion):

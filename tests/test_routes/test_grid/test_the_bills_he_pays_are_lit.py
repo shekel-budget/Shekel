@@ -26,6 +26,7 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
+from app.services.one_off import place_row_of
 from app.services.one_time_transfer import (
     OneTimeTransferToPlace,
     SaidOnItsForm,
@@ -34,7 +35,7 @@ from app.services.one_time_transfer import (
 from tests._cards import add_savings
 from tests._empty import EMPTY_LIST
 from tests._events import bought, paid
-from tests._grid_reads import read_address
+from tests._grid_reads import cell_id, phone_id, read_address
 from tests._hand_paid_bills import monthly_bill
 from tests._statement_rows import an_import
 from tests._test_helpers import (
@@ -44,6 +45,7 @@ from tests._test_helpers import (
     generate_transfer_of,
     make_expense_template,
     make_transfer_template,
+    row_to_place,
 )
 from tests._the_only import the_only
 from tests._two_factor_sign_in import sign_in_seed_companion
@@ -211,6 +213,45 @@ class TestWhereEachStands:
         }
 
 
+def test_two_in_one_box_are_lit_by_the_more_pressing(
+    auth_client, seed_user, seed_periods, bills,
+):
+    """A second Phone charge, $20.00 due Jan 28: $70.00 in red, until the late $50.00 is paid.
+
+    Then it says Jan 28, and once both are paid that they were sent.  Each is marked paid in the
+    box's list, so its line has no Paid button (step#6532).
+    """
+    phone = bills["Phone"]
+    fee = place_row_of(
+        phone.template, derived_span(seed_periods[_THIS_ONE]),
+        row_to_place("20.00", due_date=date(2026, 1, 28)),
+        scenario_id=seed_user["scenario"].id,
+    )
+    db.session.commit()
+
+    def drawn():
+        """The box in the table, by what it says, on a phone's card and on its Plan tab."""
+        html = _html(auth_client, _GRID)
+        (cell,) = [(says, one) for (name, says), one in _cells(html).items() if name == "Phone"]
+        return *cell, _lines(html)["Phone"], _plan(html)["Phone"]
+
+    late = _Drawn("late", "2 days late")
+    assert drawn() == (
+        "$70.00 -- 2 purchases -- 2 days late, due 1/20", late, late, late,
+    )
+    paid(phone, on=date(2026, 1, 20))
+    db.session.commit()
+    to_pay = _Drawn("to-pay", "1/28")
+    assert drawn() == ("$70.00 -- 1 of 2 paid -- to pay, due 1/28", to_pay, to_pay, to_pay)
+    paid(fee, on=date(2026, 1, 21))
+    db.session.commit()
+    sent = _Drawn("sent", "sent 1/20", waits=True)
+    assert drawn() == (
+        "$70.00 -- 2 purchases, all paid -- sent 1/20, your bank has not shown it yet",
+        sent, sent, sent,
+    )
+
+
 @pytest.mark.usefixtures("seed_companion")
 def test_a_companion_is_shown_none(app, bills):
     """They are the owner's to pay: on a companion's page every bill is as it was."""
@@ -230,7 +271,7 @@ class TestPressingPaid:
     def test_on_a_phones_line(self, auth_client, bills):
         """The button's own fields bring the card back, waiting for the bank and with no button."""
         phone = bills["Phone"]
-        url, fields = _paid_button(_html(auth_client, _GRID), f"card-tp-{phone.id}")
+        url, fields = _paid_button(_html(auth_client, _GRID), phone_id(phone))
 
         answer = auth_client.post(url, data=fields, headers={"HX-Request": "true"})
 
@@ -322,7 +363,7 @@ def _coloured(html, row):
     """Every colour named inside *row*'s cell in *html*, its state's own aside."""
     cell = the_only([
         one for one in _every(parsed(html))
-        if (one.attributes.get("id") or "").startswith(f"txn-cell-{row.id}-")
+        if (one.attributes.get("id") or "").startswith(cell_id(row))
     ])
     return sorted({
         name for one in _every(the_only(list(cell.inside("txn-open")))) for name in one.classes
@@ -349,7 +390,7 @@ def _saved_from_an_old_page(client, row, was, typed):
     )
     assert first.status_code == 200, first.get_data(as_text=True)[:300]
     cell = answer.get_data(as_text=True)
-    return answer.status_code, f'<div id="txn-cell-{row.id}-">{cell}</div>'
+    return answer.status_code, f'<div id="{cell_id(row)}">{cell}</div>'
 
 
 class TestALitCellsInk:

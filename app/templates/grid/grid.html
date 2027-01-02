@@ -176,9 +176,9 @@
           {% endif %}
         {% endif %}
 
-        {{ render_row_cells(rk, periods, matched_by_row_period,
+        {{ render_row_cells(rk, periods, boxes,
                              entry_sums, budgets,
-                             credit_opens_popover, figure_notes, bill_marks,
+                             credit_opens_popover, figure_notes, bill_marks, box_sums,
                              TXN_TYPE_INCOME, account, today,
                              current_period_id=current_period.period_id,
                              band=ns.band % 2) }}
@@ -241,9 +241,9 @@
           {% endif %}
         {% endif %}
 
-        {{ render_row_cells(rk, periods, matched_by_row_period,
+        {{ render_row_cells(rk, periods, boxes,
                              entry_sums, budgets,
-                             credit_opens_popover, figure_notes, bill_marks,
+                             credit_opens_popover, figure_notes, bill_marks, box_sums,
                              TXN_TYPE_EXPENSE, account, today,
                              current_period_id=current_period.period_id,
                              band=ns2.band % 2) }}

@@ -7,16 +7,15 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.models.transfer_template import TransferTemplate
-from app.models.transfer import Transfer
 from app.models.scenario import Scenario
 from app.models.ref import AccountType, Status
 from app.services import transfer_service
 from app.services import account_service
 from app.utils.dates import display_today
-from app.models.amount_ownership import AmountOwnership
 from tests._ledger_reads import account_net
 from tests._other_user_fixtures import add_other_owner
 from tests._test_helpers import (
+    create_transfer,
     generate_transfer_of,
     make_every_period_rule,
     make_transfer_template,
@@ -91,30 +90,20 @@ def _create_transfer(
     Two arms (plan step balance:X-ch).  With a *template* the transfer is the
     ENGINE's transfer of that definition (:func:`generate_transfer_of`):
     derived, dated, priced by the definition's series, so ``amount`` and
-    ``name`` do not apply -- both are the definition's.  Without one it is an
-    AD-HOC transfer through the service, owning ``amount``; ``amount`` and
-    ``name`` are parameterised so callers that need multiple ad-hoc transfers
-    in the same period can distinguish them and avoid the F-050 / C-22
-    partial unique index ``uq_transfers_adhoc_dedupe`` (which legitimately
-    rejects two active ad-hoc rows with identical parameters).
+    ``name`` do not apply -- both are the definition's.  Without one it is a
+    one-time transfer of ``amount``, filed under Rent; a caller that makes two
+    names each, since a name is one item's.
     """
     if template is not None:
         xfer = generate_transfer_of(template, seed_periods_today[0])
         db.session.commit()
         return xfer
-    projected = db.session.query(Status).filter_by(name="Projected").one()
-    xfer = transfer_service.create_transfer(
-        transfer_service.TransferSpec(
-            user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=savings_acct.id,
-            pay_period_id=seed_periods_today[0].id,
-            scenario_id=seed_user["scenario"].id,
-            amount_ownership=AmountOwnership.own(amount),
-            status_id=projected.id,
-            category_id=seed_user["categories"]["Rent"].id,
-            name=name,
-        ),
+    xfer = create_transfer(
+        seed_user, seed_user["account"], savings_acct, seed_periods_today[0],
+        amount=amount, name=name,
+    )
+    transfer_service.update_transfer(
+        xfer.id, seed_user["user"].id, category_id=seed_user["categories"]["Rent"].id,
     )
     db.session.commit()
     return xfer
@@ -246,18 +235,10 @@ def _create_second_user_transfer(second_user_data):
     )
     db.session.flush()
 
-    projected = db.session.query(Status).filter_by(name="Projected").one()
-    xfer = Transfer(
-        user_id=second_user_data["user"].id,
-        from_account_id=second_user_data["account"].id,
-        to_account_id=savings.id,
-        pay_period_id=periods[0].id,
-        scenario_id=second_user_data["scenario"].id,
-        status_id=projected.id,
-        name="Other Transfer",
-        amount_ownership=AmountOwnership.own(Decimal("100.00")),
+    xfer = create_transfer(
+        second_user_data, second_user_data["account"], savings, periods[0],
+        amount=Decimal("100.00"), name="Other Transfer",
     )
-    db.session.add(xfer)
     db.session.commit()
     return xfer
 

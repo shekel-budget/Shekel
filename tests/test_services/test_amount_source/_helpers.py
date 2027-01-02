@@ -18,7 +18,6 @@ from tests._test_helpers import (
     add_escrow_line,
     create_loan_account,
     create_savings_account,
-    create_transfer,
     current_pay_period,
     generate_row_of,
     generate_transfer_of,
@@ -31,6 +30,7 @@ from tests._test_helpers import (
     repriced_by_the_owner,
     transfer_repriced_by_the_owner,
     leftover_answer_for,
+    stored_transfer_of_no_item,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 
@@ -259,12 +259,12 @@ def _unpriced_transfer_template(seed_user, name="Money Market"):
 
 
 def _adhoc_transfer(seed_user, period):
-    """A one-off ``$75.00`` in *period*, checking to a savings account of its own."""
+    """A ``$75.00`` of no item in *period*, checking to a savings account of its own."""
     savings = create_savings_account(
         seed_user, db.session, "Money Market", Decimal("5000.00"),
     )
-    return create_transfer(
-        seed_user, seed_user["account"], savings, period, amount=Decimal("75.00"),
+    return stored_transfer_of_no_item(
+        seed_user, savings, period, amount=Decimal("75.00"),
     )
 
 

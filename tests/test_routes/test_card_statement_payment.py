@@ -473,6 +473,7 @@ class TestASecondPressPlansNothing:
                 card, _template = _payoff_shrunk(seed_user, seed_periods)
             page = _page(auth_client, card)
             assert dict(_form(page, card.id))["shown_statement"] == before
+            already = set(_planned(card))
             _press(auth_client, card, page, "typed", typed)
 
             resp = _press(auth_client, card, page, "typed", typed)
@@ -483,7 +484,7 @@ class TestASecondPressPlansNothing:
                 "changed since the page showed it, so nothing was planned. Look "
                 "at the figures again and choose.",
             ]
-            assert set(_planned(card)) == {_NAME}
+            assert set(_planned(card)) == already | {_NAME}
             redrawn = dict(_form(_page(auth_client, card), card.id))
             assert redrawn["shown_statement"] == after
 

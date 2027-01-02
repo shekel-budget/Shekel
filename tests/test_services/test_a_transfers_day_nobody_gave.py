@@ -216,7 +216,7 @@ class TestACardKeepsThePaymentsOwnDate:
 
 
 class TestEveryStoredState:
-    """The app's reading of 315 payments into a card, against another's writing of the rule."""
+    """The app's reading of 270 payments into a card, against another's writing of the rule."""
 
     @pytest.mark.parametrize("side", ["card", "checking"])
     def test_each_reads_the_day_the_rule_gives_it(self, seed_user, seed_periods, side):

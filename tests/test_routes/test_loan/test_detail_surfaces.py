@@ -22,6 +22,7 @@ from tests._test_helpers import (
     create_settled_transfer,
     freeze_today,
     LoanSpec,
+    installment_day,
     make_loan_payment_template,
     StatedBalance,
 )
@@ -396,6 +397,7 @@ class TestLoanDetailMeasuredSurfaces:
             seed_user, seed_user["account"], loan,
             seed_periods[3], amount=Decimal("1000.00"),
             settled_on=date(2026, 3, 15),
+            due_date=installment_day(loan, seed_periods[3]),
         )
         db.session.commit()
 
@@ -439,6 +441,7 @@ class TestLoanDetailMeasuredSurfaces:
             seed_user, seed_user["account"], loan,
             seed_periods[3], amount=Decimal("1000.00"),
             settled_on=date(2026, 3, 15),
+            due_date=installment_day(loan, seed_periods[3]),
         )
         db.session.commit()
 
@@ -529,6 +532,7 @@ class TestLoanDetailMeasuredSurfaces:
             seed_user, seed_user["account"], loan,
             seed_periods[3], amount=Decimal("1000.00"),
             settled_on=date(2026, 3, 15),
+            due_date=installment_day(loan, seed_periods[3]),
         )
         db.session.commit()
 

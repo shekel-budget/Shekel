@@ -324,7 +324,7 @@ class TestTheAccountThatPays:
             paying.seed_user, checking, card, paying.paychecks[2], amount=_THREE_HUNDRED,
         )
         db.session.commit()
-        assert paying.transfer.due_date is None
+        assert paying.transfer.stated_due_date is None
 
         paying.pay(3, (checking, True))
 

@@ -125,19 +125,11 @@ class TestDayAssignment:
             assert result.day_entries[2][0].name == "Paycheck"
 
     def test_due_date_none_fallback(self, app, seed_user, seed_periods):
-        """An UNDATED transfer's leg falls back to period.start_date.day.
+        """A transfer nobody gave a day is on its paycheck's first day, Jan 2.
 
-        The undated entry is the from-side leg of a transfer made without a
-        due date (the transfer form leaves it optional); a leg's due date is
-        its parent's.  A one-off nobody gave a day is due on its paycheck's
-        start (step#6536), so an undated
-        transfer is what still reaches the ``None`` arm of
-        ``attribution_day`` at this door.  (A LEGACY link-less row was the
-        specimen until that cutover.  The calendar has drawn a transfer as
-        legs read off its parent, no shadow, since plan step
-        ``balance:X-bi-6-1b``; the case called its undated entry the
-        transfer's expense shadow, and read that shadow's due date, until plan
-        step ``balance:X-bi-6-4d-2``'s vacuous-residue checkpoint.)  The case
+        The undated entry is the from-side leg of a transfer nobody gave a day
+        (the Transfers page's form asks for none); a leg's due date is its
+        transfer's, which is its paycheck's first day (step#6536).  The case
         reads checking's calendar, so it grades the from-side leg only.
         """
         with app.app_context():
@@ -150,7 +142,7 @@ class TestDayAssignment:
                 amount=Decimal("50.00"),
             )
             db.session.commit()
-            assert xfer.due_date is None, "the plant: the transfer is undated"
+            assert xfer.stated_due_date is None, "the plant: nobody gave it a day"
 
             result = calendar_service.get_month_detail(
                 user_id=seed_user["user"].id,
@@ -158,7 +150,7 @@ class TestDayAssignment:
                 month=1,
                 user_settings=None,
             )
-            # Should fall back to period start_date (Jan 2).
+            # Due on its paycheck's first day, Jan 2.
             assert 2 in result.day_entries
             names = [e.name for e in result.day_entries[2]]
             assert "Transfer to Jar" in names

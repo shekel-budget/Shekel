@@ -6,7 +6,6 @@ the rolling top-up.
 from datetime import date
 from decimal import Decimal
 
-from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
@@ -18,7 +17,6 @@ from app.services import (
     pay_schedule_service,
     transfer_service,
 )
-from app.models.amount_ownership import AmountOwnership
 from tests._events import event_of, payment_of, side_on
 from tests._test_helpers import (
     rhythm_of,
@@ -27,6 +25,7 @@ from tests._test_helpers import (
     create_savings_account,
     freeze_today,
     record_paydays_across_a_hole,
+    create_transfer,
 )
 
 from ._helpers import _paydays
@@ -231,16 +230,10 @@ class TestACoverageWithdrawalIsAccepted:
             savings = create_savings_account(
                 seed_user, db.session, "Savings", Decimal("500.00"),
             )
-            xfer = transfer_service.create_transfer(transfer_service.TransferSpec(
-                user_id=user_id,
-                from_account_id=seed_user["account"].id,
-                to_account_id=savings.id,
-                pay_period_id=seed_periods[-1].id,
-                scenario_id=seed_user["scenario"].id,
-                amount_ownership=AmountOwnership.own(Decimal("150.00")),
-                status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-                category_id=None,
-            ))
+            xfer = create_transfer(
+                seed_user, seed_user["account"], savings, seed_periods[-1],
+                amount=Decimal("150.00"),
+            )
             xfer_id = xfer.id
             # Created Projected, then settled: the create makes no settled
             # transfer (ruling R-BAL379).

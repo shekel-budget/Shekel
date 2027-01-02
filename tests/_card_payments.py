@@ -20,10 +20,12 @@ from app.services import transfer_recurrence, transfer_service
 from app.services.balance_at import BalanceContext, balance_at, cash_balance_at
 from app.services.cash_ledger import amounts_by_key
 from app.services.generation_schedule import GenerationSchedule
+from app.services.one_time_transfer import free_name
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import RecurrenceSpec, author_rule
 from tests._test_helpers import (
     an_entered_day,
+    create_transfer,
     make_every_period_rule,
     on_both_sides,
     priced_alone,
@@ -160,18 +162,11 @@ def generate_payments(seed_user, template):
 
 def one_off_payment(seed_user, card, period, amount, on):
     """A projected one-off of the owner's own figure into *card*, committed."""
-    transfer = transfer_service.create_transfer(transfer_service.TransferSpec(
-        user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=card.id,
-        pay_period_id=period.id,
-        scenario_id=seed_user["scenario"].id,
-        amount_ownership=AmountOwnership.own(Decimal(amount)),
-        status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-        category_id=seed_user["categories"]["Rent"].id,
-        name="Extra to the Visa",
-        due_date=on,
-    ))
+    transfer = create_transfer(
+        seed_user, seed_user["account"], card, period,
+        amount=Decimal(amount), due_date=on,
+        name=free_name(seed_user["user"].id, "Extra to the Visa"),
+    )
     db.session.commit()
     return transfer
 

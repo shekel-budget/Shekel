@@ -22,7 +22,6 @@ from app.services import (
     transfer_service,
 )
 from app.services.ledger_lines import linked_key
-from app.models.amount_ownership import AmountOwnership
 from tests._events import bought, paid
 from tests._ledger_reads import (
     filed_period_id,
@@ -37,6 +36,7 @@ from tests._test_helpers import (
     LoanSpec,
     make_salary_profile,
     restate_account_opening,
+    create_transfer,
 )
 
 from ._helpers import (
@@ -172,16 +172,10 @@ class TestWhatAPaycheckMayHold:
             )
             db.session.commit()
             head = _added_head(user_id, 2)
-            transfer_service.create_transfer(transfer_service.TransferSpec(
-                user_id=user_id,
-                from_account_id=seed_user["account"].id,
-                to_account_id=savings.id,
-                pay_period_id=head[1].id,
-                scenario_id=seed_user["scenario"].id,
-                amount_ownership=AmountOwnership.own(Decimal("150.00")),
-                status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-                category_id=None,
-            ))
+            create_transfer(
+                seed_user, seed_user["account"], savings, head[1],
+                amount=Decimal("150.00"),
+            )
             db.session.commit()
 
             message = _held(user_id, seed_periods[0])

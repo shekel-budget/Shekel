@@ -46,6 +46,7 @@ from tests._test_helpers import (
     create_settled_transfer,
     freeze_today,
     LoanSpec,
+    installment_day,
     restate_account_opening,
     StatedBalance,
 )
@@ -106,6 +107,7 @@ def _owner_with_records(seed_user, seed_periods):
     create_settled_transfer(
         seed_user, checking, loan, period,
         amount=Decimal("1000.00"),
+        due_date=installment_day(loan, period),
     )
     db.session.commit()
     db.session.expire_all()

@@ -14,7 +14,12 @@ from app.models.escrow_line import EscrowComponentVersion, EscrowLine
 from app.services import escrow_calculator, loan_loaders
 from app.services.loan_walk_reads import confirmed_loan_payment_history
 
-from tests._test_helpers import add_escrow_line, create_settled_transfer, read_pass
+from tests._test_helpers import (
+    add_escrow_line,
+    create_settled_transfer,
+    read_pass,
+    installment_day,
+)
 
 from ._helpers import _create_mortgage, _create_other_loan
 
@@ -230,6 +235,7 @@ class TestEscrow:
             seed_user, seed_user["account"], acct,
             seed_periods[0], amount=Decimal("2000.00"),
             settled_on=seed_periods[0].start_date,
+            due_date=installment_day(acct, seed_periods[0]),
         )
         db.session.commit()
 
@@ -443,6 +449,7 @@ class TestEscrow:
         create_settled_transfer(
             seed_user, seed_user["account"], acct,
             seed_periods[0], amount=Decimal("1500.00"),
+            due_date=installment_day(acct, seed_periods[0]),
         )
         db.session.commit()
         assert seed_periods[0].start_date == date(2026, 1, 2)
@@ -494,10 +501,12 @@ class TestEscrow:
         create_settled_transfer(
             seed_user, seed_user["account"], acct,
             seed_periods[0], amount=Decimal("1500.00"),
+            due_date=installment_day(acct, seed_periods[0]),
         )
         create_settled_transfer(
             seed_user, seed_user["account"], acct,
             seed_periods[3], amount=Decimal("1500.00"),
+            due_date=installment_day(acct, seed_periods[3]),
         )
         db.session.commit()
         assert seed_periods[3].start_date == date(2026, 2, 13)
@@ -600,6 +609,7 @@ class TestEscrow:
         create_settled_transfer(
             seed_user, seed_user["account"], acct,
             seed_periods[0], amount=Decimal("1500.00"),
+            due_date=installment_day(acct, seed_periods[0]),
         )
         db.session.commit()
         # The origination version (2023-06-01) is <= the settled payment's period
@@ -834,6 +844,7 @@ class TestEscrow:
         create_settled_transfer(
             seed_user, seed_user["account"], acct,
             seed_periods[6], amount=Decimal("1500.00"),
+            due_date=installment_day(acct, seed_periods[6]),
         )
         db.session.commit()
         assert seed_periods[6].start_date == date(2026, 3, 27)
@@ -874,6 +885,7 @@ class TestEscrow:
         create_settled_transfer(
             seed_user, seed_user["account"], acct,
             seed_periods[6], amount=Decimal("1500.00"),
+            due_date=installment_day(acct, seed_periods[6]),
         )
         db.session.commit()
 

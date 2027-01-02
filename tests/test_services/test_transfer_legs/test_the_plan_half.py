@@ -342,7 +342,7 @@ class TestTheContributionFeedsReadTheParent:
             account = make_investment_account(
                 seed_user, db.session, period, Decimal("1000.00"), name="401k",
             )
-            create_transfer(
+            moved = create_transfer(
                 seed_user, seed_user["account"], account, period,
                 amount=_AMOUNT,
             )
@@ -352,7 +352,7 @@ class TestTheContributionFeedsReadTheParent:
             assert [
                 (r.definition, r.payday, r.amount, r.is_settled)
                 for r in recorded_transfers_in(account.id, ctx)
-            ] == [(None, period.start_date, _AMOUNT, False)]
+            ] == [(moved.template, period.start_date, _AMOUNT, False)]
             assert _linked(ctx, account, period) == frozenset({account.id})
             assert _linked(ctx, account, seed_periods[3]) == frozenset()
             assert _recorded(ctx, account) == {period.start_date: _AMOUNT}

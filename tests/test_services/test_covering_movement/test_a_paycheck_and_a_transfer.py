@@ -44,6 +44,7 @@ from tests._test_helpers import (
     create_loan_account,
     create_savings_account,
     generate_row_of,
+    installment_day,
     make_income_template,
     on_both_sides,
 )
@@ -423,6 +424,7 @@ class TestALoanPaymentReStatedAtZeroMovesTheLoansPosition:
             db.session.flush()
             xfer, _, income = _settled_pair(
                 seed_user, seed_periods[0], to_account=loan, amount="1910.95",
+                due_date=installment_day(loan, seed_periods[0]),
             )
             db.session.commit()
             user_id, scenario_id = seed_user["user"].id, seed_user["scenario"].id

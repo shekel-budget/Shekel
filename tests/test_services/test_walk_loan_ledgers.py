@@ -47,6 +47,7 @@ from tests._test_helpers import (
     create_settled_transfer,
     freeze_today,
     insert_trueup_event,
+    installment_day,
     loan_params_for,
     LoanSpec,
     StatedBalance,
@@ -116,14 +117,17 @@ def _two_loans_and_an_unconfigured_one(seed_user, seed_periods):
         create_settled_transfer(
             seed_user, checking, first, period,
             amount=Decimal("1000.00"),
+            due_date=installment_day(first, period),
         )
     create_settled_transfer(
         seed_user, checking, first, seed_periods[5],
         amount=Decimal("1000.00"), settled_amount=Decimal("0.00"),
+        due_date=installment_day(first, seed_periods[5]),
     )
     create_settled_transfer(
         seed_user, checking, second, seed_periods[2],
         amount=Decimal("500.00"),
+        due_date=installment_day(second, seed_periods[2]),
     )
     db.session.commit()
     db.session.expire_all()

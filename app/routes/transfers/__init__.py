@@ -28,8 +28,8 @@ Module map:
   **R-R84**, when ``templates.py`` reached the 1,000-line cap).
 * :mod:`app.routes.transfers.forms` -- read-only grid-cell GET partials.
 * :mod:`app.routes.transfers.mutations` -- single-instance mutations (edit /
-  ad-hoc create / delete / mark-done / cancel), co-located so their shared
-  service-update + cell-response parallel code stays intra-file.
+  delete / mark-done / cancel), co-located so their shared service-update +
+  cell-response parallel code stays intra-file.
 """
 
 # Re-export ``transfers_bp`` from the leaf declaration module so consumers that

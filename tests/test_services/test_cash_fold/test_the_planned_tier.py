@@ -142,11 +142,11 @@ class TestThePlannedTier:
         assert folded[date(2026, 5, 20)] == Decimal("910.00")
 
     def test_a_transfer_with_no_due_date_lands_on_its_period_start(self, seed_user, seed_periods):
-        """The attribution fallback, clamped forward like any other.
+        """Due on its paycheck's first day, and clamped forward like any other.
 
-        A $30.00 ad-hoc transfer to savings with no ``due_date``, the one item
-        that can have none, in period 8 (2026-04-24 ..) falls back
-        to that period's START, 04-24.  Read at ``as_of = 2026-04-02`` that is
+        A $30.00 one-time transfer to savings nobody gave a day, in period 8
+        (2026-04-24 ..), is due on that period's START, 04-24.  Read at
+        ``as_of = 2026-04-02`` that is
         already in the future, so the floor does not move it.  Hand-computed:
         $1,000.00 on 04-23, $970.00 from 04-24.
         """
@@ -161,7 +161,7 @@ class TestThePlannedTier:
             seed_periods[8], amount=Decimal("30.00"),
         )
         db.session.commit()
-        assert transfer.due_date is None, "precondition: undated"
+        assert transfer.stated_due_date is None, "precondition: nobody gave it a day"
 
         folded = _fold(account, scenario, [
             date(2026, 4, 23), date(2026, 4, 24),

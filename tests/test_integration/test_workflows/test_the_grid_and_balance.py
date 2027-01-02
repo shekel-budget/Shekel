@@ -10,12 +10,12 @@ from decimal import Decimal
 import time_machine
 
 from app.extensions import db
-from app.models.ref import AccountType, Status, TransactionType
+from app.models.ref import AccountType, TransactionType
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.services import account_service, transfer_service
+from app.services import account_service
 from app.services import (
     carry_forward_service,
     recurrence_engine,
@@ -28,7 +28,6 @@ from app.services.generation_schedule import GenerationSchedule
 from app.services.grid_view_service import drawn_status
 from app.services.pay_calendar import calendar_for
 from app.services.row_valuation import settled_figure
-from app.models.amount_ownership import AmountOwnership
 from app.utils.balance_predicates import is_projected
 from tests._test_helpers import (
     make_its_typed_balance_set_it,
@@ -41,6 +40,7 @@ from tests._test_helpers import (
     settle_instant_on,
     state_template_price,
     leftover_answer_for,
+    create_transfer,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
 from tests._cards import DRAWN_CREDIT, add_card_with_its_payoff
@@ -157,22 +157,11 @@ class TestTransferToBalance:
             db.session.add(savings)
             db.session.flush()
 
-            projected = db.session.query(Status).filter_by(name="Projected").one()
-
             # Create a transfer via the service: one row, the money on both
             # accounts read off it.
-            transfer_service.create_transfer(
-                transfer_service.TransferSpec(
-                    user_id=seed_user["user"].id,
-                    from_account_id=seed_user["account"].id,
-                    to_account_id=savings.id,
-                    pay_period_id=seed_periods[0].id,
-                    scenario_id=seed_user["scenario"].id,
-                    amount_ownership=AmountOwnership.own(Decimal("200.00")),
-                    status_id=projected.id,
-                    category_id=seed_user["categories"]["Rent"].id,
-                    name="Save $200",
-                ),
+            create_transfer(
+                seed_user, seed_user["account"], savings, seed_periods[0],
+                amount=Decimal("200.00"), name="Save $200",
             )
             db.session.commit()
 

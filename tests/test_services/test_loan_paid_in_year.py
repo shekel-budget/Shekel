@@ -46,6 +46,7 @@ from tests._test_helpers import (
     LoanSpec,
     SPLIT_LOAN,
     StatedBalance,
+    installment_day,
 )
 
 (_ORIGINATION_PRINCIPAL, _ORIGINATION_DATE, _RATE, _ANCHOR_BALANCE,
@@ -69,6 +70,7 @@ def _settle(seed_user, loan, period, cash, *, settled_on):
     return create_settled_transfer(
         seed_user, seed_user["account"], loan, period,
         amount=cash, settled_on=settled_on,
+        due_date=installment_day(loan, period),
     )
 
 
@@ -314,6 +316,7 @@ class TestPaidInYearChips:
                 seed_user, seed_user["account"], loan,
                 seed_periods[_P1], amount=Decimal("1000.00"),
                 settled_on=date(2026, 6, 1), scenario=whatif,
+                due_date=installment_day(loan, seed_periods[_P1]),
             )
             db.session.commit()
 

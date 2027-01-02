@@ -25,8 +25,7 @@ from app.models.amount_ownership import AmountOwnership
 from app.models.mixins import reject_settle_instant
 from app.models.ref import AccountType, Status, TransactionType
 from app.models.transaction import Transaction
-from app.models.transfer import Transfer
-from app.services import account_service
+from app.services import account_service, transfer_service
 from app.services.cash_ledger import (
     amounts_by_key,
     derived_amount_basis,
@@ -52,6 +51,7 @@ from tests._test_helpers import (
     constraint_name_from,
     create_savings_account,
     create_settled_transfer,
+    create_transfer,
     one_off_row_of,
     priced_alone,
 )
@@ -342,27 +342,22 @@ class TestTransferAmountResolves:
         db.session.flush()
 
         status = StatusEnum(status_name)
-        opens_as = StatusEnum.PROJECTED if status is StatusEnum.DONE else status
-        xfer = Transfer(
-            user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=savings.id,
-            pay_period_id=seed_periods[0].id,
-            scenario_id=seed_user["scenario"].id,
-            status_id=ref_cache.status_id(opens_as),
-            name="Test Transfer",
-            amount_ownership=AmountOwnership.own(amount),
+        xfer = create_transfer(
+            seed_user, seed_user["account"], savings, seed_periods[0],
+            amount=amount, name="Test Transfer",
         )
-        db.session.add(xfer)
-        db.session.flush()
         if status is StatusEnum.DONE:
             transferred(xfer)
+        elif status is not StatusEnum.PROJECTED:
+            transfer_service.update_transfer(
+                xfer.id, seed_user["user"].id, status_id=ref_cache.status_id(status),
+            )
         return xfer
 
-    def test_projected_resolves_to_its_own_amount(
+    def test_projected_resolves_to_its_items_price(
         self, app, seed_user, seed_periods,
     ):
-        """A Projected ad-hoc transfer owns its figure, so it resolves to it."""
+        """A Projected one-time transfer stores no figure, so it resolves to its item's price."""
         with app.app_context():
             xfer = self._make_transfer(
                 seed_user, seed_periods, "Projected", Decimal("500.00"),
@@ -374,10 +369,10 @@ class TestTransferAmountResolves:
                 ),
             ) == Decimal("500.00")
 
-    def test_settled_resolves_to_its_own_amount(
+    def test_settled_resolves_to_what_moved(
         self, app, seed_user, seed_periods,
     ):
-        """Leaving Projected does not change WHO owns the figure."""
+        """Paid at its item's price, it resolves to that figure, as it did Projected."""
         with app.app_context():
             xfer = self._make_transfer(
                 seed_user, seed_periods, "Paid", Decimal("500.00"),

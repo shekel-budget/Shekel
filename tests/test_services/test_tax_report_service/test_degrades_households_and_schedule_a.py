@@ -18,6 +18,7 @@ from tests._test_helpers import (
     create_settled_transfer,
     freeze_today,
     LoanSpec,
+    installment_day,
     make_full_year_periods,
     make_tax_profile,
     SPLIT_LOAN,
@@ -258,6 +259,7 @@ class TestScheduleAMortgageInterest:
             seed_user, seed_user["account"], loan,
             periods[1], amount=Decimal("1000.00"),
             settled_on=date(2025, 12, 20),
+            due_date=installment_day(loan, periods[1]),
         )
         db.session.commit()
 

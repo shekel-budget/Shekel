@@ -22,7 +22,12 @@ from app.services.loan_anchor_service import (
     record_loan_tracking_start,
     stage_loan_tracking_start,
 )
-from tests._test_helpers import create_loan_account, create_settled_transfer, LoanSpec
+from tests._test_helpers import (
+    create_loan_account,
+    create_settled_transfer,
+    LoanSpec,
+    installment_day,
+)
 
 from ._helpers import _make_loan_account
 
@@ -211,6 +216,7 @@ class TestRecordLoanTrackingStart:
                 seed_user, seed_user["account"], account,
                 seed_periods_today[1], amount=Decimal("400.00"),
                 settled_on=paid_on,
+                due_date=installment_day(account, seed_periods_today[1]),
             )
             db.session.commit()
             stored = _anchor_rows(account)
@@ -256,6 +262,7 @@ class TestRecordLoanTrackingStart:
                 seed_user, seed_user["account"], account,
                 seed_periods_today[1], amount=Decimal("400.00"),
                 settled_on=seed_periods_today[1].start_date,
+                due_date=installment_day(account, seed_periods_today[1]),
             )
             db.session.commit()
 
@@ -282,11 +289,13 @@ class TestRecordLoanTrackingStart:
                 seed_user, seed_user["account"], account,
                 seed_periods_today[1], amount=Decimal("400.00"),
                 settled_amount=Decimal("0.00"), settled_on=closed_on,
+                due_date=installment_day(account, seed_periods_today[1]),
             )
             create_settled_transfer(
                 seed_user, seed_user["account"], account,
                 seed_periods_today[3], amount=Decimal("400.00"),
                 settled_on=paid_on,
+                due_date=installment_day(account, seed_periods_today[3]),
             )
             db.session.commit()
 
@@ -323,6 +332,7 @@ class TestRecordLoanTrackingStart:
                 seed_user, seed_user["account"], account,
                 seed_periods_today[1], amount=Decimal("400.00"),
                 settled_on=paid_on, scenario=whatif,
+                due_date=installment_day(account, seed_periods_today[1]),
             )
             db.session.commit()
 
@@ -356,6 +366,7 @@ class TestRecordLoanTrackingStart:
                 seed_user, seed_user["account"], account,
                 seed_periods_today[1], amount=Decimal("400.00"),
                 settled_on=started_on,
+                due_date=installment_day(account, seed_periods_today[1]),
             )
             db.session.commit()
 
@@ -380,6 +391,7 @@ class TestRecordLoanTrackingStart:
                 seed_user, seed_user["account"], account,
                 seed_periods_today[1], amount=Decimal("400.00"),
                 settled_on=paid_on,
+                due_date=installment_day(account, seed_periods_today[1]),
             )
             db.session.commit()
             stored = _anchor_rows(account)

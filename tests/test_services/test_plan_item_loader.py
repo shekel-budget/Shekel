@@ -25,7 +25,6 @@ from sqlalchemy.orm import joinedload
 from app import ref_cache
 from app.enums import StatusEnum, TxnTypeEnum
 from app.extensions import db
-from app.models.amount_ownership import AmountOwnership
 from app.models.scenario import Scenario
 from app.models.transaction import Transaction
 from app.services import transfer_service
@@ -76,17 +75,13 @@ def _row(seed_user, period, name, *, account=None, scenario=None,
 
 
 def _cancelled_transfer(seed_user, from_account, to_account, period, amount):
-    """Create a CANCELLED transfer through the creation door, flushed."""
-    return transfer_service.create_transfer(transfer_service.TransferSpec(
-        user_id=seed_user["user"].id,
-        from_account_id=from_account.id,
-        to_account_id=to_account.id,
-        pay_period_id=period.id,
-        scenario_id=seed_user["scenario"].id,
-        amount_ownership=AmountOwnership.own(amount),
+    """Place a one-time transfer and cancel it, flushed."""
+    transfer = create_transfer(seed_user, from_account, to_account, period, amount=amount)
+    transfer_service.update_transfer(
+        transfer.id, seed_user["user"].id,
         status_id=ref_cache.status_id(StatusEnum.CANCELLED),
-        category_id=None,
-    ))
+    )
+    return transfer
 
 
 def _what_if(seed_user):
@@ -132,8 +127,7 @@ class TestEveryScopePartOnBothTables:
         storing Credit since, ruling#5552); a projected transfer out to savings, a projected one in
         from savings, a Paid one out and a cancelled one out.  Outside, one of
         each table per part: period 2, the what-if scenario, soft-deleted, on
-        savings (not a member).  Amounts differ so no two ad-hoc transfers
-        meet ``uq_transfers_adhoc_dedupe``.
+        savings (not a member).
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -371,10 +365,9 @@ class TestTheAttributionSpan:
         """Filed in period 0 but due inside period 2's span: in period 2's span.
 
         Filed in period 2 but due on period 0's start: in neither period 2's
-        span nor period 0's membership answer for the span.  A transfer with
-        no due date falls back to its period's start (period 2's), so it is
-        in period 2's span; a row cannot be built undated, so the fallback is
-        graded on the transfer.
+        span nor period 0's membership answer for the span.  A transfer
+        nobody gave a day is due on its period's start (period 2's), so it is
+        in period 2's span.
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -398,7 +391,7 @@ class TestTheAttributionSpan:
                 amount=Decimal("203.00"),
             )
             db.session.commit()
-            assert undated.due_date is None
+            assert undated.stated_due_date is None
 
             items = load_plan_items(
                 _scope(
@@ -502,7 +495,7 @@ class TestTheDrawnSpan:
     def test_an_undated_transfer_is_held_by_its_paycheck_alone(
         self, app, seed_user, seed_periods,
     ):
-        """Two unpaid transfers with no due date, and period 2's span holds the one in it."""
+        """Two unpaid transfers nobody gave a day, and period 2's span holds the one in it."""
         with app.app_context():
             checking = seed_user["account"]
             savings = create_savings_account(
@@ -516,7 +509,7 @@ class TestTheDrawnSpan:
                 for period in (seed_periods[0], late)
             )
             db.session.commit()
-            assert inside.due_date is None
+            assert inside.stated_due_date is None
 
             items = load_plan_items(
                 _scope(

@@ -15,7 +15,6 @@ from app.models.ref import (
     PaycheckLineKind,
     FilingStatus,
     RaiseType,
-    Status,
     TransactionType,
 )
 from app.models.salary_profile import SalaryProfile
@@ -24,9 +23,8 @@ from app.models.savings_goal import SavingsGoal
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
-from app.services import account_service, transfer_service
+from app.services import account_service
 from app.utils.dates import display_today
-from app.models.amount_ownership import AmountOwnership
 from tests._events import bought
 from tests._test_helpers import (
     generate_row_of,
@@ -35,6 +33,7 @@ from tests._test_helpers import (
     start_test_pay_list,
     state_template_price,
     leftover_answer_for,
+    create_transfer,
 )
 
 
@@ -238,24 +237,11 @@ def _make_paycheck_line(profile_id):
 
 
 def _make_transfer(seed_user, period):
-    """Insert a transfer (and its two shadows) via the service."""
+    """Make a one-time $250.00 transfer from checking to a new savings account."""
     savings = _make_savings_account(seed_user["user"].id)
-    projected = (
-        db.session.query(Status).filter_by(name="Projected").one()
-    )
-    cat = seed_user["categories"]["Groceries"]
-    xfer = transfer_service.create_transfer(
-        transfer_service.TransferSpec(
-            user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=savings.id,
-            pay_period_id=period.id,
-            scenario_id=seed_user["scenario"].id,
-            amount_ownership=AmountOwnership.own(Decimal("250.00")),
-            status_id=projected.id,
-            category_id=cat.id,
-            name="Test Xfer",
-        ),
+    xfer = create_transfer(
+        seed_user, seed_user["account"], savings, period,
+        amount=Decimal("250.00"), name="Test Xfer",
     )
     db.session.commit()
     return xfer

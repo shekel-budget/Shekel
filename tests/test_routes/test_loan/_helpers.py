@@ -14,19 +14,15 @@ from app.models.ref import Status
 from app.services.balance_at import BalanceContext
 from app.services.recurrence import ClosesOn
 from app.services.recurring_definition import resolved_definition
-from app.services.transfer_service import (
-    TransferSpec,
-    create_transfer,
-    hide_transfer,
-    update_transfer,
-)
-from app.models.amount_ownership import AmountOwnership
+from app.services.transfer_service import hide_transfer, update_transfer
 from app.models.transfer_template import TransferTemplate
 from tests._test_helpers import (
     add_escrow_line,
     an_entered_day,
     create_loan_account,
+    create_transfer,
     generate_transfer_of,
+    installment_day,
     last_covered_day,
     loan_params_for,
     LoanSpec,
@@ -259,13 +255,13 @@ _AMORTIZING_TYPES = [
 
 def _create_transfer_to_loan(seed_user, loan_account, period, amount,
                               status_enum=StatusEnum.PROJECTED):
-    """Create a transfer from checking to loan account via the transfer service.
+    """Place a one-time transfer from checking into the loan account, in *status_enum*.
 
-    Through the production code path, so the transfer is the one the app
-    writes; no row is inserted directly.
+    As the app makes one (:func:`create_transfer`), due on the installment its
+    paycheck pays; no row is inserted directly.
 
-    **A SETTLED one is created Projected, then settled** through the settle
-    verb (``update_transfer`` with *status_enum*), because the create makes
+    **One not Projected is placed Projected, then moved** through
+    ``update_transfer`` with *status_enum*, because the create makes
     no settled transfer (ruling **R-BAL379**); it was created in its settled
     status until then, and the settle stores what that create stored: the
     transfer's own figure, and an ``entered`` day at its period's start on
@@ -279,23 +275,11 @@ def _create_transfer_to_loan(seed_user, loan_account, period, amount,
     so the settle refuses ``RECEIVED``, which no transfer door writes.
     """
     status_id = ref_cache.status_id(status_enum)
-    settled = db.session.get(Status, status_id).is_settled
     transfer = create_transfer(
-        TransferSpec(
-            user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=loan_account.id,
-            pay_period_id=period.id,
-            scenario_id=seed_user["scenario"].id,
-            amount_ownership=AmountOwnership.own(amount),
-            status_id=(
-                ref_cache.status_id(StatusEnum.PROJECTED) if settled
-                else status_id
-            ),
-            category_id=seed_user["categories"]["Rent"].id,
-        ),
+        seed_user, seed_user["account"], loan_account, period,
+        amount=amount, due_date=installment_day(loan_account, period),
     )
-    if settled:
+    if db.session.get(Status, status_id).is_settled:
         update_transfer(
             transfer.id, seed_user["user"].id, status_id=status_id,
             side_days=on_both_sides(
@@ -303,6 +287,8 @@ def _create_transfer_to_loan(seed_user, loan_account, period, amount,
                 an_entered_day(period.start_date),
             ),
         )
+    elif status_enum is not StatusEnum.PROJECTED:
+        update_transfer(transfer.id, seed_user["user"].id, status_id=status_id)
     return transfer
 
 

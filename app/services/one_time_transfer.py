@@ -80,13 +80,12 @@ from decimal import Decimal
 from typing import NamedTuple
 
 from app import ref_cache
-from app.enums import AmountSourceEnum, StatusEnum
+from app.enums import StatusEnum
 from app.exceptions import ConflictError
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import template_amount_service, transfer_service
-from app.services.amount_ownership import derived_ownership
 from app.services.goal_splits import SideGoals
 from app.services.pay_calendar import DerivedPeriod
 
@@ -289,7 +288,6 @@ def place_one_time_transfer(
             to_account_id=spec.to_account_id,
             pay_period_id=period.period_id,
             scenario_id=scenario_id,
-            amount_ownership=derived_ownership(AmountSourceEnum.TEMPLATE),
             status_id=ref_cache.status_id(StatusEnum.PROJECTED),
             category_id=spec.category_id,
             name=spec.name,

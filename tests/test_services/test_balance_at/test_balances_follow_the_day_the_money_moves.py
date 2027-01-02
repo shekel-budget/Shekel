@@ -127,10 +127,11 @@ class TestTheWayAnItemGoes:
         assert loan_closing_date(loan, ctx) == date(2030, 3, 1)
 
 
-def test_a_loan_payment_nobody_gave_a_day_counts_from_its_installment(seed_user, seed_periods):
-    """$200.00 put in the paycheck of Jan 30 to Feb 12 with no day: Sunday, Feb 1's.
+def test_a_loan_payment_nobody_gave_a_day_counts_from_its_payday(seed_user, seed_periods):
+    """$200.00 put in the paycheck of Jan 30 to Feb 12 with no day: due Friday, Jan 30.
 
-    It has no due day for a closed bank to move, so the loan owes $9,800.00 from Feb 1.
+    So the loan owes $9,800.00 from Jan 30.  It was Feb 1, the loan's own day, on a
+    transfer of no item until step#1188 (Decision of 2027-01-01 on that card).
     """
     loan = _loan(seed_user)
     create_transfer(
@@ -138,7 +139,9 @@ def test_a_loan_payment_nobody_gave_a_day_counts_from_its_installment(seed_user,
     )
     db.session.commit()
     ctx = BalanceContext.build(seed_user["user"].id, _JAN_2)
-    assert _owed_either_side(loan, ctx, [_FEB_1]) == [(Decimal("10000.00"), Decimal("9800.00"))]
+    assert _owed_either_side(loan, ctx, [date(2026, 1, 30)]) == [
+        (Decimal("10000.00"), Decimal("9800.00")),
+    ]
 
 
 @pytest.mark.parametrize("saved", [4, 3, 2])

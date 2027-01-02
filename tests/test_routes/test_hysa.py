@@ -12,10 +12,9 @@ from app.enums import CompoundingFrequencyEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.interest_params import InterestParams
-from app.models.ref import AccountType, Status
-from app.services import account_service, transfer_service
-from app.models.amount_ownership import AmountOwnership
-from app.models.category import Category
+from app.models.ref import AccountType
+from app.services import account_service
+from tests._test_helpers import create_transfer
 
 
 def _create_hysa_account(seed_user, db_session, name="My HYSA"):
@@ -444,31 +443,10 @@ class TestHysaDetailCountsTransferDeposits:
             seed_user, db.session,
         )
 
-        # Add transfer categories required by the service.
-        incoming = Category(
-            user_id=seed_user["user"].id,
-            group_name="Transfers", item_name="Incoming",
-        )
-        outgoing = Category(
-            user_id=seed_user["user"].id,
-            group_name="Transfers", item_name="Outgoing",
-        )
-        db.session.add_all([incoming, outgoing])
-        db.session.flush()
-
         # Create a $500 transfer from checking to HYSA.
-        projected = db.session.query(Status).filter_by(name="Projected").one()
-        transfer_service.create_transfer(
-            transfer_service.TransferSpec(
-                user_id=seed_user["user"].id,
-                from_account_id=seed_user["account"].id,
-                to_account_id=account.id,
-                pay_period_id=seed_periods_today[0].id,
-                scenario_id=seed_user["scenario"].id,
-                amount_ownership=AmountOwnership.own(Decimal("500.00")),
-                status_id=projected.id,
-                category_id=outgoing.id,
-            ),
+        create_transfer(
+            seed_user, seed_user["account"], account, seed_periods_today[0],
+            amount=Decimal("500.00"),
         )
         db.session.commit()
 

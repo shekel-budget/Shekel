@@ -38,6 +38,7 @@ from tests._test_helpers import (
     create_loan_account,
     create_settled_transfer,
     freeze_today,
+    installment_day,
     loan_params_for,
     LoanSpec,
 )
@@ -74,6 +75,7 @@ def _loan(seed_user, seed_periods, monkeypatch):
         seed_user, seed_user["account"], account,
         seed_periods[3], amount=Decimal("2038.92"),
         settled_on=date(2026, 2, 13),
+        due_date=installment_day(account, seed_periods[3]),
     )
     db.session.commit()
     return account

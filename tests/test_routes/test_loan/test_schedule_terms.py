@@ -24,6 +24,7 @@ from tests._test_helpers import (
     add_escrow_line,
     bind_rule_to_loan,
     create_settled_transfer,
+    installment_day,
     make_cadence_rule,
     state_end,
 )
@@ -104,6 +105,7 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
         create_settled_transfer(
             seed_user, seed_user["account"], acct,
             seed_periods[4], amount=Decimal("1580.17"),
+            due_date=installment_day(acct, seed_periods[4]),
         )
         db.session.commit()
 

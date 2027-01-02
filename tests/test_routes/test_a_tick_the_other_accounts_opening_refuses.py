@@ -26,14 +26,12 @@ import pytest
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
-from app.models.amount_ownership import AmountOwnership
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.services import transfer_service
 from tests._card_terms import a_visa
 from tests._events import events_of
 from tests._held_clock import held_at
-from tests._test_helpers import create_account_of_type, restate_account_opening
+from tests._test_helpers import create_account_of_type, restate_account_opening, create_transfer
 from tests._typed_balances import true_up_card
 from tests.test_routes._not_in_the_balance import not_in_it, says_it_is_not_in
 from tests.test_routes.test_card_repeating_row_moved import _save
@@ -83,18 +81,10 @@ def _the_card(request, seed_user):
 @pytest.fixture(name="payment")
 def _payment(auth_client, second, card, seed_user, seed_periods):
     """$200.00 from Second Checking into the Visa, dated Jan 5 by its popover."""
-    transfer = transfer_service.create_transfer(transfer_service.TransferSpec(
-        user_id=seed_user["user"].id,
-        from_account_id=second.id,
-        to_account_id=card.id,
-        pay_period_id=seed_periods[1].id,
-        scenario_id=seed_user["scenario"].id,
-        amount_ownership=AmountOwnership.own(Decimal("200.00")),
-        status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-        category_id=seed_user["categories"]["Rent"].id,
-        name="Extra to the Visa",
-        due_date=_JAN_21,
-    ))
+    transfer = create_transfer(
+        seed_user, second, card, seed_periods[1],
+        amount=Decimal("200.00"), name="Extra to the Visa", due_date=_JAN_21,
+    )
     db.session.commit()
     response = _save(auth_client, transfer, due_date=_JAN_5.isoformat())
     assert response.status_code == 200, response.data[:400]

@@ -16,9 +16,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.models.ref import AccountType, Status, TransactionType
-from app.services import transfer_service
 from app.services import account_service
-from app.models.amount_ownership import AmountOwnership
 from tests._events import events_of, payment_of
 from tests._test_helpers import (
     LoanSpec,
@@ -29,6 +27,7 @@ from tests._test_helpers import (
     open_books_before_the_first_assertion,
     resolved_amount,
     leftover_answer_for,
+    create_transfer,
 )
 from tests._cards import add_card
 
@@ -63,19 +62,9 @@ def _create_test_transfer(seed_user, seed_periods_today):
     sat).
     """
     savings = _create_savings(seed_user)
-    projected = db.session.query(Status).filter_by(name="Projected").one()
-    xfer = transfer_service.create_transfer(
-        transfer_service.TransferSpec(
-            user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=savings.id,
-            pay_period_id=seed_periods_today[0].id,
-            scenario_id=seed_user["scenario"].id,
-            amount_ownership=AmountOwnership.own(Decimal("300.00")),
-            status_id=projected.id,
-            category_id=seed_user["categories"]["Rent"].id,
-            name="Test Transfer",
-        ),
+    xfer = create_transfer(
+        seed_user, seed_user["account"], savings, seed_periods_today[0],
+        amount=Decimal("300.00"), name="Test Transfer",
     )
     db.session.commit()
     return xfer

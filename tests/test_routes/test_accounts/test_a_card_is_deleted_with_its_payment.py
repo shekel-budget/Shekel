@@ -25,7 +25,7 @@ from app.models.transfer_template import TransferTemplate
 from app.services import transfer_service
 from app.utils.dates import display_today
 from tests._empty import EMPTY_LIST
-from tests._test_helpers import create_transfer
+from tests._test_helpers import stored_transfer_of_no_item
 
 from ._helpers import (
     _add_card,
@@ -282,7 +282,7 @@ class TestACardWithHistoryIsArchivedWithItsPayment:
     def test_a_transfer_naming_no_definition_is_still_history(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """A one-time $100.00 sent to the card, set up with no definition: the card archives.
+        """$100.00 to the card stored with no definition: the card archives.
 
         The history check leaves out only the card's own payment's
         transfers.  NEGATIVE CONTROL: spelled as ``!=`` rather than ``IS
@@ -292,12 +292,11 @@ class TestACardWithHistoryIsArchivedWithItsPayment:
         """
         with app.app_context():
             card, payment = _add_card(auth_client, seed_user)
-            extra = create_transfer(
-                seed_user, seed_user["account"], card,
+            extra = stored_transfer_of_no_item(
+                seed_user, card,
                 seed_periods_today[4], Decimal("100.00"),
             )
             db.session.commit()
-            assert extra.transfer_template_id is None
 
             auth_client.post(f"/accounts/{card.id}/hard-delete")
 

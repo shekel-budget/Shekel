@@ -15,6 +15,7 @@ from app.services import transfer_service
 from app.exceptions import ValidationError
 from app.models.amount_ownership import AmountOwnership
 from tests._events import event_of
+from tests._test_helpers import create_transfer, transfer_amount
 
 from ._helpers import _reread
 
@@ -38,17 +39,9 @@ class TestTheFigureCorrectionDoorOnAPair:
     @staticmethod
     def _settled_transfer(td, amount="250.00"):
         """Return a transfer created Projected and then settled."""
-        xfer = transfer_service.create_transfer(
-            transfer_service.TransferSpec(
-                user_id=td["user"].id,
-                from_account_id=td["account"].id,
-                to_account_id=td["savings_account"].id,
-                pay_period_id=td["periods"][0].id,
-                scenario_id=td["scenario"].id,
-                amount_ownership=AmountOwnership.own(Decimal(amount)),
-                status_id=td["projected_status"].id,
-                category_id=td["categories"]["Rent"].id,
-            ),
+        xfer = create_transfer(
+            td, td["account"], td["savings_account"], td["periods"][0],
+            amount=Decimal(amount),
         )
         db.session.flush()
         transfer_service.update_transfer(
@@ -136,17 +129,9 @@ class TestTheFigureCorrectionDoorOnAPair:
         """
         with app.app_context():
             td = transfer_data
-            xfer = transfer_service.create_transfer(
-                transfer_service.TransferSpec(
-                    user_id=td["user"].id,
-                    from_account_id=td["account"].id,
-                    to_account_id=td["savings_account"].id,
-                    pay_period_id=td["periods"][0].id,
-                    scenario_id=td["scenario"].id,
-                    amount_ownership=AmountOwnership.own(Decimal("250.00")),
-                    status_id=td["projected_status"].id,
-                    category_id=td["categories"]["Rent"].id,
-                ),
+            xfer = create_transfer(
+                td, td["account"], td["savings_account"], td["periods"][0],
+                amount=Decimal("250.00"),
             )
             db.session.flush()
 
@@ -169,7 +154,7 @@ class TestTheFigureCorrectionDoorOnAPair:
             assert row.is_override is False, (
                 "the refusal ran AFTER the is_override write"
             )
-            assert row.amount == Decimal("250.00"), (
+            assert transfer_amount(row) == Decimal("250.00"), (
                 "the refusal ran AFTER the amount write"
             )
 
@@ -203,17 +188,9 @@ class TestTheFigureCorrectionDoorOnAPair:
         """
         with app.app_context():
             td = transfer_data
-            xfer = transfer_service.create_transfer(
-                transfer_service.TransferSpec(
-                    user_id=td["user"].id,
-                    from_account_id=td["account"].id,
-                    to_account_id=td["savings_account"].id,
-                    pay_period_id=td["periods"][0].id,
-                    scenario_id=td["scenario"].id,
-                    amount_ownership=AmountOwnership.own(Decimal("250.00")),
-                    status_id=td["projected_status"].id,
-                    category_id=td["categories"]["Rent"].id,
-                ),
+            xfer = create_transfer(
+                td, td["account"], td["savings_account"], td["periods"][0],
+                amount=Decimal("250.00"),
             )
             db.session.flush()
 

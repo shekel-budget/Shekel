@@ -31,6 +31,7 @@ from tests._test_helpers import (
     create_transfer,
     generate_row_of,
     generate_transfer_of,
+    installment_day,
     make_expense_template,
     make_loan_payment_template,
     make_transfer_template,
@@ -98,6 +99,7 @@ def _add_payments_into_the_loan(seed_user, periods, loan):
     create_transfer(
         seed_user, seed_user["account"], loan, _paycheck_with_its_own_installment(periods),
         Decimal("50.00"),
+        due_date=installment_day(loan, _paycheck_with_its_own_installment(periods)),
     )
 
 

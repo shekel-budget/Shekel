@@ -222,6 +222,8 @@ class TestTransferInstance:
     ):
         """A blank due_date on the edit form clears the stored due date.
 
+        With none of its own it is due on its paycheck's first day again.
+
         Retargeted with the nullable-field clear fix (developer-ratified
         behavior change): the edit form pre-fills due_date with the
         stored value, so an empty submit is the user's deliberate clear
@@ -257,7 +259,8 @@ class TestTransferInstance:
             db.session.expire_all()
             xfer = db.session.get(Transfer, xfer.id)
             assert transfer_amount(xfer) == Decimal("300.00")
-            assert xfer.due_date is None
+            assert xfer.stated_due_date is None
+            assert xfer.due_date == seed_periods_today[0].start_date
 
     def test_mark_done(self, app, auth_client, seed_user, seed_periods_today):
         """POST /transfers/instance/<id>/mark-done sets status to done."""
@@ -447,9 +450,8 @@ class TestTransferInstance:
         green suite said the door worked.  Found by an adversarial review of
         that step.
 
-        The pair is AD-HOC so the retype is the only thing moving the figure: a
-        generated transfer would resolve its definition's series and the case
-        could not tell a working door from a silently ignored one.
+        The transfer is a one-time one, so the retype is its item's price and the
+        only thing that moves the figure.
 
         The leg is the from-side, where the expense twin this read sat until
         plan step ``balance:X-bi-6-4d-2``, which births none; the twins'
@@ -631,11 +633,10 @@ class TestTransferInstance:
             assert xfer.status.name == "Projected"
             assert not events_of(xfer)
 
-    def test_delete_ad_hoc_transfer(self, app, auth_client, seed_user, seed_periods_today):
-        """DELETE /transfers/instance/<id> hard-deletes an ad-hoc transfer."""
+    def test_delete_one_time_transfer(self, app, auth_client, seed_user, seed_periods_today):
+        """DELETE /transfers/instance/<id> hard-deletes a one-time transfer."""
         with app.app_context():
             savings = _create_savings_account(seed_user)
-            # Ad-hoc transfer (no template).
             xfer = _create_transfer(seed_user, seed_periods_today, savings, template=None)
             xfer_id = xfer.id
 

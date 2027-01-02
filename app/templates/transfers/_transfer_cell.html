@@ -17,7 +17,6 @@
    ``money`` (gate B7, ruling bank_import:R-IM; finding N-420 was this file's
    raw format string).
    Optional:
-     wrap_div -- if true, wraps the cell in a <div id="xfer-cell-{{ xfer.id }}">.
      conflict -- if true, surfaces a warning indicator hint that the
                  row was changed by another action.  See commit C-18
                  of the 2026-04-15 security remediation plan.
@@ -33,7 +32,6 @@
 {% set display_amount = recorded if recorded is not none else est_display %}
 {% set is_conflict = conflict is defined and conflict %}
 {% set error_msg = error if error is defined and error else none %}
-{% if wrap_div is defined and wrap_div %}<div id="xfer-cell-{{ xfer.id }}">{% endif %}
 <div class="txn-cell{% if error_msg %} text-danger{% elif is_conflict %} text-warning{% endif %}"
      hx-get="{{ url_for('transfers.get_quick_edit', xfer_id=xfer.id) }}"
      hx-trigger="click"
@@ -90,5 +88,4 @@
     <i class="bi bi-pencil text-info ms-1 small" title="Overridden"></i>
   {% endif %}
 </div>
-{% if wrap_div is defined and wrap_div %}</div>{% endif %}
 {% endif %}

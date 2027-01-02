@@ -48,15 +48,20 @@ class SettleDay:
             (:class:`app.enums.SettledDayBasisEnum`).
         made_on: The day the bank says the money was sent, where a door states
             :attr:`day` from a matched bank line, whatever row it is matched to;
-            ``None`` everywhere else, a stored day included.  Read only for a payment
-            into a card, as its own line is matched: which typed balance it came after
-            (``transfer_service._card_dates.balance_it_came_after``) and whether to ask
-            (``_matched_line.line_asks``).  Never stored: the matched line keeps it
-            (step#6768).
+            ``None`` everywhere else, a stored day included.  Read for a transfer alone, as a
+            line is matched to it: for the card's own line, which typed balance the payment
+            came after (``transfer_service._card_dates.balance_it_came_after``) and whether to
+            ask (``_matched_line.line_asks``); for the paying account's, the day it was paid
+            (``money_moved.SaidOfATransfer.paid_on``).  Never stored: the matched line keeps
+            it (step#6768).
         balance_id: The typed balance :attr:`day` is read from, where a tick in it is what
             says so; ``None`` for a day somebody said outright.  An act that ticks states it,
             and the tick alone is stored: the day is read from the balance again each time
             (step#7254).
+        filled_in: Whether the app filled :attr:`day` in, a card item's own date, where
+            the press or the tick named none (``transaction_service._card_day``,
+            ``reconcile_service._rows``).  The card counts the money from it, and it is no word
+            of his on when he paid (step#6537).
 
     **The ``datetime`` refusal is in the constructor**, which is one layer
     earlier than it used to be reachable.  ``datetime`` subclasses ``date``, so
@@ -73,11 +78,15 @@ class SettleDay:
     basis: SettledDayBasisEnum
     made_on: date | None = None
     balance_id: int | None = None
+    filled_in: bool = False
 
     @property
     def is_his(self) -> bool:
-        """Return whether its owner said this day: not a bank line, and not a tick."""
-        return self.basis is SettledDayBasisEnum.ENTERED and self.balance_id is None
+        """Return whether its owner said this day: not a bank line, a tick, or the app."""
+        return (
+            self.basis is SettledDayBasisEnum.ENTERED
+            and self.balance_id is None and not self.filled_in
+        )
 
     def __post_init__(self) -> None:
         """Refuse a value that is not a civil day.

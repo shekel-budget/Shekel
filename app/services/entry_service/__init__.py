@@ -56,6 +56,7 @@ from ._doors import (
     update_entry,
 )
 from ._lines import (
+    BoughtInPaycheck,
     PurchaseLine,
     PurchaseList,
     build_entry_lists_dict,
@@ -75,6 +76,7 @@ from ._sums import (
 )
 
 __all__ = [
+    "BoughtInPaycheck",
     "EntryDetails",
     "ListViewer",
     "build_entry_lists_dict",

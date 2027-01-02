@@ -28,10 +28,8 @@ from decimal import Decimal
 from typing import Optional
 
 from app.enums import SettledDayBasisEnum
-from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import pay_period_service
 from app.services.money_moved import Share
 from app.services.money_writer import Recorded
 from app.services.planned_rows_books import reject_revert_below_the_books
@@ -45,6 +43,7 @@ from app.services.status_seam._record import (
 )
 from app.services.status_seam._refusals import (
     StatusBearingRow,
+    reject_a_day_before_the_schedule,
     reject_cancelling_held_money,
     reject_figure_without_settled_status,
     reject_future_settle_day,
@@ -197,14 +196,7 @@ def settle_day_for_status(
         return None
     if submitted_day is None:
         return None
-    floor = pay_period_service.earliest_recordable_day(user_id)
-    if submitted_day < floor:
-        raise ValidationError(
-            f"A settle day of {submitted_day.isoformat()} is before this "
-            f"budget's schedule starts ({floor.isoformat()}).  Check the "
-            "year -- or generate earlier pay periods first if the money "
-            "really moved then."
-        )
+    reject_a_day_before_the_schedule(user_id, submitted_day)
     # **The floor is asked BEFORE the echo rule, and the order is deliberate.**
     # It preserves exactly today's refusal on a legacy row whose stored day
     # precedes the schedule: such a row 400s on any save, echo or not, and

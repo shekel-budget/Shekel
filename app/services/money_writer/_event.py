@@ -67,7 +67,7 @@ class NewEvent:
         name: What it is called.  A transfer is called by its two accounts, so none is given.
         own_day: The day it happened, where somebody said: the day a purchase was made, or
             the day a transfer was paid, which places a side nobody gave a day.  ``None``
-            for a bill's payment, known by its bank day alone.
+            for a bill's payment, whose one day he says is its bank day.
         form_key: The add form's key, which a second press of it repeats.
         refund_estimated: What the tax return it settles was estimated to come to, below zero
             where tax was owed.  ``None`` for all other money, and where nobody could say.
@@ -180,7 +180,8 @@ def _day_on_one_account(bank_day: SettleDay | None, own_day: date | None) -> dat
     and a bill a line paid, happened when the line says.
 
     A bill he marked Paid says one day, which is kept as both of its days until step#6238
-    parts the two.  One ticked in a balance says none of its own.
+    parts the two.  One ticked in a balance says none of its own, nor does one put on a card
+    on the date the app filled in (step#6537): that is the card's day, and never his.
 
     Args:
         bank_day: The day its bank took it, or ``None``.

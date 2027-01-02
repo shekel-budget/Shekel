@@ -4,7 +4,7 @@ picked and never typed, and the add form's account.
 
 import html
 import re
-from datetime import date, timedelta
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -106,18 +106,6 @@ class TestListEntries:
             assert resp.status_code == 200
             # Edit form uses hx-patch for submission.
             assert b"hx-patch" in resp.data
-
-    def test_out_of_period_entry_shows_warning(self, app, auth_client, seed_entry_template):
-        """A purchase bought outside the pay period says so on its line."""
-        with app.app_context():
-            txn = seed_entry_template["transaction"]
-            # Period 0 is 2026-01-02 to 2026-01-15.
-            # Use a date well outside.
-            _add_entry(txn, "50.00", "Late Purchase", purchased_on=date(2026, 2, 15))
-
-            resp = auth_client.get(f"/transactions/{txn.id}/entries")
-            assert resp.status_code == 200
-            assert b"Bought outside this paycheck" in resp.data
 
 
 # ---- Create entry (POST) ------------------------------------------------

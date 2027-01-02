@@ -31,9 +31,11 @@ which table answered.
   about, :func:`purchases_of`, :func:`payments_of`, :func:`payments_of_each` and
   :func:`payment_of` which events, :func:`recorded_for` and :func:`recorded_for_each`
   both kinds, :func:`refund_estimated` what a tax return was expected to come to (step#7648),
-  :func:`holds_money` the plans that hold any, :func:`may_count_in` those that could hold
-  money counted in a paycheck, and :func:`recorded_load` the one option that loads them
-  (step#6232).
+  :func:`holds_money` the plans that hold any, and :func:`recorded_load` the one option that
+  loads them (step#6232).
+* :mod:`._counted` -- what the paycheck money counts in asks of the database:
+  :func:`may_count_in`, the plans that could hold money counted in some, and which plans are
+  pay (step#6537).
 * :mod:`._explained` -- whether a bank line already explains it: :func:`explained`
   asks it of sides, :func:`other_sides_explained` of the other side of a transfer,
   and :func:`lines_explaining_money_on` which lines are taken.
@@ -60,6 +62,7 @@ import, no write.  All money is :class:`~decimal.Decimal`.
 """
 
 from ._beneath import only_a_line_says_so, put_down
+from ._counted import may_count_in
 from ._explained import (
     explained,
     lines_explaining_money_on,
@@ -72,7 +75,6 @@ from ._plan import (
     RECORDED_KEY,
     TRANSFER_RECORDED_KEY,
     holds_money,
-    may_count_in,
     payment_of,
     payments_of,
     payments_of_each,
@@ -104,6 +106,7 @@ from ._share import DayKnown, HappenedDay, Share, Side
 from ._worked_out import (
     PairMoved,
     SaidOfATransfer,
+    SaidPaid,
     WorkingOut,
 )
 
@@ -115,6 +118,7 @@ __all__ = [
     "PairMoved",
     "RECORDED_KEY",
     "SaidOfATransfer",
+    "SaidPaid",
     "Share",
     "Side",
     "TRANSFER_RECORDED_KEY",

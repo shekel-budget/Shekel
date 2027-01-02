@@ -67,7 +67,7 @@ from app.routes._popup_act import take_act
 from app.routes._refused_press import PICK_NO_LONGER_EXISTS_MSG, said_where_it_was_pressed
 from app.utils.rendered_figure import as_rendered_field
 from app.routes._render_helpers import (
-    fragment_pass,
+    fragment_of,
     refresh_after,
     render_changed_cells,
     render_transaction_cell,
@@ -311,9 +311,7 @@ def _apply_regular_update(txn, data, *, target_period, asked: Asked):
 
     # And the day a card takes the row on where none is typed: the one its window names, which
     # a due date typed in the same press does not change.
-    card_day = None if asked.credit is None else (
-        asked.credit.day or transaction_service.credit_day(txn)
-    )
+    drawn = None if asked.credit is None else transaction_service.credit_settle_day(txn)
 
     # **The three excepts cover the WHOLE tail, commit included, and they were
     # split by the order the phases were written in rather than by a
@@ -359,11 +357,14 @@ def _apply_regular_update(txn, data, *, target_period, asked: Asked):
                     amount_authored=amount_authored, period_changed=period_changed,
                     target_period=target_period,
                 )
+                if refusal is None and "days_paid" in data:
+                    transaction_service.correct_days_paid(txn, data["days_paid"])
             if refusal is not None:
                 return refusal
             if asked.credit is not None:
                 transaction_service.mark_as_credit(
-                    txn, card_account_id=asked.credit.card_account_id, day=card_day,
+                    txn, card_account_id=asked.credit.card_account_id,
+                    day=asked.credit.day, drawn=drawn,
                 )
             elif not (asked.undoes or unlocks):
                 _apply_status(txn, data, new_status_id)
@@ -385,20 +386,37 @@ def _apply_regular_update(txn, data, *, target_period, asked: Asked):
         return _error_transaction_response(txn_id, _INVALID_REFERENCE_MSG)
     logger.info("user_id=%d updated transaction %d", current_user.id, txn_id)
 
-    # An in-place edit only needs the balance rows recomputed; one that
-    # changes another cell reloads the page (``reloads``, above).
-    # The returned cell still swaps first, which is harmless before reload.
-    # A corrected amount restates what a carried envelope cost, and a save that
-    # sets it back undoes its carry, so the rows its budget had rolled into are
-    # redrawn with it (plan step balance:X-ax).
+    return _answer_a_save(
+        txn, before, reloads=reloads, carried_into=carried_into,
+        typed=data["estimated_amount"] if amount_authored else None,
+    )
+
+
+def _answer_a_save(txn, before, *, reloads, carried_into, typed):
+    """Answer a save of *txn* with its cell, or have the page read again.
+
+    An in-place edit only needs the balance rows recomputed; one that changes another
+    cell reloads the page.  The returned cell still swaps first, which is harmless before
+    a reload.  A corrected amount restates what a carried envelope cost, and a save that
+    sets it back undoes its carry, so the rows its budget had rolled into are redrawn with
+    it (plan step balance:X-ax).
+
+    Args:
+        txn: The row, after the commit.
+        before: What it was (``item_receipt.ItemBefore``).
+        reloads: Whether the save is known to change a cell besides the row's own.
+        carried_into: The row its budget was carried into, read before the save, or
+            ``None``.
+        typed: The amount somebody typed for it, or ``None``.
+
+    Returns:
+        A Flask response tuple.
+    """
+    fragment = fragment_of(txn)
     return say_what_was_done(
-        render_changed_cells(txn, carried_into, fragment_pass(txn)),
-        "gridRefresh" if reloads else refresh_after(txn),
-        receipt_of(
-            txn, before,
-            typed=data["estimated_amount"] if amount_authored else None,
-        ),
-        txn,
+        render_changed_cells(fragment, carried_into),
+        "gridRefresh" if reloads else refresh_after(txn, fragment.standing),
+        receipt_of(txn, before, fragment.standing, typed=typed), txn,
     )
 
 
@@ -728,7 +746,7 @@ def mark_done_regular(txn, submitted, target):
         current_user.id, txn_id, txn.status_id,
     )
 
-    return _mark_done_success_response(txn, target, receipt_of(txn, before))
+    return _mark_done_success_response(txn, target, before)
 
 
 @transactions_bp.route("/transactions/<int:txn_id>/mark-done", methods=["POST"])
@@ -835,6 +853,8 @@ def cancel_transaction(txn_id):
         return _stale_transaction_response(txn_id)
     logger.info("user_id=%d cancelled transaction %d", current_user.id, txn_id)
 
+    fragment = fragment_of(txn)
     return say_what_was_done(
-        render_transaction_cell(txn), "gridRefresh", receipt_of(txn, before), txn,
+        render_transaction_cell(txn, fragment), "gridRefresh",
+        receipt_of(txn, before, fragment.standing), txn,
     )

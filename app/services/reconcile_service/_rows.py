@@ -395,10 +395,11 @@ class Statement:
           balance alone;
         * **a bill, or a payment's leg: the owner's own date** (``entered``), which is the
           day the card counts it from whether or not it is ticked (ruling#2926,
-          ruling#3046).  A bill's is stored as his.  A leg's is read from the tick, since the
-          payment holds its date already: it is the card's side's day, and checking's side
-          follows it unless it holds a day of its own (ruling **R-BAL142**), so the
-          payment is dated by its own date on both accounts.  Where checking's books
+          ruling#3046).  A bill's is stored as the card's day and never as the day he says he
+          paid, which a tick does not ask him (``filled_in``, step#6537).  A leg's is read from
+          the tick, since the payment holds its date already: it is the card's side's day, and
+          checking's side follows it unless it holds a day of its own (ruling **R-BAL142**), so
+          the payment is dated by its own date on both accounts.  Where checking's books
           already hold that date the settle refuses it, naming the day: it
           grades every side's day before it writes, given
           (:mod:`app.services.money_writer`) or worked out
@@ -424,6 +425,7 @@ class Statement:
             balance_id=(
                 None if isinstance(item, Transaction) else self.anchor.anchor_id
             ),
+            filled_in=isinstance(item, Transaction),
         )
 
 

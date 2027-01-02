@@ -16,12 +16,12 @@ from tests._test_helpers import an_entered_day, on_both_sides
 from ._helpers import (
     _P1,
     _P3,
+    _TODAYS,
     _a_split,
     _interest_net,
     _loan_side_day,
     _make_loan,
     _settle_payment,
-    _split_lines,
     _split_lines_at,
 )
 
@@ -46,7 +46,7 @@ class TestARevertedOrDeletedPayment:
         AND moves it to a later period.  A revert releases the loan side's day
         (its record's, off the transfer since plan step balance:X-bi-6-4d-2;
         the shadow's until then, ruling R-BAL167 class 1), so the walk no
-        longer prices the payment: P1's key, captured before the revert, holds
+        longer prices the payment: the key it was paid at, captured before the revert, holds
         no split, the new period holds none either, and the interest line nets
         back to zero.  Arithmetic: the P1 split was interest 500.00 / principal
         500.00.  It was ``test_revert_and_move_reverses_into_the_original_period``,
@@ -59,12 +59,15 @@ class TestARevertedOrDeletedPayment:
                 seed_user, loan, seed_periods[_P1], Decimal("1000.00"),
             )
             db.session.commit()
-            original_period_id = seed_periods[_P1].id
+            # Paid today, so it counted in today's paycheck.
+            original_period_id = seed_periods[_TODAYS].id
             original_day = _loan_side_day(xfer, loan)
             moved_to = seed_periods[_P3]
-            assert _split_lines(xfer, loan) == _a_split(
-                loan, Decimal("-500.00"), Decimal("500.00"),
-            ), "CONTROL: the settle split the payment in P1"
+            assert _split_lines_at(
+                loan, scenario_id, original_period_id, original_day,
+            ) == _a_split(loan, Decimal("-500.00"), Decimal("500.00")), (
+                "CONTROL: the settle split the payment where it was paid"
+            )
 
             transfer_service.update_transfer(
                 xfer.id, seed_user["user"].id,
@@ -84,8 +87,8 @@ class TestARevertedOrDeletedPayment:
     def test_a_hard_deleted_payment_leaves_its_key_no_split(self, app, seed_user, seed_periods):
         """A hard-deleted payment's split and cash go; the loan returns to its anchors.
 
-        The walk no longer prices the payment, so its key ``(P1, the settle
-        day)`` holds nothing, and the payment's cash line goes with its
+        The walk no longer prices the payment, so its key ``(the paycheck it was
+        paid in, the settle day)`` holds nothing, and the payment's cash line goes with its
         record.  Nothing about the split needed the payment's row: it linked
         none.  The loan's own line returns to the opening (-250000) + true-up
         (+150000) = -100000.00 and the interest line to 0.00.  It was
@@ -101,7 +104,8 @@ class TestARevertedOrDeletedPayment:
             db.session.commit()
             # The day is the loan side's record's (ruling R-BAL167 class 1,
             # plan step balance:X-bi-6-4d-2; the shadow's own until then).
-            period_id = xfer.pay_period_id
+            # Paid today, so it counted in today's paycheck.
+            period_id = seed_periods[_TODAYS].id
             day = _loan_side_day(xfer, loan)
             assert _split_lines_at(
                 loan, scenario_id, period_id, day,

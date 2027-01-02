@@ -134,17 +134,17 @@ class TestIncomeStatementTab:
         """A settled income + expense in a period section and net out.
 
         Income 2000, expense 300 -> net income 1700.  Both settle through
-        the real settle path, so the ledger the statement reads books
-        them.
+        the real settle path on the period's first day, so the ledger the statement
+        reads books them in it.
         """
         with app.app_context():
             create_settled_cash_transaction(
                 seed_user, seed_periods[0], Decimal("2000.00"),
-                is_income=True, name="Paycheck",
+                is_income=True, name="Paycheck", settled_on=seed_periods[0].start_date,
             )
             create_settled_cash_transaction(
                 seed_user, seed_periods[0], Decimal("300.00"),
-                is_income=False, name="Groceries",
+                is_income=False, name="Groceries", settled_on=seed_periods[0].start_date,
             )
             db.session.commit()
 

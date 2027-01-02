@@ -48,7 +48,7 @@ from:
 balance a scalar or a daily series asks for.  :func:`period_balances`
 samples it at each pay period's end -- the per-period map.  And
 :mod:`._cash_periods` samples the same period ends AND groups the very same rows
-a second way, by the period each was BUDGETED to, so the grid's balance row and
+a second way, by the period each COUNTS in, so the grid's balance row and
 its subtotal rows reconcile by construction with named remainders for what
 neither clock alone can explain.  The assembly is shared rather than duplicated:
 one walk, one plan load, one valuation, whichever reader is asking.

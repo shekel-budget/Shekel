@@ -23,7 +23,7 @@ from tests._test_helpers import (
 from tests._definition_price import newest_price
 from tests._events import bought, paid
 
-from ._helpers import _txn, _pp_window
+from ._helpers import _txn, _month_of
 
 
 # ── Surprises ────────────────────────────────────────────────────────
@@ -32,7 +32,7 @@ from ._helpers import _txn, _pp_window
 class TestSurprises:
     """Estimate surprises: differs vs equals vs no-actual, cap + net."""
 
-    def test_surprises_signed_delta_and_net(self, app, seed_user, seed_periods):
+    def test_surprises_signed_delta_and_net(self, app, seed_user, monthly_periods):
         """Only rows whose actual differs surface; net sums their deltas.
 
         Rent est 1200 actual 1250 (+50); Car est 300 actual 280 (-20);
@@ -41,18 +41,18 @@ class TestSurprises:
         Sorted by |delta| desc: Rent(+50) then Car(-20).  Net = +30.
         """
         with app.app_context():
-            _txn(seed_user, seed_periods[0], "Rent", "Rent", "1200.00",
+            _txn(seed_user, monthly_periods[0], "Rent", "Rent", "1200.00",
                  actual="1250.00")
-            _txn(seed_user, seed_periods[0], "Car", "Car Payment", "300.00",
+            _txn(seed_user, monthly_periods[0], "Car", "Car Payment", "300.00",
                  actual="280.00")
-            _txn(seed_user, seed_periods[0], "Food", "Groceries", "400.00",
+            _txn(seed_user, monthly_periods[0], "Food", "Groceries", "400.00",
                  actual="400.00")
-            _txn(seed_user, seed_periods[0], "Util", "Rent", "100.00",
+            _txn(seed_user, monthly_periods[0], "Util", "Rent", "100.00",
                  actual=None)
             db.session.commit()
 
             report = compute_spending_report(
-                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[0]),
+                BalanceContext.build(seed_user["user"].id), _month_of(monthly_periods[0]),
                 user_settings=None,
             )
             rows = report.surprises.rows
@@ -64,7 +64,7 @@ class TestSurprises:
             # Net = +50 + (-20) = +30.
             assert report.surprises.net == Decimal("30.00")
 
-    def test_surprises_capped_but_net_is_full(self, app, seed_user, seed_periods):
+    def test_surprises_capped_but_net_is_full(self, app, seed_user, monthly_periods):
         """The list caps at _MAX_SURPRISES; the net sums ALL surprises.
 
         Six surprises of +10..+60; the list keeps the 5 largest (+60..+20)
@@ -73,12 +73,12 @@ class TestSurprises:
         with app.app_context():
             for i in range(1, 7):
                 est = Decimal("100.00")
-                _txn(seed_user, seed_periods[0], f"S{i}", "Rent",
+                _txn(seed_user, monthly_periods[0], f"S{i}", "Rent",
                      est, actual=est + Decimal(str(i * 10)))
             db.session.commit()
 
             report = compute_spending_report(
-                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[0]),
+                BalanceContext.build(seed_user["user"].id), _month_of(monthly_periods[0]),
                 user_settings=None,
             )
             assert len(report.surprises.rows) == _MAX_SURPRISES
@@ -96,7 +96,7 @@ class TestAnOpenPlanIsNoSurprise:
     now, for where the money went, so what keeps them off this list is graded through it.
     """
 
-    def test_an_open_envelope_priced_by_its_definition(self, app, seed_user, seed_periods):
+    def test_an_open_envelope_priced_by_its_definition(self, app, seed_user, monthly_periods):
         """Planned at $321.00 with $40.00 bought: $40.00 spent, and no surprise until closed.
 
         Closed, it is 40 - 321 = -$281.00.  Its definition states TWO prices: $321.00, the
@@ -105,7 +105,7 @@ class TestAnOpenPlanIsNoSurprise:
         its own, the shape finding **BAL-462** met as a 500 here.
         """
         with app.app_context():
-            period = seed_periods[0]
+            period = monthly_periods[0]
             template = make_expense_template(
                 db.session, seed_user, amount="321.00", name="Derived Envelope",
                 is_envelope=True,
@@ -124,7 +124,7 @@ class TestAnOpenPlanIsNoSurprise:
 
             def _asked():
                 return compute_spending_report(
-                    BalanceContext.build(seed_user["user"].id), _pp_window(period),
+                    BalanceContext.build(seed_user["user"].id), _month_of(period),
                     user_settings=None,
                 )
 
@@ -216,7 +216,7 @@ class TestASettledRowWhosePlanIsDerivedIsPriced:
             assert row.delta == Decimal("79.00")
             assert surprises.net == Decimal("79.00")
 
-    def test_the_whole_report_renders_it_rather_than_500ing(self, app, seed_user, seed_periods):
+    def test_the_whole_report_renders_it_rather_than_500ing(self, app, seed_user, monthly_periods):
         """Through ``compute_spending_report``, which is the door that 500'd.
 
         The sibling above pins the reducer; this pins the WIRING.  The
@@ -232,13 +232,13 @@ class TestASettledRowWhosePlanIsDerivedIsPriced:
             )
             create_settled_transfer(
                 seed_user, seed_user["account"], savings,
-                seed_periods[0],
+                monthly_periods[0],
                 amount=Decimal("321.00"), settled_amount=Decimal("400.00"),
             )
             db.session.commit()
 
             report = compute_spending_report(
-                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[0]),
+                BalanceContext.build(seed_user["user"].id), _month_of(monthly_periods[0]),
                 user_settings=None,
             )
 

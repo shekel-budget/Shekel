@@ -161,7 +161,9 @@ def _visible_rows(
         and item.paychecks.now_in.period_id in period_ids
     ])
     if money_too:
-        asked_for = or_(asked_for, may_count_in(Transaction, period_ids))
+        asked_for = or_(
+            asked_for, may_count_in(Transaction, period_ids, ctx.calendar()),
+        )
     rows = (
         db.session.query(Transaction)
         # The purchases for what is left, and the template for the visibility rule

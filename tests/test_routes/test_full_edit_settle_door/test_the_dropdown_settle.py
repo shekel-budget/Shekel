@@ -76,16 +76,14 @@ class TestTheDropdownBooksWhatTheRowCost:
             assert reloaded.closed_on == display_today()
             # The ledger books nothing at the close -- neither the budget nor
             # the in-flight purchase -- and the purchase's own leg once dated.
-            assert _cash_leg(txn_id, seed_user["account"].id) == Decimal("0")
+            assert _cash_leg(seed_user) == Decimal("0")
             [purchase] = purchases_of(reloaded)
             entry_service.update_entry(
                 purchase.ref, seed_user["user"].id,
                 settle_day=an_entered_day(display_today()),
             )
             db.session.commit()
-            assert _cash_leg(txn_id, seed_user["account"].id) == Decimal(
-                "-48.98",
-            )
+            assert _cash_leg(seed_user) == Decimal("-48.98")
 
     def test_the_dropdown_and_mark_paid_book_the_same_figure(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -119,17 +117,18 @@ class TestTheDropdownBooksWhatTheRowCost:
             assert dropdown_row.status_id == button_row.status_id
             # The close books nothing of its own (ruling R-BAL77), so two $0.00
             # legs would agree whatever either door did: the ledger half compares
-            # what each row books once its purchase is dated.
+            # what each row adds to the books once its purchase is dated.
+            booked = []
             for row in (dropdown_row, button_row):
+                before = _cash_leg(seed_user)
                 [purchase] = purchases_of(row)
                 entry_service.update_entry(
                     purchase.ref, seed_user["user"].id,
                     settle_day=an_entered_day(display_today()),
                 )
-            db.session.commit()
-            booked = _cash_leg(dropdown_id, seed_user["account"].id)
-            assert booked == _cash_leg(button_id, seed_user["account"].id)
-            assert booked == Decimal("-48.98")
+                db.session.commit()
+                booked.append(_cash_leg(seed_user) - before)
+            assert booked == [Decimal("-48.98"), Decimal("-48.98")]
 
     def test_an_entry_less_envelope_still_books_its_budget(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -158,9 +157,7 @@ class TestTheDropdownBooksWhatTheRowCost:
             db.session.expire_all()
             reloaded = db.session.get(Transaction, txn_id)
             assert settled_contribution(reloaded) == Decimal("100.00")
-            assert _cash_leg(txn_id, seed_user["account"].id) == Decimal(
-                "-100.00",
-            )
+            assert _cash_leg(seed_user) == Decimal("-100.00")
 
     def test_re_saving_a_paid_row_does_not_re_settle_it(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -374,7 +371,7 @@ class TestARevertTakesBackWhatTheSettleDerived:
             assert reverted.closed_on is None
             assert _plan_worth(reverted) == Decimal("80.00")
             # The settle's money leaves with it: nothing is left booked.
-            assert _cash_leg(txn_id, seed_user["account"].id) == Decimal("0.00")
+            assert _cash_leg(seed_user) == Decimal("0.00")
 
     def test_a_bills_hand_typed_figure_goes_with_the_undo(
         self, app, auth_client, seed_user, seed_periods_today,

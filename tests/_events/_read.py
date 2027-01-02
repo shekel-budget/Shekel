@@ -51,10 +51,6 @@ _PAID_ON = NotHeld(
     "the day stored for this payment is the one the owner gave it, not one the bank did: "
     "ask happened_on"
 )
-_BANK_ONLY = NotHeld(
-    "the day stored is the bank's, and no day it happened is kept beside it: "
-    "ask the side's bank_day"
-)
 
 #: What is stored of an event, of its one share and of each of its sides, by the names a loaded
 #: object holds them under: a reading compares the two (:func:`_reject_stale_lists`).
@@ -162,6 +158,11 @@ def _said(row: Row) -> BankDay | None:
     return None
 
 
+def _spent_on(row: Row) -> date | None:
+    """The day the bank line of *row* says its money was spent, never after it posted, if any."""
+    return None if row.posted_on is None else min(row.made_on, row.posted_on)
+
+
 def _bank_day(row: Row) -> BankDay | None:
     """The day of a purchase or a payment and how it is known, or ``None`` where it has none.
 
@@ -186,7 +187,7 @@ def _bought_on(row: Row, bank_day: BankDay | None) -> date:
     if row.posted_on is None:
         return bank_day.day if row.occurred_on is None else row.occurred_on
     if row.occurred_on is None or row.occurred_on > row.posted_on:
-        return min(row.made_on, row.posted_on)
+        return _spent_on(row)
     return row.occurred_on
 
 
@@ -194,27 +195,38 @@ def _of_one_plan(row: Row, by_the_bank: dict[int, Decimal]) -> Event:
     """The purchase or the payment *row* stores.
 
     A payment marked paid has one day, stored as both of its days until step#6238, and no
-    reading says so: a defect that moved one copy alone is caught here.
+    reading says so: a defect that moved one copy alone is caught here.  But a date the app
+    filled in on a card is stored as the account's day alone, and still is once the payment is
+    moved off the card (the Decisions on step#6537).
     """
     held = _bank_day(row)
     if row.is_purchase:
         happened_on = _bought_on(row, held)
-    elif held.known is HowKnown.OWNER:
-        assert row.occurred_on == held.day, (
-            f"payment {row.id} stores two days, {row.occurred_on} and {held.day}, "
-            "where the app writes one"
-        )
-        held, happened_on = _PAID_ON, held.day
     else:
-        happened_on = _BANK_ONLY
+        happened_on = min(
+            filter(None, (row.occurred_on, _spent_on(row))), default=held.day,
+        )
+        if held.known is HowKnown.OWNER:
+            held = _of_one_day(row)
     return Event(
         record=Record(row.id, row.version_id, row.owner_id, row.recorded_by_id),
         kind=Kind.PURCHASE if row.is_purchase else Kind.PAYMENT,
         description=row.description,
         sides=(Side(row.account_id, row.in_balance_id, held),),
         shares=(_share_of(Plan(row.transaction_id), row, by_the_bank),),
-        held_happened_on=happened_on,
+        happened_on=happened_on,
     )
+
+
+def _of_one_day(payment: Row) -> BankDay | NotHeld:
+    """What a payment no line and no balance dates says of the bank's day."""
+    if payment.occurred_on is None:
+        return BankDay(payment.stated_bank_day, HowKnown.FILLED_IN)
+    assert payment.occurred_on == payment.stated_bank_day, (
+        f"payment {payment.id} stores two days, {payment.occurred_on} and "
+        f"{payment.stated_bank_day}, where the app writes one"
+    )
+    return _PAID_ON
 
 
 def _share_of(plan: Plan, row: Row, by_the_bank: dict[int, Decimal]) -> Share:
@@ -333,17 +345,24 @@ def _given(row: Row, pair: tuple[Row, Row], due: date | None) -> BankDay | None:
 
 
 def _paid_on(
-    transfer: Transfer, sent_on: date | None, given: tuple[BankDay | None, BankDay | None],
+    transfer: Transfer, left: Row, given: tuple[BankDay | None, BankDay | None],
 ) -> date:
     """The day a transfer was paid: as somebody said it, else as its accounts show it.
 
-    A payment a card company takes by itself was taken on its due date, where that is by the
-    day an account shows it (ruling#2889).
+    Never after the line of the account it left says the money was spent (the Decisions on
+    step#6537).  A payment a card company takes by itself was taken on its due date, where that
+    is by the day an account shows it (ruling#2889).
+
+    Args:
+        transfer: The transfer.
+        left: The side its money left by.
+        given: The day given for each side, that one first.
     """
-    if sent_on is not None:
-        return sent_on
+    spent_on = _spent_on(left)
+    if left.occurred_on is not None:
+        return left.occurred_on if spent_on is None else min(left.occurred_on, spent_on)
     paying, arriving = given
-    shown = (paying or arriving).day
+    shown = (paying or arriving).day if spent_on is None else spent_on
     if transfer.due_date is not None and taken_on_its_due_date(transfer):
         return min(transfer.due_date, shown)
     return shown
@@ -398,7 +417,7 @@ def _of_a_transfer(rows: list[Row], by_the_bank: dict[int, Decimal]) -> Event:
     transfer = db.session.get_one(Transfer, transfer_id)
     due = transfer.due_date
     given = tuple(_given(row, (paying, arriving), due) for row in rows)
-    paid_on = _paid_on(transfer, paying.occurred_on, given)
+    paid_on = _paid_on(transfer, paying, given)
     sides = tuple(
         Side(
             row.account_id, row.in_balance_id,
@@ -407,19 +426,15 @@ def _of_a_transfer(rows: list[Row], by_the_bank: dict[int, Decimal]) -> Event:
         )
         for row, day, other in zip(rows, given, ((arriving, given[1]), (paying, given[0])))
     )
-    if all(side.held_bank_day.known is HowKnown.WORKED_OUT for side in sides):
-        # The day the money left, and not a day the two share: a card counts a payment
-        # sent late from its due date (ruling#4906).
-        happened_on = sides[0].held_bank_day.day
-    else:
-        happened_on = _BANK_ONLY
     return Event(
         record=Record(None, None, paying.owner_id, paying.recorded_by_id),
         kind=Kind.TRANSFER,
         description=transfer.name,
         sides=sides,
         shares=(_share_of(Plan(transfer_id, is_transfer=True), paying, by_the_bank),),
-        held_happened_on=happened_on,
+        # Not the day the two sides share: a card counts a payment sent late from its due date
+        # (ruling#4906).  And the money was sent by the day it left.
+        happened_on=min(paid_on, sides[0].held_bank_day.day),
     )
 
 
@@ -507,6 +522,7 @@ def _reject_stale_lists(plan: Transaction | Transfer, rows: list[Row]) -> None:
             stale += _held_and_stored(side, {
                 **{name: getattr(on_it, name) for name in _OF_A_SIDE},
                 "_EventSide__line_day": on_it.posted_on,
+                "_EventSide__line_spent_on": _spent_on(on_it),
             })
         for share in one.shares:
             stale += _held_and_stored(share, {

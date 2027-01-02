@@ -17,7 +17,7 @@ from app.services.unplanned_paycheck import OneTimeLine, unplanned_paycheck
 from tests._cards import add_card
 from tests._carried_envelopes import envelope_item, press_carry_forward, spend_on_payday
 from tests._empty import EMPTY_TUPLE
-from tests._events import bought, paid
+from tests._events import bought, paid, payment_of, shown
 from tests._test_helpers import cancelled_by_hand, capture_sql_statements, generate_row_of
 from tests._unplanned import bought_once, set_aside
 
@@ -140,6 +140,21 @@ def test_each_says_the_last_day_money_moved_or_the_day_it_is_due(seed_user, unpl
     assert _said_of(unplanned).came_out == (
         OneTimeLine("Order", payday + timedelta(days=2), Decimal("90.00")),
         OneTimeLine("Repair", payday, Decimal("50.00")),
+    )
+
+
+def test_one_the_bank_took_later_says_the_day_it_was_paid(seed_user, unplanned):
+    """A $50.00 repair paid the day after payday, its bank's line two days after that."""
+    payday = unplanned.payday
+    repair = bought_once(
+        seed_user, unplanned.pay_period, "Repair", planned="50.00", is_envelope=False,
+    )
+    paid(repair, on=payday + timedelta(days=1))
+    shown(payment_of(repair), Decimal("-50.00"), payday + timedelta(days=3))
+    db.session.commit()
+
+    assert _said_of(unplanned).came_out == (
+        OneTimeLine("Repair", payday + timedelta(days=1), Decimal("50.00")),
     )
 
 

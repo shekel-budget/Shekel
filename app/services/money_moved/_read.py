@@ -27,7 +27,6 @@ from app.models.financial_event import EventShare, EventSide, FinancialEvent
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.account_projection import pays_a_card
-from app.services.settle_day import SettleDay
 from app.services.transfer_legs import (
     PlanItem,
     TransferLeg,
@@ -36,13 +35,13 @@ from app.services.transfer_legs import (
 )
 from app.utils.amount_relationships import transfer_period_load_option
 from app.utils.dates import utc_instant
-from app.utils.kinds_of_day import MovedOn
 
-from ._days import _bank_day, _bought, _paid
+from ._counted import definitions_of_pay
+from ._days import Days, days_of_a_rows
 from ._figure import movement_cash_leg
 from ._given import days_given
-from ._share import Share, Side
-from ._worked_out import days_nobody_said
+from ._share import MoneyKind, Share, Side
+from ._worked_out import days_of_legs
 
 
 class Recorded(NamedTuple):
@@ -133,30 +132,25 @@ def _in_scenario(
     return plan.scenario_id == scenario_id
 
 
-def _share(
-    stored: Recorded, given: SettleDay | None, worked_out: MovedOn | None,
-) -> Share:
+def _share(stored: Recorded, days: Days, pay: Collection[int]) -> Share:
     """Return *stored* as the share it is: the one place stored money becomes one.
 
     Args:
         stored: The money.
-        given: The day given for it (:mod:`._given`), or ``None``.
-        worked_out: The day worked out for a transfer's side nobody gave one
-            (:mod:`._worked_out`); ``None`` for every other side.
+        days: Its two days (:mod:`._days`, and :mod:`._worked_out` for a transfer's).
+        pay: The definitions that are pay (:func:`~._counted.definitions_of_pay`).
 
     Returns:
         The :class:`~._share.Share`.
     """
     side, plan = stored.side, stored.plan
     event = side.event
-    bank_day = _bank_day(given, worked_out)
     of_a_leg = isinstance(plan, TransferLeg)
-    is_purchase = stored.share.is_purchase
     return Share(
         side=Side(
             id=side.id,
             account_id=side.account_id,
-            bank_day=bank_day,
+            bank_day=days.bank_day,
             balance_id=side.in_balance_id,
             after_balance_id=plan.after_balance_id if of_a_leg else None,
             sent_on=side.line_spent_on if _arrives_on_a_card(plan) else None,
@@ -166,11 +160,25 @@ def _share(
         ),
         plan=plan,
         amount=movement_cash_leg(plan, stored.share),
-        is_purchase=is_purchase,
-        happened=_bought(side, bank_day) if is_purchase else _paid(bank_day),
+        kind=_kind_of(stored, pay),
+        happened=days.happened,
         name=plan.name if of_a_leg else event.description,
         version=event.version_id,
     )
+
+
+def _kind_of(stored: Recorded, pay: Collection[int]) -> MoneyKind:
+    """Return whether *stored* is a purchase, a payment or pay.
+
+    Args:
+        stored: The money.
+        pay: The definitions that are pay.
+    """
+    if stored.share.is_purchase:
+        return MoneyKind.PURCHASE
+    if not isinstance(stored.plan, TransferLeg) and stored.plan.template_id in pay:
+        return MoneyKind.PAY
+    return MoneyKind.PAYMENT
 
 
 def _arrives_on_a_card(plan: PlanItem) -> bool:
@@ -198,11 +206,11 @@ def shares_for(recorded: Collection[Recorded]) -> list[Share]:
     """Return stored money as the shares it is.
 
     **The one door to a share**, so none is built without the day a tick gives
-    (step#7254, :func:`~._given.days_given`), nor without
-    working out the day of a transfer's side nobody gave one (step#7250,
-    :func:`~._worked_out.days_nobody_said`).  Each asks the database once for them all,
-    and not at all where nothing here needs it: a caller with many asks once, never one
-    at a time.
+    (step#7254, :func:`~._given.days_given`), nor without working out the days of a transfer,
+    whose two accounts are asked together (:func:`~._worked_out.days_of_legs`), nor without
+    asking whether it was pay (:func:`~._counted.definitions_of_pay`).  Each asks the
+    database once for them all, and not at all where nothing here needs it: a caller with many
+    asks once, never one at a time.
 
     Args:
         recorded: The money.
@@ -211,18 +219,20 @@ def shares_for(recorded: Collection[Recorded]) -> list[Share]:
         The shares, in the order given.
     """
     recorded = list(recorded)
-    given = days_given(stored.side for stored in recorded)
-    worked_out = days_nobody_said(
-        stored.plan for stored, day in zip(recorded, given, strict=True)
-        if day is None and isinstance(stored.plan, TransferLeg)
+    of_rows = [stored for stored in recorded if not isinstance(stored.plan, TransferLeg)]
+    given = dict(zip(of_rows, days_given(stored.side for stored in of_rows), strict=True))
+    of_legs = days_of_legs(
+        stored.plan for stored in recorded if isinstance(stored.plan, TransferLeg)
     )
+    pay = definitions_of_pay(stored.plan for stored in of_rows)
     return [
-        _share(
-            stored, day,
-            worked_out.get(stored.plan.cell_key)
-            if isinstance(stored.plan, TransferLeg) else None,
-        )
-        for stored, day in zip(recorded, given, strict=True)
+        _share(stored, (
+            of_legs[stored.plan.cell_key] if isinstance(stored.plan, TransferLeg)
+            else days_of_a_rows(
+                stored.side, given[stored], is_purchase=stored.share.is_purchase,
+            )
+        ), pay)
+        for stored in recorded
     ]
 
 

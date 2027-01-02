@@ -17,7 +17,7 @@ Electric is recorded after the paycheck, whose day is later, so the order record
 bank's.
 """
 
-from collections import defaultdict, namedtuple
+from collections import namedtuple
 from datetime import timezone
 from decimal import Decimal
 
@@ -41,7 +41,6 @@ from app.services.money_moved import (
     holds_money,
     lines_explaining_money_on,
     matches_of,
-    may_count_in,
     moved_for_owner,
     moved_on,
     on_its_way,
@@ -57,9 +56,8 @@ from app.services.money_moved import (
     shares_of,
     spent_on,
 )
-from app.services.pay_calendar import calendar_for
 from app.services.settle_day import SettleDay
-from app.services.transfer_legs import TransferLeg, parent_of, transfer_sides
+from app.services.transfer_legs import TransferLeg, transfer_sides
 from app.utils.dates import display_today
 from tests._cards import add_card
 from tests import _events as events
@@ -80,7 +78,6 @@ from tests._ledger_rows import an_assertion
 from tests._plans import a_plan, day_of, savings_of
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
-    a_later_period,
     an_entered_day,
     capture_sql_statements,
     create_transfer,
@@ -300,16 +297,16 @@ class TestTheTwoDays:
         assert refund.happened == HappenedDay(day_of(seed_user, 4), DayKnown.OWN)
         assert refund.side.bank_day is None
 
-    def test_a_payment_happened_on_the_banks_day(self, world, seed_user):
-        """No table holds a day of a payment's own, and the answer says so."""
+    def test_a_payment_happened_on_the_day_he_gave(self, world, seed_user):
+        """Electric was marked Paid for day 3, and no bank line says otherwise (step#6537)."""
         electric = _one(moved_on(world.checking.id, seed_user["scenario"].id), "Electric")
 
         assert not electric.is_purchase
-        assert electric.happened == HappenedDay(day_of(seed_user, 3), DayKnown.BY_THE_BANK)
+        assert electric.happened == HappenedDay(day_of(seed_user, 3), DayKnown.OWN)
         assert _taken(electric) == an_entered_day(day_of(seed_user, 3))
 
-    def test_each_side_of_a_transfer_answers_for_its_own_account(self, world, seed_user):
-        """Checking's bank says day 4 and Savings' says day 5, and neither borrows."""
+    def test_both_sides_of_a_transfer_were_paid_on_one_day(self, world, seed_user):
+        """Checking's bank says day 4 and Savings' says day 5, and he paid it on day 2."""
         scenario_id = seed_user["scenario"].id
         (left,) = [
             share for share in moved_on(world.checking.id, scenario_id)
@@ -317,9 +314,12 @@ class TestTheTwoDays:
         ]
         (reached,) = moved_on(world.savings.id, scenario_id)
 
-        assert left.happened == HappenedDay(day_of(seed_user, 4), DayKnown.BY_THE_BANK)
-        assert reached.happened == HappenedDay(day_of(seed_user, 5), DayKnown.BY_THE_BANK)
-
+        assert [share.side.bank_day.civil for share in (left, reached)] == [
+            day_of(seed_user, 4), day_of(seed_user, 5),
+        ]
+        assert [share.happened for share in (left, reached)] == [
+            HappenedDay(day_of(seed_user, 2), DayKnown.OWN),
+        ] * 2
 
     def test_the_days_he_typed_himself(self, world, seed_user):
         """Kroger on day 3, Electric on day 3 and the paycheck on day 4.
@@ -435,7 +435,7 @@ class TestWhatAPlanHolds:
         assert purchases_of(gift) == EMPTY_LIST
 
     def test_part_of_an_open_bill(self, seed_user):
-        """$70.00 of a $120.00 bill is its payment before the bill is paid, on the bank's day.
+        """$70.00 of a $120.00 bill is its payment before the bill is paid, on the day he gave.
 
         It stays one when the bill is made an envelope: what the plan is, or becomes, says
         nothing of what the money was (the first Decision on step#6239).
@@ -450,7 +450,7 @@ class TestWhatAPlanHolds:
             assert electric.tracks_purchases is is_envelope
             payment = payment_of(electric)
             assert (payment.side.id, payment.amount) == (part.ref, Decimal("-70.00"))
-            assert payment.happened == HappenedDay(day_of(seed_user, 3), DayKnown.BY_THE_BANK)
+            assert payment.happened == HappenedDay(day_of(seed_user, 3), DayKnown.OWN)
             assert spent_on(electric) == Decimal("70.00")
             assert purchases_of(electric) == EMPTY_LIST
 
@@ -601,71 +601,6 @@ class TestEverythingRecorded:
         assert recorded_on((), seed_user["scenario"].id) == EMPTY_LIST
 
 
-class TestWhichPaycheck:
-    """``counted_in`` is the paycheck money counts in, and ``may_count_in`` finds it in SQL."""
-
-    @pytest.fixture(name="in_two")
-    def _in_two(self, world, seed_user):
-        """The world's paycheck, and another holding a $12.00 bill paid and $30.00 sent.
-
-        Returns:
-            Everything recorded in the two, and the other paycheck.
-        """
-        later = a_later_period(seed_user)
-        paid(one_off_row_of(
-            later, name="Parking", amount="12.00", user_id=seed_user["user"].id,
-            account_id=world.checking.id, scenario_id=seed_user["scenario"].id,
-            transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-        ), on=day_of(seed_user, 1))
-        transferred(
-            create_transfer(
-                seed_user, world.checking, world.savings, later, amount=Decimal("30.00"),
-            ), on=day_of(seed_user, 1),
-        )
-        db.session.commit()
-        shares = recorded_on(
-            (world.checking.id, world.card.id, world.savings.id), seed_user["scenario"].id,
-        )
-        return shares, later
-
-    def test_it_counts_in_its_plans_paycheck(self, in_two, seed_user):
-        """Whatever day it moved on: $12.00 and both sides of $30.00 in the later one.
-
-        Both were paid in the first paycheck, and the first's seven are its own.
-        """
-        shares, later = in_two
-        calendar = calendar_for(seed_user["user"].id)
-        counted = {
-            period_id: _amounts(
-                share for share in shares if share.counted_in(calendar).period_id == period_id
-            ) for period_id in (seed_user["bootstrap_period"].id, later.id)
-        }
-
-        assert counted == {
-            seed_user["bootstrap_period"].id: [
-                Decimal("-500.00"), Decimal("-120.00"), Decimal("-40.25"), Decimal("-30.00"),
-                Decimal("7.10"), Decimal("500.00"), Decimal("2572.78"),
-            ],
-            later.id: [Decimal("-30.00"), Decimal("-12.00"), Decimal("30.00")],
-        }
-
-    @pytest.mark.parametrize("plan", [Transaction, Transfer])
-    def test_the_clause_finds_all_that_counts_there(self, in_two, seed_user, plan):
-        """Of every plan holding money, in SQL: never one too few in any paycheck."""
-        shares, _later = in_two
-        calendar = calendar_for(seed_user["user"].id)
-        counts_in = defaultdict(set)
-        for share in shares:
-            parent = parent_of(share.plan)
-            if isinstance(parent, plan):
-                counts_in[share.counted_in(calendar).period_id].add(parent.id)
-        assert len(counts_in) == 2, "both paychecks hold one"
-
-        for period_id, plan_ids in counts_in.items():
-            found = db.session.query(plan.id).filter(may_count_in(plan, {period_id}))
-            assert plan_ids <= {plan_id for (plan_id,) in found}
-
-
 class TestReadAgain:
     """``shares_of`` is a few records named by id, as they are stored now."""
 
@@ -813,7 +748,8 @@ class TestTheMatchARecordIsIn:
         assert found[kroger].match_id == undone_by(match_on(line.id))
         assert found[kroger].others == 1
         assert found[kroger].line == NamedLine(
-            line_id=line.id, posted_on=line.posted_on, amount=Decimal("-160.25"),
+            line_id=line.id, posted_on=line.posted_on, spent_on=line.posted_on,
+            amount=Decimal("-160.25"),
         )
 
     def test_one_an_import_filed_says_so(self, seed_user):

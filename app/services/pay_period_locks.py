@@ -83,10 +83,12 @@ from app.models.transfer import Transfer
 from app.services.money_moved import (
     movement_figure_for,
     recorded_for,
+    recorded_for_each,
     recorded_load,
     holds_money,
 )
 from app.services.pay_calendar import DerivedPeriod, PayCalendar
+from app.services.transfer_legs import item_of as plan_item_of
 from app.utils.balance_predicates import settled_status_ids
 from app.utils.money import money_text
 
@@ -403,7 +405,56 @@ def paycheck_name(period: DerivedPeriod) -> str:
     return f"The {period.start_date.isoformat()} paycheck"
 
 
+def shown_elsewhere(
+    calendar: PayCalendar, periods: "list[DerivedPeriod]",
+) -> "list[str]":
+    """Return a sentence for each paid item planned in *periods* that shows in no such one.
+
+    What was paid counts in the paycheck of the day it was paid (step#6537,
+    :meth:`~app.services.money_moved.Share.counted_in`), so a bill planned in one paycheck and
+    paid in full in the one before is on no page of the first.  Its plan is still there, and
+    would go with the paycheck: a door that refuses to take it says which bill and where it is
+    to be found, since the paycheck can look empty.
+
+    "Electric is planned in the 2027-01-13 paycheck and shows where it was paid, in the
+    2026-12-30 paycheck."
+
+    Args:
+        calendar: The owner's calendar.
+        periods: The paychecks a door refuses to delete.
+
+    Returns:
+        The sentences, by paycheck and then by name; none where every item shows where it was
+        planned.
+    """
+    planned_in = {period.period_id: period for period in periods}
+    found = []
+    for model in (Transaction, Transfer):
+        rows = (
+            db.session.query(model).options(recorded_load(model))
+            .filter(
+                model.pay_period_id.in_(planned_in), model.is_deleted.is_(False),
+                model.status_id.in_(settled_status_ids()), holds_money(model),
+            ).all()
+        )
+        for row, recorded in zip(
+            rows, recorded_for_each(map(plan_item_of, rows)), strict=True,
+        ):
+            counted = {share.counted_in(calendar).start_date for share in recorded}
+            payday = planned_in[row.pay_period_id].start_date
+            if counted and payday not in counted:
+                _item, name = item_of(model, row.id, row.name)
+                found.append((payday, name, sorted(counted)))
+    return [
+        f"{name} is planned in the {payday.isoformat()} paycheck and shows where it was paid, "
+        f"in the {' and '.join(day.isoformat() for day in counted)} "
+        f"paycheck{'s' if len(counted) > 1 else ''}."
+        for payday, name, counted in sorted(found)
+    ]
+
+
 def locked_refusal(
+    calendar: PayCalendar,
     to_delete: "list[DerivedPeriod]",
     blocking: "dict[int, PeriodLockReason]",
 ) -> str:
@@ -413,7 +464,8 @@ def locked_refusal(
     **R-CC66**'s sentence, which named the period alone): one sentence per
     paycheck locked ``HOLDS_MOVEMENT`` naming each purchase and payment it
     holds, with its amount and its row (:func:`_holds_sentence`), then the
-    one remedy, "Remove or move it first."; then the count of the periods
+    one remedy, "Remove or move it first."; then each bill that locks a paycheck it
+    does not show in (:func:`shown_elsewhere`); then the count of the periods
     locked for any other reason, the sentence the refusal has always ended
     with.  ``pay_period_gates.gate_unlocked_tail`` raises it.
 
@@ -424,6 +476,7 @@ def locked_refusal(
     message, so the refusal is never silent about a period it refuses.
 
     Args:
+        calendar: The owner's calendar.
         to_delete: The periods the door would delete, payday ascending.
         blocking: The hard-locked ones among them, keyed by period id.
 
@@ -446,6 +499,10 @@ def locked_refusal(
             "Remove or move it first." if named == 1
             else "Remove or move them first.",
         )
+    sentences.extend(shown_elsewhere(calendar, [
+        period for period in to_delete
+        if blocking.get(period.period_id) is PeriodLockReason.SETTLED_TXN
+    ]))
     others = len(blocking) - len(held)
     if others:
         sentences.append(

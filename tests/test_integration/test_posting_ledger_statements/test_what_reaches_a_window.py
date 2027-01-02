@@ -172,12 +172,11 @@ class TestAttributionEdgeCases:
     def test_early_settled_source_appears_in_its_paid_year(self, app, seed_user):
         """An early-settled future-period source lands in its paid calendar year.
 
-        A $250.00 Groceries expense settled with a paid date in 2099-11 but
-        placed in a pay period whose ``start_date`` is 2100-01-05 (an
-        early-settled future-period source): the calendar year 2099 window
-        attributes it to its PAID date (present, 250.00) while the 2099
-        pay-period-less calendar view and the 2100 window differ -- both honest
-        answers to different questions (C-2 vs C-3), the documented divergence.
+        A $250.00 Groceries expense paid in 2099-11 but
+        planned in a pay period whose ``start_date`` is 2100-01-05 (an
+        early-settled future-period source): the calendar year 2099 window holds it,
+        and so does the paycheck it was paid in, the one before (ruling#7992).  The
+        paycheck it was planned in and the year 2100 hold none of it.
         """
         with app.app_context():
             user_id = seed_user["user"].id
@@ -200,13 +199,15 @@ class TestAttributionEdgeCases:
                 _statement_pass(user_id), StatementWindow("year", year=2099),
             )
             assert paid_year.expense.total == Decimal("250.00")
-            # The pay-period window (its period start is 2100) still sees it,
-            # because a pay-period window keys on the entry's period, not a date.
-            by_period = ledger_report_service.compute_income_statement(
-                _statement_pass(user_id),
-                StatementWindow("pay_period", period_id=future_period.id),
+            # The pay-period window of the paycheck it was paid in sees it, and the
+            # one of the paycheck it was planned in does not.
+            paid_in, planned_in = (
+                ledger_report_service.compute_income_statement(
+                    _statement_pass(user_id), StatementWindow("pay_period", period_id=period.id),
+                ) for period in (seed_user["bootstrap_period"], future_period)
             )
-            assert by_period.expense.total == Decimal("250.00")
+            assert paid_in.expense.total == Decimal("250.00")
+            assert not planned_in.expense.lines
             # The 2100 calendar window does NOT (the paid date is 2099).
             future_year = ledger_report_service.compute_income_statement(
                 _statement_pass(user_id), StatementWindow("year", year=2100),

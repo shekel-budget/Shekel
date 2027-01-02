@@ -1,8 +1,8 @@
 """What is already paid had been planned a dollar further from what it cost.
 
-The spending report lists it among the plans that came out different, in its paycheck, its month
-and its year, and adds the dollar to what they come to.  No amount spent moves: stating the
-shares and averages a spent cent moves would be writing the report a second time.
+The spending report lists it among the plans that came out different, in its month and its year,
+and adds the dollar to what they come to.  No amount spent moves: stating the shares and averages
+a spent cent moves would be writing the report a second time.
 """
 
 from decimal import Decimal

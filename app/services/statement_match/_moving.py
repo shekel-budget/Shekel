@@ -34,6 +34,7 @@ frozen dataclass out, no Flask import, no clock read.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 
 from app.enums import SettledDayBasisEnum
@@ -47,7 +48,6 @@ from ._offers import (
     MatchDays,
     corrected_purchase_day,
 )
-from ._paying_day import PayingDay
 from ._payment_asks import Heard
 from ._scope import ReviewScope
 from ._landing import DifferenceLanding
@@ -57,17 +57,17 @@ from ._landing import DifferenceLanding
 class TransferActs:
     """What a match does to its transfers besides dating a side.
 
-    Each is resolved before the first write, since resolving it can refuse
-    (:func:`~._accept.record_match`).
+    Each is resolved before the first write (:func:`~._accept.record_match`): what he
+    said can refuse, and the days are read off transfers the writes change.
 
     Attributes:
-        moves: Where each settled transfer the Transfer button made moves, by
-            transfer id (:func:`~._paying_day.paying_days`, ruling#5260).
+        moves: The day each settled transfer the Transfer button made is due from now
+            on, by transfer id (:func:`~._paying_day.days_moved_to`, ruling#5260).
         heard: What the owner said of the balances that could hold each transfer
             (:func:`~._payment_asks.heard_answers`, ruling#6760, step#7251).
     """
 
-    moves: "dict[int, PayingDay]"
+    moves: "dict[int, date]"
     heard: Heard
 
 
@@ -86,13 +86,12 @@ def _move_transfer_side(
     sides until that step, which is how every far side of a matched transfer
     came to claim a bank line it never had.
 
-    *acts* moves a transfer the Transfer button made to the paycheck
-    and day of the paying account's line (ruling#5260,
-    :mod:`._paying_day`), **in the same call that dates the side**, so one
-    act of the door re-dates and re-places it.  Two arms:
+    *acts* makes a transfer the Transfer button made due on the day of the
+    paying account's line (ruling#5260, :mod:`._paying_day`), **in the same
+    call that dates the side**.  Two arms:
 
     * a SETTLED transfer takes the day as a correction
-      (``update_transfer``), with the move beside it when there is one;
+      (``update_transfer``), with the due day beside it when it has a new one;
     * a Projected one is settled by the named verb (``settle_transfer``).
       It never moves: the act that says the button made a transfer names the
       transfer's payment, and an undo takes both away (step#6229).  A payment
@@ -113,7 +112,8 @@ def _move_transfer_side(
         row: The member, one side of a transfer on this account.
         scope: The pass: the owner, and the account whose statement it is.
         settle_day: The bank's day for this side, observed.
-        acts: Where a settled transfer moves, and what he said of an unpaid one.
+        acts: The day a settled transfer is due from now on, and what he said of an
+            unpaid one.
         stated: The bank's figure for the transfer, or ``None`` where the transfer
             already holds it.
 
@@ -136,11 +136,11 @@ def _move_transfer_side(
             side_days=(shown,), opening_answers=of_the_opening,
         )
         return
-    paying_day = acts.moves.get(row.transfer_id)
-    fields = {} if paying_day is None else paying_day.fields()
+    due_on = acts.moves.get(row.transfer_id)
     transfer_service.update_transfer(
         row.transfer_id, scope.owner_id, side_days=(shown,),
-        opening_answers=of_the_opening, **fields,
+        opening_answers=of_the_opening,
+        **({} if due_on is None else {"due_date": due_on}),
     )
 
 

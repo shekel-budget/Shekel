@@ -45,6 +45,7 @@ from ._helpers import (
     _P2,
     _P3,
     _RATE,
+    _TODAYS,
     _a_split,
     _interest_net,
     _ledger_net,
@@ -167,13 +168,17 @@ class TestAPaymentBooksItsSplit:
         of principal.  With the opening (-250000) and true-up (+150000) the
         loan's own line nets -250000 + 150000 + 1507.51 = -98492.49 ==
         -(final balance 98492.49): on a trued-up loan, the sum of its lines
-        from origination lands on what it owes.
+        from origination lands on what it owes.  Each is paid on its own
+        paycheck's payday, so each split has a key of its own.
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id
             loan = _make_loan(seed_user)
             payments = [
-                _settle_payment(seed_user, loan, period, Decimal("1000.00"))
+                _settle_payment(
+                    seed_user, loan, period, Decimal("1000.00"),
+                    settled_on=period.start_date,
+                )
                 for period in (
                     seed_periods[_P1], seed_periods[_P2], seed_periods[_P3],
                 )
@@ -219,7 +224,8 @@ class TestAPaymentBooksItsSplit:
 
         The CRITICAL invariant (plan Section 5): the split is a line of its
         own and not a smaller cash line, so the loan's line shows the cash the
-        bank moved (+1000) and what of it was not principal (-500).  It was
+        bank moved (+1000) and what of it was not principal (-500).  Both are
+        in the paycheck it was paid in, the one holding today.  It was
         ``test_correction_is_invisible_to_the_cash_reader``, a stored cash
         reader's query, until step#2914 deleted the store.
         """
@@ -237,8 +243,8 @@ class TestAPaymentBooksItsSplit:
                 for line in budgeted_lines(db.session, scenario_id)
                 if line.key == linked_key(loan)
             ) == Counter([
-                (seed_periods[_P1].id, settled_on, Decimal("1000.00")),
-                (seed_periods[_P1].id, settled_on, Decimal("-500.00")),
+                (seed_periods[_TODAYS].id, settled_on, Decimal("1000.00")),
+                (seed_periods[_TODAYS].id, settled_on, Decimal("-500.00")),
             ])
             # The full line (opening -250000 + true-up +150000 + cash 1000
             # + split -500) nets to -(current balance 99500) = -99500.
@@ -259,7 +265,8 @@ class TestAPaymentBooksItsSplit:
         497.50 = 997.50 total.  A NEW trueup of 90000 @ 02-15 falls BETWEEN
         them, so P1 keeps its 500.00 (it is due before the new trueup) and P2
         re-splits from 90000 to round(90000 * 0.005) = 450.00 -- the
-        loan_interest line holds 500 + 450 = 950.00.
+        loan_interest line holds 500 + 450 = 950.00.  P2 is paid the day it
+        is due and P1 today, so each split has a key of its own.
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id
@@ -269,6 +276,7 @@ class TestAPaymentBooksItsSplit:
             )
             p2_xfer = _settle_payment(
                 seed_user, loan, seed_periods[_P2], Decimal("1000.00"),
+                settled_on=date(2026, 3, 1),
             )
             db.session.commit()
             assert _interest_net(loan, scenario_id) == Decimal("997.50")
@@ -301,8 +309,8 @@ class TestAPaymentBooksItsSplit:
         split no row link at all (ruling **R-BAL102**).  So the property is
         structural, and this pins it as such.
 
-        An ORDINARY row on the LOAN account, in the payment's own period and on
-        its loan side's own settle day, settled, then reverted through the
+        An ORDINARY row on the LOAN account, planned in the payment's own period and
+        paid on its loan side's own settle day, settled, then reverted through the
         status door and deleted through the delete door.  After each step the
         split at the payment's key is still the whole ``500.00`` split, and the
         row's own ``25.00`` on the loan's line is read beside it, so every step
@@ -381,7 +389,8 @@ class TestAPaymentBooksItsSplit:
         too (the fixture is restated so nothing is left unpaid, ruling R-R103).  So:
 
         * the P2 split is on the read once it settles, Loan -497.50 /
-          Interest +497.50, filed in P2's period on its 02-05 settle day;
+          Interest +497.50, on its 02-05 settle day and in that day's paycheck, the
+          third (01-30 to 02-12), which it was paid in (ruling#7992);
         * BOTH settled dates (01-20, 02-05) are on or before the frozen today, so
           the scalar reads the REAL 98997.50 -- never the raw cash
           99500 - 1000 = 98500.00 the unsplit ledger would show (H2).
@@ -405,7 +414,7 @@ class TestAPaymentBooksItsSplit:
             assert seed_periods[_P2].start_date > frozen
 
             assert _split_lines_at(
-                loan, scenario_id, seed_periods[_P2].id, date(2026, 2, 5),
+                loan, scenario_id, seed_periods[2].id, date(2026, 2, 5),
             ) == _a_split(loan, Decimal("-497.50"), Decimal("497.50"))
 
             # C2: both payments are visible from their settled dates (<= frozen),
@@ -504,16 +513,10 @@ class TestTheSplitIsADateKeyedCorrection:
                 due_date=date(2026, 3, 1),
             )
             db.session.commit()
-            # One key: each payment's period off its transfer and its day off
-            # its loan side's record.  Both were read off the income shadows
-            # until plan step balance:X-bi-6-4d-2 (ruling R-BAL167 class 1).
-            assert (
-                first_xfer.pay_period_id,
-                _loan_side_day(first_xfer, loan),
-            ) == (
-                second_xfer.pay_period_id,
-                _loan_side_day(second_xfer, loan),
-            )
+            # One key: both were paid on one day, which has one paycheck.  It was
+            # read off the income shadows until plan step balance:X-bi-6-4d-2
+            # (ruling R-BAL167 class 1).
+            assert _loan_side_day(first_xfer, loan) == _loan_side_day(second_xfer, loan) == day
 
             assert Counter(
                 (line.key, line.amount) for line in loan_correction_lines(
@@ -543,8 +546,9 @@ class TestTheSplitIsADateKeyedCorrection:
         because the interest charged does not depend on the cash --
         ``apply_payment_cash`` echoes the standing charge -- but its DAY moves:
         a payment that moved nothing is dated by the installment it skips
-        (ruling **R-BAL139**), so the settle day's key holds nothing and the
-        same split books at 2026-02-01.  Under a movement key this correction
+        (ruling **R-BAL139**) and counts where it was planned, so the settle day's
+        key, in today's paycheck, holds nothing and the same split books at
+        2026-02-01 in P1's.  Under a movement key this correction
         would have stranded the split.  Arithmetic: -99500.00 (cash +1000,
         split -500 on the anchors' -100000) becomes -100500.00 (no cash, the
         same split); the interest line holds 500.00 throughout.
@@ -574,7 +578,7 @@ class TestTheSplitIsADateKeyedCorrection:
 
             assert not events_of(xfer)
             assert _split_lines_at(
-                loan, scenario_id, seed_periods[_P1].id, settle_day,
+                loan, scenario_id, seed_periods[_TODAYS].id, settle_day,
             ) == EMPTY_DICT
             assert _split_lines_at(
                 loan, scenario_id, seed_periods[_P1].id, date(2026, 2, 1),

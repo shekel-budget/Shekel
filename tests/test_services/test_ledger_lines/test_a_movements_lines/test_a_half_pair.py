@@ -1,8 +1,8 @@
-"""A transfer holding one side's record reads that half into transit, and its keys refuse it.
+"""A transfer holding one side's record is refused by the keys its event has to each side.
 
-The one case of the store writer's fail-loud tests that graded the read: the rest refused a
-missing chart row, a ``None`` scenario or an unbalanced entry, and went with the writer at
-step#2914.
+The ledger read such a half into transit until step#6537.  Both sides of a transfer were paid on
+one day, by the account the money left, so its two records are read together; and a state the
+database refuses is tested as its refusal (ruling#926, class 2).
 """
 
 from __future__ import annotations
@@ -13,90 +13,26 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
-from app.services import transfer_service
-from app.services.ledger_lines import transit_key
-from app.utils.dates import display_today
-from tests._ledger_reads import account_net, ledger_net
-from tests._test_helpers import (
-    an_entered_day,
-    constraint_name_from,
-    create_settled_transfer,
-    on_both_sides,
-)
-
-from ._helpers import _scenario_id
+from tests._test_helpers import constraint_name_from, create_settled_transfer
 
 
-class TestAHalfPair:
-    """A pair with one side's record is the in-transit state."""
+def test_a_transfer_keeps_both_its_sides_or_neither(seed_user, savings):
+    """$100.00 from Checking to Savings, its record at Savings removed around the service.
 
-    def test_a_half_pair_reads_its_half_into_transit(
-        self, app, seed_user, savings,
-    ):
-        """A transfer holding only its from-side record books that side, in transit.
+    A record goes only with its event (R-CC54), so the side is removed by raw SQL, and the
+    commit is refused.
+    """
+    transfer = create_settled_transfer(
+        seed_user, seed_user["account"], savings,
+        seed_user["bootstrap_period"], amount=Decimal("100.00"),
+    )
+    db.session.commit()
+    db.session.execute(db.text(
+        "DELETE FROM budget.financial_event_sides WHERE to_transfer_id = :t"
+    ), {"t": transfer.id})
 
-        **A declared behaviour change of plan step ``balance:X-bi-6-3``
-        (rulings R-BAL45, R-BAL101).**  The one-entry writer read the INCOME
-        shadow's record for the pair and REFUSED when it was missing; shape C
-        has no pair to read -- each side's movement books on its own, against
-        transit -- so a pair with one side is the in-transit state: money left
-        Checking and has not arrived.  The read neither refuses nor fabricates
-        the missing side; the database's keys police the pair (below).
+    with pytest.raises(IntegrityError) as caught:
+        db.session.commit()
 
-        Arithmetic: a $100.00 Checking -> Savings settle, then the to-side's
-        record is removed: the from-side still books {Checking -100, transit
-        +100} and the missing side nothing, so transit holds +100.00 -- the
-        half in flight -- Checking sits at its $1000.00 opening less the
-        $100.00, and Savings on its $100.00 opening.
-
-        **The half pair is STAGED inside the save since plan step
-        ``balance:X-bi-6-4d-2``** (ruling **R-BAL167** class 2): the to-side's
-        record hangs off the TRANSFER since that step, and a settled transfer
-        holding ONE side's record is refused at COMMIT (its event's key to each
-        of its two sides).  The
-        record comes off by its side link, the read is asked inside the save,
-        and the commit is then refused.  Each side is given its day first: one nobody gave
-        is worked out from the other's record, and here that is gone.
-        """
-        with app.app_context():
-            checking = seed_user["account"]
-            transfer = create_settled_transfer(
-                seed_user, checking, savings,
-                seed_user["bootstrap_period"], amount=Decimal("100.00"),
-            )
-            transfer_service.update_transfer(
-                transfer.id, seed_user["user"].id, side_days=on_both_sides(
-                    checking.id, savings.id, an_entered_day(display_today()),
-                ),
-            )
-            db.session.commit()
-            assert ledger_net(
-                db.session, transit_key(), _scenario_id(seed_user),
-            ) == Decimal("0.00")
-            # Remove the to-side's record via raw SQL, around the service: a
-            # record is no longer deleted with anything (R-CC54; rule-5
-            # re-expression, developer-confirmed 2026-09-23), and it is the
-            # TRANSFER's, by its side link, since plan step
-            # balance:X-bi-6-4d-2.  STAGED: not committed.
-            db.session.execute(db.text(
-                "DELETE FROM budget.financial_event_sides WHERE to_transfer_id = :t"
-            ), {"t": transfer.id})
-            db.session.expire_all()
-
-            assert ledger_net(
-                db.session, transit_key(), _scenario_id(seed_user),
-            ) == Decimal("100.00")
-            # 1000.00 - 100.00 = 900.00: the from-side still books.
-            assert account_net(
-                db.session, checking.id, _scenario_id(seed_user),
-            ) == Decimal("900.00")
-            # The missing side books nothing: Savings sits on its opening.
-            assert account_net(
-                db.session, savings.id, _scenario_id(seed_user),
-            ) == Decimal("100.00")
-
-            # The keys refuse the half pair at the commit (ruling R-BAL167 class 2).
-            with pytest.raises(IntegrityError) as caught:
-                db.session.commit()
-            db.session.rollback()
-            assert constraint_name_from(caught.value) == "fk_financial_events_second_side"
+    db.session.rollback()
+    assert constraint_name_from(caught.value) == "fk_financial_events_second_side"

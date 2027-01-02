@@ -1,5 +1,5 @@
-{#- **What happened to a paid transfer**: the amount and the day, or each account's day where
-    they differ (step#7758).  It is corrected under Edit. -#}
+{#- **What happened to a paid transfer**: the amount and the day it was paid, and each account's
+    day where they are not all one (step#7758, step#6537).  It is corrected under Edit. -#}
 {% from "_money_macros.html" import money %}
 {% set moved = undo.moved %}
 <div class="item-window__amount item-window__amount--done">
@@ -10,8 +10,9 @@
   <i class="bi bi-check-circle-fill" aria-hidden="true"></i>
   <span>
     {%- if not moved %}Closed at $0.00
-    {%- elif moved.left_on == moved.reached_on %}Paid {{ moved.left_on.strftime('%b %-d') }}
-    {%- else %}Left {{ xfer.from_account.name }} {{ moved.left_on.strftime('%b %-d') }}, reached {{ xfer.to_account.name }} {{ moved.reached_on.strftime('%b %-d') }}
+    {%- elif moved.paid_on == moved.left_on == moved.reached_on %}Paid {{ moved.paid_on.strftime('%b %-d') }}
+    {%- else %}
+    {%- if moved.paid_on != moved.left_on %}Paid {{ moved.paid_on.strftime('%b %-d') }}, left {% else %}Left {% endif %}{{ xfer.from_account.name }} {{ moved.left_on.strftime('%b %-d') }}, reached {{ xfer.to_account.name }} {{ moved.reached_on.strftime('%b %-d') }}
     {%- endif %}
     {%- if undo.matches %}, matched to your bank{% endif -%}
   </span>

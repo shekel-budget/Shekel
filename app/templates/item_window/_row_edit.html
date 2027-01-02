@@ -36,10 +36,10 @@
   {{ due_box("due-" ~ txn.id, txn, date_is_its_own, the_date_must_stay) }}
 </div>
 {% elif undo %}
-<div class="item-window__pair">
-  {#- Drawn where the settle would honour them: an envelope closed from its purchases records
-      their sum, and each names its own account.  The amount is prefilled from the payment,
-      so an untouched Save writes nothing (`status_seam.correction_record`). -#}
+{#- Drawn where the settle would honour them: an envelope closed from its purchases records
+    their sum, and each names its own account.  The amount is prefilled from the payment,
+    so an untouched Save writes nothing (`status_seam.correction_record`). -#}
+{% set amount_box %}
   {% if amount_correctable %}
   {% call field("settled-amount-" ~ txn.id, 'Amount received' if txn.is_income else 'Amount paid') %}
   <input type="number" step="0.01" min="0" max="10000000" inputmode="decimal" name="settled_amount"
@@ -48,15 +48,35 @@
          {%- else %} class="form-control form-control-sm"{% endif %}>
   {% endcall %}
   {% endif %}
-  {#- The day files its money on the grid.  An empty box leaves it alone. -#}
-  {% call field("settled-on-" ~ txn.id, ('Received on' if txn.is_income else 'Paid on') if undo.payment else 'Closed on') %}
+{% endset %}
+{#- Matched, the payment has two days (step#6537): the one he paid it, his to put right, beside
+    the one it posted, which is the line's. -#}
+{% set paid = undo.payment if match else none %}
+{% set paid_says = 'Received on' if txn.is_income else 'Paid on' %}
+{#- An empty box leaves it alone. -#}
+{% set accounts_day_box %}
+  {% call field("settled-on-" ~ txn.id, 'Posted' if paid else (paid_says if undo.payment else 'Closed on')) %}
   <input type="date" name="settled_on" id="settled-on-{{ txn.id }}"
          value="{{ undo.day.isoformat() if undo.day is not none else '' }}"
          min="{{ settle_day_min.isoformat() }}" max="{{ today.isoformat() }}"
          {%- if match %} class="form-control form-control-sm bank-locked" disabled aria-describedby="{{ match_note }}"
          {%- else %} class="form-control form-control-sm"{% endif %}>
   {% endcall %}
+{% endset %}
+{% if paid %}
+{{ amount_box }}
+<div class="item-window__pair">
+  {% call field("paid-on-" ~ txn.id, paid_says) %}
+  {{ paid_on_box("paid-on-" ~ txn.id, paid.paid_on, today, settle_day_min) }}
+  {% endcall %}
+  {{ accounts_day_box }}
 </div>
+{% else %}
+<div class="item-window__pair">
+  {{ amount_box }}
+  {{ accounts_day_box }}
+</div>
+{% endif %}
 {% if picks_account %}
 {% call field("tender-" ~ txn.id, 'Into' if txn.is_income else 'From') %}
 {{ account_picker("tender-" ~ txn.id, tender_accounts, tender_account_id, locked_by=match_note) }}

@@ -476,7 +476,7 @@ def _closed_as_asked(
         day = None if isinstance(plan, Transfer) else plan.closed_on
         moved, through = Decimal("0.00"), None
     else:
-        day, moved = closing.held_happened_on, closing.amount
+        day, moved = closing.happened_on, closing.amount
         through = closing.sides[0].account_id
     asked = (on, amount, None if account is None else account.id)
     dropped = [

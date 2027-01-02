@@ -7,6 +7,7 @@ through the page itself, every box as the page draws it, or runs one of the app'
 What one match made is one thing: a purchase and the envelope made to hold it are dated together.
 """
 
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -53,7 +54,7 @@ def _deposit(seed_user, seed_periods):
     """A $25.00 deposit the match recorded: one record, of its row."""
     line = a_bank_line(
         seed_user, an_import(seed_user), amount="25.00",
-        posted_on=seed_periods[0].start_date, description="MOBILE DEPOSIT",
+        posted_on=seed_periods[0].start_date + timedelta(days=1), description="MOBILE DEPOSIT",
     )
     db.session.commit()
     recorded = add_income(seed_user, IncomeCreation(line_id=line.id))
@@ -137,6 +138,15 @@ class TestTheBillsPopup:
         assert db.session.get(Transaction, envelope.id).notes is None
         assert _dated() == [False, False]
 
+    def test_the_day_a_deposit_came(self, auth_client, seed_periods, deposit):
+        """Its line gives the day it posted, and the day it was received is his to say."""
+        _pressed(
+            auth_client, bills_popup(auth_client, deposit), "Save",
+            paid_on=seed_periods[0].start_date.isoformat(),
+        )
+
+        assert _dated() == [True]
+
     def test_the_first_change_keeps_its_date(self, auth_client, envelope):
         """A second leaves it."""
         _pressed(auth_client, bills_popup(auth_client, envelope), "Save", notes="one")
@@ -212,6 +222,14 @@ class TestTheTransfersPopup:
         _pressed(
             auth_client, self._popup(auth_client, transfer), "Save",
             settled_on_to="2024-01-11",
+        )
+
+        assert _dated() == [True]
+
+    def test_the_day_it_was_paid(self, auth_client, transfer):
+        """Checking's line says when it took the money, and when he sent it is his to say."""
+        _pressed(
+            auth_client, self._popup(auth_client, transfer), "Save", paid_on="2024-01-06",
         )
 
         assert _dated() == [True]

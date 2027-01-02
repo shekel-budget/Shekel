@@ -313,11 +313,10 @@ def corrected_purchase_day(
     contradicted moves exactly those 3, and every one is an impossibility
     rather than a disagreement.
 
-    **Only a PURCHASE has this second day.**  A payment's bank day is its only
-    clock, and its plan's pay period -- not a date column -- is what says when
-    it was budgeted (a bill happened the day its bank took it, ruling **R-BAL39**;
-    a transfer keeps the day it was sent,
-    which no match corrects).
+    **Only a PURCHASE has this second day to put right.**  The day a payment was
+    made is the earlier of the day he gave and the one its line says the money was
+    spent (``bank_line_days.paid_day``, step#6537), which is asked of every line and
+    not of one that contradicts him, and its own page shows it.
 
     Args:
         row: The member being moved.

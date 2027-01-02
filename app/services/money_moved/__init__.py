@@ -104,6 +104,7 @@ from ._share import DayKnown, HappenedDay, Share, Side
 from ._worked_out import (
     PairMoved,
     SaidOfATransfer,
+    SaidPaid,
     WorkingOut,
 )
 
@@ -115,6 +116,7 @@ __all__ = [
     "PairMoved",
     "RECORDED_KEY",
     "SaidOfATransfer",
+    "SaidPaid",
     "Share",
     "Side",
     "TRANSFER_RECORDED_KEY",

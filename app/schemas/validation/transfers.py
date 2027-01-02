@@ -402,6 +402,10 @@ class TransferUpdateSchema(WindowPressSchema):
     # transfer to Projected.
     settled_on_from = fields.Date()
     settled_on_to = fields.Date()
+    # The day he paid it, drawn where a bank line is matched on the account it
+    # left, whose own box is then the line's (step#6537).  The day the page drew
+    # says nothing; another goes to ``transfer_service.correct_day_paid``.
+    paid_on = fields.Date()
 
     # WHAT MOVED, the transfer's one figure (developer ruling, 2026-08-17).
     # The Actual box: what the bank really took, which is a DIFFERENT fact

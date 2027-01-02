@@ -72,8 +72,11 @@ def credit_settle_day(txn: Transaction) -> SettleDay:
     """Return the :class:`~app.services.settle_day.SettleDay` money *txn* puts on a card records.
 
     :func:`credit_day` on the ``entered`` basis: the press is the owner's
-    statement that the money went on the card.  The one producer of the pair
-    for its two readers, a Credit press naming no day
+    statement that the money went on the card.  **A date already past is the app's and not
+    his** (:attr:`~app.services.settle_day.SettleDay.filled_in`, step#6537): the card counts
+    the charge from it, and the day he paid is left for the card's own line to say.  Today is
+    the day of the press, which is his word as it is off a card.  The one
+    producer of the pair for its two readers, a Credit press naming no day
     (``._credit.mark_as_credit``) and a settle naming none whose payment
     lands on a card (:func:`settle_day_on_a_card`).
 
@@ -83,7 +86,10 @@ def credit_settle_day(txn: Transaction) -> SettleDay:
     Returns:
         The day and its basis.
     """
-    return SettleDay(day=credit_day(txn), basis=SettledDayBasisEnum.ENTERED)
+    day = credit_day(txn)
+    return SettleDay(
+        day=day, basis=SettledDayBasisEnum.ENTERED, filled_in=day != display_today(),
+    )
 
 
 def settle_day_on_a_card(txn: Transaction, tender: int | None) -> SettleDay | None:

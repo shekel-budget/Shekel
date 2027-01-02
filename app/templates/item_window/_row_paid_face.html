@@ -1,5 +1,6 @@
-{#- **What happened to a paid bill or deposit**: the amount, the day, and the account where it
-    is not the item's own (step#7758).  It is corrected under Edit.
+{#- **What happened to a paid bill or deposit**: the amount, the day it was paid, the account where
+    it is not the item's own, and the day the bank took it where that is another (step#7758,
+    step#6537).  It is corrected under Edit.
 
     A row put on a card is stored Paid and drawn as on the card (task#3054), which names the
     card where the owner has two or more. -#}
@@ -17,8 +18,9 @@
     {%- elif on_a_card %}On {{ payment.account_name if credit_cards | length > 1 else 'your credit card' }}
     {%- else %}{{ 'Received' if txn.is_income else 'Paid' }}
     {%- endif %}
-    {%- if undo.day %} {{ undo.day.strftime('%b %-d') }}{% endif %}
+    {%- if undo.day %} {{ (payment.paid_on if payment else undo.day).strftime('%b %-d') }}{% endif %}
     {%- if payment and not on_a_card and payment.account_name != txn.account.name %} {{ 'into' if txn.is_income else 'from' }} {{ payment.account_name }}{% endif %}
+    {%- if payment and payment.paid_on != undo.day %}, posted {{ undo.day.strftime('%b %-d') }}{% endif %}
     {%- if undo.matches %}, matched to your bank{% endif -%}
   </span>
 </div>

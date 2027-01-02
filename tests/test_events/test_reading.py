@@ -163,7 +163,7 @@ class TestAPurchase:
                 BankDay(day_of(seed_user, 3), HowKnown.OWNER),
             ),),
             shares=(Share(Plan(envelope.id), Decimal("40.25")),),
-            held_happened_on=day_of(seed_user, 2),
+            happened_on=day_of(seed_user, 2),
         ),)
 
     @pytest.mark.parametrize("fact", ["happened_on", "bank_day"])
@@ -174,7 +174,7 @@ class TestAPurchase:
         (what, columns), after = {
             "happened_on": (
                 ("event", {"occurred_on": day_of(seed_user, 1)}),
-                replace(before, held_happened_on=day_of(seed_user, 1)),
+                replace(before, happened_on=day_of(seed_user, 1)),
             ),
             "bank_day": (
                 ("side", {"stated_bank_day": day_of(seed_user, 5)}),
@@ -340,17 +340,16 @@ class TestAPayment:
             _ = paid.side.bank_day
 
     def test_a_day_the_bank_gave_is_not_the_day_it_happened(self, seed_user):
-        """A line shows the bill he paid on day 1 on day 4, so asking the first fails by name."""
+        """A line posts on day 4 the bill he paid on day 1: each day answers for itself."""
         bill = _bill(seed_user)
         shown(bill, Decimal("-120.00"), day_of(seed_user, 4))
 
         paid = event_of(bill)
         assert paid.side.bank_day == BankDay(day_of(seed_user, 4), HowKnown.BANK)
-        with pytest.raises(WrongDay, match="ask the side's bank_day"):
-            _ = paid.happened_on
+        assert paid.happened_on == day_of(seed_user, 1)
 
-    def test_a_days_balance_is_not_the_day_it_happened(self, seed_user):
-        """Known by day 5's balance alone: that is the bank's day, and he gave none."""
+    def test_known_by_a_balance_alone_it_happened_that_day(self, seed_user):
+        """Known by day 5's balance alone: he gave no day, so the bank's is all there is."""
         bill = _bill(seed_user)
         balance = an_assertion(seed_user, observed_on=day_of(seed_user, 5))
         _change("event", _the_event(), occurred_on=None)
@@ -358,8 +357,7 @@ class TestAPayment:
 
         paid = event_of(bill)
         assert paid.side.bank_day == BankDay(day_of(seed_user, 5), HowKnown.BALANCE)
-        with pytest.raises(WrongDay, match="ask the side's bank_day"):
-            _ = paid.happened_on
+        assert paid.happened_on == day_of(seed_user, 5)
 
     def test_its_two_stored_days_must_agree(self, seed_user):
         """The app writes one day twice, so a copy left behind fails whoever reads it."""
@@ -419,7 +417,7 @@ class TestATransfer:
                 Side(transfer.to_account_id, None, worked_out),
             ),
             shares=(Share(Plan(transfer.id, is_transfer=True), Decimal("500.00")),),
-            held_happened_on=day_of(seed_user, 2),
+            happened_on=day_of(seed_user, 2),
         ),)
         with pytest.raises(AssertionError, match="has no one side"):
             _ = event_of(transfer).side
@@ -463,7 +461,7 @@ class TestATransfer:
 
     def test_each_side_reads_its_own_day(self, seed_user):
         """One side the bank showed on day 6: the other, which nobody gave a day, moved then
-        too, and the day it happened is no longer held."""
+        too.  He paid it on day 2 all the same."""
         transfer = _transfer(seed_user)
         shown(
             transfer, Decimal("500.00"), day_of(seed_user, 6), account=transfer.to_account,
@@ -476,12 +474,11 @@ class TestATransfer:
         assert side_on(moved, seed_user["account"]).bank_day == BankDay(
             day_of(seed_user, 6), HowKnown.WORKED_OUT,
         )
-        with pytest.raises(WrongDay, match="ask the side's bank_day"):
-            _ = moved.happened_on
+        assert moved.happened_on == day_of(seed_user, 2)
 
     def test_two_bank_lines_on_one_day_do_not_say_when_it_happened(self, seed_user):
         """The sides agree on day 6 because both banks showed it then, which is still the
-        banks' day and not the day the owner moved the money."""
+        banks' day and not day 2, when the owner moved the money."""
         transfer = _transfer(seed_user)
         for account, amount in (
             (transfer.from_account, "-500.00"), (transfer.to_account, "500.00"),
@@ -492,8 +489,7 @@ class TestATransfer:
         assert [side.bank_day for side in moved.sides] == [
             BankDay(day_of(seed_user, 6), HowKnown.BANK),
         ] * 2
-        with pytest.raises(WrongDay, match="ask the side's bank_day"):
-            _ = moved.happened_on
+        assert moved.happened_on == day_of(seed_user, 2)
 
     def test_one_with_a_side_missing_is_refused(self, seed_user):
         """Money that arrived from nowhere is a broken row, not an event."""
@@ -531,9 +527,7 @@ class TestATransfer:
             sides[which], after_balance_id=balance.id,
             held_bank_day=BankDay(day_of(seed_user, 5), HowKnown.WORKED_OUT),
         )
-        assert event_of(transfer) == replace(
-            before, sides=tuple(sides), held_happened_on=sides[0].held_bank_day.day,
-        )
+        assert event_of(transfer) == replace(before, sides=tuple(sides))
 
     def test_a_transfer_not_paid_has_no_event(self, seed_user):
         """A plan alone moves nothing, and asking for its one event says so."""

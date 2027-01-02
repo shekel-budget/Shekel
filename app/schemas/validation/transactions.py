@@ -174,6 +174,11 @@ class TransactionUpdateSchema(WindowPressSchema):
     # moved -- the way to remove one is to move the row out of the settled
     # band, which the status seam does as part of the same write.
     settled_on = fields.Date()
+    # THE DAY HE PAID IT, drawn beside ``settled_on`` where a bank line is matched
+    # and that box is the line's (step#6537).  Posted on every Save, and read as
+    # the two boxes around it are: the day the page drew says nothing.  It reaches
+    # the payment through ``transaction_service.correct_day_paid`` alone.
+    paid_on = fields.Date()
     # WHICH ACCOUNT the money moved through -- the TENDER (plan step
     # ``credit_card:CC-5-3``, ruling **R-CC15**): the window's account
     # picker, posted on every Save beside ``settled_amount`` and ``settled_on``

@@ -14,7 +14,7 @@ from app.extensions import db
 from app.models.transfer import Transfer
 from app.services.balance_at import BalanceContext
 from app.services.spending_report_service import compute_spending_report
-from tests._events import paid, transferred
+from tests._events import paid, shown, transferred
 from tests._recurring_items import monthly_item, row_answering
 
 from ._helpers import _pp_window
@@ -29,6 +29,20 @@ def _item(request, seed_user):
     return monthly_item(seed_user, request.param, _JAN_10)
 
 
+def _mark_paid(item, day):
+    """Mark the one due Jan 10 paid on *day* of January; return what it recorded."""
+    row = row_answering(item, _JAN_10)
+    press = transferred if isinstance(row, Transfer) else paid
+    return press(row, on=date(2026, 1, day))
+
+
+def _payment_timing(item, period):
+    """The report's count of bills on time in the paycheck *period*."""
+    return compute_spending_report(
+        BalanceContext.build(item.user_id), _pp_window(period), user_settings=None,
+    ).hero.payment_timing
+
+
 @pytest.mark.parametrize("before", [False, True], ids=["goes after", "goes before"])
 @pytest.mark.parametrize("paid_on, days_early", [
     # 10 - 9 = 1; the due day and the wait to Monday the 12th are 0; 10 - 13 = -3.
@@ -37,18 +51,25 @@ def _item(request, seed_user):
 def test_the_wait_is_neither_early_nor_late(seed_periods, item, before, paid_on, days_early):
     """The days from the due day, but for a day of the wait, which is none: late below zero."""
     item.business_day_before = before
-    row = row_answering(item, _JAN_10)
-    press = transferred if isinstance(row, Transfer) else paid
-    press(row, on=date(2026, 1, paid_on))
+    _mark_paid(item, paid_on)
     db.session.commit()
 
-    report = compute_spending_report(
-        BalanceContext.build(item.user_id), _pp_window(seed_periods[0]),
-        user_settings=None,
-    )
-
     late = int(days_early.startswith("-"))
-    assert report.hero.payment_timing == {
+    assert _payment_timing(item, seed_periods[0]) == {
         "total_bills_paid": 1, "paid_on_time": 1 - late, "paid_late": late,
         "avg_days_before_due": Decimal(days_early),
+    }
+
+
+def test_one_the_bank_takes_later_is_dated_by_the_day_it_was_paid(
+    seed_user, seed_periods, item,
+):
+    """Paid Friday the 9th and posted Wednesday the 14th: a day early, and not 4 late."""
+    payment = _mark_paid(item, 9)
+    shown(payment, Decimal("-100.00"), date(2026, 1, 14), account=seed_user["account"])
+    db.session.commit()
+
+    assert _payment_timing(item, seed_periods[0]) == {
+        "total_bills_paid": 1, "paid_on_time": 1, "paid_late": 0,
+        "avg_days_before_due": Decimal("1.00"),
     }

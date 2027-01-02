@@ -24,10 +24,10 @@ from app.utils.kinds_of_day import MovedOn
 class DayKnown(Enum):
     """How the day an event happened is known."""
 
-    #: The event records it: the day a purchase was made.
+    #: Its event records it: the day a purchase was made, or the day he says he paid.
     OWN = "its own"
-    #: Nothing records it, so it is the day the bank took the money on this
-    #: side.  A payment's, whose own day no table holds until step#6238.
+    #: The day its bank line says the money was spent, where he gave a payment none or a later
+    #: one; else the day the bank took it.
     BY_THE_BANK = "by the bank's day"
 
 

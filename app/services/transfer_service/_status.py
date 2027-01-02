@@ -65,10 +65,17 @@ from app.services.cash_ledger import (
     account_opening_fact,
     reject_movement_before_books_open,
 )
-from app.services.money_moved import PairMoved, SaidOfATransfer, WorkingOut, days_given
+from app.services.money_moved import (
+    PairMoved,
+    SaidOfATransfer,
+    SaidPaid,
+    WorkingOut,
+    days_given,
+)
 from app.services.old_card_payment import is_an_old_payment
 from app.services.planned_rows_books import reject_revert_below_the_books
 from app.services.rule_day import taken_on_its_due_date
+from app.services.settle_day import SettleDay
 from app.services.state_machine import verify_transition
 from app.services.transfer_legs import TransferLeg, side_legs, transfer_sides
 from app.services.transfer_service._card_dates import (
@@ -97,8 +104,9 @@ class _DaysLeft:
 
     Attributes:
         given: The day each side has been given: what the records are to say.
-        sent_on: The day it was paid, where that is to be kept (:func:`_sent_on`).
-        paid_on: The day it was paid, which places a side nobody gave one.
+        sent_on: The day he paid it by his own word, which is to be kept (:func:`_sent_on`).
+        paid_on: The day it was paid, by his word and the paying bank's
+            (``money_moved.SaidOfATransfer.paid_on``), which places a side nobody gave one.
         after: The last balance typed for the account the money reached that it is not in,
             or ``None``.
         moved_by: The day the money is known to have moved by on the account it left, and
@@ -157,7 +165,7 @@ def _days_left(
             and stated.income.basis is not SettledDayBasisEnum.OBSERVED
         ),
     ))
-    return _DaysLeft(given, said.sent_on, said.paid_on, after, working_out.moved_by(said))
+    return _DaysLeft(given, said.paid.own, said.paid_on, after, working_out.moved_by(said))
 
 
 def _held_days(legs: "tuple[TransferLeg, TransferLeg]") -> PairDays:
@@ -185,7 +193,7 @@ def _said_of(
     dating = given.dating
     return SaidOfATransfer(
         transfer=legs[0].transfer, paying=dating.expense, arriving=dating.income,
-        sent_on=_sent_on(legs, stated),
+        paid=SaidPaid(_sent_on(legs, stated), _spent_on(legs[0], stated.expense)),
         paying_after_balance_id=legs[0].after_balance_id,
         after_balance_id=legs[1].after_balance_id,
         found_in=(_balances_with(legs, given) - stated.told_of) | stated.told_in,
@@ -239,6 +247,20 @@ def _sent_on(
     if shown is not None and not shown.is_his:
         return None
     return day_paid_on(transfer)
+
+
+def _spent_on(paying: TransferLeg, stated: SettleDay | None) -> date | None:
+    """Return the day the bank line of the account it left says the money was spent, or ``None``.
+
+    Off the line matched already, or the one this act goes on to match, whose days it states.
+
+    Args:
+        paying: The leg the money left by.
+        stated: What the act states of that account's day, or ``None``.
+    """
+    if paying.record is not None and paying.record.line_spent_on is not None:
+        return paying.record.line_spent_on
+    return None if stated is None else stated.made_on
 
 
 def days_by_date(legs: "tuple[TransferLeg, TransferLeg]") -> PairMoved:

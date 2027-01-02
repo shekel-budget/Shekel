@@ -300,16 +300,16 @@ class TestTheTwoDays:
         assert refund.happened == HappenedDay(day_of(seed_user, 4), DayKnown.OWN)
         assert refund.side.bank_day is None
 
-    def test_a_payment_happened_on_the_banks_day(self, world, seed_user):
-        """No table holds a day of a payment's own, and the answer says so."""
+    def test_a_payment_happened_on_the_day_he_gave(self, world, seed_user):
+        """Electric was marked Paid for day 3, and no bank line says otherwise (step#6537)."""
         electric = _one(moved_on(world.checking.id, seed_user["scenario"].id), "Electric")
 
         assert not electric.is_purchase
-        assert electric.happened == HappenedDay(day_of(seed_user, 3), DayKnown.BY_THE_BANK)
+        assert electric.happened == HappenedDay(day_of(seed_user, 3), DayKnown.OWN)
         assert _taken(electric) == an_entered_day(day_of(seed_user, 3))
 
-    def test_each_side_of_a_transfer_answers_for_its_own_account(self, world, seed_user):
-        """Checking's bank says day 4 and Savings' says day 5, and neither borrows."""
+    def test_both_sides_of_a_transfer_were_paid_on_one_day(self, world, seed_user):
+        """Checking's bank says day 4 and Savings' says day 5, and he paid it on day 2."""
         scenario_id = seed_user["scenario"].id
         (left,) = [
             share for share in moved_on(world.checking.id, scenario_id)
@@ -317,9 +317,12 @@ class TestTheTwoDays:
         ]
         (reached,) = moved_on(world.savings.id, scenario_id)
 
-        assert left.happened == HappenedDay(day_of(seed_user, 4), DayKnown.BY_THE_BANK)
-        assert reached.happened == HappenedDay(day_of(seed_user, 5), DayKnown.BY_THE_BANK)
-
+        assert [share.side.bank_day.civil for share in (left, reached)] == [
+            day_of(seed_user, 4), day_of(seed_user, 5),
+        ]
+        assert [share.happened for share in (left, reached)] == [
+            HappenedDay(day_of(seed_user, 2), DayKnown.OWN),
+        ] * 2
 
     def test_the_days_he_typed_himself(self, world, seed_user):
         """Kroger on day 3, Electric on day 3 and the paycheck on day 4.
@@ -435,7 +438,7 @@ class TestWhatAPlanHolds:
         assert purchases_of(gift) == EMPTY_LIST
 
     def test_part_of_an_open_bill(self, seed_user):
-        """$70.00 of a $120.00 bill is its payment before the bill is paid, on the bank's day.
+        """$70.00 of a $120.00 bill is its payment before the bill is paid, on the day he gave.
 
         It stays one when the bill is made an envelope: what the plan is, or becomes, says
         nothing of what the money was (the first Decision on step#6239).
@@ -450,7 +453,7 @@ class TestWhatAPlanHolds:
             assert electric.tracks_purchases is is_envelope
             payment = payment_of(electric)
             assert (payment.side.id, payment.amount) == (part.ref, Decimal("-70.00"))
-            assert payment.happened == HappenedDay(day_of(seed_user, 3), DayKnown.BY_THE_BANK)
+            assert payment.happened == HappenedDay(day_of(seed_user, 3), DayKnown.OWN)
             assert spent_on(electric) == Decimal("70.00")
             assert purchases_of(electric) == EMPTY_LIST
 

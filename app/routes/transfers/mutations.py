@@ -703,6 +703,8 @@ def _execute_transfer_update(xfer, data, *, amount_authored, undoes):
     # Taken out of the bag the service reads as keywords: it says where the press
     # came from, and nothing of the transfer.
     from_popup = data.pop("from_popup", False)
+    # And this: the day a matched payment was paid has a door of its own.
+    paid_on = data.pop("paid_on", None)
     # Read before the write: a failed flush expires the row, and the session
     # answers no read until it is rolled back (finding#1532).
     xfer_id = xfer.id
@@ -711,6 +713,8 @@ def _execute_transfer_update(xfer, data, *, amount_authored, undoes):
             if undoes:
                 transfer_service.undo_transfer(xfer_id, current_user.id)
             transfer_service.update_transfer(xfer_id, current_user.id, **data)
+            if paid_on is not None:
+                transfer_service.correct_day_paid(xfer_id, current_user.id, paid_on)
         db.session.commit()
     except StaleDataError:
         logger.info("Stale-data conflict on update_transfer id=%d", xfer_id)

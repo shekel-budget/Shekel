@@ -55,6 +55,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Hashable, Iterable
+from dataclasses import replace
 from datetime import date
 
 from app.exceptions import ValidationError
@@ -62,6 +63,7 @@ from app.models.account import Account
 from app.models.transaction import Transaction
 from app.services.account_projection import is_revolving
 from app.services.movement_account import OwnerAccounts, credit_cards, the_card
+from app.services.settle_day import SettleDay
 from app.services.status_seam import (
     card_paid_on,
     day_on_record,
@@ -79,7 +81,7 @@ logger = logging.getLogger(__name__)
 
 def mark_as_credit(
     txn: Transaction, *, card_account_id: int | None = None,
-    day: date | None = None,
+    day: date | None = None, drawn: SettleDay | None = None,
 ) -> None:
     """Put *txn* on a credit card: settle it with its money moved on the card.
 
@@ -96,15 +98,12 @@ def mark_as_credit(
     not Projected (a stale press on a row another tab settled or cancelled).
     A row already on a card is a press already made, so a double click
     changes nothing.
-    A day the owner typed over the one the popover showed is bounded as every
-    typed settle day is, by ``status_seam.settle_day_for_status``: not before
+    A day the owner typed is his word for when he paid (step#6537), and is bounded as
+    every typed settle day is, by ``status_seam.settle_day_for_status``: not before
     the owner's schedule starts (ruling **R-EL**, a door rule the settle verb
-    does not hold).  The day the popover showed, posted back untouched, is the
-    press's own and is not bounded there, so a row dated before the schedule
-    goes on the card on its date as an unnamed press puts it.  Untouched is
-    judged by the row's day as this act finds it, after the save's other boxes:
-    a due date changed in the same press makes the day shown one the press
-    names, bounded as a typed one is.  The settle verb
+    does not hold).  The row's own date, typed, is his word too and is not bounded
+    there, so a row dated before the schedule
+    goes on the card on its date as an unnamed press puts it.  The settle verb
     adds its own refusals: a deleted row, a day that has not come (ruling
     **R-EJ**), a day on or before the card's books open (S11 of the trace), a
     figure it cannot price.  A row whose settle records $0.00 is refused
@@ -118,9 +117,13 @@ def mark_as_credit(
         card_account_id: The card the owner named, or ``None`` when the press
             named none (``movement_account.the_card``).
         day: The day typed in the window's box for it
-            (task#3056), or ``None`` when the press named none: then
-            ``._card_day.credit_day``.  Entered either way, as the press is the
-            owner's statement that the money went on the card.
+            (task#3056), which is drawn empty where the row's own date is another day than
+            today; or ``None`` when the press named none: then *drawn*.  The card
+            counts the charge from either, and only one he typed is his word for the day he
+            paid, whichever day it is (step#6537).
+        drawn: The day the window showed it would go on the card, read before the save's
+            other boxes were written, which a due date typed in the same press does not
+            change.  ``None`` for a press with no window: the row's own, as it stands.
 
     Raises:
         ValidationError: On the refusals above, or when no card or more than
@@ -145,10 +148,12 @@ def mark_as_credit(
             "Only projected transactions can be marked as credit."
         )
     card = the_card(txn, card_account_id, what=txn.name, again="press Credit")
-    settle_day = credit_settle_day(txn)
-    if day is not None and day != settle_day.day:
-        settle_day = settle_day_for_status(
-            txn.user_id, settled_status_id(txn), day, day_on_record(txn),
+    settle_day = credit_settle_day(txn) if drawn is None else drawn
+    if day is not None:
+        settle_day = replace(settle_day, filled_in=False) if day == settle_day.day else (
+            settle_day_for_status(
+                txn.user_id, settled_status_id(txn), day, day_on_record(txn),
+            )
         )
     payment = settle_onto_card(txn, card, settle_day=settle_day)
     if payment is None:

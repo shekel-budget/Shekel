@@ -1,14 +1,17 @@
-"""The day money moved on a side of a transfer that nobody has said a day for.
+"""The days of a transfer: when it was paid, and when its money moved on each account.
 
-A transfer moves on two accounts and often one of them has said nothing: savings whose
-statements are not imported, or a card whose line has not come.  Such a side stores no day,
-and this works one out each time the money is read (step#7250).
+**It was paid on one day, whichever account asks** (step#6537): :attr:`SaidOfATransfer.paid_on`,
+and never after the money had left the account it came from.
 
-**The rule** (``docs/design/event_model.md`` 4.2, row 6):
+**The day it moved on an account** can be one nobody has said.  A transfer moves on two accounts
+and often one of them has said nothing: savings whose statements are not imported, or a card
+whose line has not come.  Such a side stores no day, and this works one out each time the money
+is read (step#7250).
+
+**The rule for it** (``docs/design/event_model.md`` 4.2, row 6):
 
 * the other side's day, where its bank, a ticked balance or the owner gave one;
-* else the day the transfer was paid, which its event keeps
-  (:attr:`~app.models.financial_event.FinancialEvent.occurred_on`);
+* else the day the transfer was paid;
 * and never after the day of a balance that had the money: it had moved by then.  $200.00
   already in the $1,000.00 savings opened with on Oct 20, and Paid pressed on Oct 29, leaves
   checking on Oct 20; from Oct 29 checking would read $200.00 too much for nine days
@@ -39,7 +42,7 @@ shown $800.00 on Jan 19, and the $300.00 then comes off it.  So the balance's sa
 balance typed for a day before he pressed Paid.
 
 :class:`WorkingOut` is the one place, for a transfer as it is recorded
-(:func:`days_nobody_said`) and as a save would leave it (``transfer_service``).  It writes
+(:func:`days_of_legs`) and as a save would leave it (``transfer_service``).  It writes
 nothing.
 """
 
@@ -63,9 +66,26 @@ from app.services.typed_balances import (
     coverage_by_account,
     required_openings,
 )
+from app.utils.bank_line_days import paid_day
 from app.utils.kinds_of_day import MovedOn
 
+from ._days import Days
 from ._given import TypedFor, days_given, own_date_on_a_card, what_typed_for
+from ._share import DayKnown, HappenedDay
+
+
+class SaidPaid(NamedTuple):
+    """What says when a transfer was paid: its owner's word, and the paying bank's.
+
+    Attributes:
+        own: The day somebody said he paid it, or ``None`` where only a bank line or a ticked
+            balance says it was (:attr:`SaidOfATransfer.paid_on`).
+        spent_on: The day the bank line of the account it left says the money was spent, or
+            ``None`` while no line of that account shows it.
+    """
+
+    own: date | None
+    spent_on: date | None = None
 
 
 @dataclass(frozen=True)
@@ -76,8 +96,7 @@ class SaidOfATransfer:
         transfer: The transfer, its accounts loaded or loadable.
         paying: The day given for the account the money left, or ``None``.
         arriving: The day given for the account it reached, or ``None``.
-        sent_on: The day somebody said he paid it, or ``None`` where only a bank line or a
-            ticked balance says it was (:attr:`paid_on`).
+        paid: What says when it was paid.
         paying_after_balance_id: The last balance typed for the account the money left that
             it is known not to have been out of, or ``None``.
         after_balance_id: The last one typed for the account it reached that it is known not
@@ -88,23 +107,41 @@ class SaidOfATransfer:
     transfer: Transfer
     paying: SettleDay | None
     arriving: SettleDay | None
-    sent_on: date | None
+    paid: SaidPaid
     paying_after_balance_id: int | None
     after_balance_id: int | None
     found_in: frozenset[int] = frozenset()
 
     @classmethod
-    def as_recorded(cls, transfer: Transfer) -> SaidOfATransfer:
-        """Return what *transfer*'s two records say, both held or loadable.
+    def each_as_recorded(
+        cls, transfers: Collection[Transfer],
+    ) -> dict[int, SaidOfATransfer]:
+        """Return what the two records of each of *transfers* say, by its id.
+
+        The days their ticks give are asked for once for them all.
 
         Args:
-            transfer: A transfer marked Paid, its payment recorded on both sides.
+            transfers: Transfers marked Paid, what moved for each loaded.
         """
-        legs = side_legs(transfer)
-        paying, arriving = days_given(leg.record for leg in legs)
+        pairs = [side_legs(transfer) for transfer in transfers]
+        given = days_given(leg.record for legs in pairs for leg in legs)
+        return {
+            legs[0].transfer.id: cls._as_recorded(legs, *days)
+            for legs, days in zip(
+                pairs, zip(given[::2], given[1::2], strict=True), strict=True,
+            )
+        }
+
+    @classmethod
+    def _as_recorded(
+        cls, legs: tuple[TransferLeg, TransferLeg],
+        paying: SettleDay | None, arriving: SettleDay | None,
+    ) -> SaidOfATransfer:
+        """Return what one transfer's records say, the day given for each already read."""
+        transfer = legs[0].transfer
         return cls(
             transfer=transfer, paying=paying, arriving=arriving,
-            sent_on=transfer.event.occurred_on,
+            paid=SaidPaid(transfer.event.occurred_on, legs[0].record.line_spent_on),
             paying_after_balance_id=legs[0].record.after_balance_id,
             after_balance_id=legs[1].record.after_balance_id,
             found_in=cls.balances_with(legs),
@@ -126,18 +163,26 @@ class SaidOfATransfer:
     def paid_on(self) -> date:
         """Return the day it was paid, which places it where neither side has a day.
 
-        The day somebody said, else the one its bank line or its ticked balance shows; but a
-        payment a card company takes by itself was taken on its due date, where that is
-        earlier (**ruling#2889**).  Of the second kind one of its sides has a day, which is
-        what says that it was paid.
+        The earlier of the day somebody said and the day the bank line of the account it left
+        says the money was spent (``bank_line_days.paid_day``, step#6537), else the day the
+        other account's line or a ticked balance shows.  But a payment a card company takes by
+        itself was taken on its due date, where that is earlier and nobody has said a day
+        (**ruling#2889**).  Where nobody has, one of its sides has a day, which is what says
+        that it was paid.
         """
-        if self.sent_on is not None:
-            return self.sent_on
-        shown = (self.arriving if self.paying is None else self.paying).day
+        paid_on = paid_day(*self.paid)
+        if self.paid.own is not None:
+            return paid_on
+        if paid_on is None:
+            paid_on = (self.arriving if self.paying is None else self.paying).day
         due = self.transfer.due_date
-        if due is None or due >= shown or not taken_on_its_due_date(self.transfer):
-            return shown
+        if due is None or due >= paid_on or not taken_on_its_due_date(self.transfer):
+            return paid_on
         return due
+
+    def given_on(self, leg: TransferLeg) -> SettleDay | None:
+        """Return the day given for the account of *leg*, one of the transfer's, or ``None``."""
+        return self.arriving if leg.is_income else self.paying
 
     @property
     def by_its_dates(self) -> SaidOfATransfer:
@@ -413,35 +458,63 @@ class WorkingOut:
         return self._balances[side.account.id].day_of(balance_id).civil
 
 
-def days_nobody_said(legs: Iterable[TransferLeg]) -> dict[tuple[int, int], MovedOn]:
-    """Return the day of each side among *legs* that has none of its own.
+def days_of_legs(legs: Iterable[TransferLeg]) -> dict[tuple[int, int], Days]:
+    """Return the two days of each of *legs*: when the bank took its money, and when it was paid.
+
+    **Both legs of a transfer were paid on one day** (step#6537): :attr:`SaidOfATransfer
+    .paid_on`, and never after the day the money had left the account it came from, which a
+    balance typed for it or the other account's line can put before the day Paid was pressed.
 
     What the other side says is on the transfer's other record, so both are loaded: in one
-    statement for them all, and in none where none is missing.
+    statement for them all, and in none where none is missing.  A day is worked out only for a
+    leg that has none of its own, and for the account the money left.
 
     Args:
-        legs: Sides of transfers marked Paid, none with a day of its own.
+        legs: Sides of transfers marked Paid.
 
     Returns:
-        ``{side's key (TransferLeg.cell_key): its day}``.
+        ``{side's key (TransferLeg.cell_key): its days}``.
     """
     legs = list(legs)
     transfers = {leg.transfer.id: leg.transfer for leg in legs}
-    if not transfers:
-        return {}
     preload_side_records(transfers.values())
-    said = {
-        transfer_id: SaidOfATransfer.as_recorded(transfer)
-        for transfer_id, transfer in transfers.items()
+    said = SaidOfATransfer.each_as_recorded(transfers.values())
+    silent = {
+        transfer_id: said[transfer_id] for transfer_id in (
+            leg.transfer.id for leg in legs
+            if None in (said[leg.transfer.id].paying, said[leg.transfer.id].given_on(leg))
+        )
     }
-    working_out = WorkingOut.over(said.values())
-    days = {
-        transfer_id: working_out.days_of(one) for transfer_id, one in said.items()
+    working_out = WorkingOut.over(silent.values())
+    worked_out = {
+        transfer_id: working_out.days_of(one) for transfer_id, one in silent.items()
     }
     return {
-        leg.cell_key: (
-            days[leg.transfer.id].arriving if leg.is_income
-            else days[leg.transfer.id].paying
+        leg.cell_key: _days_of(
+            leg, said[leg.transfer.id], worked_out.get(leg.transfer.id),
         )
         for leg in legs
     }
+
+
+def _days_of(
+    leg: TransferLeg, said: SaidOfATransfer, worked_out: PairMoved | None,
+) -> Days:
+    """Return the two days of one leg.
+
+    Args:
+        leg: The leg.
+        said: What is said of its transfer.
+        worked_out: The day its money moved on each account, or ``None`` where *leg*'s
+            account and the one it left were each given theirs.
+    """
+    if worked_out is None:
+        given = said.given_on(leg)
+        bank_day, left_on = MovedOn(given.day, given.basis), said.paying.day
+    else:
+        bank_day = worked_out.arriving if leg.is_income else worked_out.paying
+        left_on = worked_out.paying.civil
+    paid_on = min(said.paid_on, left_on)
+    return Days(bank_day, HappenedDay(
+        paid_on, DayKnown.OWN if paid_on == said.paid.own else DayKnown.BY_THE_BANK,
+    ))

@@ -239,7 +239,11 @@ class AccountAnchorHistory(db.Model):
     only, permanently: ``anchor + sum(lines)`` is exact only from the bank's
     own posted end-of-day figure, and a typed number may hold pending items.
     That restricts the domain of one derived figure to the rows it is about;
-    it ranks nothing across sources, so R-IS's rule stands.
+    it ranks nothing across sources.  **One reader takes both, for a credit
+    card alone** (step#7917): a typed balance is a moment of its day, so once a
+    file has shown the day whole and its lines are answered, the day is set to
+    what the bank walk says of it (``balance_at._closed_days``).  It reads the
+    bank's figure of the DAY, which most days no stored level is of.
 
     **Two clocks, and only one of them dates anything.**  ``observed_on`` is
     the BUSINESS date -- the civil day the asserted balance was TRUE -- and it

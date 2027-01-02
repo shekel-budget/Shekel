@@ -1,7 +1,8 @@
 """A card, the bank files brought in for it and the balances typed for it, as a test says them.
 
-For the tests of a card's day the bank has closed (step#7917).  Every day is one of January
-2026, whose paydays are the 2nd, the 16th and the 30th, and every figure is dollars owed.
+For the tests of a card's day the bank has closed (step#7917).  Every day is in January or
+February 2026, whose paydays are Jan 2, 16 and 30 and Feb 13 and 27, and every figure is
+dollars owed.
 """
 
 from dataclasses import dataclass
@@ -20,6 +21,7 @@ from app.services.balance_at import BalanceContext, cash_balance_at
 from app.services.statement_match import skip_line
 from tests._card_charges import groceries_envelope
 from tests._card_payments import one_off_payment
+from tests._card_terms import a_visa
 from tests._events import Event, Match, bought, matched, transferred
 from tests._statement_rows import a_bank_line, seed_import
 from tests._test_helpers import add_txn, paycheck_holding
@@ -29,6 +31,11 @@ from tests._typed_balances import last_balance_typed, true_up_card
 def jan(day: int) -> date:
     """The *day* of January 2026."""
     return date(2026, 1, day)
+
+
+def feb(day: int) -> date:
+    """The *day* of February 2026."""
+    return date(2026, 2, day)
 
 
 @dataclass(frozen=True)
@@ -49,9 +56,9 @@ class CardWithFiles:
         """A fresh read pass held at *as_of*."""
         return BalanceContext.build(self.card.user_id, as_of=as_of)
 
-    def owed(self, *days: date) -> list[str]:
+    def owed(self, *days: date, as_of: date = jan(31)) -> list[str]:
         """What the card owes at the end of each of *days*, as one fresh pass reads it."""
-        ctx = self.pass_at()
+        ctx = self.pass_at(as_of)
         return [str(-cash_balance_at(self.card, ctx, day)) for day in days]
 
     def types(self, owed: str, on: date) -> None:
@@ -134,15 +141,42 @@ class CardWithFiles:
         skip_line(line.id, self.card.user_id, self.card.id)
         db.session.commit()
 
-    def types_0_and_30_posts_that_evening(self, *, through: date = jan(24)) -> Match:
+    def types_0_and_30_posts_that_evening(
+        self, *, through: date = jan(24), then_types: str | None = None,
+    ) -> Match:
         """$0.00 typed for Jan 20, and its file to *through* with a $30.00 bill late that day.
 
         The bill is matched: the bank's $30.00 of Jan 20 stands where a file closes the day.
+        *then_types* is what he types for the day again, once the bill has posted.
         """
         late = self.bill("30.00", jan(20))
         self.types("0.00", jan(20))
+        if then_types is not None:
+            self.types(then_types, jan(20))
         [line] = self.file("30.00", (jan(20), "-30.00"), through=through)
         return answered(line, late)
+
+    def types_600_with_200_sent_and_30_posts_that_evening(self) -> None:
+        """$800.00 owed, $200.00 sent Jan 17, $600.00 typed for it, and a $30.00 bill late.
+
+        Both are matched in the file of Jan 21: the bill's line is of Jan 17, and the
+        payment's of Jan 19, saying it was sent on the 17th.
+        """
+        self.charged("800.00")
+        payment, bill = self.sends("200.00", jan(17)), self.bill("30.00", jan(17))
+        self.types("600.00", jan(17))
+        late, paid_in = self.file(
+            "630.00", (jan(17), "-30.00"), (jan(19), "200.00", jan(17)), through=jan(21),
+        )
+        answered(paid_in, payment)
+        answered(late, bill)
+
+
+def visa_with_files(seed_user: dict[str, Any], periods: list[Any]) -> CardWithFiles:
+    """A Visa owing nothing, its books open before every day here, committed."""
+    card = a_visa(seed_user)
+    db.session.commit()
+    return CardWithFiles(seed_user, periods, card)
 
 
 def answered(line: BankStatementLine, *what: Any) -> Match:

@@ -33,8 +33,8 @@ from app.models.statement_import import StatementImport
 from app.services.balance_at import cash_balance_at
 from app.services.balance_at._cash_fold import assembled_fold
 from app.services.statement_import import delete_import, remove_line
-from tests._card_files import CardWithFiles, answered, jan
-from tests._card_terms import a_visa, visa_opened_owing
+from tests._card_files import CardWithFiles, answered, jan, visa_with_files
+from tests._card_terms import visa_opened_owing
 from tests._empty import EMPTY_DICT, EMPTY_LIST
 from tests._events import in_balance, unmatched
 from tests._test_helpers import create_hysa_account
@@ -44,9 +44,7 @@ from tests._typed_balances import last_balance_typed
 @pytest.fixture(name="visa")
 def _visa(seed_user, seed_periods):
     """A Visa owing nothing, its books open before every day here."""
-    card = a_visa(seed_user)
-    db.session.commit()
-    return CardWithFiles(seed_user, seed_periods, card)
+    return visa_with_files(seed_user, seed_periods)
 
 
 def _by_the_bank(visa):
@@ -322,14 +320,7 @@ class TestTheFigure:
         ``800 + 30 = $830.00`` on Jan 17, and the $200.00 was off the website by then
         (ruling#6700): ``830 - 200 = 630``, on the 19th and after it too.
         """
-        visa.charged("800.00")
-        payment, bill = visa.sends("200.00", jan(17)), visa.bill("30.00", jan(17))
-        visa.types("600.00", jan(17))
-        late, paid_in = visa.file(
-            "630.00", (jan(17), "-30.00"), (jan(19), "200.00", jan(17)), through=jan(21),
-        )
-        answered(paid_in, payment)
-        answered(late, bill)
+        visa.types_600_with_200_sent_and_30_posts_that_evening()
 
         assert _by_the_bank(visa) == [(17, "630.00")]
         assert visa.owed(jan(17), jan(18), jan(19), jan(21)) == ["630.00"] * 4
@@ -402,11 +393,7 @@ class TestSeveralBalances:
 
     def test_two_typed_for_one_day(self, visa):
         """$0.00 at noon and $30.00 at night: the bank's $30.00 is what both are set to."""
-        bill = visa.bill("30.00", jan(20))
-        visa.types("0.00", jan(20))
-        visa.types("30.00", jan(20))
-        [line] = visa.file("30.00", (jan(20), "-30.00"), through=jan(24))
-        answered(line, bill)
+        visa.types_0_and_30_posts_that_evening(then_types="30.00")
 
         assert _by_the_bank(visa) == [(20, "30.00"), (20, "30.00")]
         assert visa.owed(jan(20), jan(24)) == ["30.00", "30.00"]

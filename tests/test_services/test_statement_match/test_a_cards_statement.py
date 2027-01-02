@@ -528,7 +528,7 @@ class TestCheckingOpensItsBooksAfterTheCharge:
         drawn, placement = self._drawn(seed_user, card)
 
         assert placement.kind is PlacementKind.UNRESOLVED
-        assert drawn.by_rule is None
+        assert drawn.suggested_add is None
         told = self._refused(
             seed_user, card, line,
             new_envelope=NewEnvelope(name="Weekly Shop", category_id=category),
@@ -564,7 +564,7 @@ class TestCheckingOpensItsBooksAfterTheCharge:
 
         assert placement.kind is placed
         assert placement.definition_id == one_off.template_id
-        assert (drawn.by_rule is not None) is (placed is PlacementKind.PLACE)
+        assert (drawn.suggested_add is not None) is (placed is PlacementKind.PLACE)
         assert [
             "would go on Checking, whose books open on" in reason
             for reason in drawn.choices.reasons
@@ -594,7 +594,7 @@ class TestCheckingOpensItsBooksAfterTheCharge:
 
         drawn, placement = self._drawn(seed_user, card)
 
-        assert (drawn.by_rule is not None) is placement.places is not refused
+        assert (drawn.suggested_add is not None) is placement.places is not refused
         if refused:
             told = self._refused(seed_user, card, line, template_id=one_off.template_id)
             assert f"would go on {opens_late}, whose books open on {later}" in told
@@ -617,7 +617,7 @@ class TestCheckingOpensItsBooksAfterTheCharge:
         drawn, placement = self._drawn(seed_user, card)
 
         assert placement.kind is PlacementKind.RECORD_IN
-        assert text_of(drawn.by_rule) == "add it to Groceries, your rule for this store"
+        assert text_of(drawn.suggested_add.says) == "add it to Groceries, your rule for this store"
         assert drawn.choices.reasons == EMPTY_TUPLE
         _file(seed_user, card, line, transaction_id=envelope.id)
         assert _left_in(envelope.id) == Decimal("160.00")
@@ -880,7 +880,7 @@ class TestACardsMerchantNamesAnEnvelopeElsewhere:
 
         drawn = only_line(seed_user, hsa)
 
-        assert drawn.by_rule is None
+        assert drawn.suggested_add is None
         assert drawn.choices.reasons == (
             "You file Corner Market in Groceries, and this pay period has none that can take "
             "a purchase -- it may not have been generated here, it may have closed at a fixed "

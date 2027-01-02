@@ -318,7 +318,8 @@
    "Filed by your rules" until a card's cash back joined it, which the import
    records with no rule of the owner's (ruling#5675), so the old name was
    false of every row of it.  The lines an import matched are in it too
-   (step#7760).  The footer says how each row came to be here.
+   (step#7760), and the ones it added to a paid bill (step#8039).  The
+   footer says how each row came to be here.
 
    The undo control is `_statement_undo_macros.undo_match`.  It posts to THIS
    page's own release door and comes back here (plan step bank_import:X-gf-2). #}
@@ -377,10 +378,12 @@
   <div class="card-footer small text-body-secondary">
     An import did these when it recorded them, without you pressing
     anything: a line that was an item you already had was matched to it, a
-    line one of your merchant rules answers for went where the
+    line that was exactly what was left of a bill you had paid was added to
+    that bill, a line one of your merchant rules answers for went where the
     rule says, and on a credit card, a line its statement calls cash back was
     recorded as the card's cash back. Undoing one removes the item it created,
     or for a match keeps your item, unpaid again if the match marked it paid.
+    A bill a charge was added to stays paid, without that charge.
     The bank line is then back on the
     <a href="{{ url_for('accounts.statement_reconcile', account_id=account.id) }}">Reconcile
     page</a> to answer; the Undo itself leaves you here. To stop a merchant filing

@@ -707,7 +707,7 @@ def close_container(
     Args:
         creation: What the owner submitted, which says which arm this is.
         observed: The bank line's own posting day, as a day a statement SHOWED
-            (:func:`~._create._observed`).  **The DAY rather than the line**:
+            (:func:`~._create.observed_day`).  **The DAY rather than the line**:
             this decision needs one fact about the bank line and nothing else,
             so taking the ORM row would be a container module reaching into
             what a purchase is.

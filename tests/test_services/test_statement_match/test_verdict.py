@@ -148,7 +148,7 @@ def _held(total):
     return AlreadyHeld(
         line=replace(_line(), amount=Decimal("20.00")),
         account_name="Checking",
-        home=EnvelopeHome(envelopes={9: "Groceries"}),
+        home=EnvelopeHome(envelopes={9: "Groceries"}, new_item=None),
         named_for_merchant=(row,), inside_destination=(),
         others_here=(), on_other_accounts=(),
     )
@@ -166,7 +166,7 @@ def _spending_held(*, named=(), inside=(), destination="Groceries"):
         line=_line(),
         account_name="Checking",
         home=EnvelopeHome(
-            envelopes={} if destination is None else {9: destination},
+            envelopes={} if destination is None else {9: destination}, new_item=None,
         ),
         named_for_merchant=tuple(named), inside_destination=tuple(inside),
         others_here=(), on_other_accounts=(),

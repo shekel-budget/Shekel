@@ -32,21 +32,19 @@ import enum
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from ._creations import NEW_ENVELOPE
+from ._creations import NEW_ENVELOPE, PurchaseCreation
 from ._sign import is_inflow
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
-    from ._creations import (
-        IncomeCreation,
-        NewEnvelope,
-        PurchaseCreation,
-    )
+    from collections.abc import Collection
+
+    from ._creations import BillCharge, IncomeCreation, NewEnvelope
     from ._leftovers import CreatableLine, RecordableInflow
     from ._offers import BankLine
     from ._placement import Placement
     from ._reads import ReviewSet
     from ._scope import ReviewScope
-    from ._subjects import CandidateRow
+    from ._subjects import CandidateRow, RowKind
     from ._submission import ReviewedRow
 
 
@@ -116,7 +114,7 @@ class AddTab:
     #: The ADD this line was pressed on and refused, which its controls open on
     #: in place of the rule's suggestion (**R-BI3**, :mod:`._came_back`), or
     #: ``None`` for a line nobody has pressed.
-    refused: "PurchaseCreation | IncomeCreation | None" = None
+    refused: "PurchaseCreation | BillCharge | IncomeCreation | None" = None
     #: The name of the card's Cash back item a REDEMPTION, or one taken back, is
     #: recorded under (step#1038), which the page prints; else ``None``.  The
     #: category it is filed under is :attr:`income_category`, as for the
@@ -126,7 +124,7 @@ class AddTab:
     @classmethod
     def for_purchase(
         cls, item: "CreatableLine",
-        refused: "PurchaseCreation | None" = None,
+        refused: "PurchaseCreation | BillCharge | None" = None,
     ) -> "AddTab":
         """Return what ADD offers for one line it would file as a purchase.
 
@@ -206,8 +204,9 @@ class AddTab:
             What the owner had typed, on a line that came back asking for one;
             else the envelope the merchant's rule would make; else ``None``.
         """
-        if self.refused is not None and self.refused.new_envelope is not None:
-            return self.refused.new_envelope
+        refused = self.refused
+        if isinstance(refused, PurchaseCreation) and refused.new_envelope is not None:
+            return refused.new_envelope
         return None if self.placement is None else self.placement.new_envelope
 
     @property
@@ -299,6 +298,7 @@ class MatchCandidates:
     @classmethod
     def of(
         cls, scope: "ReviewScope", review: "ReviewSet", line: "BankLine",
+        named: "Collection[tuple[RowKind, int]]" = (),
     ) -> "MatchCandidates":
         """Return the rows *line*'s list may offer.
 
@@ -326,6 +326,8 @@ class MatchCandidates:
             scope: The pass's scope, for the calendar.
             review: The pass.
             line: The bank line.
+            named: The rows the line is asking about as its form stands, each of which its
+                list offers (:meth:`~._already_held.HeldRows.offered_to`).
 
         Returns:
             The :class:`MatchCandidates`.  :attr:`in_period` is empty when no
@@ -333,7 +335,7 @@ class MatchCandidates:
             split makes unreachable for a waiting line, and is answered rather than
             raised so that a later reader cannot be surprised.
         """
-        every = review.held_rows.offered_to(line)
+        every = review.held_rows.offered_to(line, named)
         period = scope.calendar.period_containing(line.posted_on)
         return cls(
             every=every,

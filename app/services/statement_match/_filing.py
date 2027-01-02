@@ -2,8 +2,8 @@
 
 Ruling **R-GH**, plan step ``bank_import:X-ge``.  **It MOVES MONEY, and it is
 the only door in the app that moves money without a press.**  It makes the
-matches it is sure of, and then files what a standing rule answers for and a
-card's cash back.
+matches it is sure of, and then files the charges that are exactly the rest of
+a paid bill, what a standing rule answers for and a card's cash back.
 
 **The matches come first** (step#7760, ruling#7756, Josh 2026-12-31): a line
 whose item is already written down, where a Yes would change nothing he gave
@@ -20,6 +20,13 @@ the rest is judged by: a charge the bank took sooner than planned makes the
 card's next payment $30.00 and not $20.00, and $30.00 of cash back in the same
 file is then asked about, where the reading taken before the matches would
 have recorded it.
+
+**A charge that is exactly what was left of a paid bill is added to the bill**
+(step#8039, ruling#8048, Josh 2027-01-01), where it is as sure as a match has to
+be (:mod:`._certain`).  It was worked out before the matches, with them, and is
+filed after them, since it is a record the books did not hold.  Where it is not
+sure, the charge waits, and no store's rule files it
+(:attr:`~._verdict.RuleVerdict.withheld`).
 
 **A card's cash back needs no rule** (step#1038, ruling#5675, Josh
 2026-12-21: "A: at import").  A line the card's own statement calls cash back
@@ -107,8 +114,8 @@ from app.models.statement_import import BankStatementLine, StatementLineSighting
 
 from ._bars import CreationBars, MerchantAnswers
 from ._batch import Consent, ReviewedBatch, apply_reviewed
-from ._certain import certain_matches
-from ._creations import IncomeCreation, PurchaseCreation
+from ._certain import what_is_certain
+from ._creations import BillCharge, IncomeCreation, PurchaseCreation
 from ._leftovers import RecordableInflow
 from ._offers import BankLine, MatchProposal
 from ._opened import proposed_submission
@@ -157,11 +164,11 @@ class WithheldLine:
 
 @dataclass(frozen=True)
 class ImportFiling:
-    """What one import did with no press: its matches, its rules and its cash back.
+    """What one import did with no press: its matches, and what it filed.
 
     **Two outcomes, because they are two passes through the one door**
-    (:func:`file_new_swipes`): what the rules and the cash back are judged by is
-    read after the matches have landed.  So no count or figure of what was filed
+    (:func:`file_new_swipes`): what it files is judged by the books as they are
+    after the matches have landed.  So no count or figure of what was filed
     can have a match in it, and the receipt says each in words true of it.
 
     Attributes:
@@ -169,8 +176,8 @@ class ImportFiling:
             the ones made, and the ones their door refused.
         newly_paid: The bills, deposits and transfers the matches marked paid,
             each planned and not paid until then.
-        outcome: What the rules and the cash back came to
-            -- the applied items, the refused
+        outcome: What was filed: by the rules, as cash back, and into a bill
+            already paid -- the applied items, the refused
             ones and every count.  A
             pass with nothing to file still produces one, because *your rules
             filed nothing* and *your rules were not consulted* are different
@@ -234,7 +241,7 @@ class ImportFiling:
 
     @property
     def filed_count(self) -> int:
-        """Return how many lines this pass filed: by a rule, or as cash back.
+        """Return how many lines this pass filed, whatever filed each.
 
         **EVERY count of a filed line, and each arrived the same way the
         second did.**  It read ``recorded_count`` alone until plan step
@@ -257,6 +264,7 @@ class ImportFiling:
         with no rule files its cash back and nothing else, which would
         otherwise report filing nothing.  The fourth is the card's own charges
         (step#1247), which a rule files and none of the first three counts.
+        The fifth is the charges added to a bill already paid (step#8039).
         """
         return (
             self.outcome.recorded_count
@@ -264,6 +272,7 @@ class ImportFiling:
             + self.outcome.deposited_count
             + self.outcome.redeemed_count
             + self.outcome.charged_count
+            + self.outcome.bill_charge_count
         )
 
     @property
@@ -289,9 +298,10 @@ class ImportFiling:
         receipt reading the figure must say what it is rather than assume it is
         spending.
 
-        **Over everything the pass filed, the card's cash back included**,
-        the figure beside :attr:`filed_count`; the receipt names its two parts
-        apart (:attr:`rules_total`, :attr:`redeemed_total`).
+        **Over everything the pass filed, the card's cash back and a bill's
+        charges included**, the figure beside :attr:`filed_count`; the receipt
+        names its parts apart (:attr:`rules_total`, :attr:`redeemed_total`,
+        :attr:`bill_charges_total`).
         """
         return _moved_on(self.outcome.applied)
 
@@ -307,18 +317,29 @@ class ImportFiling:
         return _moved_on(self.outcome.redemptions)
 
     @property
+    def bill_charges_total(self) -> Decimal:
+        """Return what the bank moved on the charges added to bills already paid.
+
+        Step#8039.  Negative, the bank's own direction: each is money going out.
+        """
+        return _moved_on(self.outcome.bill_charges)
+
+    @property
     def rules_total(self) -> Decimal:
         """Return what the bank moved on the lines the owner's rules filed.
 
-        :attr:`filed_total` less :attr:`redeemed_total`: everything the pass
-        filed but the card's cash back, which no rule files (ruling#5675).
-        **A difference of two sums over one set of applied acts**, so the
-        three figures are one partition read once
-        (:attr:`~._outcome.BatchOutcome.redemptions`) rather than a second
-        spelling of which acts are cash back.  A net, of any sign, for the
+        :attr:`filed_total` less :attr:`redeemed_total` and
+        :attr:`bill_charges_total`: everything the pass filed but the card's cash
+        back, which no rule files (ruling#5675), and the charges of a bill
+        (ruling#8048).
+        **A difference of sums over one set of applied acts**, so the
+        figures are one partition read once
+        (:attr:`~._outcome.BatchOutcome.redemptions`,
+        :attr:`~._outcome.BatchOutcome.bill_charges`) rather than a second
+        spelling of which acts are neither.  A net, of any sign, for the
         reason :attr:`filed_total` gives.
         """
-        return self.filed_total - self.redeemed_total
+        return self.filed_total - self.redeemed_total - self.bill_charges_total
 
     @property
     def says_nothing(self) -> bool:
@@ -669,7 +690,7 @@ def _make_the_matches(
     match, on the bank's day and at the line's own amount, which is the amount planned.
 
     Args:
-        certain: The matches (:func:`~._certain.certain_matches`).
+        certain: The matches (:attr:`~._certain.Certain.matches`).
         scope: The pass they were worked out from.
         review: The review they are among.
 
@@ -711,11 +732,13 @@ def _newly_paid(
 
 def _file_what_is_left(
     scope: ReviewScope, review: ReviewSet, fresh: "frozenset[int]",
+    rests: "tuple[BillCharge, ...]",
 ) -> "tuple[BatchOutcome, tuple[WithheldLine, ...]]":
-    """File the new lines a rule answers for, and the card's cash back.
+    """File what the books do not hold: a bill's rest, what a rule answers for, cash back.
 
-    **It MOVES MONEY**: every line it files becomes a row the app did not have,
-    dated the day the bank posted it: a purchase or a deposit where the owner's
+    **It MOVES MONEY**: every line it files becomes a record the app did not have,
+    dated the day the bank posted it: another payment of a paid bill where the
+    line is exactly the rest of one (step#8039), a purchase or a deposit where the owner's
     own rule names it, and a redemption under the card's Cash back item where
     the card's statement calls a line cash back (step#1038, ruling#5675).
 
@@ -723,11 +746,15 @@ def _file_what_is_left(
         scope: The pass, its offers read again where a match was made.
         review: The review of it.
         fresh: The ids of the lines this import was the first to record.
+        rests: The charges to add to the bill each is the rest of
+            (:attr:`~._certain.Certain.rests`), which no rule is asked about.
 
     Returns:
         What was filed, and the lines held back, each with its reason.
     """
-    creations, withheld = _rule_filings(review, fresh)
+    creations, withheld = _rule_filings(
+        review, fresh.difference(charge.line_id for charge in rests),
+    )
     incomes, inflow_withheld = _inflow_filings(review, fresh)
     outcome = apply_reviewed(
         ReviewedBatch(
@@ -739,6 +766,7 @@ def _file_what_is_left(
             # refuses a pass on standing consent carrying one, which is where
             # each argument is.
             transfers=(), skips=(),
+            bill_charges=rests,
             consent=Consent.STANDING,
         ),
         scope,
@@ -756,8 +784,9 @@ def file_new_swipes(scope: ReviewScope, import_id: int) -> ImportFiling:
 
     Ruling **R-GH**, plan step ``bank_import:X-ge``, and step#7760.  **It MOVES
     MONEY**: it makes the matches it is sure of (:func:`_make_the_matches`),
-    reads the books again, and files what the rules and the card's cash back
-    cover of the rest (:func:`_file_what_is_left`).
+    reads the books again, and files the charges that are exactly the rest of a
+    paid bill, and what the rules and the card's cash back cover of the others
+    (:func:`_file_what_is_left`).
 
     Does NOT commit -- the route owns the unit of work, exactly as
     :func:`~._batch.apply_reviewed` beneath it does.  So an import whose filing
@@ -806,24 +835,26 @@ def file_new_swipes(scope: ReviewScope, import_id: int) -> ImportFiling:
     # (step#1038): a match changes none of them.
     answers = MerchantAnswers.build(scope.accounts, scope.filed)
     review = review_set(scope, answers)
-    certain = certain_matches(scope, review, fresh)
+    certain = what_is_certain(scope, review, fresh)
     filing = ImportFiling.nothing_to_do()
-    if certain:
-        matched = _make_the_matches(certain, scope, review)
+    if certain.matches:
+        matched = _make_the_matches(certain.matches, scope, review)
         filing = replace(
-            filing, matched=matched, newly_paid=_newly_paid(certain, matched),
+            filing, matched=matched,
+            newly_paid=_newly_paid(certain.matches, matched),
         )
     # **Asked after the matches and never before them**: an account with no rule
     # and no cash back is matched like any other, and has only no use for a
     # second reading.  Neither half skips a line the pass would file or withhold
     # (:func:`_has_a_filing_rule`, :func:`_redeems_on_a_fresh_line`).
     if not (
-        _has_a_filing_rule(answers.view)
+        certain.rests
+        or _has_a_filing_rule(answers.view)
         or _redeems_on_a_fresh_line(answers.bars, fresh)
     ):
         return filing
-    if certain:
+    if certain.matches:
         scope = scope.after_the_matches()
         review = review_set(scope, answers)
-    outcome, withheld = _file_what_is_left(scope, review, fresh)
+    outcome, withheld = _file_what_is_left(scope, review, fresh, certain.rests)
     return replace(filing, outcome=outcome, withheld=withheld)

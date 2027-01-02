@@ -33,6 +33,7 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
 
     from app.services.money_moved import Share
 
+    from ._bills import TakenBill
     from ._offers import BankLine, MatchProposal
     from ._placement import Placement
     from ._subjects import CandidateRow
@@ -260,6 +261,21 @@ def _outside(rows: "tuple[CandidateRow, ...]", day: "date") -> str:
     if any(row.is_outside_its_paycheck(day) for row in rows):
         return f", {OUTSIDE_ITS_PAYCHECK}"
     return ""
+
+
+def rest_of(bill: "TakenBill") -> "Words":
+    """Return what a line is that the bank took for exactly what was left of *bill* (step#8039).
+
+    Args:
+        bill: The paid bill, taken for less than was planned.
+
+    Returns:
+        *the rest of Electric, $50.00 of $120.00*.
+    """
+    return (
+        plain("the rest of "), strong(bill.name),
+        plain(f", {money_text(bill.rest)} of {money_text(bill.money.planned)}"),
+    )
 
 
 def by_your_rule(placement: "Placement | InflowPlacement") -> "Words":

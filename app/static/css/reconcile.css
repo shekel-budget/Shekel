@@ -516,7 +516,8 @@
   .bank-more > summary { min-height: 46px; }
 
   .bank-more > summary { padding-block: 0.7rem; }
-  .bank-buttons .bank-choice { flex: 1 1 auto; }
+  /* A long name keeps the width, and its figures go under it. */
+  .bank-buttons .bank-choice { flex: 1 1 auto; flex-wrap: wrap; }
   .bank-line > :not(.bank-row) { margin-left: 0; }
   .bank-fields :is(input:not([type="checkbox"], [type="radio"]), select) { min-height: 46px; }
 }

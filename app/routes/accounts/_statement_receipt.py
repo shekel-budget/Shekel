@@ -14,6 +14,8 @@ from dataclasses import dataclass
 
 from app.enums import StatementBalanceEvidenceEnum
 from app.services.statement_import import DayFinding
+from app.services.statement_match import listed
+from app.utils.money import money_text
 
 
 @dataclass(frozen=True)
@@ -484,7 +486,8 @@ def _rules_sentence(filing) -> str:
     **A card's cash back is not among them** (step#1038, ruling#5675): no
     rule files it, so it is :func:`_cash_back_sentence`'s, with its own
     figure, and this sentence's is :attr:`~app.services.statement_match
-    .ImportFiling.rules_total`, which leaves it out.
+    .ImportFiling.rules_total`, which leaves it out.  Nor is a charge added to a
+    bill already paid (:func:`_bill_charges_sentence`).
 
     Args:
         filing: The :class:`~app.services.statement_match.ImportFiling`.
@@ -544,6 +547,35 @@ def _cash_back_sentence(filing) -> str:
     )
 
 
+def _bill_charges_sentence(filing) -> str:
+    """Return what the receipt says of the charges the import added to bills already paid.
+
+    Step#8039, ruling#8048.  **It names every bill, each with its charge**, for the reason
+    :func:`_matches_sentence` names what was marked paid: nobody pressed for any of it.
+
+    Args:
+        filing: The :class:`~app.services.statement_match.ImportFiling`.
+
+    Returns:
+        The sentence, or the empty string where the import added none.
+    """
+    charges = filing.outcome.bill_charges
+    if not charges:
+        return ""
+    bills = listed([
+        f"{charge.charged_bill} ({money_text(abs(charge.amount))})" for charge in charges
+    ])
+    if len(charges) == 1:
+        return (
+            f"  1 of the new lines was exactly what was left of a bill you had paid, and was "
+            f"added to it: {bills}."
+        )
+    return (
+        f"  {len(charges)} of the new lines were exactly what was left of bills you had paid, "
+        f"and were added to them: {bills}."
+    )
+
+
 def filing_sentence(filing) -> str:
     """Return what the import receipt says it did with no press.
 
@@ -590,6 +622,7 @@ def filing_sentence(filing) -> str:
     parts = []
     if filing.matched.applied or filing.outcome.applied:
         parts.append(_matches_sentence(filing))
+        parts.append(_bill_charges_sentence(filing))
         parts.append(_rules_sentence(filing))
         parts.append(_cash_back_sentence(filing))
         # The import lands on Reconcile (step#7759), whose Done lists every line answered since

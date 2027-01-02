@@ -310,6 +310,17 @@ def parse_place_token(value: object) -> "int | None":
     return parse_row_id(value[len(PLACE_PREFIX):])
 
 
+#: The prefix of what the destination control submits for a bill already Paid that the line is
+#: another charge of (step#8039).  Such a line is no purchase, so the form's reader takes it for
+#: an act of its own (:class:`BillCharge`).
+BILL_PREFIX: str = "bill:"
+
+
+def bill_token(transaction_id: int) -> str:
+    """Return what the destination control submits to add a line to the bill *transaction_id*."""
+    return f"{BILL_PREFIX}{transaction_id}"
+
+
 @dataclass(frozen=True)
 class PlaceIn:
     """The destination field's PLACE arm, as the schema hands it to the door.
@@ -366,8 +377,31 @@ class NewEnvelope:
     category_id: int
 
 
-@dataclass(frozen=True)
-class PurchaseCreation:
+@dataclass(frozen=True, kw_only=True)
+class LineToAdd:
+    """One bank line its owner asked to record, and what the page showed them of it.
+
+    What every ADD says, whatever it makes of the line: a purchase, a deposit or another charge
+    of a paid bill.  Each is held to it by one check
+    (:meth:`~._adding.AddPass.reject_unreviewed`).
+
+    Attributes:
+        line_id: The bank line to record.
+        reviewed_line: The bank line as the card showed it, its made day
+            included, or ``None`` where no card did: a standing rule filed it,
+            or the page did not say, which the door refuses.
+        separate_from: The rows the owner was shown and answered are not this
+            line (:meth:`~._already_held.AlreadyHeld.is_answered_by`).  Empty
+            where they answered nothing.
+    """
+
+    line_id: int
+    reviewed_line: "ReviewedLine | None" = None
+    separate_from: "frozenset[ReviewedRow]" = frozenset()
+
+
+@dataclass(frozen=True, kw_only=True)
+class PurchaseCreation(LineToAdd):
     """What the owner submitted to turn one bank line into a purchase.
 
     **What to write is ids and a name, with no figure and no day**:
@@ -397,7 +431,6 @@ class PurchaseCreation:
     2026-08-19.
 
     Attributes:
-        line_id: The bank line to record.
         transaction_id: An existing envelope to put it in, or ``None``.
         new_envelope: An envelope to create for it, or ``None``.
         template_id: A rule-less definition to PLACE a row of, in the line's
@@ -407,21 +440,15 @@ class PurchaseCreation:
             Fees (:mod:`._item_lines`), or ``None``.  The KIND and not a row
             or a definition: the door finds or places the item's row, as the
             first charge makes the item.
-        reviewed_line: The bank line as the card showed it, its made day
-            included, or ``None`` where no card did: a standing rule filed it,
-            or the page did not say, which the door refuses.
-        separate_from: The rows the owner was shown and answered are not this
-            line (:meth:`~._already_held.AlreadyHeld.is_answered_by`).  Empty
-            where they answered nothing.
+        no_part_of: The paid bills of this item's name the owner said the charge is something
+            extra to, by their rows' ids (:mod:`._same_name`).  Empty where they said nothing.
     """
 
-    line_id: int
     transaction_id: "int | None" = None
     new_envelope: "NewEnvelope | None" = None
     template_id: "int | None" = None
     card_item: "CardItemKindEnum | None" = None
-    reviewed_line: "ReviewedLine | None" = None
-    separate_from: "frozenset[ReviewedRow]" = frozenset()
+    no_part_of: "frozenset[int]" = frozenset()
 
     @property
     def select_value(self) -> str:
@@ -556,8 +583,8 @@ class CreatedPurchase:  # pylint: disable=too-many-instance-attributes
     card_item: CardItemKindEnum | None = None
 
 
-@dataclass(frozen=True)
-class IncomeCreation:
+@dataclass(frozen=True, kw_only=True)
+class IncomeCreation(LineToAdd):
     """What the owner submitted to record one bank line as an income row.
 
     Ruling **bank_import:R-GW**, plan step ``bank_import:X-gf-1``.  **One id,
@@ -593,16 +620,45 @@ class IncomeCreation:
     remember -- next month's deposit from the same signature would ask again,
     which is the ask-the-same-question-many-times shape ruling **R-GA** exists
     to remove.
-
-    Attributes:
-        line_id: The bank line to record.
-        reviewed_line: See :attr:`PurchaseCreation.reviewed_line`.
-        separate_from: See :attr:`PurchaseCreation.separate_from`.
     """
 
-    line_id: int
-    reviewed_line: "ReviewedLine | None" = None
-    separate_from: "frozenset[ReviewedRow]" = frozenset()
+
+@dataclass(frozen=True, kw_only=True)
+class BillCharge(LineToAdd):
+    """What the owner submitted to add one bank line to a bill already Paid (step#8039).
+
+    The figure and the day come from the recorded LINE inside the same transaction, as a
+    purchase's do (:class:`PurchaseCreation`).
+
+    Attributes:
+        transaction_id: The bill it is another charge of.
+    """
+
+    transaction_id: int
+
+    @property
+    def select_value(self) -> str:
+        """Return which button says this (:attr:`PurchaseCreation.select_value`)."""
+        return bill_token(self.transaction_id)
+
+
+@dataclass(frozen=True)
+class ChargedToBill:
+    """What adding one bank line to a paid bill did (step#8039).
+
+    Attributes:
+        transaction_id: The bill.
+        bill_name: What it is called.
+        side_id: The payment made of the line (``money_moved.Side.id``).
+        match_id: The act recording that this line IS that payment.
+        amount: What the bank moved, on its own convention: below zero, money leaving.
+    """
+
+    transaction_id: int
+    bill_name: str
+    side_id: int
+    match_id: int
+    amount: Decimal
 
 
 @dataclass(frozen=True)
@@ -772,7 +828,7 @@ class TransferCreation:
             and said it is none of (ruling#5258, ruling#5461,
             :func:`~._held_transfers.reject_unanswered`): each as the page
             showed it, its figure and its revision, so a row edited since is
-            asked about again.  See :attr:`PurchaseCreation.separate_from`.
+            asked about again.  See :attr:`LineToAdd.separate_from`.
             Empty where they answered nothing.
         loan_month: Which month the payment pays, where the money went into
             a loan (ruling#5265, :mod:`._loan_month`), or ``None`` where no

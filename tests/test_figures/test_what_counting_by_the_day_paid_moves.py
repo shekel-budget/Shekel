@@ -198,17 +198,19 @@ def test_a_purchase_made_before_payday_leaves_its_envelopes_paycheck(owner, tmp_
 def test_a_companion_sees_each_part_in_its_own_paycheck(owner, tmp_path):
     """Groceries' 60.00 goes to the paycheck before, and 20.00 of next paycheck's Gas comes here.
 
-    Each page lists all an envelope's purchases.  What is left of the whole plan is said only where
-    that waits: 300.00 of 400.00 here, and 60.00 of 80.00 in the next.
+    Each page lists all an envelope's purchases, those of two paychecks under what was spent in
+    each (ruling#8058).  What is left of the whole plan is said only where that waits: 300.00 of
+    400.00 here, and 60.00 of 80.00 in the next.
     """
     account, plan = owner["account"], _groceries(owner)
     gas = _item(owner, _NEXT, "Gas", "80.00", is_envelope=True, companion_visible=True)
     _buy(gas, ("20.00", date(2026, 2, 3)))
     listed, left = "0.00, 60.00, 40.00", "300.00, 400.00, 100.00"
+    headed = "0.00, 60.00, 60.00, 40.00, 40.00"
     gas_listed, gas_left = "0.00, 20.00", "60.00, 80.00, 20.00"
     here = amounts("300.00, 400.00, 300.00, 400.00, 25.00", listed, left)
     here_now = amounts(
-        "20.00, 20.00", gas_listed, "300.00, 340.00, 300.00, 340.00, 11.76", listed, left,
+        "20.00, 20.00", gas_listed, "300.00, 340.00, 300.00, 340.00, 11.76", headed, left,
     )
     pages = {f"page/companion/period/{payday}/as-2" for payday in owner["paychecks"]}
     reading = _reading(
@@ -229,10 +231,33 @@ def test_a_companion_sees_each_part_in_its_own_paycheck(owner, tmp_path):
     became = _said(tmp_path, reading)
     assert {page: said for page, said in became.items() if page.startswith("page/")} == {
         "page/companion/as-2": here_now,
-        f"page/companion/period/{_BEFORE}/as-2": amounts("60.00, 60.00", listed),
+        f"page/companion/period/{_BEFORE}/as-2": amounts("60.00, 60.00", headed),
         f"page/companion/period/{_NOW}/as-2": here_now,
         f"page/companion/period/{_NEXT}/as-2": amounts("60.00, 60.00", gas_listed, gas_left),
         "page/companion/coming-up/as-2": "60.00",
+    }
+
+
+def test_an_envelopes_own_page_heads_what_each_paycheck_bought(owner, tmp_path):
+    """Groceries' 100.00 was over 15.00, 25.00 and 60.00, the newest first: now 40.00 is over the
+    first two, and 60.00 over its own.  Gas, bought from in this paycheck alone, is as it was."""
+    groceries = _item(owner, _NOW, "Groceries", "400.00", is_envelope=True)
+    _buy(groceries, ("25.00", date(2026, 1, 30)), ("60.00", date(2026, 1, 29)),
+         ("15.00", date(2026, 2, 2)))
+    gas = _item(owner, _NOW, "Gas", "80.00", is_envelope=True)
+    _buy(gas, ("20.00", date(2026, 1, 30)), ("5.00", date(2026, 2, 3)))
+    its, other = (f"page/transactions/row-{each.id}" for each in (groceries, gas))
+    reading = _reading(owner, owner["account"], {}, **{
+        f"{its}/entries": "100.00, 15.00, 25.00, 60.00",
+        f"{its}/full-edit": "300.00, 400.00, 25.00, 0.00, 100.00, 15.00, 25.00, 60.00, 400.00",
+        f"{other}/entries": "25.00, 5.00, 20.00",
+    })
+
+    became = _said(tmp_path, reading)
+    assert {page: said for page, said in became.items() if page.startswith("page/")} == {
+        f"{its}/entries": "40.00, 15.00, 25.00, 60.00, 60.00",
+        f"{its}/full-edit":
+            "300.00, 400.00, 25.00, 0.00, 40.00, 15.00, 25.00, 60.00, 60.00, 400.00",
     }
 
 

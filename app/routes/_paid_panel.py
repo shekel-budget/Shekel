@@ -116,7 +116,7 @@ class RowUndo(_Undo):
     """What a paid transaction's page says of undoing it.
 
     Attributes:
-        payments: What paid it, by the day each moved: one, or one for each charge the bank
+        payments: What paid it, by the day each was paid: one, or one for each charge the bank
             made of it (step#8039).  None for a row no payment finished: an envelope closed
             from its purchases, or anything closed with nothing left to pay.
         day: The day the last payment moved, or the day the row was closed where it

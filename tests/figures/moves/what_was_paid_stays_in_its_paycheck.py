@@ -11,6 +11,8 @@ day before payday is paid in the paycheck before, and the envelope has $340.00 i
   balance does, and no month's or year's figure.
 * **A plan paid in two paychecks** shows in each what was paid there, and in its own what is left
   (comments 7506, 7531, 7608 and 7613).  Each page that lists it is drawn again.
+* **The list of an envelope bought from in two paychecks** has a heading for each, with what was
+  spent in it, on its own page and on a companion's (ruling#8058).
 * **The spending report** counts a bill as on time by the day it was paid (comment 7510), and has
   no figure of one paycheck any more (comment 7640).
 * **The savings page** says what left checking in a month, by its last six paychecks.
@@ -18,7 +20,8 @@ day before payday is paid in the paycheck before, and the envelope has $340.00 i
 Not stated here, so a run on a dump holding one fails on that item or that page: what was paid of a
 bill its owner pays by hand while the rest waits, which says "sent" till its bank shows it; a
 one-time expense paid in another paycheck than the one whose money for the unplanned it uses, and a
-purchase made from that money itself; two payments of one loan that its books have on one day; a
+purchase made from that money itself; a card's interest, fees or cash back in two paychecks, whose
+list has no total to begin with; two payments of one loan that its books have on one day; a
 paycheck that comes other than every two weeks, and the month's average of an owner whose regular
 bills come to more than it; an owner who has chosen no account for the grid to open on; and an item
 whose name holds an amount, or the two hyphens that end one.
@@ -319,6 +322,7 @@ def expected(figures: "dict[str, str]", records: object) -> "dict[str, str]":
         if item.is_moved:
             _divide(figures, becomes, item)
     draw_again(figures, becomes, records)
+    _head_the_lists(becomes, _items(money))
     _write_the_statements(figures, becomes)
     _count_what_was_on_time(figures, becomes, records, money)
     _average_what_left(figures, becomes, records, money)
@@ -534,6 +538,62 @@ def _cents(amount: Decimal) -> str:
 def _dollars(amount: Decimal) -> str:
     """Return *amount* as a page says it to the dollar."""
     return f"{'-' if amount < 0 else ''}${abs(amount):,.0f}"
+
+
+# ── The lists of what was bought ────────────────────────────────────
+
+
+def _head_the_lists(becomes: "dict[str, str]", items: "list[_Item]") -> None:
+    """Head what was bought from each of *items* in each paycheck with what was spent there, where
+    it was bought from in more than one (ruling#8058).
+
+    Its own page had one heading, of all that was spent, and has the newest purchase first.  A
+    companion's page lists the oldest first, under it in each paycheck it has something in, and
+    had no amount over them.
+    """
+    now_in = str(payday_before(becomes, last_day_read(becomes)))
+    companions = {
+        page: now_in if page.startswith("page/companion/as-") else page.split("/")[3]
+        for page in becomes if page.startswith(("page/companion/as-", "page/companion/period/"))
+    }
+    for item in items:
+        bought = sorted(
+            (each for each in item.money if each.is_purchase), key=lambda each: each.paid_on,
+        )
+        if len({each.payday for each in bought}) < 2:
+            continue
+        listed = _under_headings(item, bought)
+        newest_first = _under_headings(item, bought[::-1])
+        own = (f"page/transactions/{item.name}/{page}" for page in ("entries", "full-edit"))
+        for page in [page for page in own if page in becomes]:
+            becomes[page] = drawn_again(becomes[page], [(
+                _figures([_total(item.money), *(each.amount for each in bought[::-1])]),
+                newest_first,
+            )])
+        here = {str(each.payday) for each in item.money}
+        if not item.plan.is_closed:
+            here.add(str(item.plan.payday))
+        for page, payday in companions.items():
+            if item.plan.is_shared and payday in here:
+                becomes[page] = drawn_again(
+                    becomes[page], [(_figures(each.amount for each in bought), listed)],
+                )
+
+
+def _under_headings(item: _Item, bought: "list[_Money]") -> "list[str]":
+    """Return the amounts of *bought*, each paycheck's after what was spent of *item* there, in
+    the order *bought* is in."""
+    return _figures(
+        amount for payday in dict.fromkeys(each.payday for each in bought) for amount in (
+            _total(each for each in item.money if each.payday == payday),
+            *(each.amount for each in bought if each.payday == payday),
+        )
+    )
+
+
+def _figures(amounts: "Iterable[Decimal]") -> "list[str]":
+    """Return *amounts* as the reading of a page writes them."""
+    return [figure_text(amount) for amount in amounts]
 
 
 # ── The pages of what was spent ─────────────────────────────────────

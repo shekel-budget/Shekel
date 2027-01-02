@@ -120,8 +120,8 @@ def _reject_generated_due_date_edit(xfer, data):
     paycheck's first day, or into a card the day it was added once that
     paycheck has started (**ruling#2965**).  CLEARING it takes the day back
     (step#6885, ``transfer_service._placed``).  An AD-HOC transfer (no definition, the shape
-    ``X-ci-3`` deletes): untouched, clearable, as the developer ratified for
-    its door.
+    ``X-ci-3`` deletes, which no door makes since step#1188): untouched,
+    clearable.
 
     **A DERIVE-mode loan payment would survive a cleared date**, and it is
     refused here anyway.  Rule 4's derive arm dates its installment through

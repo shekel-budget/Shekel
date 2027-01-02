@@ -174,7 +174,7 @@ def create_transfer(
 ):
     """Place a PROJECTED one-time transfer, as the app makes one.
 
-    **The suite's one builder for a transfer that does not repeat**, the twin of
+    **The suite's shared builder for a transfer that does not repeat**, the twin of
     :func:`one_off_row_of`.  A one-time transfer is an ITEM with no repeat plus
     the one transfer it places (ruling **R-BAL20**), and the app has one maker of
     it: :func:`app.services.one_time_transfer.place_one_time_transfer`, which the

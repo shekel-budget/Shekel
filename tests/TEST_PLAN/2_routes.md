@@ -162,6 +162,14 @@ The state-tax and FICA POST doors were deleted at plan step salary:X-at-1: the t
 | SM       | Cancel → `effective_amount` returns Decimal("0")                                      | ✅ `test_cancelled_transfer_effective_amount_zero`                  |
 | IDOR     | PATCH `/transfers/instance/<id>` -- other user's transfer → 404                       | ✅ `test_update_other_users_transfer`                               |
 
+**Estimated new tests: ~~28~~ Done**
+
+---
+
+### 2.4 `routes/savings.py` -- Priority P1
+
+**Status: Complete (19 tests in `test_routes/test_savings.py`).**
+
 #### Dashboard
 
 | Category | Tests Needed                                                  | Status                                                   |

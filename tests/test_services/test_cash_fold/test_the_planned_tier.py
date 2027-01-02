@@ -142,7 +142,7 @@ class TestThePlannedTier:
         assert folded[date(2026, 5, 20)] == Decimal("910.00")
 
     def test_a_transfer_with_no_due_date_lands_on_its_period_start(self, seed_user, seed_periods):
-        """The attribution fallback, clamped forward like any other.
+        """Due on its paycheck's first day, and clamped forward like any other.
 
         A $30.00 one-time transfer to savings nobody gave a day, in period 8
         (2026-04-24 ..), is due on that period's START, 04-24.  Read at

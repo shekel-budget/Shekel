@@ -125,7 +125,7 @@ class TestDayAssignment:
             assert result.day_entries[2][0].name == "Paycheck"
 
     def test_due_date_none_fallback(self, app, seed_user, seed_periods):
-        """An UNDATED transfer's leg falls back to period.start_date.day.
+        """A transfer nobody gave a day is on its paycheck's first day, Jan 2.
 
         The undated entry is the from-side leg of a transfer nobody gave a day
         (the Transfers page's form asks for none); a leg's due date is its
@@ -150,7 +150,7 @@ class TestDayAssignment:
                 month=1,
                 user_settings=None,
             )
-            # Should fall back to period start_date (Jan 2).
+            # Due on its paycheck's first day, Jan 2.
             assert 2 in result.day_entries
             names = [e.name for e in result.day_entries[2]]
             assert "Transfer to Jar" in names

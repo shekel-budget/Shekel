@@ -381,7 +381,7 @@ class TestAnIllegalMoveFromATransfersLegIsA400:
         **Measured 2026-09-20 on the transfer executor, and on 2027-01-01 with the
         figure on a one-time transfer's item**: with BOTH the
         ``rollback()`` and the ``expire_all()`` deleted from
-        ``_error_transfer_response`` the commit below wrote ``999.00``; with
+        ``_transfer_as_stored`` the commit below wrote ``999.00``; with
         the rollback alone deleted it still passed, because ``expire_all()``
         on its own discards a pending, unflushed change -- so a mutation of
         this control must remove both lines to prove anything.

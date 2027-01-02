@@ -365,7 +365,7 @@ class TestTheAttributionSpan:
         """Filed in period 0 but due inside period 2's span: in period 2's span.
 
         Filed in period 2 but due on period 0's start: in neither period 2's
-        span nor period 0's membership answer for the span.  A transfer with
+        span nor period 0's membership answer for the span.  A transfer
         nobody gave a day is due on its period's start (period 2's), so it is
         in period 2's span.
         """

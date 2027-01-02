@@ -686,9 +686,9 @@ def render_transfer_cell(xfer: Transfer, **extra: Any) -> str:
         xfer: The transfer to render.  Owner-established by the caller -- see
             :func:`transfer_budgets`, which states what that does and does not
             guarantee.
-        **extra: Forwarded to ``render_template`` -- ``wrap_div=True``,
-            ``conflict=True``, ``error=<message>``, the flags each caller adds
-            on top of the shared context.
+        **extra: Forwarded to ``render_template`` -- ``conflict=True``,
+            ``error=<message>``, the flags each caller adds on top of the
+            shared context.
 
     Returns:
         Rendered HTML string.

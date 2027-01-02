@@ -20,7 +20,7 @@ from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import transaction_service
 from tests._events import event as moved_event
-from tests._test_helpers import leftover_answer_for
+from tests._test_helpers import leftover_answer_for, transfer_amount
 
 from ._helpers import (
     _bump_version_outside_session,
@@ -254,7 +254,11 @@ class TestTransferStaleFormPrevention:
     def test_succeeds_with_matching_version(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """Submitting the row's current ``version_id`` updates and bumps."""
+        """Submitting the row's current ``version_id`` updates and bumps.
+
+        The note is what bumps it: the amount is its definition's price, so it moves the
+        definition's counter and not the transfer's (step#1083 holds what that lets through).
+        """
         with app.app_context():
             xfer = _make_transfer(seed_user, seed_periods[0])
             xfer_id = xfer.id
@@ -265,6 +269,7 @@ class TestTransferStaleFormPrevention:
                 data={
                     "amount": "300.00",
                     "amount_as_rendered": "250.00",
+                    "notes": "Half of it is the deposit",
                     "version_id": str(v0),
                 },
             )
@@ -272,7 +277,8 @@ class TestTransferStaleFormPrevention:
             assert response.status_code == 200, response.data
             db.session.expire_all()
             persisted = db.session.get(Transfer, xfer_id)
-            assert persisted.amount == Decimal("300.00")
+            assert transfer_amount(persisted) == Decimal("300.00")
+            assert persisted.notes == "Half of it is the deposit"
             assert persisted.version_id == v0 + 1
 
     def test_returns_409_on_stale_version(
@@ -286,7 +292,6 @@ class TestTransferStaleFormPrevention:
 
             _bump_version_outside_session("budget", "transfers", xfer_id)
             db.session.expire_all()
-            amount_before = db.session.get(Transfer, xfer_id).amount
 
             response = auth_client.patch(
                 f"/transfers/instance/{xfer_id}",
@@ -304,7 +309,7 @@ class TestTransferStaleFormPrevention:
 
             db.session.expire_all()
             persisted = db.session.get(Transfer, xfer_id)
-            assert persisted.amount == amount_before
+            assert transfer_amount(persisted) == Decimal("250.00")
 
 
 # ═════════════════════════════════════════════════════════════════════

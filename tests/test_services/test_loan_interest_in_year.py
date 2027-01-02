@@ -40,6 +40,7 @@ from tests._test_helpers import (
     LoanSpec,
     SPLIT_LOAN,
     StatedBalance,
+    installment_day,
 )
 
 ZERO = Decimal("0.00")
@@ -153,11 +154,13 @@ class TestLoanInterestInYearValue:
                 seed_user, seed_user["account"], loan,
                 seed_periods[p1], amount=Decimal("2000.00"),
                 settled_on=date(2026, 2, 15),
+                due_date=installment_day(loan, seed_periods[p1]),
             )
             create_settled_transfer(
                 seed_user, seed_user["account"], loan,
                 seed_periods[p2], amount=Decimal("1000.00"),
                 settled_on=date(2026, 3, 15),
+                due_date=installment_day(loan, seed_periods[p2]),
             )
             db.session.commit()
             ctx = BalanceContext.build(seed_user["user"].id)
@@ -193,6 +196,7 @@ class TestLoanInterestInYearValue:
                 seed_user, seed_user["account"], loan,
                 seed_periods[p1], amount=Decimal("1000.00"),
                 settled_on=date(2025, 12, 20),
+                due_date=installment_day(loan, seed_periods[p1]),
             )
             db.session.commit()
             ctx = BalanceContext.build(seed_user["user"].id)
@@ -225,6 +229,7 @@ class TestLoanInterestInYearValue:
                 seed_user, seed_user["account"], loan,
                 seed_periods[p1], amount=Decimal("1000.00"),
                 settled_on=date(2025, 12, 31),
+                due_date=installment_day(loan, seed_periods[p1]),
             )
             db.session.commit()
             ctx = BalanceContext.build(seed_user["user"].id)
@@ -269,11 +274,13 @@ class TestLoanInterestInYearMerge:
                 seed_user, seed_user["account"], loan,
                 seed_periods[p1], amount=Decimal("1000.00"),
                 settled_on=date(2026, 2, 5),
+                due_date=installment_day(loan, seed_periods[p1]),
             )
             create_settled_transfer(
                 seed_user, seed_user["account"], loan,
                 seed_periods[p2], amount=Decimal("1000.00"),
                 settled_on=date(2026, 2, 10),
+                due_date=installment_day(loan, seed_periods[p2]),
             )
             db.session.commit()
             # Premise: P2's period has not begun by the frozen today (early settle).
@@ -357,6 +364,7 @@ class TestLoanInterestInYearMerge:
                 seed_user, seed_user["account"], loan,
                 seed_periods[p2], amount=Decimal("1000.00"),
                 settled_on=date(2026, 1, 31),
+                due_date=installment_day(loan, seed_periods[p2]),
             )
             db.session.commit()
             ctx = BalanceContext.build(seed_user["user"].id)

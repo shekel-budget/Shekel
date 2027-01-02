@@ -20,7 +20,7 @@ _TYPED = Decimal("1325.00")
 
 
 def _plain_transfer(seed_user, seed_periods, amount="250.00"):
-    """A checking-to-savings transfer -- no loan, no definition behind it.
+    """A one-time checking-to-savings transfer: an item, no repeat and no loan.
 
     It was ``_plain_pair`` and returned the transfer AND its two shadow legs
     until plan step balance:X-bi-6-4d-2, where a transfer became one row

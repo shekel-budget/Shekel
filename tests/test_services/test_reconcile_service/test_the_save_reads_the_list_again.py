@@ -178,7 +178,7 @@ def test_only_the_real_budgets_payment_reads_as_already_marked_paid(
     transferred(
         create_transfer(
             seed_user, seed_user["account"], card, seed_periods[0],
-            amount=Decimal("60.00"),
+            amount=Decimal("60.00"), due_date=_BEFORE_THE_STATEMENT,
             scenario=seed_user["scenario"] if budget == "real" else what_if,
         ),
         on=_BEFORE_THE_STATEMENT,

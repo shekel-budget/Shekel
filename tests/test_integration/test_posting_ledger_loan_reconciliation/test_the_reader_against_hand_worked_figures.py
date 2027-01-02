@@ -24,6 +24,7 @@ from tests._test_helpers import (
     create_loan_account,
     create_settled_transfer,
     freeze_today,
+    installment_day,
     last_covered_day,
     LoanSpec,
     rhythm_of,
@@ -360,10 +361,12 @@ class TestDatedReaderAgainstHandWorkedFigures:
             create_settled_transfer(
                 ctx, checking, loan, periods[0], amount=contract_pi,
                 settled_on=periods[0].start_date,
+                due_date=installment_day(loan, periods[0]),
             )
             create_settled_transfer(
                 ctx, checking, loan, periods[2], amount=contract_pi,
                 settled_on=periods[2].start_date,
+                due_date=installment_day(loan, periods[2]),
             )
             db.session.commit()
 

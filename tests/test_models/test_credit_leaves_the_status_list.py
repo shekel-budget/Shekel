@@ -18,16 +18,13 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from app import ref_cache
-from app.enums import StatusEnum
 from app.extensions import db
-from app.models.amount_ownership import AmountOwnership
-from app.services import transfer_service
 from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     add_txn,
     constraint_name_from,
     create_savings_account,
+    create_transfer,
     load_migration_module,
     run_migration_callable,
 )
@@ -87,17 +84,10 @@ class TestARowStillInCreditRefusesTheUpgrade:
         savings = create_savings_account(
             seed_user, db.session, "Savings", Decimal("0.00"),
         )
-        transfer = transfer_service.create_transfer(transfer_service.TransferSpec(
-            user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=savings.id,
-            pay_period_id=seed_periods[0].id,
-            scenario_id=seed_user["scenario"].id,
-            amount_ownership=AmountOwnership.own(Decimal("75.00")),
-            status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-            category_id=seed_user["categories"]["Rent"].id,
-            name="To savings",
-        ))
+        transfer = create_transfer(
+            seed_user, seed_user["account"], savings, seed_periods[0],
+            amount=Decimal("75.00"), name="To savings",
+        )
         db.session.flush()
         self._store_in_credit("transfers", transfer.id)
 

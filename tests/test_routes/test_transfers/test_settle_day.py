@@ -29,6 +29,7 @@ from tests._test_helpers import (
     an_observed_day,
     field_is_disabled,
     on_both_sides,
+    transfer_amount,
 )
 
 from ._helpers import _create_savings_account, _create_transfer
@@ -212,9 +213,9 @@ class TestTransferSettleDayEditDoor:
             xfer = self._settled_transfer(
                 seed_user, seed_periods_today, day,
             )
-            shown(xfer, -xfer.amount, day, account=seed_user["account"])
+            shown(xfer, -transfer_amount(xfer), day, account=seed_user["account"])
             shown(
-                xfer, xfer.amount, day,
+                xfer, transfer_amount(xfer), day,
                 account=db.session.get(Account, xfer.to_account_id),
             )
             db.session.commit()
@@ -687,7 +688,7 @@ class TestTheTransferSideBoxes:
         with app.app_context():
             xfer = self._transfer(seed_user, seed_periods_today)
             day = display_today() - timedelta(days=4)
-            shown(xfer, -xfer.amount, day, account=seed_user["account"])
+            shown(xfer, -transfer_amount(xfer), day, account=seed_user["account"])
             db.session.commit()
 
             from_box, to_box = self._boxes(xfer.id)
@@ -714,7 +715,7 @@ class TestTheTransferSideBoxes:
             xfer = self._transfer(seed_user, seed_periods_today)
             early = display_today() - timedelta(days=6)
             late = display_today() - timedelta(days=4)
-            match = shown(xfer, -xfer.amount, early, account=seed_user["account"])
+            match = shown(xfer, -transfer_amount(xfer), early, account=seed_user["account"])
             transfer_service.update_transfer(
                 xfer.id, seed_user["user"].id,
                 side_days=(transfer_service.SideDay(

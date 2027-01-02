@@ -49,7 +49,6 @@ from app.models.transfer import Transfer
 from app.services import transfer_service
 from app.services.ledger_lines import linked_key, transit_key
 from app.services import cash_ledger
-from app.models.amount_ownership import AmountOwnership
 from tests._events import events_of
 from tests._ledger_reads import (
     account_net,
@@ -60,6 +59,7 @@ from tests._the_only import the_only
 from tests._records_oracle import settled_transfer_effect
 from tests._test_helpers import (
     create_account_of_type,
+    create_transfer,
 )
 
 
@@ -79,24 +79,14 @@ def _family_nets(transfer, scenario_id):
 
 
 def _create_projected_transfer(seed_user, from_account, to_account, amount):
-    """Create a Projected ad-hoc transfer via the service (books nothing yet).
+    """Create a Projected one-time transfer (books nothing yet).
 
-    Routed through ``transfer_service.create_transfer`` -- the sole transfer
-    writer -- so the transfer obeys every transfer invariant.  A Projected
-    transfer holds no dated side record, so the read books no line for it
-    until it is settled.
+    A Projected transfer holds no dated side record, so the read books no line
+    for it until it is settled.
     """
-    return transfer_service.create_transfer(
-        transfer_service.TransferSpec(
-            user_id=seed_user["user"].id,
-            from_account_id=from_account.id,
-            to_account_id=to_account.id,
-            pay_period_id=seed_user["bootstrap_period"].id,
-            scenario_id=seed_user["scenario"].id,
-            amount_ownership=AmountOwnership.own(amount),
-            status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-            category_id=None,
-        ),
+    return create_transfer(
+        seed_user, from_account, to_account, seed_user["bootstrap_period"],
+        amount=amount,
     )
 
 

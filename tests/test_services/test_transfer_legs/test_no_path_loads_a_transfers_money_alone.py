@@ -66,6 +66,7 @@ from tests._test_helpers import (
     create_loan_account,
     create_settled_transfer,
     create_transfer,
+    installment_day,
     open_books_before_the_first_assertion,
 )
 
@@ -357,12 +358,13 @@ class TestNoPageLoadsOneTransfersMoney:
                 period = seed_periods[index]
                 _paid(
                     seed_user, seed_user["account"], loan, period, "1000.00",
-                    settled_on=period.start_date,
+                    settled_on=period.start_date, due_date=installment_day(loan, period),
                 )
             for index in (6, 7):
                 create_transfer(
                     seed_user, seed_user["account"], loan,
                     seed_periods[index], amount=Decimal("1000.00"),
+                    due_date=installment_day(loan, seed_periods[index]),
                 )
             db.session.commit()
             db.session.expire_all()

@@ -15,10 +15,9 @@ from app import ref_cache
 from app.enums import StatusEnum, TxnTypeEnum
 from app.extensions import db
 from app.services.balance_at import BalanceContext
-from app.models.amount_ownership import AmountOwnership
 from app.models.ref import AccountType
 from app.models.transaction import Transaction
-from app.services import account_service, transfer_service
+from app.services import account_service
 from app.utils.dates import display_today
 from tests._events import bought, paid
 from tests._test_helpers import (
@@ -27,11 +26,12 @@ from tests._test_helpers import (
     add_anchor_history as _add_anchor_history,
     add_txn as _add_txn,
     create_savings_account,
-    create_transfer,
     current_pay_period,
     generate_row_of,
     make_expense_template,
     restate_opening_equity,
+    stored_transfer_of_no_item,
+    create_transfer,
 )
 from tests._unplanned import bought_once, set_aside
 
@@ -194,18 +194,9 @@ class TestDashboardPulseRendering:
             )
             db.session.add(savings)
             db.session.flush()
-            transfer_service.create_transfer(
-                transfer_service.TransferSpec(
-                    user_id=seed_user["user"].id,
-                    from_account_id=seed_user["account"].id,
-                    to_account_id=savings.id,
-                    pay_period_id=cur.id,
-                    scenario_id=seed_user["scenario"].id,
-                    amount_ownership=AmountOwnership.own(Decimal("200.00")),
-                    status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-                    category_id=None,
-                    due_date=cur.start_date + timedelta(days=4),
-                ),
+            create_transfer(
+                seed_user, seed_user["account"], savings, cur,
+                amount=Decimal("200.00"), due_date=cur.start_date + timedelta(days=4),
             )
             db.session.commit()
 
@@ -326,21 +317,21 @@ class TestDashboardPulseRendering:
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_an_undated_transfer_sits_on_the_shelf(self, app, auth_client, seed_user):
-        """A $50.00 transfer to savings with no due date: on the shelf at $50.00.
+        """A $50.00 transfer to savings with no due date and no item: on the shelf at $50.00.
 
-        It has no day to be drawn on, so no box holds it.
+        It has no day to be drawn on, so no box holds it.  One of an item is drawn on its
+        paycheck's first day (``test_the_street_and_due_soon.py``).
         """
         with app.app_context():
             savings = create_savings_account(
                 seed_user, db.session, "Rainy Day", Decimal("0.00"),
             )
-            transfer = create_transfer(
-                seed_user, seed_user["account"], savings,
+            stored_transfer_of_no_item(
+                seed_user, savings,
                 current_pay_period(seed_user["user"].id),
                 amount=Decimal("50.00"),
             )
             db.session.commit()
-            assert transfer.due_date is None, "precondition: undated"
 
             html = auth_client.get("/dashboard").data.decode()
 

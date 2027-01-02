@@ -38,6 +38,7 @@ from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
     one_off_row_of,
+    stored_transfer_of_no_item,
 )
 
 from ._helpers import _pp_window
@@ -442,7 +443,8 @@ def test_bills_on_time_counts_what_holds_a_payment(seed_user, seed_periods, plan
     Groceries, closed from a purchase  not timed    (closed the 14th)
     Dining, open with a purchase       not timed
     Gym, closed at $0.00               not timed
-    a transfer with no due date        not timed
+    a transfer of no item, with no     not timed
+    due date
     =================================  ===========  ==========
 
     January 10 is a Saturday, so Power, paid on Monday, was paid the day the bank could take it
@@ -467,14 +469,16 @@ def test_bills_on_time_counts_what_holds_a_payment(seed_user, seed_periods, plan
         on=date(2026, 1, 8), amount=Decimal("0.00"),
     )
     savings = create_savings_account(seed_user, db.session, "Savings", Decimal("0.00"))
-    for amount, due_date in (("70.00", due), ("80.00", None)):
-        transferred(
-            create_transfer(
-                seed_user, seed_user["account"], savings, period,
-                amount=Decimal(amount), due_date=due_date,
-            ),
-            on=date(2026, 1, 6),
-        )
+    checking = seed_user["account"]
+    for moved in (
+        create_transfer(
+            seed_user, checking, savings, period, amount=Decimal("70.00"), due_date=due,
+        ),
+        stored_transfer_of_no_item(
+            seed_user, savings, period, amount=Decimal("80.00"),
+        ),
+    ):
+        transferred(moved, on=date(2026, 1, 6))
 
     report = _report(seed_user, _pp_window(period))
 

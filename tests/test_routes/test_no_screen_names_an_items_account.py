@@ -257,9 +257,8 @@ def test_a_transfers_side_holds_the_accounts_name_in_its_own_name_alone(
     """The card's payment is "Transfer to Visa" from checking; neither account is named else.
 
     A side is named for the account across from it, which is its name and not a
-    badge; the grid's row label is that name less "Transfer to".  An undated
-    transfer to the card fills the dashboard's "Anytime this period" line, which
-    only a transfer can.
+    badge; the grid's row label is that name less "Transfer to".  Nobody gave it a
+    day, so the dashboard draws it on its paycheck's first.
     """
     world = money_moved.make_world(
         auth_client, seed_user, seed_periods[0], monkeypatch, today=_TODAY,
@@ -267,7 +266,7 @@ def test_a_transfers_side_holds_the_accounts_name_in_its_own_name_alone(
     money_moved.put_on_the_card(world)
     create_transfer(
         seed_user, world.checking, world.card, world.period,
-        amount=Decimal("25.00"), due_date=None,
+        amount=Decimal("25.00"),
     )
     db.session.commit()
     htmx = {"HX-Request": "true"}
@@ -279,7 +278,7 @@ def test_a_transfers_side_holds_the_accounts_name_in_its_own_name_alone(
     surfaces = {
         **_grid_parts(_body(world.client.get("/grid?periods=2&offset=0"))),
         "calendar": calendar[calendar.index('<div class="calendar-grid'):],
-        "shelf": street[street.index('<div class="street__shelf">'):],
+        "day by day": _between(street, '<ol class="street__days', "</ol>"),
     }
 
     for surface, html in surfaces.items():

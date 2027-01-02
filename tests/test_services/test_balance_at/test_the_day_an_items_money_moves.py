@@ -49,10 +49,10 @@ from tests._recurring_items import (
 )
 from tests._test_helpers import (
     create_loan_account,
-    create_transfer,
     LoanSpec,
     one_off_row_of,
     rebuild_calendar,
+    stored_transfer_of_no_item,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests.test_services.test_balance_at.agreement import disagreements
@@ -167,12 +167,13 @@ class TestOneOnABankAccountWithADayOfItsOwn:
     def test_a_transfer_no_item_holds_goes_after(self, seed_user, seed_periods):
         """It has nothing to say otherwise; with no day either, it has no day its money moves."""
         savings = empty_savings(seed_user)
-        dated = create_transfer(
-            seed_user, seed_user["account"], savings, seed_periods[2], due_date=_FEB_1,
+        dated = stored_transfer_of_no_item(
+            seed_user, savings, seed_periods[2], due_date=_FEB_1,
         )
-        undated = create_transfer(seed_user, seed_user["account"], savings, seed_periods[3])
+        undated = stored_transfer_of_no_item(
+            seed_user, savings, seed_periods[3],
+        )
         db.session.commit()
-        assert dated.template is None and undated.template is None
         assert money_day_of(dated) == date(2026, 2, 2)
         assert money_day_of(undated) is None
 

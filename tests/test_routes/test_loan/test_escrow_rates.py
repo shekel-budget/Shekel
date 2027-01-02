@@ -16,7 +16,7 @@ from app.models.loan_features import RateHistory
 
 from app.services.ledger_lines import linked_key
 from tests._ledger_reads import linked_net_by_date
-from tests._test_helpers import create_settled_transfer
+from tests._test_helpers import create_settled_transfer, installment_day
 
 from ._helpers import (
     _create_loan_account,
@@ -44,6 +44,7 @@ class TestAnEscrowWrite:
         create_settled_transfer(
             seed_user, seed_user["account"], loan, seed_periods[1],
             amount=Decimal("1000.00"), settled_on=date(2026, 1, 20),
+            due_date=installment_day(loan, seed_periods[1]),
         )
         db.session.commit()
         linked = linked_key(loan)

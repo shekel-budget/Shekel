@@ -28,8 +28,8 @@ from app.services.pay_calendar import calendar_for
 from tests._test_helpers import (
     capture_sql_statements,
     create_savings_account,
-    create_transfer,
     one_off_row_of,
+    stored_transfer_of_no_item,
 )
 
 _TYPED = date(2026, 1, 9)
@@ -154,8 +154,8 @@ def test_a_transfer_naming_no_definition_and_given_no_day_shows_none(
 ):
     """Its loan reads that as its own monthly day, which no paycheck answers."""
     with app.app_context():
-        transfer = create_transfer(
-            seed_user, seed_user["account"], _savings(seed_user), seed_periods[0],
+        transfer = stored_transfer_of_no_item(
+            seed_user, _savings(seed_user), seed_periods[0],
         )
 
         assert _shown(transfer) is None

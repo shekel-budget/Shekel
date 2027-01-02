@@ -10,22 +10,21 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache as rc
-from app.enums import StatusEnum
 from app.extensions import db
 from app.models.ref import AccountType
 from app.services import savings_dashboard_service
 from app.services import account_service
 from app.services.balance_at import BalanceContext
 
-from app.models.amount_ownership import AmountOwnership
-from app.services.transfer_service import create_transfer, settle_transfer, TransferSpec
+from app.services.transfer_service import settle_transfer
 from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     append_balance_assertion,
     create_account_of_type,
     create_settled_transfer,
+    create_transfer,
     insert_trueup_event,
+    installment_day,
     settle_instant_on,
 )
 
@@ -51,16 +50,8 @@ class TestPaidOffFlag:
         with app.app_context():
             acct = _create_small_loan(seed_user, db.session)
             payment = create_transfer(
-                TransferSpec(
-                    user_id=seed_user["user"].id,
-                    from_account_id=seed_user["account"].id,
-                    to_account_id=acct.id,
-                    pay_period_id=seed_periods[7].id,
-                    scenario_id=seed_user["scenario"].id,
-                    amount_ownership=AmountOwnership.own(Decimal("1100.00")),
-                    status_id=rc.status_id(StatusEnum.PROJECTED),
-                    category_id=seed_user["categories"]["Rent"].id,
-                ),
+                seed_user, seed_user["account"], acct, seed_periods[7],
+                amount=Decimal("1100.00"), due_date=installment_day(acct, seed_periods[7]),
             )
             # Created Projected, then settled: the create makes no
             # settled transfer (ruling R-BAL379).
@@ -107,16 +98,8 @@ class TestPaidOffFlag:
         with app.app_context():
             acct = _create_small_loan(seed_user, db.session)
             payment = create_transfer(
-                TransferSpec(
-                    user_id=seed_user["user"].id,
-                    from_account_id=seed_user["account"].id,
-                    to_account_id=acct.id,
-                    pay_period_id=seed_periods[7].id,
-                    scenario_id=seed_user["scenario"].id,
-                    amount_ownership=AmountOwnership.own(Decimal("500.00")),
-                    status_id=rc.status_id(StatusEnum.PROJECTED),
-                    category_id=seed_user["categories"]["Rent"].id,
-                ),
+                seed_user, seed_user["account"], acct, seed_periods[7],
+                amount=Decimal("500.00"), due_date=installment_day(acct, seed_periods[7]),
             )
             # Created Projected, then settled: the create makes no
             # settled transfer (ruling R-BAL379).
@@ -143,16 +126,8 @@ class TestPaidOffFlag:
         with app.app_context():
             acct = _create_small_loan(seed_user, db.session)
             create_transfer(
-                TransferSpec(
-                    user_id=seed_user["user"].id,
-                    from_account_id=seed_user["account"].id,
-                    to_account_id=acct.id,
-                    pay_period_id=seed_periods[7].id,
-                    scenario_id=seed_user["scenario"].id,
-                    amount_ownership=AmountOwnership.own(Decimal("1100.00")),
-                    status_id=rc.status_id(StatusEnum.PROJECTED),
-                    category_id=seed_user["categories"]["Rent"].id,
-                ),
+                seed_user, seed_user["account"], acct, seed_periods[7],
+                amount=Decimal("1100.00"), due_date=installment_day(acct, seed_periods[7]),
             )
             db.session.commit()
 
@@ -254,6 +229,7 @@ class TestPaidOffReadsTheLedgerNotTheReplay:
                 seed_user, seed_user["account"], acct,
                 seed_periods_today[4], amount=Decimal("1100.00"),
                 settled_on=seed_periods_today[4].start_date,
+                due_date=installment_day(acct, seed_periods_today[4]),
             )
             db.session.commit()
 
@@ -291,6 +267,7 @@ class TestPaidOffReadsTheLedgerNotTheReplay:
                 create_settled_transfer(
                     seed_user, seed_user["account"], acct,
                     seed_periods_today[idx], amount=Decimal("100.00"),
+                    due_date=installment_day(acct, seed_periods_today[idx]),
                 )
             db.session.commit()
 

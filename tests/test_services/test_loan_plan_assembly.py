@@ -17,11 +17,9 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
-from app.enums import StatusEnum
 from app.models.escrow_line import EscrowComponentVersion
 from app.models.loan_features import RateHistory
-from app.services import balance_at, transfer_service
+from app.services import balance_at
 from app.services.balance_at._plan import (
     _window_end,
     loan_plan,
@@ -33,7 +31,6 @@ from app.services.balance_at._memoize import _memoize_once
 from app.exceptions import ForeignAccountError
 from app.extensions import db
 from app.models.account import Account
-from app.models.amount_ownership import AmountOwnership
 from app.services.loan_ledger import ClosingCash, LoanCalendar
 from tests._empty import EMPTY_LIST
 from tests.oracles.loan_forward_fold import fold_forward
@@ -46,6 +43,7 @@ from tests._test_helpers import (
     last_covered_day,
     loan_params_for,
     LoanSpec,
+    create_transfer,
 )
 
 #: The read instant for the early-settled-payment case ONLY -- deliberately
@@ -310,10 +308,9 @@ def test_a_payment_planned_after_the_last_installment_meets_a_loan_already_close
 
 
 def _project_loan_payment(seed_user, loan, period, amount, due_date):
-    """Create a PROJECTED loan-payment transfer with its due date, through the door.
+    """Create a PROJECTED loan-payment transfer with its due date.
 
-    The due date is stated on the ``TransferSpec`` so the transfer carries it.
-    *It was written onto the income SHADOW alone until plan step
+    *The date was written onto the income SHADOW alone until plan step
     balance:X-bi-6a*, a write past Invariant 4 that left the parent undated; the
     PLANNED tier reads a projected payment off its PARENT now (ruling R-BAL13),
     so a date the parent never carried is a date the plan never sees.  It
@@ -321,19 +318,9 @@ def _project_loan_payment(seed_user, loan, period, amount, due_date):
     balance:X-bi-6-4d-2 made a transfer one row; it returns the transfer
     (ruling R-BAL167 class 4).
     """
-    transfer = transfer_service.create_transfer(
-        transfer_service.TransferSpec(
-            user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=loan.id,
-            pay_period_id=period.id,
-            scenario_id=seed_user["scenario"].id,
-            amount_ownership=AmountOwnership.own(amount),
-            status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-            category_id=None,
-            name="Loan Payment",
-            due_date=due_date,
-        ),
+    transfer = create_transfer(
+        seed_user, seed_user["account"], loan, period,
+        amount=amount, due_date=due_date,
     )
     db.session.commit()
     return transfer

@@ -6,10 +6,12 @@ from decimal import Decimal
 
 from app.enums import StatusEnum
 from app.extensions import db
-from app.models.amount_ownership import AmountOwnership
-from app.models.ref import Status
-from app.services import transfer_service
-from tests._test_helpers import add_txn, create_account_of_type, make_expense_template
+from tests._test_helpers import (
+    add_txn,
+    create_account_of_type,
+    make_expense_template,
+    create_transfer,
+)
 
 
 def _create_transaction(seed_user, seed_periods, *,
@@ -62,19 +64,9 @@ def _create_savings(seed_user):
 def _create_transfer_in_period(seed_user, seed_periods, period_index=0):
     """Create a Projected $200.00 transfer, Checking to a new Savings, in the given period."""
     savings = _create_savings(seed_user)
-    projected = db.session.query(Status).filter_by(name="Projected").one()
-    xfer = transfer_service.create_transfer(
-        transfer_service.TransferSpec(
-            user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=savings.id,
-            pay_period_id=seed_periods[period_index].id,
-            scenario_id=seed_user["scenario"].id,
-            amount_ownership=AmountOwnership.own(Decimal("200.00")),
-            status_id=projected.id,
-            category_id=seed_user["categories"]["Rent"].id,
-            name="CF Transfer",
-        ),
+    xfer = create_transfer(
+        seed_user, seed_user["account"], savings, seed_periods[period_index],
+        amount=Decimal("200.00"), name="CF Transfer",
     )
     db.session.flush()
     return xfer

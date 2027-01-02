@@ -209,7 +209,6 @@ from app.schemas.validation.transactions import (
 )
 from app.schemas.validation.transfers import (
     SAME_ACCOUNT_TRANSFER_MESSAGE,
-    TransferCreateSchema,
     TransferTemplateCreateSchema,
     TransferTemplateUpdateSchema,
     TransferUpdateSchema,
@@ -316,7 +315,6 @@ __all__ = [
     "TransactionReopenSchema",
     "TransactionItemUpdateSchema",
     "TransactionUpdateSchema",
-    "TransferCreateSchema",
     "TransferTemplateCreateSchema",
     "TransferTemplateUpdateSchema",
     "SAME_ACCOUNT_TRANSFER_MESSAGE",

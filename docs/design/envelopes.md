@@ -54,9 +54,7 @@ balance.
 | what normally happens to an expense's leftover money | a dated series on the definition, beside its price series: the first answer, and each change dated on the first day of the paycheck it starts from |
 | the owner's choice for one paycheck | the item in that paycheck: definition, scenario and pay period. It says "back to checking" or "carries over"; empty means "the setting" |
 | Finish, on an expense that carries over or goes back | the same row as that choice, as a fact of its own |
-| the paycheck an item is planned for | the plan's pay period, written when it is planned and by the owner's own move, and by nothing else. Empty on a transfer made from a bank line, which nobody planned, until the owner moves it |
-| the paycheck the owner put a purchase in | the share, `counts_in`; empty when they did not say |
-| where a payment stays when its item is moved afterwards | the share, `left_in` (section 5) |
+| the paycheck an item is planned for | the plan's pay period, written when it is planned and by the owner's own move, and by nothing else. A transfer made from a bank line, which nobody planned, has the paycheck of that line's day |
 | a one-off's due date | the plan; empty when the owner gave none, as on a transfer made from a bank line. One given its payday holds it, so the two can be told apart (step#6536) |
 | open, closed or cancelled | the plan. A bill's closing belongs to the payment that did it, and goes with it |
 
@@ -193,36 +191,35 @@ in Dec 31's paycheck is $100.00, not $90.00.
 
 ## 5. Which paycheck money that moved counts in
 
-The first of these that applies:
-
-1. `counts_in`, the paycheck the owner put it in;
-2. **the later of the paycheck its item was planned for and the paycheck holding the day it
-   happened**. The one it was planned for is `left_in` where that is set, else the plan's own;
-3. the paycheck holding the day it happened, for a transfer nobody planned.
+**The one holding the day it moved** (step#6537): the day a bill was paid, a thing was bought or
+other money arrived (ruling#7992, ruling#8016, ruling#8023).
+**Pay counts in the paycheck it is for**, whatever day it arrives (ruling#8018). Nothing stores the
+answer. It is worked out on every read, so no move of an item, correction of a day or change of a
+payday leaves an old one behind.
 
 So the $70.00 of Dec 8 stays in Dec 3's paycheck, and the $50.00 of Dec 22 counts in Dec 17's and
 does not go back to where the bill was planned. If the bank then shows the $50.00 was really paid on
 Dec 15, it counts in Dec 3's, and nobody has to move anything.
 
-Two of these are written by what the owner does:
+- **The day it moved is the earlier of two**: the day the owner gave, and the day the bank says the
+  money was spent. Money is not spent after the bank says it was, nor marked paid before it was
+  paid. A date the app fills in on a card, where the owner gave none, is not one they gave.
+- **The bank taking it in a later paycheck changes nothing here**: bought on Dec 16 and taken on Dec
+  18, it is Dec 3's. The balance falls on Dec 18, and the grid's "Period timing" line holds the
+  amount between the two.
+- **A move takes along only what is not recorded yet** (ruling#7991).
+- **A purchase is still paid for by the envelope it is in**, whichever paycheck it shows in:
+  $40.00 bought on Dec 8 from Dec 17's Groceries shows in Dec 3's, and leaves Dec 17's $40.00 less
+  to spend. It changes ruling#2034.
+- **Both sides of a transfer count by the day the money left the paying account**, or by the other
+  side's day while that is the only one known. A transfer made from the card's line of Dec 17 is in
+  Dec 17's paycheck, and matching checking's line of Dec 16 puts it in Dec 3's.
+- **A day before the first saved paycheck counts in the first, and one after the last in the last**
+  (`PayCalendar.filing_period`).
 
-- **Where they put a purchase.** Adding one to an envelope fills `counts_in` with that envelope's
-  paycheck, and it stays there until they change it (ruling#2034). A standing rule leaves it empty.
-- **Their own move of an item** rewrites the plan's paycheck and takes along everything not yet
-  recorded. What is already recorded stays: `left_in` holds the earliest paycheck the item has been
-  planned for since that payment was recorded. Only a move writes it: a move to a later paycheck
-  fills it, where it is empty, with the paycheck left behind, and a move back there or earlier
-  empties it. A share holds at most one of the two.
-
-**A payment made before its paycheck follows its item to an earlier one**, though never past the day
-it was made. $70.00 paid on Dec 8 for a bill planned in Dec 17's counts in Dec 17's. If the owner
-moves the bill to Dec 3's it counts there, and stays there if they move the bill back (Decision 15).
-
-**A transfer counts by the day the money left the paying account** (ruling#5260), or by the other
-side's day while that is the only one known. One made from a bank line has no planned paycheck, so
-it follows that day alone: pressed on the card's line of Dec 17 it is in Dec 17's paycheck, and
-matching checking's line of Dec 16 puts it in Dec 3's. Once the owner moves it, it has a planned
-paycheck and stays.
+A query that loads only some paychecks' items cannot ask this of a row, so it asks a wider question
+first, `may_count_in` (`app/services/money_moved/_counted.py`): it may bring an item with nothing
+there, and never misses one.
 
 **Time changes nothing else about a waiting item**: not its due date, its amount, the occurrence it
 answers or its override flag. An old bill keeps the price of its own due date. A one-off with no
@@ -465,10 +462,9 @@ asks.
 | the two joined | what a plan has in each paycheck | `plan_parts` in `app/services/plan_parts.py` |
 | the figures | what was planned, spent and left there | `PlanPart.against`, beside it, by `divided` in `app/services/planned_and_spent.py` |
 
-Both rules answer with the paycheck the plan was planned for until a later step changes one:
-step#6537 the first, step#6538 the second. An unpaid item names both its paychecks, `planned_for`
-and `now_in`. Its forecast day, its price, a loan's installment and an envelope's setting read the
-first.
+The second answers with the paycheck the plan was planned for until step#6538 changes it. An unpaid
+item names both its paychecks, `planned_for` and `now_in`. Its forecast day, its price, a loan's
+installment and an envelope's setting read the first.
 
 **How a plan divides between its paychecks** (step#6537). One of them is its own: the one it is
 unpaid in; once paid, the one it was planned for if any of its money counts there, else the one the
@@ -539,9 +535,7 @@ setting: an expense set to go back closes at what was spent and carries nothing.
 the expense is a bill, money carried in waits on a line of its own beside the bill (Decision 14).
 `is_envelope` is gone; whether a row takes purchases is asked of the setting for its paycheck.
 
-**What is recorded does not move.** The migration of step#6237 writes `counts_in` on every recorded
-share of an envelope, because 3 of 579 recorded amounts would otherwise count a paycheck later
-(2026-12-23).
+**What is recorded is where its day puts it** (section 5), so the changeover writes nothing on it.
 
 **The carries already made become the facts section 4 reads**, once the double names are merged,
 since what is left is pooled by definition:
@@ -550,7 +544,7 @@ since what is left is pooled by definition:
 |---|---|
 | a paid envelope that passed nothing on, or into a row since cancelled | finished in its paycheck |
 | a paid envelope carried into the item's next paycheck | open, with "carries over" as that paycheck's choice |
-| one carried into a row the owner then moved further on | its plan moves there too, and its recorded purchases stay (`counts_in`, written above) |
+| one carried into a row the owner then moved further on | its plan moves there too, and its recorded purchases stay where their days are |
 | a paid bill | closed by its payment |
 
 There were 18 such links on 2026-12-23, three of them into a row still open, and no unpaid item sat
@@ -565,9 +559,7 @@ step#7254 built the tables with none of it, since it moved no figure.
 
 | section | the change | step |
 |---|---|---|
-| 2 and 7 | money counts in the paycheck section 5 gives, not always in the plan's | step#6537 |
-| 2 | a transfer made from a bank line has no planned paycheck and no due date | step#6537 |
-| 3 | a share gains `counts_in` and `left_in`, at most one of them set | step#6537 |
+| 2 | a transfer made from a bank line has no due date | step#6241 |
 | 5 | a refund does not raise what an unpaid item still owes | step#6239 |
 | 8 | a match closes the bill it pays, unless it is part of it, and undoing the match reopens it | step#6239 |
 | 8 | "close or reopen an envelope" is Finish, stored for the item in its paycheck, not the plan's state | step#6534 |
@@ -578,8 +570,6 @@ step#7254 built the tables with none of it, since it moved no figure.
 
 - of 28 repeating envelopes closed with money left since May, 14 went back by Paid and 14 forward by
   Carry Forward, and nothing on the envelope says which was meant;
-- of 11 bills, deposits and transfers moved on or after a payday and later paid, section 5 names the
-  same paycheck for 7. For the other 4 the bank dates the payment before that payday;
 - all 15 bills and deposits that came in below their plan were finished by their one payment;
 - the changeover was replayed on all 353 envelope rows, and section 4's rule gives today's plan and
   today's money left in 336 of 337 paycheck cells.
@@ -587,7 +577,6 @@ step#7254 built the tables with none of it, since it moved no figure.
   other is the old cell of an item moved two paychecks on, whose plan is now drawn only where it was
   moved to. With the carries left out 22 cells differ, and with Finish left out 32. With the double
   names merged first it gives the same 336 of 337;
-- of 46 recorded transfers, none would count in a later paycheck than today;
 - of 132 definitions with a category, 41 are in 16 sets of one name, and 4 of those sets hold a bill
   and an envelope.
 

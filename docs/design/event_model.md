@@ -1,11 +1,10 @@
 # How Shekel records money that moved: events, sides and shares
 
 This is the model step#2024 builds. **Its tables hold every record of money that moved**
-(step#7254). Three parts of it are not built yet, and each says so where it stands: a payment that
-waits for the bank (step#6238), a paycheck of its own for recorded money (step#6537), and the day
-spending counts on in the reports (step#6241). A bill paid in several parts is built (step#6239),
-and no page offers it until step#7815. The order and state of the steps are the tracker's
-(`quill show step#2024`).
+(step#7254). Two parts of it are not built yet, and each says so where it stands: a payment that
+waits for the bank (step#6238), and the day spending counts on in the reports (step#6241). A bill
+paid in several parts is built (step#6239), and no page offers it until step#7815. The order and
+state of the steps are the tracker's (`quill show step#2024`).
 
 It rests on three decisions recorded on step#2024 on 2026-12-22 (how money that moved is stored; the
 day a payment counts on an account with no bank statements; the build order), on those recorded on
@@ -63,7 +62,7 @@ section 7).
 | what it is called | the event; a transfer is called by its two accounts, and stores no name |
 | whether the plan is open, closed or cancelled | the plan |
 | whether it is a payment or a purchase | the share, said by the act that recorded it and never changed (Decision on step#6239) |
-| which paycheck the money counts in | the plan's pay period (R-BAL381), whatever the event's days are, until step#6537 |
+| which paycheck the money counts in | nothing stores it: it is the paycheck holding the day the money moved, and for pay the one the pay is for (step#6537, `docs/design/envelopes.md` section 5) |
 | who explained a line, when, and whether an import did it | the line's match |
 | what a match created, which undoing it takes back | a table of its own, tied to the match |
 
@@ -468,7 +467,8 @@ The database is the last line. The writer refuses each of these first, in words.
 on the plan's category. On a transfer, each side's line is balanced by the money-in-transit account.
 Both lines are dated the day the bank took it until step#6241. Then spending counts on the day it
 happened and cash on the day the bank took it, and the amount waits in an "uncleared" line between
-the two (R-BAL376). Both count in the plan's pay period (R-BAL381).
+the two (R-BAL376). Both count in one paycheck, the one holding the day it happened, whatever day
+the bank took it (step#6537).
 
 **A balance** on a day is the account's opening and every side the bank had taken by then. After
 uncleared items, it also counts the sides still waiting. That is the whole of it on checking, and on

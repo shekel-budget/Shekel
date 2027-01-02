@@ -49,6 +49,8 @@ from ._creations import BillCharge, IncomeCreation, PurchaseCreation
 from ._gaps import ReviewBounds, search_gap
 from ._homes import EnvelopeHome, IncomeHome, RedemptionHome
 from ._leftovers import CreatableLine, Leftovers, RecordableInflow, leftovers
+from ._rules import RuleView
+from ._same_name import new_items_name
 from ._scope import ReviewScope
 from ._short_bills import with_their_bills
 from ._transfer_ends import TransferEnds
@@ -480,10 +482,12 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
         (:meth:`aimed`, step#7759), so that one is searched.  One that an
         earlier line of the same press made holds nothing to ask about: every
         purchase in it is a line that press recorded, and a matched purchase is
-        no other line.
+        no other line.  **The name is still the one he gave**, and a bill of it
+        is asked about too (step#8039).
 
         Args:
-            creation: The line, and what the owner would add it as.
+            creation: The line, and what the owner would add it as, **as
+                submitted** (:func:`~._same_name.new_items_name`).
 
         Returns:
             The :class:`~._already_held.AlreadyHeld`, or ``None`` where no row
@@ -498,12 +502,15 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             return None
         if isinstance(creation, BillCharge):
             return item.already_held
-        creation = self.aimed(creation)
         return already_held(
             self.held_rows, item.line,
-            EnvelopeHome(envelopes={
-                **_rule_envelope(item), **self._picked_envelope(item, creation),
-            }),
+            EnvelopeHome(
+                envelopes={
+                    **_rule_envelope(item),
+                    **self._picked_envelope(item, self.aimed(creation)),
+                },
+                new_item=new_items_name(creation, item.line, self.answers.view),
+            ),
         )
 
     def _picked_envelope(
@@ -680,8 +687,26 @@ def _rule_envelope(item: CreatableLine) -> "dict[int, str]":
     return {} if named is None else {named: placement.home_name}
 
 
+def _rules_home(item: CreatableLine, view: RuleView) -> EnvelopeHome:
+    """Return where the merchant's rule puts one line, which is nowhere for a line of no rule.
+
+    Args:
+        item: The line, carrying the placement its merchant's rule comes to.
+        view: What the owner's envelopes are called.
+
+    Returns:
+        The :class:`~._homes.EnvelopeHome`.
+    """
+    placement = item.placement
+    creation = None if placement is None else placement.creation_for(item.line.line_id)
+    return EnvelopeHome(
+        envelopes=_rule_envelope(item),
+        new_item=None if creation is None else new_items_name(creation, item.line, view),
+    )
+
+
 def _already_held_by_line(
-    creatable: "tuple[CreatableLine, ...]", held_rows: HeldRows,
+    creatable: "tuple[CreatableLine, ...]", held_rows: HeldRows, view: RuleView,
 ) -> "dict[int, AlreadyHeld]":
     """Return what the books may already hold each creatable line as.
 
@@ -693,6 +718,7 @@ def _already_held_by_line(
         creatable: This pass's creatable lines.
         held_rows: The rows no accepted match claims, derived once by the
             caller.
+        view: What the owner's envelopes are called.
 
     Returns:
         ``{line_id: AlreadyHeld}``, holding only the lines that have an answer
@@ -701,9 +727,7 @@ def _already_held_by_line(
     """
     held_by_line = {}
     for item in creatable:
-        held = already_held(
-            held_rows, item.line, EnvelopeHome(envelopes=_rule_envelope(item)),
-        )
+        held = already_held(held_rows, item.line, _rules_home(item, view))
         if held is not None:
             held_by_line[item.line.line_id] = held
     return held_by_line
@@ -743,18 +767,21 @@ def _inflows_with_what_is_held(
     )
 
 
-def _with_what_is_held(parts: Leftovers, held_rows: HeldRows) -> Leftovers:
+def _with_what_is_held(
+    parts: Leftovers, held_rows: HeldRows, view: RuleView,
+) -> Leftovers:
     """Return the suggested lines' own leftovers, each carrying what is held for it.
 
     Args:
         parts: What each could be recorded as.
         held_rows: The rows no accepted match claims.
+        view: What the owner's envelopes are called.
 
     Returns:
         The same, with :attr:`~._leftovers.CreatableLine.already_held` and its
         deposit twin set as an unmatched line's are.
     """
-    held_by_line = _already_held_by_line(parts.creatable, held_rows)
+    held_by_line = _already_held_by_line(parts.creatable, held_rows, view)
     return replace(
         parts,
         creatable=tuple(
@@ -911,7 +938,7 @@ def review_set(
         # and one SENTENCE, composed where the decision is.
         creatable=ruled(
             parts.creatable, proposals, page.matches.declined_lines, bounds,
-            _already_held_by_line(parts.creatable, held_rows),
+            _already_held_by_line(parts.creatable, held_rows, answers.view),
         ),
         parked=parts.parked,
         add_shut=parts.add_shut,
@@ -927,7 +954,7 @@ def review_set(
             *unmatched,
             *(proposal.line for proposal in proposals),
         )),
-        if_turned_down=_with_what_is_held(turned_down, held_rows),
+        if_turned_down=_with_what_is_held(turned_down, held_rows, answers.view),
         # **The near tier's own bound, published by the pass that applied it**,
         # for the reason the crowded days beside it are: a reader re-deriving
         # it would be scoring a different population.  It sits on the SET

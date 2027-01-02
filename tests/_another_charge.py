@@ -5,6 +5,7 @@ Jan 20 (``tests/_electric_in_parts.py``).  A case freezes the clock there itself
 """
 
 from datetime import date
+from decimal import Decimal
 from types import SimpleNamespace
 
 from app.extensions import db
@@ -27,10 +28,22 @@ JAN_19 = date(2026, 1, 19)
 def repeating_and_paid_in_full(seed_user, period, *, on_a_card=False):
     """Electric, which repeats, Paid at its $120.00; $350.00 in Unplanned; the bank's two lines.
 
+    :func:`repeating_with_both_lines`, of a bill marked Paid at its plan.
+    """
+    return repeating_with_both_lines(
+        seed_user, period, marked=Decimal("120.00"), on_a_card=on_a_card,
+    )
+
+
+def repeating_with_both_lines(seed_user, period, *, marked, on_a_card=False):
+    """Electric, which repeats; $350.00 in Unplanned; and the bank's two lines of it.
+
     Args:
         seed_user: The seeded user bundle.
         period: The paycheck they are all in.
-        on_a_card: Whether it was paid on a card, whose statement the lines are then on.
+        marked: What it is marked Paid at, or ``None`` for a bill still to pay.
+        on_a_card: Whether it was paid on a card, at its plan, whose statement the lines are
+            then on.
 
     Returns:
         ``seed_user``, ``bill``, ``unplanned``, ``account``, ``statement``, the import, and
@@ -47,8 +60,8 @@ def repeating_and_paid_in_full(seed_user, period, *, on_a_card=False):
     if on_a_card:
         account = add_card(seed_user)
         press_credit(bill, card_account_id=account.id)
-    else:
-        paid(bill, on=JAN_17)
+    elif marked is not None:
+        paid(bill, on=JAN_17, amount=marked)
     statement = an_import(seed_user, account=account)
     first, second = (
         a_bank_line(seed_user, statement, amount=amount, posted_on=day, description="POWER CO")

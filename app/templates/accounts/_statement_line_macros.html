@@ -117,6 +117,14 @@
 {% endif %}
 {% endmacro %}
 
+{# What he typed for a new item, which a form of a line that came back sends again. #}
+{% macro typed_item(id, adding) %}
+{% if adding.tab.opens_on_a_new_envelope %}
+<input type="hidden" name="envelope_name-{{ id }}" value="{{ adding.tab.new_envelope.name }}">
+<input type="hidden" name="category_id-{{ id }}" value="{{ adding.tab.new_envelope.category_id or '' }}">
+{% endif %}
+{% endmacro %}
+
 {# HIS ITEMS THIS LINE COULD BE, and what the ticked ones come to.  Fetched when it is first
    looked at (`intersect once`: a list folded away has no box), and drawn in the page for the one
    line `?open=` names, which is how it is reached with no script, and for a match refused with
@@ -127,6 +135,7 @@
   {% set adding = waiting.choices.adding %}
   {% if adding and adding.tab.records_a_purchase and adding.tab.refused %}
   <input type="hidden" name="destination-{{ id }}" value="{{ adding.tab.chosen }}">
+  {{ typed_item(id, adding) }}
   {% endif %}
   {% if pane %}
   {% with opened=pane, refusal=none %}{% include "accounts/_statement_reconcile_match.html" %}{% endwith %}
@@ -149,12 +158,19 @@
    anywhere: the envelopes show once he says it is none of these, and each form carries exactly
    the items listed here, which is what the door holds the answer to.  "It's one of these" opens
    the list of what the line can be matched to, so it is there only where one of them is in that
-   list: one on another account is not, and the sentence says what to do about it. #}
+   list: one on another account is not, and the sentence says what to do about it.
+
+   ABOUT A BILL IT ASKS WHETHER THE LINE IS FOR IT (step#8039), since the bank can take a bill in
+   two charges and neither is the whole of it. #}
 {% macro already_held(waiting, held, pane) %}
 {% set id = waiting.line.line_id %}
 {% set one = held.rows | length == 1 %}
 <div class="bank-held" role="group" aria-label="Could it be one of your items?">
-  <p class="bank-lead">{% if waiting.suggested %}Not that. {% endif %}{{ 'Could it be this one?' if one else 'Could it be one of these?' }}</p>
+  <p class="bank-lead">{% if waiting.suggested %}Not that. {% endif %}
+    {%- if held.bill_asked_about %}Is this for {{ held.bill_asked_about }}?
+    {%- elif one %}Could it be this one?
+    {%- else %}Could it be one of these{% if held.could_be_part_of_one %}, or part of one{% endif %}?
+    {%- endif %}</p>
   {% if held.listed_rows %}
   <ul class="bank-held-items">
     {% for row in held.listed_rows %}
@@ -170,7 +186,7 @@
   <div class="bank-held-answers">
     {% if held.has_one_to_match %}
     <input type="radio" class="btn-check bank-held-is" name="held-{{ id }}" id="held-is-{{ id }}" autocomplete="off"{% if pane %} checked{% endif %}>
-    <label class="bank-choice" for="held-is-{{ id }}">{{ "It's this one" if one else "It's one of these" }}</label>
+    <label class="bank-choice" for="held-is-{{ id }}">{{ "It is" if held.bill_asked_about and one else "It's this one" if one else "It's one of these" }}</label>
     {% endif %}
     <input type="radio" class="btn-check bank-held-none" name="held-{{ id }}" id="held-none-{{ id }}" autocomplete="off"
            {%- if held.is_answered_by(waiting.choices.adding.tab.separate_from) and not (pane and held.has_one_to_match) %} checked{% endif %}>
@@ -199,10 +215,7 @@
   <p class="bank-lead">Is this more of {{ adding.asked[0].name }}?</p>
   {% call act_form(waiting, "add", "bank-buttons") %}
     {{ said_separate(id, held) }}
-    {% if adding.tab.opens_on_a_new_envelope %}
-    <input type="hidden" name="envelope_name-{{ id }}" value="{{ adding.tab.new_envelope.name }}">
-    <input type="hidden" name="category_id-{{ id }}" value="{{ adding.tab.new_envelope.category_id or '' }}">
-    {% endif %}
+    {{ typed_item(id, adding) }}
     {% for bill in adding.asked %}
     <input type="hidden" name="extra-{{ id }}" value="{{ bill.transaction_id }}">
     {{ more_of(id, bill) }}

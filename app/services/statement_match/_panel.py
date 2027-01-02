@@ -36,13 +36,15 @@ from ._creations import NEW_ENVELOPE, PurchaseCreation
 from ._sign import is_inflow
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
+    from collections.abc import Collection
+
     from ._creations import BillCharge, IncomeCreation, NewEnvelope
     from ._leftovers import CreatableLine, RecordableInflow
     from ._offers import BankLine
     from ._placement import Placement
     from ._reads import ReviewSet
     from ._scope import ReviewScope
-    from ._subjects import CandidateRow
+    from ._subjects import CandidateRow, RowKind
     from ._submission import ReviewedRow
 
 
@@ -296,6 +298,7 @@ class MatchCandidates:
     @classmethod
     def of(
         cls, scope: "ReviewScope", review: "ReviewSet", line: "BankLine",
+        named: "Collection[tuple[RowKind, int]]" = (),
     ) -> "MatchCandidates":
         """Return the rows *line*'s list may offer.
 
@@ -323,6 +326,8 @@ class MatchCandidates:
             scope: The pass's scope, for the calendar.
             review: The pass.
             line: The bank line.
+            named: The rows the line is asking about as its form stands, each of which its
+                list offers (:meth:`~._already_held.HeldRows.offered_to`).
 
         Returns:
             The :class:`MatchCandidates`.  :attr:`in_period` is empty when no
@@ -330,7 +335,7 @@ class MatchCandidates:
             split makes unreachable for a waiting line, and is answered rather than
             raised so that a later reader cannot be surprised.
         """
-        every = review.held_rows.offered_to(line)
+        every = review.held_rows.offered_to(line, named)
         period = scope.calendar.period_containing(line.posted_on)
         return cls(
             every=every,

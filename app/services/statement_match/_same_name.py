@@ -1,4 +1,4 @@
-"""A charge that would start a new item under the name of a bill just paid (step#8039).
+"""A charge that would start a new item under the name of one of his bills (step#8039).
 
 Electric is planned at ``$120.00`` and the bank took ``$70.00``, which paid it.  A later charge
 put in *a new envelope called Electric* could be more of that bill, or something extra its owner
@@ -8,6 +8,12 @@ taken in two charges then reads as money nobody planned.
 **So the ADD door asks, and the page draws the question** (:func:`bills_of_its_name`): one reader,
 so a press that is refused here comes back with something to answer it by.  What he says travels
 back as the bills the charge is no part of (:attr:`~._creations.PurchaseCreation.no_part_of`).
+
+**A bill the bank has not shown yet is asked about as money he already has**
+(:func:`~._already_held.already_held`, which is told the same name, :func:`new_items_name`): the
+charge is matched to it, and the next one is then the rest of it.  Both charges can come in one
+file, and either can be answered first, so each of the two questions begins where the other ends:
+here every payment of the bill has its bank line, and there one has none.
 
 **However the new item is asked for** (a recorded Decision): typed, picked from *Another
 envelope*, or put there by a store's rule.  At import nobody is there to answer, so the line
@@ -56,8 +62,8 @@ def bills_of_its_name(
         owner has said the charge is no part of.  None for a refund, which is no part of what
         a bill cost, and none for an ADD that starts no item.
     """
-    name = _new_items_name(creation, view)
-    if name is None or is_inflow(line.amount):
+    name = new_items_name(creation, line, view)
+    if name is None:
         return ()
     return tuple(
         paid for paid in bills_paid_near((line.posted_on, line.posted_on), scope)
@@ -92,18 +98,24 @@ def asked_again(
     return asked
 
 
-def _new_items_name(creation: PurchaseCreation, view: RuleView) -> str | None:
-    """Return what the item an ADD asks to start would be called.
+def new_items_name(
+    creation: PurchaseCreation, line: BankLine | BankStatementLine, view: RuleView,
+) -> str | None:
+    """Return what the item a charge's ADD asks to start would be called.
 
     Args:
-        creation: The ADD, as submitted.
+        creation: The ADD, **as submitted**: one that has been aimed (:func:`~._aiming.aimed`)
+            may name an envelope its owner never picked.
+        line: The bank line it records.
         view: What its owner's envelopes are called.
 
     Returns:
         The name typed, or that of the envelope to put in the paycheck; ``None`` for an
-        envelope the paycheck has, for a card's own charge, and for a name left blank, which
-        the door refuses for itself.
+        envelope the paycheck has, for a card's own charge, for a name left blank, which
+        the door refuses for itself, and for a refund, which is no part of what a bill cost.
     """
+    if is_inflow(line.amount):
+        return None
     if creation.new_envelope is not None:
         return creation.new_envelope.name
     if creation.template_id is not None:

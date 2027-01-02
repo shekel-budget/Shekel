@@ -524,7 +524,9 @@ def create_purchase_from_line(
     # owner has not answered for it as it now stands.  It comes before
     # ``resolve_destination``, which refuses a destination the pass does not
     # offer and otherwise may write the envelope.
-    adds.reject_unreviewed(creation, line)
+    # **As submitted**, both of them: the name its owner gave a new item can be a bill's,
+    # whatever the item has become by now (step#8039).
+    adds.reject_unreviewed(submitted, line)
     adds.reject_a_paid_bills_name(submitted, line)
     envelope, created = resolve_destination(
         creation, period,

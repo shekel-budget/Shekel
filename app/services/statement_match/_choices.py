@@ -243,10 +243,10 @@ def _adding(
             bills=(), asked=(), envelopes=(), elsewhere=(), items=(),
             already_held=item.already_held,
         )
-    if isinstance(add, PurchaseCreation):
-        add = review.aimed(add)
     return Adding(
-        tab=AddTab.for_purchase(item, add),
+        tab=AddTab.for_purchase(
+            item, review.aimed(add) if isinstance(add, PurchaseCreation) else add,
+        ),
         bills=tuple(bill for bill in bills if bill not in refused.asked),
         asked=refused.asked,
         envelopes=_envelopes(item, left),

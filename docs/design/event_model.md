@@ -328,7 +328,9 @@ $120.00, is paid by one line of $70.00 and a later one of $50.00. The later one 
 that bill, which has then cost what was planned, and nothing comes out of the money set aside for
 what nobody planned. The act writes nothing on the plan, so undoing that line's match takes the one
 payment off and leaves the bill Paid, as the first line left it. The first line's match waits until
-then, since undone alone it would put the amount he typed beside the second charge.
+then, since undone alone it would put the amount he typed beside the second charge. Either line can
+be the one that pays the bill: with both in one file, the later one matched to Electric leaves the
+earlier one as the second event.
 
 **No act takes a total.** A figure he gives is what one payment came to, so a payment and purchases
 on one plan are different money and all of them count: a bill paid $70.00 and made an envelope

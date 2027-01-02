@@ -294,7 +294,10 @@ class TestWhatIsNotAskedAbout:
     def test_a_bill_whose_payment_has_no_line_yet(
         self, seed_user, seed_periods, monkeypatch,
     ):
-        """The charge could be that payment, which is what it is asked about instead."""
+        """The charge is asked about as that payment (``test_a_bills_name_before_its_line.py``).
+
+        Said to be none of it, it is saved, and not asked about a second time.
+        """
         freeze_today(monkeypatch, JAN_20)
         books = electric_and_a_statement(seed_user, seed_periods)
         seventy_paid(books.bill)
@@ -302,7 +305,7 @@ class TestWhatIsNotAskedAbout:
         assert self._saved(books, a_line(books, "-20.00"))
 
     def test_a_bill_paid_in_part(self, seed_user, seed_periods, monkeypatch):
-        """$50.00 of it is still to come, which a charge is matched to and not added beside."""
+        """$50.00 of it is still to come, and the charge is asked about as that, and only so."""
         freeze_today(monkeypatch, JAN_20)
         books = electric_and_a_statement(seed_user, seed_periods)
         seventy_paid(books.bill)

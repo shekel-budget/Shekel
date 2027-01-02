@@ -28,8 +28,8 @@ does, so a suggestion is made only where nothing is left for him to say and noth
 ruling#8048: "Add it by itself when you import, as your exact matches will work").  It is one the
 page suggests as the rest of a bill (:func:`~._short_bills.suggested_rests`), and nothing else
 fits (:meth:`_Page.only_rests`): no item of his at that amount, no other waiting line for that
-bill, one with a suggestion of its own included, and no other store.  Who the bill is paid to is
-known from its first charge, wherever the bank named the store.
+bill, one with a suggestion of its own included, and no store known to be another.  Who the bill is
+paid to is known from its first charge, where the bank named the store on that one.
 
 **It is asked before anything is matched, so two charges that come in one file wait for him**,
 which is what he was told when he picked it.  A bill's first charge has no line until it is

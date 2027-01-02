@@ -1,7 +1,7 @@
 """Every page draws an item in the paycheck it is in, and its money in the one it counts in.
 
-Both are the paycheck the item was planned for on every row today (step#6533), so a page that read
-the planned one would look right.  Each case here moves one rule, or both, a paycheck on
+Both are the paycheck the item was planned for on every row here (step#6533), so a page that read
+the planned one would look right.  Each case moves one rule, or both, a paycheck on
 (:mod:`tests._another_paycheck`) and reads a page as its owner or a companion of theirs opens it.
 
 **The example**: a paycheck holding today with Rent, $1,200.00 and not paid; Internet, $60.00 and
@@ -391,8 +391,9 @@ class TestTheMoneyAlone:
     ):
         """The next paycheck's Snacks, $30.00 with $12.00 bought already, comes up in it alone.
 
-        Its $12.00 counts in the paycheck after, where nothing of it is to come, and leaves
-        30 - 12 = $18.00 of it planned here.
+        Its $12.00 was bought in today's, and leaves 30 - 12 = $18.00 of it planned there.  Were
+        the $12.00 counted in the paycheck after today's, where Snacks is planned, the line would
+        say so: it is what is left of the whole, and no second line of it comes up.
         """
         after = seed_periods_today[_NOW + 1]
         bought(
@@ -401,11 +402,11 @@ class TestTheMoneyAlone:
         )
         db.session.commit()
         companion = sign_in_seed_companion(app)
-        assert _coming(companion) == [(_heading(after), ["Snacks $18 left of $30"])]
+        assert _coming(companion) == [(_heading(after), ["Snacks $18"])]
 
         recorded_money_counts_one_paycheck_on(monkeypatch, seed_user["user"].id)
 
-        assert _coming(companion) == [(_heading(after), ["Snacks $18"])]
+        assert _coming(companion) == [(_heading(after), ["Snacks $18 left of $30"])]
 
     def test_a_paid_envelopes_purchase_is_headed_by_where_it_counts(
         self, monkeypatch, seed_user, world,

@@ -1,7 +1,7 @@
 """Rules that answer ANOTHER paycheck, so a test can see who asks them (step#6533).
 
 The paycheck an item was planned for, the one it is in and the one its recorded money counts in
-are the same paycheck on every row today, so no ordinary test can tell a reader that asks for the
+are the same paycheck on most rows, so an ordinary test cannot tell a reader that asks for the
 right one from a reader that does not.  Here each rule answers the paycheck AFTER the one it
 answers, and a test says what follows it and what does not.
 """
@@ -9,9 +9,7 @@ answers, and a test says what follows it and what does not.
 from collections.abc import Callable
 from datetime import timedelta
 
-from sqlalchemy import true
-
-from app.services import cash_flow_set, companion_service, payday_window, unpaid_item
+from app.services import cash_flow_set, companion_service, unpaid_item
 from app.services.money_moved import Share, may_count_in
 from app.services.pay_calendar import DerivedPeriod, PayCalendar, calendar_for
 
@@ -32,24 +30,24 @@ def unpaid_items_wait_one_paycheck(monkeypatch, user_id: int) -> None:
 
 
 def recorded_money_counts_one_paycheck_on(monkeypatch, user_id: int) -> None:
-    """From here on, all the owner's recorded money counts in the paycheck after its plan's.
+    """From here on, all the owner's recorded money counts in the paycheck after its own.
 
-    The clause that finds it in the database moves with the rule, as it is to: it selects the
-    plans of a paycheck and of the one before, more than count there.
+    The clause that finds it in the database moves with the rule, as it is to: it asks for the
+    money of a paycheck and of the one before, more than counts there.
     """
     after, counted_in = _paycheck_after(user_id), Share.counted_in
 
     def one_on(share: Share, calendar: PayCalendar) -> DerivedPeriod:
         return after(counted_in(share, calendar))
 
-    def or_the_one_before(plan, period_ids):
+    def or_the_one_before(plan, period_ids, calendar):
         return may_count_in(plan, {
             *period_ids,
             *(
                 period.period_id for period in calendar_for(user_id).saved()
                 if after(period).period_id in period_ids
             ),
-        })
+        }, calendar)
 
     monkeypatch.setattr(Share, "counted_in", one_on)
     for reader in (cash_flow_set, companion_service):
@@ -60,17 +58,3 @@ def everything_is_one_paycheck_on(monkeypatch, user_id: int) -> None:
     """Both of the above: what is unpaid waits a paycheck, and what is recorded counts there."""
     unpaid_items_wait_one_paycheck(monkeypatch, user_id)
     recorded_money_counts_one_paycheck_on(monkeypatch, user_id)
-
-
-def recorded_money_counts_by_its_day(monkeypatch) -> None:
-    """From here on, recorded money counts in the paycheck holding the day it was paid.
-
-    The rule as step#6537 decided it, but for pay, laid over the one it replaces so that what
-    stands around it can be graded first.  Its last piece makes it the rule, and this goes.
-    """
-    monkeypatch.setattr(
-        Share, "counted_in",
-        lambda share, calendar: calendar.filing_period(share.happened.day),
-    )
-    for reader in (cash_flow_set, companion_service, payday_window):
-        monkeypatch.setattr(reader, "may_count_in", lambda _plan, _period_ids: true())

@@ -6,11 +6,13 @@
 from __future__ import annotations
 
 from collections import Counter
+from datetime import date
 from decimal import Decimal
 
 from app.enums import LedgerAccountClassEnum, LedgerAccountKindEnum
 from app.extensions import db
 from app.models.account import Account
+from app.models.pay_period import PayPeriod
 from app.models.ref import AccountType
 from app.models.scenario import Scenario
 from app.models.transaction import Transaction
@@ -175,6 +177,20 @@ def _assert_linked_accounts_reconcile(scenario_id: int) -> None:
         )
 
 
+def _paid_in(owner_id: int, day: date) -> int:
+    """Return the paycheck money paid or bought on *day* counts in (ruling#7992, ruling#8016).
+
+    The last of the owner's that had begun by then, else their first, read off the stored
+    paydays and not by the app's calendar.  No case here holds a salary's pay, which counts in
+    the paycheck it is for.
+    """
+    paydays = db.session.query(PayPeriod.start_date, PayPeriod.id).filter_by(
+        user_id=owner_id,
+    ).order_by(PayPeriod.start_date).all()
+    begun = [period_id for payday, period_id in paydays if payday <= day]
+    return begun[-1] if begun else paydays[0].id
+
+
 def _expected_counter_lines(scenario_id: int) -> Counter:
     """Return the counter line each piece of money moved in *scenario_id* must book.
 
@@ -182,10 +198,11 @@ def _expected_counter_lines(scenario_id: int) -> Counter:
     of a transfer, as ``(chart key, paycheck, day, amount)``.  Money under a plan
     row counters on the key the
     row's CURRENT category and type give, the Uncategorized bucket for a row with
-    none, in the row's paycheck; a transfer's side counters on Transfers in
-    transit, in the transfer's, and nowhere else -- a transfer between the
+    none; a transfer's side counters on Transfers in
+    transit and nowhere else -- a transfer between the
     owner's own accounts is neither income nor expense, so a category counter
-    would be the very mis-post ruling R-BAL45 rejected.  Each is the negation of
+    would be the very mis-post ruling R-BAL45 rejected.  Each is in the paycheck it was
+    paid in (:func:`_paid_in`), and is the negation of
     the signed cash, dated the day it counts from.
     """
     expected = Counter()
@@ -194,17 +211,19 @@ def _expected_counter_lines(scenario_id: int) -> Counter:
             LedgerAccountClassEnum.INCOME if txn.is_income
             else LedgerAccountClassEnum.EXPENSE
         )
-        for _account, day, cash in counted_moves(txn):
-            expected[(
-                category_key(txn.category_id, ledger_class), txn.pay_period_id, day, -cash,
-            )] += 1
+        for moved in events_of(txn):
+            if moved.counted_on is not None:
+                expected[(
+                    category_key(txn.category_id, ledger_class),
+                    _paid_in(txn.user_id, moved.happened_on), moved.counted_on,
+                    -moved.amount if txn.is_income else moved.amount,
+                )] += 1
     for transfer in db.session.query(Transfer).filter_by(scenario_id=scenario_id):
         for moved in events_of(transfer):
             left, reached = moved.sides
+            paid_in = _paid_in(transfer.user_id, moved.happened_on)
             for side, counter in ((left, moved.amount), (reached, -moved.amount)):
-                expected[(
-                    transit_key(), transfer.pay_period_id, side.bank_day.day, counter,
-                )] += 1
+                expected[(transit_key(), paid_in, side.bank_day.day, counter)] += 1
     return expected
 
 

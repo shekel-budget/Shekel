@@ -23,7 +23,6 @@ from app.services.grid_view_service import card_dom_id, cell_dom_id
 from app.services.transfer_legs import leg_of
 from app.utils.dates import display_today
 from tests._act_said import said_by, undo
-from tests._another_paycheck import recorded_money_counts_by_its_day
 from tests._cards import add_savings
 from tests._events import bought
 from tests._form_controls import press
@@ -51,9 +50,8 @@ class _Paychecks(NamedTuple):
 
 
 @pytest.fixture(name="paychecks")
-def _paychecks(monkeypatch, seed_periods_today):
-    """The three, with what was paid counting by the day it was."""
-    recorded_money_counts_by_its_day(monkeypatch)
+def _paychecks(seed_periods_today):
+    """The three."""
     return _Paychecks(*seed_periods_today[_NOW - 1:_NOW + 2])
 
 

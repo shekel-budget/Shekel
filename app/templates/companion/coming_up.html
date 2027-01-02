@@ -9,8 +9,9 @@
    soon      -- the `PaycheckAhead`s shown at once, or none where no paycheck holds today
    later     -- the rest of the year, behind one tap
    planned_here -- what each row plans in its paycheck, by `part.key`
-   entry_sums -- what is left of an envelope or a part-paid bill, by `part.key`: said once some
-                 of it is used
+   entry_sums -- what is left of an envelope, by `part.key`: said once some of it is used, as
+                 the money set aside for one-time expenses is by each planned out of it.  What is
+                 bought or paid early shows in its own paycheck, and the rest is all of it here
 #}
 {% macro paycheck(ahead) %}
 <h2 class="card-header d-flex justify-content-between align-items-baseline py-2 mb-0 small fw-bold">

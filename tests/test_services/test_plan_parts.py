@@ -1,9 +1,8 @@
 """What a plan has in each paycheck (step#6533), the one value every screen draws.
 
-A plan is one part today: the paycheck it is in while unpaid is the one it was planned for, and so
-is the one its recorded money counts in.  So a case about two parts moves one of those rules a
-paycheck on (:mod:`tests._another_paycheck`), or says where each purchase counts, and leaves the
-other.
+The plans here are paid and bought from in the paycheck they were planned for, and wait there
+while unpaid, so each is one part.  A case about two parts moves one of those rules a paycheck on
+(:mod:`tests._another_paycheck`), or says where each purchase counts, and leaves the other.
 """
 
 from datetime import timedelta
@@ -94,12 +93,15 @@ class TestOnePart:
         )
         assert part.against(money_of(groceries)).left == Decimal("60.00")
 
-    def test_its_purchases_are_listed_by_the_day_each_was_made(self, seed_user, now):
-        """Bought two days ago, eight and then five, as entered: the list has the oldest first."""
-        envelope = _bill(seed_user, now, name="Groceries", is_envelope=True)
-        for days_ago, words in ((2, "Third"), (8, "First"), (5, "Second")):
+    def test_its_purchases_are_listed_by_the_day_each_was_made(
+        self, seed_user, seed_periods_today,
+    ):
+        """The last paycheck's, entered out of order: the list has the oldest first."""
+        before = seed_periods_today[_NOW - 1]
+        envelope = _bill(seed_user, before, name="Groceries", is_envelope=True)
+        for days_in, words in ((8, "Third"), (2, "First"), (5, "Second")):
             bought(
-                envelope, Decimal("10.00"), display_today() - timedelta(days=days_ago),
+                envelope, Decimal("10.00"), before.start_date + timedelta(days=days_in),
                 description=words,
             )
         db.session.commit()

@@ -14,7 +14,7 @@ from app.models.transaction import Transaction
 from app.routes import companion as companion_routes
 from app.services.row_valuation import settled_figure
 from tests._events import bought, event, event_of
-from tests._test_helpers import generate_row_of
+from tests._test_helpers import current_pay_period, generate_row_of
 from tests._two_factor_sign_in import sign_in_seed_companion
 from tests.test_routes._purchase_form import assert_the_day_is_empty_and_ends_on
 
@@ -283,18 +283,17 @@ class TestMarkDoneIntegration:
         assert "HX-Trigger" not in resp.headers
 
     @pytest.mark.usefixtures("seed_periods_today", "seed_companion")
-    def test_companion_view_shows_paid_indicator_after_mark_done(
-        self, app, seed_user, seed_periods_today,
-    ):
+    def test_companion_view_shows_paid_indicator_after_mark_done(self, app, seed_user):
         """After marking as Paid, companion view shows the Paid indicator.
 
-        Mark the transaction done, then load the companion view
-        and verify the "Paid" text appears.
+        Mark the transaction of today's paycheck done, then load the companion view
+        and verify the "Paid" text appears: it is paid today, so it shows there.
         """
         template = _make_template(
             seed_user, companion_visible=True, name="Groceries",
         )
-        txn = generate_row_of(template, seed_periods_today[0])
+        now = current_pay_period(seed_user["user"].id)
+        txn = generate_row_of(template, now)
         db.session.commit()
 
         comp = sign_in_seed_companion(app)
@@ -302,7 +301,7 @@ class TestMarkDoneIntegration:
         assert resp.status_code == 200
 
         # Now load the companion view for this period.
-        resp = comp.get(f"/companion/period/{seed_periods_today[0].id}")
+        resp = comp.get(f"/companion/period/{now.id}")
         assert resp.status_code == 200
         html = resp.data.decode()
         assert "Paid" in html

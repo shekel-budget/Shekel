@@ -49,7 +49,6 @@ from app.services.pay_period_locks import (
     movements_held_in,
 )
 from app.utils.dates import display_today
-from tests._another_paycheck import recorded_money_counts_by_its_day
 from tests._cards import add_savings
 from tests._events import Plan, events_of, paid, transferred
 from tests._test_helpers import (
@@ -160,6 +159,14 @@ def _kroger_refusal(period):
     return (
         f"The {period.start_date.isoformat()} paycheck holds 1 purchase you "
         f"entered (Kroger, $87.43, in Groceries). Remove or move it first."
+    )
+
+
+def _shows_elsewhere(name, planned, paid_in):
+    """The sentence for an item planned in one paycheck and paid in another (step#6537)."""
+    return (
+        f"{name} is planned in the {planned.start_date.isoformat()} paycheck and "
+        f"shows where it was paid, in the {paid_in.start_date.isoformat()} paycheck."
     )
 
 
@@ -368,7 +375,7 @@ class TestTheRefusalNamesWhatEachPaycheckHolds:
 
         The paycheck holding the purchase is named; the one locked for its
         settled row is counted in the sentence the refusal has always ended
-        with.
+        with.  The row was paid today, so it says where it shows.
         """
         with app.app_context():
             periods = seed_periods_today
@@ -384,19 +391,20 @@ class TestTheRefusalNamesWhatEachPaycheckHolds:
             refusal = _truncate_after(seed_user, periods[_FUTURE - 1])
 
             assert str(refusal) == (
-                f"{_kroger_refusal(periods[_FUTURE])} Operation refused: 1 pay "
+                f"{_kroger_refusal(periods[_FUTURE])} "
+                f"{_shows_elsewhere('Paid', periods[_FUTURE + 1], periods[_CURRENT])} "
+                "Operation refused: 1 pay "
                 "period(s) are locked (past or settled) and cannot be deleted "
                 "or rebuilt."
             )
 
     def test_an_item_paid_early_is_named_with_where_it_shows(
-        self, monkeypatch, seed_user, seed_periods_today,
+        self, seed_user, seed_periods_today,
     ):
         """Electric and a transfer, planned in a later paycheck and paid today.
 
         That paycheck's column is empty, so "settled" alone would not say what holds it.
         """
-        recorded_money_counts_by_its_day(monkeypatch)
         now, planned = seed_periods_today[_CURRENT], seed_periods_today[_FUTURE]
         paid(add_txn(db.session, seed_user, planned, "Electric", "100.00"))
         transferred(create_transfer(
@@ -408,11 +416,7 @@ class TestTheRefusalNamesWhatEachPaycheckHolds:
         refusal = _truncate_after(seed_user, seed_periods_today[_FUTURE - 1])
 
         assert str(refusal) == " ".join((
-            *(
-                f"{name} is planned in the {planned.start_date.isoformat()} paycheck and "
-                f"shows where it was paid, in the {now.start_date.isoformat()} paycheck."
-                for name in ("Electric", "To savings")
-            ),
+            *(_shows_elsewhere(name, planned, now) for name in ("Electric", "To savings")),
             "Operation refused: 1 pay period(s) are locked (past or settled) and cannot be "
             "deleted or rebuilt.",
         ))
@@ -426,7 +430,7 @@ class TestTheRefusalNamesWhatEachPaycheckHolds:
         (``pay_period_locks._resolve_lock``), so a paycheck holding a Paid
         row AND a purchase is locked as settled, and the refusal counts it
         without naming the purchase: the purchase is not what the owner
-        could remove to unlock it.
+        could remove to unlock it.  The Paid row, paid today, says where it shows.
         """
         with app.app_context():
             periods = seed_periods_today
@@ -445,6 +449,7 @@ class TestTheRefusalNamesWhatEachPaycheckHolds:
                 periods[_FUTURE].id: PeriodLockReason.SETTLED_TXN,
             }
             assert str(refusal) == (
+                f"{_shows_elsewhere('Paid', periods[_FUTURE], periods[_CURRENT])} "
                 "Operation refused: 1 pay period(s) are locked (past or "
                 "settled) and cannot be deleted or rebuilt."
             )

@@ -248,8 +248,8 @@ def coming_up():
     """Everything still to come for a companion, by paycheck (step#7082, ruling#7349).
 
     Priced by the one call the paycheck pages use, over one read pass, so an
-    envelope reads the same here and on the page its row opens.  An envelope
-    already bought from says what is left of it, as its card does.
+    envelope reads the same here and on the page its row opens.  What was bought
+    or paid early is in the paycheck it was paid in, so what comes up is the rest.
     Redirects owner users to the grid.
     """
     redir = _companion_or_redirect()

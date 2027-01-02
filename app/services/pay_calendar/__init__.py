@@ -53,18 +53,18 @@ part of it:
 
 * :mod:`._grid`, :mod:`._eras`, :mod:`._derive`, :mod:`._projection`,
   :mod:`._searches`, :mod:`._window`, :mod:`._views`, :mod:`._calendar`,
-  :mod:`._walks`, :mod:`._rhythm`, :mod:`._paid_days` and :mod:`._cadence` --
-  no Flask symbol, no
-  database session, no clock.  Every answer is a pure function of values a
-  caller supplies, and that is load-bearing rather than tidy: it is what lets
-  C1's harness drive the derivation over production's real 63 paydays and
-  over a generated sweep with no database, so the two runs exercise the same
-  code.  The pure half is a one-way chain -- ``_grid`` -> ``_eras`` ->
+  :mod:`._walks`, :mod:`._rhythm`, :mod:`._paid_days`, :mod:`._filed_days` and
+  :mod:`._cadence` -- no Flask symbol, no database session, no clock.  Every answer
+  is a pure function of values a caller supplies, and that is load-bearing rather
+  than tidy: it is what lets C1's harness drive the derivation over production's
+  real 63 paydays and over a generated sweep with no database, so the two runs
+  exercise the same code.  The pure half is a one-way chain -- ``_grid`` -> ``_eras`` ->
   ``_derive`` -> ``_projection`` -> ``_searches`` -> ``_window`` ->
-  ``_views`` -> ``_calendar`` -> (``_walks``, ``_rhythm``, ``_paid_days``) --
-  split at plan step C2-c and again at C2-f3b, each time when the calendar module reached
-  pylint's 1,000-line ceiling, so a search, a producer of a view, a view over
-  a calendar and the calendar itself cannot answer one question differently.
+  ``_views`` -> ``_calendar`` -> (``_walks``, ``_rhythm``, ``_paid_days``,
+  ``_filed_days``) -- split at plan step C2-c and again at C2-f3b, each time when
+  the calendar module reached pylint's 1,000-line ceiling, so a search, a producer
+  of a view, a view over a calendar and the calendar itself cannot answer one
+  question differently.
   **``_projection`` is ``C17-b-1``'s** (ruling **R-PC69**, developer
   2026-09-11): the forward continuation past the record left ``_derive`` when
   that module reached the same ceiling (ledger row **PC-498**), a split rather
@@ -75,7 +75,7 @@ part of it:
   and is the
   one split made for a DISTINCTION rather than for the ceiling: the nominal
   rhythm and the rhythm displaced onto business days stopped being the same
-  answer at ``C14-e-3``, and both have callers.  The last two take a
+  answer at ``C14-e-3``, and both have callers.  Those last take a
   whole calendar rather than a period tuple, which is what puts them after it:
   see :mod:`._walks` for the argument, and ledger row **P77** for the ceiling
   that keeps both of them out of the class itself.
@@ -119,6 +119,7 @@ from ._eras import (
     planned_paydays_after,
     projected_payday,
 )
+from ._filed_days import FiledDays, days_filed_under
 from ._grid import cadence_steps_to, nominal_payday
 from ._loader import (
     cadence_for,
@@ -163,6 +164,7 @@ __all__ = [
     "MAX_CADENCE_DAYS",
     "MIN_CADENCE_DAYS",
     "DerivedPeriod",
+    "FiledDays",
     "FiledRow",
     "PaidDays",
     "PayCadence",
@@ -175,6 +177,7 @@ __all__ = [
     "calendar_at_schedule",
     "calendar_for",
     "containing_period",
+    "days_filed_under",
     "days_paid_for",
     "derive_periods",
     "earlier_paydays",

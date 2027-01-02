@@ -17,8 +17,9 @@ the store's grading off the suite and deleted it whole, and the row's own move
 went with it.  ``TestUnlockEditLock``, now in
 ``test_one_off_row_doors/test_the_figure_and_the_act_order.py``, still grades
 the order, on the category, a field the lock does hold.  This case grades the
-move on the row and on the worked-out read: a purchase's line is filed under
-its PARENT's paycheck (ruling **R-FM**), so it follows the move.  It was
+move on the row and on the worked-out read: a purchase's line is filed in
+the paycheck it was bought in (ruling#8016), so it stays, where it followed its
+envelope until step#6537.  It was
 written beside that file rather than in it because the file was then over
 1,000 lines.
 """
@@ -93,16 +94,16 @@ def _submit_only(auth_client, row, keep, **changes):
 class TestARevertAndAMoveInOneRequest:
     """A revert and a paycheck move in one request, sent as the smallest payload."""
 
-    def test_a_minimal_revert_and_move_lands_the_row_and_its_purchase_in_the_new_paycheck(
+    def test_a_minimal_revert_and_move_lands_the_row_and_leaves_its_purchase_where_it_was(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """The row reverts and moves, and its $40.00 purchase's line follows it.
+        """The row reverts and moves, and its $40.00 purchase's line stays.
 
         Before: the Paid envelope sits in the first paycheck, and its one
         purchase's lines are filed there and nowhere else.  After the PATCH
         (Projected, the second paycheck): the row is in the second paycheck and
-        settled no longer, and the purchase's lines are filed there and
-        nowhere else.
+        settled no longer, and the purchase, bought in the first, still has its lines
+        there and nowhere else.
         """
         with app.app_context():
             first, second = seed_periods_today[0], seed_periods_today[1]
@@ -124,6 +125,6 @@ class TestARevertAndAMoveInOneRequest:
             assert row.pay_period_id == second.id
             assert row.status.is_settled is False
             after = budgeted_nets_by_period(db.session, scenario_id)
-            assert set(after) == {second.id}, (
-                f"the purchase's lines stayed in the OLD paycheck: {after}"
+            assert set(after) == {first.id}, (
+                f"the purchase's lines left the paycheck it was bought in: {after}"
             )

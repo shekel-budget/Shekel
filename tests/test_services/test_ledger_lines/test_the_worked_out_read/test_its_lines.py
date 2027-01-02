@@ -37,18 +37,15 @@ from ._helpers import (
 class TestTheLinesAreTheRules:
     """Each kind of line, written out by hand."""
 
-    def test_a_paid_bill_is_two_lines_in_its_rows_paycheck_on_its_bank_day(
+    def test_a_paid_bill_is_two_lines_in_the_paycheck_it_was_paid_in(
         self, app, seed_user, seed_periods,
     ):
-        """$40.00 Groceries, budgeted in January, paid May 15: two lines.
+        """$40.00 Groceries, planned in January, paid May 15: two lines.
 
-        Checking ``-40.00`` and Groceries (Expense) ``+40.00``, both in the ROW's
-        January paycheck and dated the movement's own May 15 -- the paycheck
-        is the owner's budgeting choice, never the day's (ruling
-        pay_calendar:R-PC53), and the day is when the money moved.  A reader
-        windowing by paycheck files both in January too
-        (:meth:`~app.services.ledger_lines.LedgerLine.filed_period_id`), where
-        May 15's own paycheck is the last one.
+        Checking ``-40.00`` and Groceries (Expense) ``+40.00``, both on the movement's
+        own May 15 and in that day's paycheck, the last one, wherever the bill was
+        planned (ruling#7992).  A reader windowing by paycheck files both there too
+        (:meth:`~app.services.ledger_lines.LedgerLine.filed_period_id`).
         """
         with app.app_context():
             groceries = seed_user["categories"]["Groceries"]
@@ -62,18 +59,17 @@ class TestTheLinesAreTheRules:
 
             assert lines == [
                 LedgerLine(
-                    linked_key(seed_user["account"]), seed_periods[0].id,
+                    linked_key(seed_user["account"]), seed_periods[-1].id,
                     _TODAY, Decimal("-40.00"),
                 ),
                 LedgerLine(
                     category_key(groceries.id, LedgerAccountClassEnum.EXPENSE),
-                    seed_periods[0].id, _TODAY, Decimal("40.00"),
+                    seed_periods[-1].id, _TODAY, Decimal("40.00"),
                 ),
             ]
             calendar = calendar_for(seed_user["user"].id)
-            assert calendar.filing_period(_TODAY).period_id == seed_periods[-1].id
             assert [line.filed_period_id(calendar) for line in lines] == [
-                seed_periods[0].id, seed_periods[0].id,
+                seed_periods[-1].id, seed_periods[-1].id,
             ]
 
     def test_an_opening_and_a_true_up_are_filed_by_their_days(self, app, seed_user):
@@ -208,9 +204,10 @@ class TestTheLinesAreTheRules:
         equity; the true-up ``+150,000.00`` / ``-150,000.00`` (owed
         ``250,000.00`` before it, ``100,000.00`` after); and the payment's
         split, ``100,000.00 x 0.06 / 12 = 500.00`` of interest moved off the
-        loan's own line onto its Interest line, in the PAYMENT's
-        paycheck on its day.  The payment's own cash, ``+1,000.00`` on the
-        loan's line, is the transfer's movement's and comes before them all.
+        loan's own line onto its Interest line, on the day it was paid and in
+        that day's paycheck, the last one, wherever it was planned.  The payment's
+        own cash, ``+1,000.00`` on the loan's line, is the transfer's movement's and
+        comes before them all.
         """
         with app.app_context():
             loan = _trued_up_loan(seed_user, "Lines Loan")
@@ -226,16 +223,16 @@ class TestTheLinesAreTheRules:
 
             assert lines == [
                 LedgerLine(
-                    linked_key(loan), seed_periods[1].id, _TODAY,
+                    linked_key(loan), seed_periods[-1].id, _TODAY,
                     Decimal("1000.00"),
                 ),
                 *_loan_anchor_lines(loan),
                 LedgerLine(
-                    linked_key(loan), seed_periods[1].id, _TODAY,
+                    linked_key(loan), seed_periods[-1].id, _TODAY,
                     Decimal("-500.00"),
                 ),
                 LedgerLine(
                     loan_key(LedgerAccountKindEnum.LOAN_INTEREST, loan.id),
-                    seed_periods[1].id, _TODAY, Decimal("500.00"),
+                    seed_periods[-1].id, _TODAY, Decimal("500.00"),
                 ),
             ]

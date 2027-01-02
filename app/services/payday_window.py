@@ -329,7 +329,10 @@ def _rows_of(
         db.session.query(model).options(*loaded)
         .filter(
             model.user_id == ctx.user_id, model.scenario_id == ctx.scenario_id,
-            or_(model.pay_period_id.in_(planned), may_count_in(model, paid)),
+            or_(
+                model.pay_period_id.in_(planned),
+                may_count_in(model, paid, ctx.calendar()),
+            ),
             balance_contributing_clause(model),
         )
         .order_by(model.due_date, model.name, model.id).all()

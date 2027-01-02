@@ -31,6 +31,17 @@ class DayKnown(Enum):
     BY_THE_BANK = "by the bank's day"
 
 
+class MoneyKind(Enum):
+    """What kind of money a share is."""
+
+    #: Something bought, recorded against an envelope.
+    PURCHASE = "a purchase"
+    #: A plan's own payment: a bill's, a transfer's, or money that came in and is not pay.
+    PAYMENT = "a payment"
+    #: The owner's pay: money that came in for an item a salary profile names, in use or not.
+    PAY = "pay"
+
+
 @dataclass(frozen=True)
 class HappenedDay:
     """The day an event happened, and how that is known.
@@ -105,13 +116,12 @@ class Share:
         side: The account it moved through, and when.
         plan: What it was for: a row of the budget, or one leg of a transfer.
             Handed over as itself, so its direction, category and due date are read
-            where they are stored (ruling **R-BAL35**), and the paycheck it was planned
+            where they are stored (ruling **R-BAL35**), and the paycheck it is planned
             for.  Which paycheck the MONEY counts in is :meth:`counted_in`.
         amount: What it moves the account by: positive in, negative out.  The
             sign follows the plan's type, and a refund is an expense that came
             back, so its amount is positive under an expense plan.
-        is_purchase: Whether it is a purchase recorded against the plan, and not
-            the plan's own payment.
+        kind: Whether it is a purchase, a payment or pay.
         happened: The day it happened, and how that is known.
         name: What it is called: what the owner called a purchase, or the plan's
             name as it read when it was paid.
@@ -122,25 +132,44 @@ class Share:
     side: Side
     plan: PlanItem
     amount: Decimal
-    is_purchase: bool
+    kind: MoneyKind
     happened: HappenedDay
     name: str
     version: int
 
+    @property
+    def is_purchase(self) -> bool:
+        """Whether it is a purchase recorded against the plan, and not the plan's own payment."""
+        return self.kind is MoneyKind.PURCHASE
+
     def counted_in(self, calendar: PayCalendar) -> DerivedPeriod:
         """Return the paycheck this money counts in, whose totals and cells hold it.
 
-        **The one rule for it** (step#6533).  The paycheck its plan was planned for, until
-        step#6537 counts a payment in the one it was made in.  Asked of each share and never
-        of a plan: a transfer's two sides can come to count in different paychecks.
+        **The one rule for it** (step#6533, step#6537).  The paycheck holding the day it was
+        paid or bought (:attr:`happened`), wherever its plan is planned or moved to (rulings
+        ruling#7991 and ruling#8016).  Of Electric's $120.00, the $70.00 paid in one paycheck
+        stays there when the rest is moved to the next.  Money from before the first saved
+        paycheck counts in the first, and from past the last in the last
+        (:meth:`~app.services.pay_calendar.PayCalendar.filing_period`).
 
-        :func:`~._plan.may_count_in` finds in the database what this could put in a
-        paycheck, and widens with it.
+        **Pay counts in the paycheck it is for**, its plan's, whatever day it lands
+        (ruling#8018).
+
+        Worked out on each read and stored nowhere, so a corrected day, a bank line matched or
+        a payday changed needs no second write.  A transfer's two sides count in one paycheck:
+        each says the day the money left the account it came from.
+
+        :func:`~._counted.may_count_in` finds in the database what this could put in a
+        paycheck.
 
         Args:
             calendar: The plan's owner's pay calendar.
 
         Raises:
-            RuntimeError: As :meth:`~app.services.pay_calendar.PayCalendar.require_period`.
+            RuntimeError: Of pay, as
+                :meth:`~app.services.pay_calendar.PayCalendar.require_period`.
+            PayCalendarError: The owner has no saved paycheck.
         """
-        return calendar.require_period(FiledRow.for_row(parent_of(self.plan)))
+        if self.kind is MoneyKind.PAY:
+            return calendar.require_period(FiledRow.for_row(parent_of(self.plan)))
+        return calendar.filing_period(self.happened.day)

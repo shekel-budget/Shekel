@@ -108,8 +108,12 @@ MONEY_MOVED_NON_PRODUCERS = frozenset({
     "holds_money",
     "may_count_in",
     "rows_moving_money_on",
-    # Which paycheck one movement counts in (step#6533): a paycheck, and no figure.
+    # Which paycheck one movement counts in (step#6533): a paycheck, and no figure.  What kind
+    # of money one is, and which definitions are pay (step#6537), which it asks: ids and a
+    # yes or no.
     "counted_in",
+    "definitions_of_pay",
+    "is_purchase",
     # Whether a bank line already explains a record, and which lines are taken
     # (step#6233): ids and a SQL clause, and no figure.
     "explained",

@@ -18,6 +18,7 @@ from tests._test_helpers import (
     add_txn,
     append_balance_assertion,
     create_envelope_txn,
+    create_purchase_taken_late,
     create_settled_cash_transaction,
     derived_span,
     generate_row_of,
@@ -47,7 +48,7 @@ class TestTheIdentityHoldsOnEveryPeriod:
         A record dated between the books and the first ASSERTION (which is
         what a "pre-opening record" became at plan step X-f3c-2b -- ruling
         R-HG makes anything on or before the books unstorable), an in-column
-        settle, an out-of-column settle, a mid-history true-up, an
+        settle, a purchase the bank took two columns later, a mid-history true-up, an
         entries-carrying envelope, an overdue plan the clamp moves forward,
         and ordinary future rows.
 
@@ -74,9 +75,8 @@ class TestTheIdentityHoldsOnEveryPeriod:
                 seed_user, seed_periods[2], Decimal("1800.00"),
                 is_income=True, settled_on=date(2026, 2, 3), name="paycheck",
             )
-            create_settled_cash_transaction(
-                seed_user, seed_periods[3], Decimal("300.00"),
-                settled_on=date(2026, 3, 20), name="late rent",
+            create_purchase_taken_late(
+                seed_user, seed_periods[3], Decimal("300.00"), bank_day=date(2026, 3, 20),
             )
             append_balance_assertion(
                 db.session, account, Decimal("1500.00"),
@@ -106,7 +106,7 @@ class TestTheIdentityHoldsOnEveryPeriod:
         """All ten periods, not a sample of them, whatever a typed balance does.
 
         The shape carries a record between the books and the first assertion, a
-        settle inside its own column, a settle two columns late, a true-up, an
+        settle inside its own column, a purchase taken two columns late, a true-up, an
         entries-aware envelope and a clamped overdue bill, so no single
         component can carry the whole run.
         """
@@ -136,8 +136,8 @@ class TestTheIdentityHoldsOnEveryPeriod:
         merely non-zero: the run carries three timing components and one
         assertion, and the split is the only form in which those are told apart.
 
-        * period 3 -- timing ``+$300.00``: it BUDGETS the late rent, which moved
-          elsewhere.  No assertion touches it, so ``book_vs_bank`` is ``$0.00``.
+        * period 3 -- timing ``+$300.00``: the late shop was BOUGHT in it, and its money
+          moved elsewhere.  No assertion touches it, so ``book_vs_bank`` is ``$0.00``.
         * period 4 -- book-vs-bank ``-$1,300.00``: the true-up, which no
           transaction row can explain.  The records had walked the account to
           ``1000.00 + 1800.00 = $2,800.00`` by 2026-03-01, and the user
@@ -148,8 +148,8 @@ class TestTheIdentityHoldsOnEveryPeriod:
           ``$0.00`` -- the one period in the run where the two rows disagree
           about which is non-zero, and therefore the one that would catch a
           producer that had booked them to the wrong halves.
-        * period 5 -- timing ``-$250.00``: the late rent MOVED here
-          (``-$300.00``, and it is budgeted two columns back) while the
+        * period 5 -- timing ``-$250.00``: the late shop MOVED here
+          (``-$300.00``, and it was bought two columns back) while the
           ``$50.00`` overdue bill is budgeted here and moves elsewhere
           (``+$50.00``).
         * period 6 -- timing ``-$50.00``: the overdue bill LANDS here on ruling
@@ -274,16 +274,16 @@ class TestTheIdentityHoldsOnEveryPeriod:
         which moved a day from covered to uncovered underneath a settled row,
         on the claim that stranding one reproduces ``balance:N-128``.  It does
         not, and the shape below is the one a truncate actually leaves: a
-        CONTIGUOUS prefix of the schedule, with a settled row filed inside it
+        CONTIGUOUS prefix of the schedule, with a purchase made inside it
         whose money moved after the prefix ends.
 
         Reports periods 0-2 (2026-01-02 to 2026-02-12) with a ``$250.00``
-        expense budgeted to period 2 and settled 2026-03-20 -- past the last
+        purchase made in period 2 that the bank took 2026-03-20 -- past the last
         reported ``end_date``, exactly as it would be after truncating the tail
         away.
 
         Hand-computed.  Periods 0 and 1 hold nothing: every figure ``$0.00``
-        against a ``$1,000.00`` balance.  Period 2 budgets the ``$250.00``
+        against a ``$1,000.00`` balance.  Period 2 counts the ``$250.00``
         (net ``-$250.00``) while nothing moves inside its span, so its
         ``period_timing`` is ``+$250.00`` and the two cancel.  Its balance is
         ``$1,000.00`` and NOT ``$750.00``, and that is the financial claim: on
@@ -309,9 +309,8 @@ class TestTheIdentityHoldsOnEveryPeriod:
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
         as_of = date(2026, 4, 2)
-        create_settled_cash_transaction(
-            seed_user, seed_periods[2], Decimal("250.00"),
-            settled_on=date(2026, 3, 20), name="cleared after the tail was cut",
+        create_purchase_taken_late(
+            seed_user, seed_periods[2], Decimal("250.00"), bank_day=date(2026, 3, 20),
         )
         add_txn(
             db.session, seed_user, seed_periods[2], "still unpaid", "100.00",
@@ -326,7 +325,7 @@ class TestTheIdentityHoldsOnEveryPeriod:
             assert figures[period.id].period_timing == Decimal("0.00")
             assert figures[period.id].balance == Decimal("1000.00")
         stranded_column = figures[seed_periods[2].id]
-        # $250.00 settled away from the window + $100.00 clamped out of it.
+        # $250.00 the bank took past the window + $100.00 clamped out of it.
         assert stranded_column.expense == Decimal("350.00")
         assert stranded_column.net == Decimal("-350.00")
         assert stranded_column.period_timing == Decimal("350.00")
@@ -375,29 +374,28 @@ class TestTheIdentityHoldsOnEveryPeriod:
             assert figures[period.id] == empty
 
 
-    def test_money_that_moved_here_but_is_budgeted_off_window_is_all_remainder(
+    def test_money_that_moved_here_but_was_spent_off_window_is_all_remainder(
         self, seed_user, seed_periods,
     ):
         """The user's sharpest question: the balance dropped, both rows are zero.
 
-        Reports period 2 ONLY, with a ``$180.00`` expense budgeted to period 0
-        -- outside the window -- but settled 2026-02-05, inside period 2.
+        Reports period 2 ONLY, with a ``$180.00`` purchase made in period 0
+        -- outside the window -- that the bank took 2026-02-05, inside period 2.
 
-        Hand-computed: nothing is ATTRIBUTED to period 2, so both subtotal rows
+        Hand-computed: nothing counts in period 2, so both subtotal rows
         read ``$0.00``, while ``-$180.00`` moved through it.  The whole change is
         ``period_timing`` (``-$180.00``) against a ``$820.00`` balance.  This is
-        the mirror of the case above (budgeted in, moved out) and the one that
+        the mirror of the case above (bought in, moved out) and the one that
         would otherwise read as a balance dropping for no reason.
 
         Landing it on ``period_timing`` rather than ``book_vs_bank`` is the
-        answer the user acts on: the money is accounted for, it is just budgeted
-        to a column outside the window.  Booking it as book-vs-bank would say
+        answer the user acts on: the money is accounted for, it was just spent
+        in a column outside the window.  Booking it as book-vs-bank would say
         the bank disagreed with the app, which is false.
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
-        create_settled_cash_transaction(
-            seed_user, seed_periods[0], Decimal("180.00"),
-            settled_on=date(2026, 2, 5), name="budgeted two columns back",
+        create_purchase_taken_late(
+            seed_user, seed_periods[0], Decimal("180.00"), bank_day=date(2026, 2, 5),
         )
         db.session.commit()
 

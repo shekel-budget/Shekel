@@ -30,6 +30,9 @@ from tests._test_helpers import (
 # (payment_day=1) due 02-01 / 03-01 / 04-01, in distinct months after the anchor.
 (_ORIGINATION_PRINCIPAL, _ORIGINATION_DATE, _RATE, _ANCHOR_BALANCE,
  _ANCHOR_DATE, _P1, _P2, _P3) = SPLIT_LOAN
+#: The paycheck holding today, 2026-03-20 in every test of this folder, which a payment made
+#: with no day given counts in (ruling#7992).
+_TODAYS = 5
 _AS_OF = date(2026, 12, 31)
 # The origination a case takes when a payment is walked BEFORE its true-up: the
 # month before P1's 02-01 installment (plan step recurrence:R16-c-2, ruling
@@ -133,7 +136,7 @@ def _by_key(lines):
 def _split_lines(xfer, loan):
     """Return the split's lines at a settled payment's key, by chart account.
 
-    The key is the payment's paycheck and its loan side's settle day
+    The key is the paycheck the payment was paid in and its loan side's settle day
     (:func:`tests._ledger_reads.loan_correction_lines`).
     """
     return _by_key(loan_correction_lines(db.session, xfer.id, loan.id))

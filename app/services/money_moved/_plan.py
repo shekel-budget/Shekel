@@ -6,8 +6,7 @@ it (:func:`spent_on`, or :func:`spent_from` the accounts asked about alone), whi
 holds (:func:`purchases_of`), which payments (:func:`payments_of`, and
 :func:`payments_of_each` for many plans at once; :func:`payment_of` for one side of a
 transfer, which holds one at most), the two together (:func:`recorded_for`, and
-:func:`recorded_for_each` for many), which plans hold any (:func:`holds_money`), and which
-could hold money counted in a paycheck (:func:`may_count_in`).
+:func:`recorded_for_each` for many), and which plans hold any (:func:`holds_money`).
 
 **None of them asks the plan's state** (step#6230) **or whether the bank has taken the
 money.**  An open envelope's purchases are spent though the envelope is not paid, and a
@@ -151,27 +150,6 @@ def holds_money(
     if purchases is None:
         return Transaction.shares.any()
     return Transaction.shares.any(EventShare.is_purchase.is_(purchases))
-
-
-def may_count_in(
-    plan: type[Transaction] | type[Transfer], period_ids: Collection[int],
-) -> ColumnElement[bool]:
-    """Return the clause selecting the plans whose money could count in *period_ids*.
-
-    :meth:`~._share.Share.counted_in` asked of the database, for a page that loads one
-    paycheck's paid items.  **It may select too many and never too few** (a Decision on
-    step#6533): the rule is worked out from days and paycheck ends the database does not store,
-    so a page asks it of each plan loaded.  A paid plan holding no money, one closed at
-    ``$0.00``, is selected by the paycheck it was planned for.
-
-    Args:
-        plan: The table asked, a plan row's or a transfer's.
-        period_ids: The saved paychecks.
-
-    Returns:
-        A clause over *plan*.
-    """
-    return plan.pay_period_id.in_(period_ids)
 
 
 def recorded_for(plan: PlanItem) -> list[Share]:

@@ -36,10 +36,11 @@ from app.services.transfer_legs import (
 from app.utils.amount_relationships import transfer_period_load_option
 from app.utils.dates import utc_instant
 
+from ._counted import definitions_of_pay
 from ._days import Days, days_of_a_rows
 from ._figure import movement_cash_leg
 from ._given import days_given
-from ._share import Share, Side
+from ._share import MoneyKind, Share, Side
 from ._worked_out import days_of_legs
 
 
@@ -131,12 +132,13 @@ def _in_scenario(
     return plan.scenario_id == scenario_id
 
 
-def _share(stored: Recorded, days: Days) -> Share:
+def _share(stored: Recorded, days: Days, pay: Collection[int]) -> Share:
     """Return *stored* as the share it is: the one place stored money becomes one.
 
     Args:
         stored: The money.
         days: Its two days (:mod:`._days`, and :mod:`._worked_out` for a transfer's).
+        pay: The definitions that are pay (:func:`~._counted.definitions_of_pay`).
 
     Returns:
         The :class:`~._share.Share`.
@@ -158,11 +160,25 @@ def _share(stored: Recorded, days: Days) -> Share:
         ),
         plan=plan,
         amount=movement_cash_leg(plan, stored.share),
-        is_purchase=stored.share.is_purchase,
+        kind=_kind_of(stored, pay),
         happened=days.happened,
         name=plan.name if of_a_leg else event.description,
         version=event.version_id,
     )
+
+
+def _kind_of(stored: Recorded, pay: Collection[int]) -> MoneyKind:
+    """Return whether *stored* is a purchase, a payment or pay.
+
+    Args:
+        stored: The money.
+        pay: The definitions that are pay.
+    """
+    if stored.share.is_purchase:
+        return MoneyKind.PURCHASE
+    if not isinstance(stored.plan, TransferLeg) and stored.plan.template_id in pay:
+        return MoneyKind.PAY
+    return MoneyKind.PAYMENT
 
 
 def _arrives_on_a_card(plan: PlanItem) -> bool:
@@ -191,7 +207,8 @@ def shares_for(recorded: Collection[Recorded]) -> list[Share]:
 
     **The one door to a share**, so none is built without the day a tick gives
     (step#7254, :func:`~._given.days_given`), nor without working out the days of a transfer,
-    whose two accounts are asked together (:func:`~._worked_out.days_of_legs`).  Each asks the
+    whose two accounts are asked together (:func:`~._worked_out.days_of_legs`), nor without
+    asking whether it was pay (:func:`~._counted.definitions_of_pay`).  Each asks the
     database once for them all, and not at all where nothing here needs it: a caller with many
     asks once, never one at a time.
 
@@ -207,13 +224,14 @@ def shares_for(recorded: Collection[Recorded]) -> list[Share]:
     of_legs = days_of_legs(
         stored.plan for stored in recorded if isinstance(stored.plan, TransferLeg)
     )
+    pay = definitions_of_pay(stored.plan for stored in of_rows)
     return [
         _share(stored, (
             of_legs[stored.plan.cell_key] if isinstance(stored.plan, TransferLeg)
             else days_of_a_rows(
                 stored.side, given[stored], is_purchase=stored.share.is_purchase,
             )
-        ))
+        ), pay)
         for stored in recorded
     ]
 

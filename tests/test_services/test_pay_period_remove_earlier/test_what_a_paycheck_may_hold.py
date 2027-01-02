@@ -22,7 +22,6 @@ from app.services import (
     transfer_service,
 )
 from app.services.ledger_lines import linked_key
-from tests._another_paycheck import recorded_money_counts_by_its_day
 from tests._events import bought, paid
 from tests._ledger_reads import (
     filed_period_id,
@@ -95,14 +94,13 @@ class TestWhatAPaycheckMayHold:
             _unchanged(user_id, paydays, eras)
 
     def test_a_bill_paid_in_a_later_paycheck_says_where_it_shows(
-        self, app, monkeypatch, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Electric, planned 12-19 and paid 01-05, is on no page of the paycheck that holds it.
 
         Water, paid in its own paycheck, is there to be seen.
         """
         with app.app_context():
-            recorded_money_counts_by_its_day(monkeypatch)
             user_id, head = self._world(seed_user)
             for name, day in (("Electric", date(2026, 1, 5)), ("Water", date(2025, 12, 20))):
                 paid(add_txn(db.session, seed_user, head[1], name, "45.00"), on=day)

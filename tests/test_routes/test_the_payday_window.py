@@ -24,7 +24,6 @@ from app.routes import pay_periods
 from app.services import pay_list_service
 from app.services.balance_at import BalanceContext
 from app.utils.log_events import EVT_PAYDAY_MOVED, EVT_RESOURCE_NOT_FOUND
-from tests._another_paycheck import recorded_money_counts_by_its_day
 from tests._cadences import EVERY_PERIOD
 from tests._card_charges import plan_charge
 from tests._card_terms import a_visa
@@ -233,11 +232,6 @@ class TestTheWindow:
 
 class TestWhatItLists:
     """Each day's list is what Save does with it, and asking stores nothing."""
-
-    @pytest.fixture(autouse=True)
-    def _by_its_day(self, monkeypatch):
-        """What was paid counts by the day it was."""
-        recorded_money_counts_by_its_day(monkeypatch)
 
     def test_a_day_earlier(self, seed_user, seed_periods, ask, save):
         """Jan 30 put on Jan 29, whose bills, one-time rows and purchases are of both days.

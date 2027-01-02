@@ -9,7 +9,7 @@ cannot open on one list and be answered with another.
 from flask_login import current_user
 
 from app.models.transaction import Transaction
-from app.routes._render_helpers import fragment_pass, what_is_drawn
+from app.routes._render_helpers import fragment_pass
 from app.services import entry_service, transaction_service
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import money_by_key
@@ -44,7 +44,7 @@ def purchase_controls_of(
 def purchase_list_of(
     txn: Transaction, read_pass: BalanceContext,
 ) -> entry_service.PurchaseList:
-    """Return what *txn* has bought in the paycheck the request is about, and what is left.
+    """Return everything bought from *txn*, whichever paycheck it is in, and what is left.
 
     The accounts a new purchase may name and the cards it may go on are the row's
     OWNER's, whoever asks, because the purchase door gates against the row's owner (ruling
@@ -56,7 +56,7 @@ def purchase_list_of(
     """
     money = money_by_key([txn], read_pass.amounts())[txn.id]
     return entry_service.entry_list_view(
-        what_is_drawn(txn, read_pass).part,
+        txn,
         money,
         read_pass.calendar(),
         purchase_choices(txn, owner_accounts(txn.user_id)),

@@ -295,6 +295,16 @@ def _correction_for_status(
     # payment of a $120.00 bill is an echo, and beside the row's $120.00 it would not be.
     if stated.figure is None and stated.tender_account_id is None:
         return None
+    # **An untouched "From" box is of no payment the row holds** (step#6537).  Every save of a
+    # row's window posts it, and on a bill paid in part it is where the rest will come from, so
+    # asking which payment it corrects refused the save, and the bill could not be moved.
+    if (
+        stated.figure is None and stated.payment_id is None
+        and tender_for_status(
+            txn, new_status_id, stated.tender_account_id, tender_account_id_of(txn),
+        ) is None
+    ):
+        return None
     payment = payment_corrected(txn, stated.payment_id)
     recorded, paid_from = (
         (settled_figure(txn), tender_account_id_of(txn)) if payment is None

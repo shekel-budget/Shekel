@@ -6,6 +6,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import TxnTypeEnum
+from app.extensions import db
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import BalanceContext
@@ -69,6 +70,29 @@ def create_spent_envelope(seed_user, db_session, period, name, amounts):
     txn = create_envelope_txn(seed_user, db_session, period, name, Decimal("0.00"))
     for amount in amounts:
         bought(txn, Decimal(amount), period.start_date)
+    paid(txn)
+    return txn
+
+
+def create_purchase_taken_late(seed_user, period, amount, *, bank_day, name="Late shop"):
+    """Create a closed envelope with one purchase, made on *period*'s payday (flushed).
+
+    The bank takes it on *bank_day*.  Where that is in another paycheck the purchase counts in
+    this one, where it was made, and moves the balance in the other (ruling#8016): the one way
+    money counts in a paycheck it did not move in.
+
+    Args:
+        seed_user: The ``seed_user`` fixture dict.
+        period: The pay period it is made in.
+        amount: What it cost (Decimal), which is all the envelope is worth.
+        bank_day: The day the owner says the bank took it.
+        name: The template / transaction name.
+
+    Returns:
+        The paid :class:`~app.models.transaction.Transaction`.
+    """
+    txn = create_envelope_txn(seed_user, db.session, period, name, amount)
+    bought(txn, amount, period.start_date, bank_day=bank_day)
     paid(txn)
     return txn
 

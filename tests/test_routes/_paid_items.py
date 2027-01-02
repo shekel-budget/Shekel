@@ -14,6 +14,7 @@ what was typed).
 * **transfer**: $500.00 from Checking to Savings.
 """
 
+import re
 from datetime import timedelta
 from decimal import Decimal
 
@@ -146,6 +147,12 @@ def page_of(client, item, query=""):
     response = client.get(doors_of(item)[0] + query)
     assert response.status_code == 200
     return response.get_data(as_text=True)
+
+
+def paid_on_box(page):
+    """What the page's one box for the day it was paid posts as: a bill's names its payment."""
+    (name,) = re.findall(r'<input type="date" name="(paid_on[^"]*)"', page)
+    return name
 
 
 def save_page(client, item, **typed_over):

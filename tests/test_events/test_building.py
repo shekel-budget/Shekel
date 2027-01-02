@@ -27,7 +27,6 @@ from tests._events import (
     Plan,
     Share,
     Side,
-    WrongDay,
     all_events,
     bought,
     event,
@@ -540,7 +539,8 @@ class TestInBalance:
         )
 
     def test_a_bill_on_a_card_is_paid_on_its_own_date(self, seed_user):
-        """Dated day 2 and ticked on today's balance: his own date is the day it was paid."""
+        """Dated day 2 and ticked on today's balance: the card has it from its own date, which
+        he never said he paid it on."""
         card = add_card(seed_user)
         bill = a_plan(seed_user, "Gym", "45.00", account=card, due_date=day_of(seed_user, 2))
         balance = an_assertion(seed_user, observed_on=display_today(), account=card)
@@ -548,13 +548,15 @@ class TestInBalance:
         made = in_balance(balance, bill)
 
         assert made == event_of(bill)
-        assert (made.side.account_id, made.side.in_balance_id) == (card.id, balance.id)
+        assert made.side == Side(
+            card.id, balance.id, BankDay(day_of(seed_user, 2), HowKnown.FILLED_IN),
+        )
         assert made.happened_on == day_of(seed_user, 2)
 
     @pytest.mark.parametrize("what", ["a purchase", "a payment into it"])
     def test_on_a_card_it_keeps_its_own_day(self, seed_user, what):
         """Dated day 2 and ticked on today's balance: the card had it on day 2, and the
-        balance is how that is known.  The owner gave no day it was paid."""
+        balance is how that is known.  The owner gave no day it was paid, so it is that one."""
         card = add_card(seed_user)
         ticked = None
         if what == "a purchase":
@@ -570,11 +572,7 @@ class TestInBalance:
         assert side_on(made, card) == Side(
             card.id, balance.id, BankDay(day_of(seed_user, 2), HowKnown.BALANCE),
         )
-        if ticked:
-            assert made.happened_on == day_of(seed_user, 2)
-        else:
-            with pytest.raises(WrongDay, match="ask the side's bank_day"):
-                _ = made.happened_on
+        assert made.happened_on == day_of(seed_user, 2)
 
     def test_what_its_list_does_not_offer_is_refused(self, seed_user):
         """A purchase the bank had taken, and any older balance's list."""

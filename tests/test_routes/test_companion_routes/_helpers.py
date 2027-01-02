@@ -45,25 +45,26 @@ def _make_template(
 
 
 def gas_with(seed_user, spent=(), *, period=None, track=True):
-    """An $80.00 Gas the companion sees, with each of *spent* bought under it today.
+    """An $80.00 Gas the companion sees, with each of *spent* bought under it in its paycheck.
 
     Args:
         seed_user: The seed_user fixture dict.
         spent: What each purchase came to, as strings, in order.
-        period: The paycheck it is in; today's by default.
+        period: The paycheck it is in, this one or an earlier one; today's by default.
         track: Whether it is an envelope; ``False`` for a bill of the same name.
 
     Returns:
         The committed row.
     """
+    period = period or current_pay_period(seed_user["user"].id)
     row = generate_row_of(
         _make_template(
             seed_user, companion_visible=True, track=track, name="Gas", amount="80.00",
-        ),
-        period or current_pay_period(seed_user["user"].id),
+        ), period,
     )
+    ends = calendar_for(seed_user["user"].id).period_by_id(period.id).end_date
     for amount in spent:
-        bought(row, Decimal(amount), display_today())
+        bought(row, Decimal(amount), min(display_today(), ends))
     db.session.commit()
     return row
 

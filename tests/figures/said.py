@@ -4,7 +4,8 @@ What a module of ``tests/figures/moves/`` works with where a figure it moves is 
 which amount of a page is which is the module's to say, and this only keeps the page's order.
 """
 
-from collections.abc import Iterable
+import re
+from collections.abc import Iterable, Iterator
 from decimal import ROUND_HALF_EVEN, Decimal
 
 from tests.figures.names import BETWEEN, figure_text
@@ -12,6 +13,19 @@ from tests.figures.names import BETWEEN, figure_text
 _DOLLARS = Decimal("1")
 #: What a page with no amount on it reads as.
 NO_AMOUNT = "no amount"
+#: A number, with the sign and the dollar sign before it.  What follows is looked at once the
+#: whole number is taken (``(?>``), so ``$9.9M`` is not read as ``$9``.
+_NUMBER = re.compile(
+    r"(?<![\d.])(?P<sign>-?)(?P<dollar>\$?)(?P<digits>(?>\d+(?:,\d{3})*(?:\.\d+)?))(?![%\w])"
+)
+
+
+def amounts_in(words: str) -> "Iterator[Decimal]":
+    """Yield each amount *words* say, in order: a number with a dollar sign or a decimal point, and
+    with no percent sign or letter after it."""
+    for number in _NUMBER.finditer(words):
+        if number["dollar"] or "." in number["digits"]:
+            yield Decimal(number["sign"] + number["digits"].replace(",", ""))
 
 
 def in_dollars(amount: "Decimal | str") -> str:
@@ -76,3 +90,31 @@ def becomes(
             if dollars:
                 told.setdefault(in_dollars(was), in_dollars(now))
     return told
+
+
+def drawn_again(said: str, pairs: "Iterable[tuple[list[str], list[str]]]") -> str:
+    """Return a page that says *said* with each run of amounts replaced, from its top to its end.
+
+    Args:
+        said: The page's amounts.
+        pairs: The amounts it says and what it says in their place, in the page's order.  Where
+            the first is empty the second is new, and follows what came before it; new ones ahead
+            of everything else named go in front of the first that is.
+
+    Raises:
+        ValueError: The page does not say one of them after the one before it.
+    """
+    was, now, at, new = [] if said == NO_AMOUNT else said.split(BETWEEN), [], 0, []
+    for run, instead in pairs:
+        if not run and not at:
+            new += instead
+            continue
+        begins = next(
+            (place for place in range(at, len(was) - len(run) + 1)
+             if was[place:place + len(run)] == run), None,
+        )
+        if begins is None:
+            raise ValueError(f"the page does not say {run} after its first {at} amounts")
+        now += [*was[at:begins], *new, *instead]
+        at, new = begins + len(run), []
+    return BETWEEN.join([*now, *new, *was[at:]]) or NO_AMOUNT

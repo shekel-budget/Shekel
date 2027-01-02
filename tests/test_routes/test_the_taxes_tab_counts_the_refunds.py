@@ -23,6 +23,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.services.amount_ownership import state_own_amount
 from app.services.tax_return_items import live_items
 from app.utils.error_fragments import DESIGNED_FRAGMENT_HEADER
+from tests._events import payment_of, shown
 from tests._statement_forms import form_fields
 from tests._tax_returns import (
     FEDERAL,
@@ -208,6 +209,15 @@ class TestWhatCameBesideTheEstimate:
             "NC state tax, paid $8.00 Paid Apr 15, 2027 "
             "Shekel estimated a $611.85 refund, $619.85 too much"
         ) in _text(_tab(browser))
+
+    def test_one_the_bank_posted_later_says_the_day_it_came(self, browser, items):
+        """He said March 17, and its line is two days later."""
+        refund = row_of(items[FEDERAL, _REFUND])
+        record(refund, "125.00", date(2027, 3, 17))
+        shown(payment_of(refund), Decimal("125.00"), date(2027, 3, 19))
+        db.session.commit()
+
+        assert "Federal refund, received $125.00 Came Mar 17, 2027 " in _text(_tab(browser))
 
     def test_two_records_are_each_listed_under_their_sum(self, browser, items):
         """$125.00 came and $20.00 was paid back."""

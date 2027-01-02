@@ -21,6 +21,7 @@ from app.utils.money import round_money
 from app.services.balance_at import BalanceContext
 from tests._test_helpers import (
     all_periods,
+    create_purchase_taken_late,
     create_settled_cash_transaction,
     make_appreciating_account,
     make_investment_account,
@@ -797,13 +798,15 @@ class TestTheRemainderIsWhatTheRowsCannotExplain:
             _assert_grid_view_reconciles(view)
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_a_row_that_settled_in_another_column_is_exactly_the_remainder(self, app, seed_user):
-        """Budgeted here, paid there: both columns carry the timing difference.
+    def test_a_purchase_the_bank_took_in_another_column_is_exactly_the_remainder(
+        self, app, seed_user,
+    ):
+        """Bought here, taken there: both columns carry the timing difference.
 
-        A ``$300.00`` expense budgeted to period 1 but settled inside period 3.
-        Hand-computed: period 1 counts it on the BUDGET clock, so its net is
+        A ``$300.00`` purchase made in period 1 that the bank took inside period 3.
+        Hand-computed: period 1 counts it, where it was bought, so its net is
         ``-$300.00`` while no money moved there -- remainder ``+$300.00``.
-        Period 3 counts nothing on the budget clock while ``-$300.00`` moved
+        Period 3 counts nothing while ``-$300.00`` moved
         through it -- remainder ``-$300.00``.  The two net to zero across the
         window, which is why the row is called "Period timing" and not a
         correction.
@@ -818,10 +821,8 @@ class TestTheRemainderIsWhatTheRowsCannotExplain:
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
             account = seed_user["account"]
-            create_settled_cash_transaction(
-                seed_user, periods[1], Decimal("300.00"),
-                settled_on=periods[3].start_date,
-                name="paid two columns late",
+            create_purchase_taken_late(
+                seed_user, periods[1], Decimal("300.00"), bank_day=periods[3].start_date,
             )
             db.session.commit()
 
@@ -843,3 +844,26 @@ class TestTheRemainderIsWhatTheRowsCannotExplain:
             assert flags.period_timing is True
             assert flags.book_vs_bank is False
             _assert_grid_view_reconciles(view)
+
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_bill_paid_in_another_column_leaves_no_remainder(self, seed_user):
+        """A $300.00 bill planned in period 1 and paid in period 3 is period 3's (ruling#7992).
+
+        It counts where its money moved, so neither column has any timing to explain and the
+        row stays hidden: period 1 holds nothing, and period 3 a net of -$300.00.
+        """
+        bctx = BalanceContext.build(seed_user["user"].id)
+        periods = all_periods(bctx.user_id)
+        create_settled_cash_transaction(
+            seed_user, periods[1], Decimal("300.00"), settled_on=periods[3].start_date,
+        )
+        db.session.commit()
+
+        view = balance_at.grid_balance_view(seed_user["account"], bctx)
+
+        assert {
+            place: view.columns[period.id].net for place, period in enumerate(periods)
+            if view.columns[period.id].net
+        } == {3: Decimal("-300.00")}
+        assert view.row_flags(bctx.reported_periods()).period_timing is False
+        _assert_grid_view_reconciles(view)

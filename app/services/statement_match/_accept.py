@@ -157,7 +157,7 @@ from app.utils.money import round_money
 from ._cash_back_lines import reject_a_new_row, reject_not_a_redemption
 from ._made_transfers import made_transfers
 from ._moving import TransferActs, move_members
-from ._paying_day import paying_days
+from ._paying_day import days_moved_to
 from ._payment_asks import heard_answers
 from ._offers import (
     CandidateRow,
@@ -590,16 +590,15 @@ def record_match(
     posted is checked against the day the account's books open
     (:meth:`~._scope.ReviewScope.reject_line_before_books_open`, plan step
     **balance:X-f3c-2b-2b**), which is the one refusal a settle door cannot
-    make for it; then the paychecks this act places by, each of which can
-    refuse: a minted residual's, and that of a transfer the Transfer button
-    made, which matching its paying account's line moves (ruling#5260,
-    :mod:`._paying_day`); then what he says of each payment into a card
+    make for it; then the paycheck a minted residual is placed in, which can
+    refuse; then what he says of each payment into a card
     (ruling#6760, :mod:`._payment_asks`); and only then does any settle door run.  The order
     the MEMBERS move in is :func:`~._moving.move_members`'.
 
     **A transfer the Transfer button made is read once, before any write**
     (:func:`~._made_transfers.made_transfers`): its record says whether the
-    owner has changed it, and so whether this match moves it.
+    owner has changed it, and so whether matching its paying account's line
+    changes the day it is due (ruling#5260, :mod:`._paying_day`).
 
     **A GROUP's difference is a MEMBER this function mints**, not an exception
     to the balance it checks (plan step ``bank_import:X-f6d-4``, ruling
@@ -711,17 +710,14 @@ def record_match(
         if landing.mints_a_row and sides.difference
         else None
     )
-    # **Where a transfer the Transfer button made MOVES, resolved here for the
-    # residual's reason** (ruling#5260): matching the paying account's line
-    # moves such a transfer to the paycheck holding that line's day, and that
-    # lookup can refuse too, as an argument resolved before ``move_members``
-    # writes anything.
+    # Read before ``move_members`` writes: whether one is where the app placed
+    # it, and so due on another day from now on, is asked of what it holds now.
     made = made_transfers(scope, rows)
 
     moved = move_members(
         scope, rows, landing, days,
         TransferActs(
-            moves=paying_days(scope, made, days),
+            moves=days_moved_to(scope, made, days),
             heard=heard_answers(scope, content, days, landing, made),
         ),
     )

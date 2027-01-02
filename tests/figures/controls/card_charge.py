@@ -1,7 +1,7 @@
 """A dollar is spent on a card out of an envelope of another account.
 
-It is spent in its category, under that category's name, in its envelope's paycheck, its month and
-its year; the card's list offers it; and a card with no terms owes a dollar more.  What a card
+It is spent in its category, under that category's name, in the paycheck, the month and the year
+of its day; the card's list offers it; and a card with no terms owes a dollar more.  What a card
 WITH terms says follows from them (its statement, its path), so ``card`` is left to ``card_limit``
 there.
 
@@ -16,17 +16,23 @@ from decimal import Decimal
 from typing import NamedTuple
 
 from tests.figures.names import plan_name
-from tests.figures.readings import last_day_read, of_families, put_amount, raise_by
+from tests.figures.readings import (
+    last_day_read,
+    of_families,
+    payday_before,
+    put_amount,
+    raise_by,
+)
 
 _DOLLAR = Decimal(1)
 
 #: Every card, with every open envelope of its owner's other accounts whose paycheck starts after
 #: a day: the card, its owner, the day of the last balance he typed for it (one a bank file states
-#: is not his), the envelope, its category, what a statement calls that, and its payday, the
-#: soonest first.
+#: is not his), the envelope, its category and what a statement calls that, the soonest payday
+#: first.
 _ENVELOPES = """
 SELECT a.id, a.user_id, b.typed_on, t.id, t.category_id,
-    c.group_name || ': ' || c.item_name, p.start_date
+    c.group_name || ': ' || c.item_name
 FROM budget.accounts a
 JOIN (
     SELECT account_id, max(observed_on) AS typed_on FROM budget.account_anchor_history
@@ -65,7 +71,6 @@ class _Charge(NamedTuple):
     envelope: int
     category: int
     called: str
-    payday: date
 
 
 def planted(figures, records):
@@ -85,7 +90,8 @@ def _becomes(figures, charge):
     becomes[f"{offered}/purchase_count"] = str(int(figures[f"{offered}/purchase_count"]) + 1)
     raise_by(becomes, _DOLLAR, f"{offered}/purchase_total")
     for window in (
-        f"paycheck-{charge.payday}", f"month-{charge.day:%Y-%m}", f"year-{charge.day:%Y}",
+        f"paycheck-{payday_before(figures, charge.day)}", f"month-{charge.day:%Y-%m}",
+        f"year-{charge.day:%Y}",
     ):
         category = f"income/{window}/expense/category-Expense-{charge.category}"
         # A window nothing of the category was spent in has no line of it yet.

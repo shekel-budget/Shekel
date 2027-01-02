@@ -53,6 +53,7 @@ from app.services.balance_at._card_cycle_doors import card_interest
 from app.services.card_interest import AprNotStated
 from tests._card_charges import (
     Charge,
+    bill_paid_by_card,
     groceries_envelope,
     post_charge,
     swipe_charge,
@@ -155,6 +156,16 @@ class TestTheFirstMissedStatement:
         swipe_charge(
             seed_user, groceries, card, Charge("Kroger", "100.00", _JAN_8),
             posted_on=posted_on,
+        )
+
+        assert _charge(card, _FEB_5) == Decimal("22.27")
+
+    def test_a_new_bill_accrues_from_the_day_it_was_paid(self, seed_user, seed_periods):
+        """$100 paid with the card Jan 8, posted Jan 11: $22.27, as a purchase made that day."""
+        card = visa_at_29_owing_800(seed_user, seed_periods)
+        bill_paid_by_card(
+            seed_user, card, seed_periods[0], Charge("Water", "100.00", _JAN_8),
+            posted_on=date(2026, 1, 11),
         )
 
         assert _charge(card, _FEB_5) == Decimal("22.27")

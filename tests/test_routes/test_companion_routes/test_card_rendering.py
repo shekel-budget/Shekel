@@ -196,12 +196,14 @@ class TestMarkPaidButtonVisibility:
         Mark Paid button renders only for Projected rows (the
         ``txn.status_id == STATUS_PROJECTED`` guard in
         ``_mobile_card_actions.html``, tightened by grid audit D2).
+
+        It is paid on its paycheck's payday, so it shows in that paycheck.
         """
         template = _make_template(
             seed_user, companion_visible=True, name="Groceries",
         )
         txn = generate_row_of(template, seed_periods_today[0])
-        paid(txn)
+        paid(txn, on=seed_periods_today[0].start_date)
         db.session.commit()
 
         comp = sign_in_seed_companion(app)

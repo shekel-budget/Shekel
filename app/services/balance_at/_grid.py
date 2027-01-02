@@ -149,7 +149,7 @@ class GridColumn:  # pylint: disable=too-many-instance-attributes
     """Every figure the grid renders for ONE pay period.
 
     The per-period unit of :class:`GridBalanceView`, and ruling R-K's row set
-    expressed as one record: the same valued rows grouped on the budget clock
+    expressed as one record: the same valued rows grouped by the paycheck each counts in
     (:attr:`income` / :attr:`expense` / :attr:`net`), what the cash clock adds
     on top of that (:attr:`period_timing`), what the user's own balance
     readings booked (:attr:`book_vs_bank`), the two modelled tiers
@@ -190,9 +190,9 @@ class GridColumn:  # pylint: disable=too-many-instance-attributes
             (ruling#2926): a row on a card is the card's, and checking
             pays it through the card's payment, one of checking's own legs.
         period_timing: Ruling R-K's remainder from the ROWS, rendered as
-            "Period timing": money budgeted to this period that moved in
-            another (or has not moved yet), and money that moved here but is
-            budgeted elsewhere.
+            "Period timing": money that counts in this period and moved in
+            another (or has not moved yet), and money that moved here but
+            counts elsewhere.
         book_vs_bank: Ruling R-K's remainder from the ASSERTIONS, rendered as
             "Book vs bank": what each balance true-up inside the period booked
             -- the gap between what the app had recorded and what the bank

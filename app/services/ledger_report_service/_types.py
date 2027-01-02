@@ -26,20 +26,15 @@ from app.services.ledger_lines import ChartKey
 class StatementWindow:
     """The time window an income statement is computed over.
 
-    A discriminated selector mirroring
-    :class:`app.services.spending_report_service.SpendingWindow`:
-    ``window_type`` decides which of the other fields are meaningful --
-    ``period_id`` for ``"pay_period"``, ``month`` + ``year`` for ``"month"``,
-    ``year`` for ``"year"``.  A ``"pay_period"`` window takes the lines
+    A discriminated selector: ``window_type`` decides which of the other
+    fields are meaningful -- ``period_id`` for ``"pay_period"``, ``month`` +
+    ``year`` for ``"month"``, ``year`` for ``"year"``.  A ``"pay_period"`` window takes the lines
     filed in that paycheck (reader-contract C-2); a ``"month"`` / ``"year"``
-    window takes them by their civil day (C-3).  The two are deliberately separate value
-    objects -- the statements attribute by the confirmed ledger's paid-date
-    basis while a spending window scopes settled-expense attribution, so
-    coupling them would couple two different attribution rules; the route
-    layer shares only the parameter PARSING.  This class is the un-disabled
-    anchor of that ``duplicate-code`` pair (``SpendingWindow`` carries the
-    one-sided disable), mirroring the journal_entry/transfer FK-block
-    precedent.
+    window takes them by their civil day (C-3).  It is deliberately apart from
+    :class:`app.services.spending_report_service.SpendingWindow`, a month or a
+    year of plans: the statements attribute by the confirmed ledger's paid-date
+    basis and the Spending report by the day a plan is due, so coupling them
+    would couple two different attribution rules.
 
     Attributes:
         window_type: One of ``"pay_period"`` / ``"month"`` / ``"year"``.

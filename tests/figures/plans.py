@@ -10,10 +10,11 @@ it.  Each has:
 
 An envelope that holds purchases also has ``spent``, ``spent-on-cards`` and ``left``, below zero
 where more was spent than planned, and a row an earlier envelope was carried into has
-``carried-from-<that row>``.
+``carried-from-<that row>``.  All are the whole plan's, however many paychecks it was paid in: what
+a cell shows of one is the page's own figure.
 """
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from decimal import Decimal
 
 from app.extensions import db
@@ -21,11 +22,12 @@ from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services import cash_ledger, entry_service
 from app.services.balance_at import BalanceContext
+from app.services.money_moved import Share, recorded_for_each
 from app.services.movement_account import owner_accounts
-from app.services.plan_parts import plan_parts
 from app.services.planned_and_spent import planned_amounts
 from app.services.row_valuation import fixed_contribution
 from app.services.transfer_legs import PlanItem, cell_key, parent_of, side_legs
+from app.utils.balance_predicates import is_projected
 from tests.figures.names import plan_name
 from tests.figures.owners import Owner
 
@@ -55,15 +57,24 @@ def read(owner: Owner) -> "Iterator[tuple[tuple[str, str], Decimal]]":
     for item, amount in cash_ledger.planned_deltas(items, basis).items():
         yield (plan_name(cell_key(item)), "held"), amount
     yield from _carried(cash_ledger.carries_by_key(items, basis))
-    sums = entry_service.build_entry_sums_dict(
-        plan_parts(rows, ctx), money, owner_accounts(owner.user_id),
+    accounts = owner_accounts(owner.user_id)
+    for row, recorded in zip(rows, recorded_for_each(rows), strict=True):
+        if _says_what_is_left(row, recorded):
+            for figure, amount in (
+                ("spent", money[row.id].spent),
+                ("spent-on-cards", entry_service.spent_on_a_card(recorded, accounts)),
+                ("left", -money[row.id].variance),
+            ):
+                yield (plan_name(row.id), figure), amount
+
+
+def _says_what_is_left(row: Transaction, recorded: "Sequence[Share]") -> bool:
+    """Whether a page says what is left of *row*: one that something was bought for, one unpaid
+    that was paid in part, and the money set aside for one-time expenses."""
+    return (
+        any(share.is_purchase for share in recorded) or row.takes_one_time_expenses
+        or bool(recorded) and is_projected(row)
     )
-    for part, purchases in sums.items():
-        for figure, amount in (
-            ("spent", purchases["total"]), ("spent-on-cards", purchases["credit"]),
-            ("left", purchases["left"] - purchases["over"]),
-        ):
-            yield (plan_name(part.plan), figure), amount
 
 
 def _carried(carries_by_key: "dict") -> "Iterator[tuple[tuple[str, str], Decimal]]":

@@ -14,7 +14,7 @@
 {% from "_match_macros.html" import line_figures, other_items, padlock, undo_the_match %}
 {% from "_opening_question.html" import opening_in_popup %}
 {% from "_paid_item_macros.html" import plan_facts, plan_list %}
-{% from "item_window/_macros.html" import due_box, field, notes_box, paycheck_box %}
+{% from "item_window/_macros.html" import due_box, field, notes_box, paid_on_box, paycheck_box %}
 {% from "transfers/_goal_box_macros.html" import goal_boxes_in_the_popup %}
 {% set match_note = card_id ~ '-matched' %}
 {% set date_is_its_own = not xfer.recurs or date_left_by_a_move %}
@@ -48,6 +48,14 @@
 {% endcall %}
 {% if balance_question %}
 {{ balance_question_fields(balance_question, "balance_answer", "settled-amount-" ~ xfer.id, paying=paying_question) }}
+{% endif %}
+{#- Matched on the account it left, that account's day is the line's, and the day he paid it has a
+    box of its own (step#6537).  Unmatched there, the day typed for that account says both. -#}
+{% set paying_match = undo.on_account(xfer.from_account_id) %}
+{% if undo.moved and paying_match %}
+{% call field("paid-on-" ~ xfer.id, "Paid on") %}
+{{ paid_on_box("paid-on-" ~ xfer.id, "paid_on", undo.moved.paid_on, paying_match.line.spent_on, settle_day_min) }}
+{% endcall %}
 {% endif %}
 {% for box in side_boxes %}
 {% set match = undo.on_account(box.account_id) %}

@@ -199,7 +199,7 @@
                       {{ rk.group_name }}
                     </li>
                   {% endif %}
-                  {{ render_row_static(rk, period, plan_matched_by_row_period, entry_sums, budgets, figure_notes, bill_marks) }}
+                  {{ render_row_static(rk, period, plan_matched_by_row_period, entry_sums, planned_here, figure_notes, bill_marks) }}
                 {% endfor %}
               </ul>
             </div>
@@ -219,7 +219,7 @@
                       {{ rk.group_name }}
                     </li>
                   {% endif %}
-                  {{ render_row_static(rk, period, plan_matched_by_row_period, entry_sums, budgets, figure_notes, bill_marks) }}
+                  {{ render_row_static(rk, period, plan_matched_by_row_period, entry_sums, planned_here, figure_notes, bill_marks) }}
                 {% endfor %}
               </ul>
             </div>

@@ -205,7 +205,7 @@ def test_a_blank_cell_says_no_due_day(
                 html = render_template(
                     "grid/_transaction_cell.html",
                     part=replace(part, paycheck=in_the_one_before),
-                    budgets={key: shown},
+                    planned_here={part.key: shown},
                     figure_notes={key: ()},
                     credit_opens_popover={key: None},
                     bill_marks={},

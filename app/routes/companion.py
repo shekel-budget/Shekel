@@ -55,7 +55,7 @@ from app.services.entry_service import (
     build_entry_sums_dict,
 )
 from app.services.figure_notes import figure_notes_by_key
-from app.services.planned_and_spent import planned_amounts
+from app.services.plan_parts import planned_by_part
 from app.utils.dates import display_today
 from app.exceptions import NotFoundError
 
@@ -148,14 +148,14 @@ def _build_partial_context(
     )
     # What each envelope opens onto, drawn with the page: the builder says why.
     entry_lists = build_entry_lists_dict(
-        view.parts, money, ctx.calendar(), accounts,
+        transactions, money, ctx.calendar(), accounts,
         ListViewer(current_user.id, reopen_refusals),
     )
     return {
         "income_row_keys": income_row_keys,
         "expense_row_keys": expense_row_keys,
         "matched_by_row_period": matched_by_row_period,
-        "budgets": planned_amounts(money),
+        "planned_here": planned_by_part(view.parts, money),
         "figure_notes": figure_notes_by_key(transactions, ctx),
         # The bills the OWNER has to pay are the owner's to see to (step#7066).
         "bill_marks": {},
@@ -248,8 +248,8 @@ def coming_up():
     """Everything still to come for a companion, by paycheck (step#7082, ruling#7349).
 
     Priced by the one call the paycheck pages use, over one read pass, so an
-    envelope reads the same here and on the page its row opens.  An envelope
-    already bought from says what is left of it, as its card does.
+    envelope reads the same here and on the page its row opens.  What was bought
+    or paid early is in the paycheck it was paid in, so what comes up is the rest.
     Redirects owner users to the grid.
     """
     redir = _companion_or_redirect()
@@ -269,6 +269,6 @@ def coming_up():
         "companion/coming_up.html",
         soon=ahead[:_PAYCHECKS_SHOWN],
         later=ahead[_PAYCHECKS_SHOWN:],
-        budgets=planned_amounts(money),
+        planned_here=planned_by_part(parts, money),
         entry_sums=build_entry_sums_dict(parts, money, owner_accounts(ctx.user_id)),
     )

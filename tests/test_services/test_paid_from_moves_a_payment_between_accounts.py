@@ -71,13 +71,14 @@ def _bill(seed_user, period, **kwargs):
     return row
 
 
-def _paid(row, account):
+def _paid(row, account, *, credit_on=None):
     """Record *row* paid on *account* on Jan 3 as its button does, and commit.
 
-    Paid from an account that holds cash; Credit onto a card.
+    Paid, with that day typed, from an account that holds cash; Credit onto a card, on the
+    row's own date but for a day typed as *credit_on*.
     """
     if account.account_type_id == ref_cache.acct_type_id(AcctTypeEnum.CREDIT_CARD):
-        transaction_service.mark_as_credit(row, card_account_id=account.id)
+        transaction_service.mark_as_credit(row, card_account_id=account.id, day=credit_on)
     else:
         transaction_service.settle_transaction(
             row, tender_account_id=account.id,
@@ -130,7 +131,7 @@ def _facts(row_id):
             for column in Transaction.__mapper__.column_attrs
             if column.key.lstrip("_") not in apart
         },
-        payment.sides, payment.held_happened_on,
+        payment.sides, payment.happened_on,
         (payment.record.owner_id, payment.record.recorded_by_id),
         [share.amount for share in payment.shares],
     )
@@ -206,9 +207,12 @@ class TestThePaymentMoves:
     def test_a_bill_moved_to_a_card_is_the_bill_credit_puts_there(
         self, seed_user, seed_periods,
     ):
-        """Two bills, one put on the Visa by Credit and one moved there: the same stored facts."""
+        """Two bills, one put on the Visa by Credit and one moved there: the same stored facts.
+
+        Each on Jan 3 because he typed it.
+        """
         card = a_visa(seed_user)
-        pressed = _paid(_bill(seed_user, seed_periods[0]), card)
+        pressed = _paid(_bill(seed_user, seed_periods[0]), card, credit_on=_JAN_3)
         moved = _paid(_bill(seed_user, seed_periods[0]), seed_user["account"])
 
         _correct(moved, card)

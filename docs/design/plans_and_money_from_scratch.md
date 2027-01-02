@@ -940,7 +940,7 @@ What each option does to each. "One table" is any of B, C, D, H and I.
 | step#6240, acts that differ for a purchase and a payment, and one deposit for several items | settled on 2027-01-01 with nothing built: each item keeps an event of its own | the same |
 | step#6376, every expense is an envelope | no change | the rule holds for every plan. Which settings an income or a transfer offers is still that step's |
 | step#6237's followers step#6238 and step#6241, the bank's day and the day it happened | no change | no change: they are about a side and an event |
-| step#6537, a payment counts in the paycheck it was made in | two columns on a share, and a transfer's worked out from its event | the same two columns, one path |
+| step#6537, a payment counts in the paycheck it was made in | built on 2027-01-02 with nothing stored: one rule over the day it was paid, both kinds alike | no change |
 | step#7088, one store trip over several envelopes | no change | no change: the shares are there |
 | step#7089, money moves between envelopes | no change under A, B, C, E, H and I | the same. Under F it is what F is made of |
 | step#6532, a name is used once | it adds for bills what transfers have already | the two rules become one |

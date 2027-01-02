@@ -28,11 +28,12 @@ leaving this account went TO the other one; money arriving came FROM it
 The transfer is placed in the paycheck holding the bank's day, and due on
 that day, save a payment into a loan the owner said pays a month: that one
 is due on the month's installment, the date that says which month a loan
-payment pays (ruling#5265, :mod:`._loan_month`).  **The paycheck is the
-paying account's when the press is on the paying account's line**
-(ruling#5260).  A press on the other account's line
-can only use that line's day, and matching the paying account's line later
-moves the transfer there, unless the owner moved it (:mod:`._paying_day`).
+payment pays (ruling#5265, :mod:`._loan_month`).  **Its money counts in the
+paycheck of the paying account's day** (ruling#5260,
+:meth:`app.services.money_moved.Share.counted_in`).  A press on the other
+account's line can only use that line's day, and matching the paying account's
+line later gives the day the money left, which makes it due then too, unless
+the owner moved it (:mod:`._paying_day`).
 
 **This side's day is OBSERVED and the other side borrows it** (ruling
 **R-BAL142**): the bank showed THIS account's statement, and nobody has read

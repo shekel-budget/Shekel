@@ -473,12 +473,24 @@ function putBackUnseen(button) {
 }
 
 // "Read the page again" (app.js does it) waits for every other press, which the read
-// would miss, and for a window opened since, whose typing it would throw away.
+// would miss, and for a window that stays on the screen, whose typing it would throw away:
+// one opened since, and one its own press only draws again.
 document.addEventListener('gridRefresh', function(e) {
     pageReadOwed = waitingPresses.size > 0
-        || Boolean(activePopover && !activePopover.contains(e.target));
+        || Boolean(activePopover && !endsTheWindow(e.target));
     if (pageReadOwed) e.stopPropagation();
 }, true);
+
+/**
+ * Whether the open window is done with once *pressed* is answered: a press in it, but for a
+ * purchase's, which draws the window again for the next one.
+ */
+function endsTheWindow(pressed) {
+    if (!activePopover.contains(pressed)) return false;
+    const lands = pressed.closest('[hx-target]');
+    const drawn = lands && activePopover.querySelector(lands.getAttribute('hx-target'));
+    return !drawn?.matches('.item-window');
+}
 
 /** Read the page again if a press asked for it and nothing is left to wait for. */
 function readThePageIfOwed() {

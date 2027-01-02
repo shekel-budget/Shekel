@@ -67,6 +67,7 @@ from app.routes.transfers._helpers import (
     _render_post_mutation_cell,
     _stale_transfer_response,
     _user_owns,
+    _what_was_pressed,
     _xfer_update_schema,
 )
 from app.routes.transfers.forms import (
@@ -290,27 +291,47 @@ def update_transfer(xfer_id):
     if error_response is not None:
         return error_response
 
-    # When opened from a transfer leg's cell in the grid, render that leg's
-    # cell so it remains interactive.  When opened from the transfer
-    # management page, render the transfer cell.
-    # A period move needs a full grid refresh so the relocated rows
-    # appear under the new period.  So does a new category, which moves the
-    # transfer to another grid row (``grid_view_service.RowKey``) and files
-    # every other transfer of a one-time item with it, and a status change, so
-    # the other side's cell is redrawn (step#5160: Save with Status set to Paid
-    # left it saying Projected).  Each is compared with what the save left: a
-    # Yes marks the payment Paid whichever button it goes with (ruling#6698), and an
-    # undo posts no status.  Any other edit only needs balances recomputed
-    # (gridRefresh reloads the page via app.js).  Both cell paths carry the
-    # same trigger here -- it is the edit, not the cell kind, that decides
-    # between a refresh and a balance recompute.
+    return _answer_a_save(
+        xfer, before, typed=typed, moves_to=data.get("pay_period_id"),
+    )
+
+
+def _answer_a_save(xfer, before, *, typed, moves_to):
+    """Answer a save of *xfer* with the cell it was made in, or have the page read again.
+
+    When opened from a transfer leg's cell in the grid, that leg's cell is rendered so
+    it remains interactive.  When opened from the transfer management page, the
+    transfer cell is.
+
+    A period move needs a full grid refresh so the relocated rows appear under the new
+    period.  So does a new category, which moves the transfer to another grid row
+    (``grid_view_service.RowKey``) and files every other transfer of a one-time item
+    with it, and a status change, so the other side's cell is redrawn (step#5160: Save
+    with Status set to Paid left it saying Projected).  Each is compared with what the
+    save left: a Yes marks the payment Paid whichever button it goes with (ruling#6698),
+    and an undo posts no status.  Any other edit only needs balances recomputed
+    (gridRefresh reloads the page via app.js), but for a day corrected into another
+    paycheck's (:func:`~app.routes.transfers._helpers._render_post_mutation_cell`).
+    Both cell paths carry the same trigger here -- it is the edit, not the cell kind,
+    that decides between a refresh and a balance recompute.
+
+    Args:
+        xfer: The transfer, after the commit.
+        before: What it was (``item_receipt.ItemBefore``).
+        typed: The amount somebody typed for it, or ``None``.
+        moves_to: The paycheck the save asked to move it to, or ``None``.
+
+    Returns:
+        A Flask response tuple.
+    """
     trigger = (
         "gridRefresh" if before.changed_in(xfer) & _REDRAWS_ANOTHER_CELL
         else "balanceChanged"
     )
+    pressed = _what_was_pressed(xfer)
     return _render_post_mutation_cell(
-        xfer, receipt_of(
-            xfer, before, typed=typed, moves_to=data.get("pay_period_id"),
+        xfer, pressed, receipt_of(
+            xfer, before, pressed.fragment.standing, typed=typed, moves_to=moves_to,
         ),
         leg_trigger=trigger, cell_trigger=trigger,
     )
@@ -428,8 +449,9 @@ def mark_done(xfer_id):
     # transfer-management page renders the transfer cell with
     # balanceChanged (matches the transaction route pattern for status
     # changes).
+    pressed = _what_was_pressed(xfer)
     return _render_post_mutation_cell(
-        xfer, receipt_of(xfer, before),
+        xfer, pressed, receipt_of(xfer, before, pressed.fragment.standing),
         leg_trigger="gridRefresh", cell_trigger="balanceChanged",
     )
 
@@ -475,8 +497,9 @@ def cancel_transfer(xfer_id):
     # transfer-management page renders the transfer cell with
     # balanceChanged (matches the transaction route pattern for status
     # changes).
+    pressed = _what_was_pressed(xfer)
     return _render_post_mutation_cell(
-        xfer, receipt_of(xfer, before),
+        xfer, pressed, receipt_of(xfer, before, pressed.fragment.standing),
         leg_trigger="gridRefresh", cell_trigger="balanceChanged",
     )
 
@@ -703,6 +726,8 @@ def _execute_transfer_update(xfer, data, *, amount_authored, undoes):
     # Taken out of the bag the service reads as keywords: it says where the press
     # came from, and nothing of the transfer.
     from_popup = data.pop("from_popup", False)
+    # And this: the day a matched payment was paid has a door of its own.
+    paid_on = data.pop("paid_on", None)
     # Read before the write: a failed flush expires the row, and the session
     # answers no read until it is rolled back (finding#1532).
     xfer_id = xfer.id
@@ -711,6 +736,8 @@ def _execute_transfer_update(xfer, data, *, amount_authored, undoes):
             if undoes:
                 transfer_service.undo_transfer(xfer_id, current_user.id)
             transfer_service.update_transfer(xfer_id, current_user.id, **data)
+            if paid_on is not None:
+                transfer_service.correct_day_paid(xfer_id, current_user.id, paid_on)
         db.session.commit()
     except StaleDataError:
         logger.info("Stale-data conflict on update_transfer id=%d", xfer_id)

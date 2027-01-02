@@ -17,7 +17,7 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.services import money_writer, transfer_legs, transfer_service
 from app.services.cash_ledger import earliest_recorded_movement_day
-from app.services.money_moved import SaidOfATransfer, WorkingOut, moved_on
+from app.services.money_moved import SaidOfATransfer, SaidPaid, WorkingOut, moved_on
 from app.services.settle_day import SettleDay
 from app.services.transfer_service import SideDay
 from tests._events import BankDay, HowKnown, Plan, event_of, in_balance, shown, side_on, unmatched
@@ -66,7 +66,7 @@ class _Into:
         """The day it left checking, where savings says *other* and it was in *after*'s balance."""
         said = SaidOfATransfer(
             transfer=self._transfer_to(self._account("Savings")),
-            paying=None, arriving=other, sent_on=paid_on,
+            paying=None, arriving=other, paid=SaidPaid(paid_on),
             paying_after_balance_id=an_assertion(
                 self.seed_user, account=self.seed_user["account"], observed_on=after,
             ).id,
@@ -97,7 +97,7 @@ class _Into:
         ]
         said = SaidOfATransfer(
             transfer=self._transfer_to(account, due),
-            paying=other, arriving=None, sent_on=paid_on,
+            paying=other, arriving=None, paid=SaidPaid(paid_on),
             paying_after_balance_id=None, after_balance_id=after,
         )
         return WorkingOut.over([said]).days_of(said).arriving.civil

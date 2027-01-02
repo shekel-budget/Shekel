@@ -15,6 +15,7 @@ from tests._test_helpers import (
     append_balance_assertion,
     basis_for,
     create_envelope_txn,
+    create_purchase_taken_late,
     create_settled_cash_transaction,
     make_its_typed_balance_set_it,
     mark_purchase_settled,
@@ -282,19 +283,18 @@ class TestTheRemainderHoldsWhatTheSubtotalsCannot:
     Checking it is a check, and that row reads ``$0.00`` (step#1226).
     """
 
-    def test_timing_a_row_that_settled_outside_its_own_column(self, seed_user, seed_periods):
-        """Budgeted to period 3, paid in period 5: two timings that cancel.
+    def test_timing_a_purchase_the_bank_took_in_another_column(self, seed_user, seed_periods):
+        """Bought in period 3, taken in period 5: two timings that cancel.
 
-        A ``$300.00`` expense attributed to period 3 (2026-02-13..02-26) but
-        settled 2026-03-20, inside period 5 (2026-03-13..03-26).  This is 19 of
-        the real Checking account's 130 settled rows.
+        A ``$300.00`` purchase made in period 3 (2026-02-13..02-26) that the
+        bank took 2026-03-20, inside period 5 (2026-03-13..03-26).
 
-        Hand-computed.  Period 3: expenses ``$300.00`` (it is that column's
-        budget), nothing moved, so ``period_timing`` is ``0 - (-300) = +$300.00``
-        and the balance does not change.  Period 5: no row is budgeted there, but
+        Hand-computed.  Period 3: expenses ``$300.00`` (it was spent there),
+        nothing moved, so ``period_timing`` is ``0 - (-300) = +$300.00``
+        and the balance does not change.  Period 5: nothing was spent there, but
         ``-$300.00`` moved, so its ``period_timing`` is ``-$300.00`` and the
-        balance drops by it.  The two net to ``$0.00`` across history -- the row
-        is counted once as budget and once as cash, never twice.
+        balance drops by it.  The two net to ``$0.00`` across history -- the
+        purchase is counted once as spent and once as cash, never twice.
 
         ``book_vs_bank`` is ``$0.00`` in BOTH columns, and that is the half of
         this the combined figure could not state: nobody re-anchored, so nothing
@@ -302,19 +302,18 @@ class TestTheRemainderHoldsWhatTheSubtotalsCannot:
         difference as a true-up would have passed the old assertion.
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
-        create_settled_cash_transaction(
-            seed_user, seed_periods[3], Decimal("300.00"),
-            settled_on=date(2026, 3, 20), name="late rent",
+        create_purchase_taken_late(
+            seed_user, seed_periods[3], Decimal("300.00"), bank_day=date(2026, 3, 20),
         )
         db.session.commit()
 
         figures = _view(account, scenario, seed_periods)
-        budgeted = figures[seed_periods[3].id]
-        assert budgeted.expense == Decimal("300.00")
-        assert budgeted.net == Decimal("-300.00")
-        assert budgeted.period_timing == Decimal("300.00")
-        assert budgeted.book_vs_bank == Decimal("0.00")
-        assert budgeted.balance == Decimal("1000.00")
+        spent = figures[seed_periods[3].id]
+        assert spent.expense == Decimal("300.00")
+        assert spent.net == Decimal("-300.00")
+        assert spent.period_timing == Decimal("300.00")
+        assert spent.book_vs_bank == Decimal("0.00")
+        assert spent.balance == Decimal("1000.00")
 
         moved = figures[seed_periods[5].id]
         assert moved.expense == Decimal("0.00")
@@ -324,7 +323,7 @@ class TestTheRemainderHoldsWhatTheSubtotalsCannot:
         assert moved.balance == Decimal("700.00")
 
         assert (
-            budgeted.period_timing + moved.period_timing == Decimal("0.00")
+            spent.period_timing + moved.period_timing == Decimal("0.00")
         )
 
     def test_a_true_up_is_the_remainder_no_row_can_explain(self, seed_user, seed_periods):

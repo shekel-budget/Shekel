@@ -136,7 +136,7 @@ class TestPostedPurchaseEffect:
 
 
 # ---------------------------------------------------------------------------
-# Period attribution: a line is filed where its movement records it (review R2)
+# Period attribution: a line is filed in the paycheck it was paid in (review R2)
 # ---------------------------------------------------------------------------
 
 
@@ -151,7 +151,7 @@ class TestPeriodAttribution:
     paycheck CASCADE-deleted one half and stranded the other.  The store's
     writer read the posted side back per period to avoid it; the read has no
     reversal to file, because an un-dated movement books nothing, so the old
-    paycheck simply holds no line and the re-settle books into the new one.
+    paycheck simply holds no line and the re-settle books into the one it is paid in.
     """
 
     def test_revert_and_move_leaves_the_settles_paycheck_no_line(
@@ -214,8 +214,8 @@ class TestPeriodAttribution:
     ):
         """A transfer's revert-and-move leaves the settle's paycheck with no line, like a row's.
 
-        Settle a $100 Checking -> Savings transfer in period P, then revert AND
-        move it to F in one call through the transfer door: the revert
+        Settle a $100 Checking -> Savings transfer in period P (paid 2026-01-05), then
+        revert AND move it to F in one call through the transfer door: the revert
         takes both records away (step#6229), so neither P nor F holds a
         line -- the transfer twin of the transaction case above.
         """
@@ -224,7 +224,7 @@ class TestPeriodAttribution:
             moved_to = seed_periods[5]
             transfer = create_settled_transfer(
                 seed_user, seed_user["account"], savings,
-                period, amount=Decimal("100.00"),
+                period, amount=Decimal("100.00"), settled_on=date(2026, 1, 5),
             )
             db.session.commit()
             # The settle books into P.

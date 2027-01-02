@@ -4,8 +4,9 @@
 
 from app.enums import StatusEnum
 from app.extensions import db
+from app.services.cash_flow_set import AttributionSpan
 from app.services.spending_report_service import SpendingWindow
-from tests._test_helpers import add_txn
+from tests._test_helpers import add_txn, last_covered_day
 
 
 # ── Helpers ──────────────────────────────────────────────────────────
@@ -32,9 +33,15 @@ def _txn(  # pylint: disable=too-many-arguments
     )
 
 
-def _pp_window(period):
-    """Return a pay-period SpendingWindow for a period."""
-    return SpendingWindow(window_type="pay_period", period_id=period.id)
+def _month_of(period):
+    """Return the window of the month *period*'s payday is in, one of ``monthly_periods``'."""
+    payday = period.start_date
+    return SpendingWindow(window_type="month", year=payday.year, month=payday.month)
+
+
+def _days_of(period):
+    """Return the days of the paycheck *period*, as the report's loader takes a window."""
+    return AttributionSpan(period.start_date, last_covered_day(period))
 
 
 def _group(report, group_name):

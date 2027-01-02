@@ -16,7 +16,7 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.services.statement_match import review_set
-from app.services.statement_match._certain import certain_matches
+from app.services.statement_match._certain import what_is_certain
 from app.services.statement_match._suggested import suggested_matches
 from app.services.transaction_service import delete_transaction
 from app.services.transfer_service import delete_a_month
@@ -81,7 +81,7 @@ def _certain(seed_user, suggested, *, among=None):
     review = review_set(scope)
     assert _suggested(review) == [line.id for line in suggested], "what the page suggests"
     may = {line.id for line in (suggested if among is None else among)}
-    return sorted(one.line.line_id for one in certain_matches(scope, review, may))
+    return sorted(one.line.line_id for one in what_is_certain(scope, review, may).matches)
 
 
 def _ids(*lines):
@@ -265,7 +265,7 @@ class TestTheSamePurchaseSeveralTimes:
         scope = a_scope(seed_user)
         review = review_set(scope)
 
-        made = certain_matches(scope, review, set(_suggested(review)))
+        made = what_is_certain(scope, review, set(_suggested(review))).matches
 
         assert len(made) == 3
         assert [one.amount for one in review.unmatched] == [Decimal("-6.25")]
@@ -325,7 +325,7 @@ class TestABillOfOneAmountEveryPaycheck:
         db.session.commit()
         scope = a_scope(seed_user)
 
-        [made] = certain_matches(scope, review_set(scope), {gym.id})
+        [made] = what_is_certain(scope, review_set(scope), {gym.id}).matches
 
         assert next_one.id != this.id
         assert [row.row_id for row in made.rows] == [this.id]
@@ -351,7 +351,7 @@ class TestABillOfOneAmountEveryPaycheck:
         scope = a_scope(seed_user)
         review = review_set(scope)
 
-        [made] = certain_matches(scope, review, {saved.id})
+        [made] = what_is_certain(scope, review, {saved.id}).matches
 
         assert [held.row.cash_amount for held in review.held_rows.rows] == [
             Decimal("-150.00"), Decimal("-150.00"),

@@ -162,7 +162,7 @@ class TestALineAStoresRuleHasAPlaceFor:
 
         assert line.standing is Standing.ALONE
         assert line.suggested is None
-        assert text_of(line.by_rule) == "add it to Groceries, your rule for this store"
+        assert text_of(line.suggested_add.says) == "add it to Groceries, your rule for this store"
         assert not line.is_open
 
     def test_asks_what_it_was_where_it_could_be_a_purchase_he_has(self, seed_user, statement):
@@ -176,7 +176,7 @@ class TestALineAStoresRuleHasAPlaceFor:
         line = only_line(seed_user)
 
         assert line.standing is Standing.UNANSWERED
-        assert line.by_rule is None
+        assert line.suggested_add is None
         assert [row.name for row in line.choices.adding.already_held.rows] == [
             "Groceries: Kroger",
         ]
@@ -199,7 +199,7 @@ class TestALineAStoresRuleHasAPlaceFor:
         line = only_line(seed_user)
 
         assert line.standing is Standing.UNANSWERED
-        assert line.by_rule is None
+        assert line.suggested_add is None
         (why,) = line.choices.reasons
         assert "too many of your items fall on" in why
         assert [one.name for one in line.choices.adding.envelopes] == ["Groceries"]
@@ -328,7 +328,7 @@ class TestMoneyComingIn:
 
         line = only_line(seed_user)
 
-        assert (line.standing, line.by_rule) == (Standing.UNANSWERED, None)
+        assert (line.standing, line.suggested_add) == (Standing.UNANSWERED, None)
         assert line.choices.reasons == EMPTY_TUPLE
         assert line.choices.adding.envelopes == EMPTY_TUPLE, "income goes in none"
 
@@ -344,7 +344,7 @@ class TestMoneyComingIn:
         line = only_line(seed_user)
 
         assert line.standing is Standing.ALONE
-        assert text_of(line.by_rule) == "add it to Groceries, your rule for this store"
+        assert text_of(line.suggested_add.says) == "add it to Groceries, your rule for this store"
         assert line.choices.adding.envelopes[0].value == str(groceries.id)
 
     def test_part_of_a_deposit_already_received_is_still_the_same_item(

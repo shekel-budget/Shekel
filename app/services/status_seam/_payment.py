@@ -24,6 +24,10 @@ and touches none of the others; a correction and an undo are each about one of t
 **A payment can be recorded without finishing the bill** (:func:`_record`, step#6239): the act
 says which by the status it names, and the rest stays to come.
 
+**And beside the one that finished it** (step#8039): a bill the bank took in two charges is Paid
+by the first, and the second is one more payment of it.  Nothing else of the bill is written, so
+taking that payment off again leaves it as it stood.
+
 **Taking a payment back opens the row** (a Decision on step#6239, under
 ruling#2030: "Undo payment" removes that payment and its figure and reopens the bill): the money
 did not move, so the bill is not paid, and what it owes is to come again.  A purchase is not a
@@ -81,14 +85,16 @@ def write_payment(
 ) -> Optional[money_writer.Recorded]:
     """Write what an act says of *row*'s money, once the row says what it is after it.
 
-    Four cases, total over what the seam calls it for:
+    Five cases, total over what the seam calls it for:
 
     * **no day** -- the money did not move: the payment the act is about is taken back
       (:func:`_take_off`), or none where the row was closed with none to take;
     * **about one the row holds** -- that one is corrected (:func:`_correct`), the row paid or
       open;
     * **about none, the row paid** -- it is settling, or was closed with none (:func:`_close`);
-    * **about none, the row open** -- a payment of part of it (:func:`_record`, step#6239).
+    * **about none, the row open** -- a payment of part of it (:func:`_record`, step#6239);
+    * **a further one** (:attr:`~._record.Settlement.further`) -- a payment beside those the
+      row holds, whatever it says it is (:func:`_record`, step#8039).
 
     The seam gives a day to every act that states a record, so *settlement* is ``None``
     whenever *day* is.
@@ -115,7 +121,8 @@ def write_payment(
     if payment is not None:
         _correct(row, payment, settlement, day)
         return None
-    return (_record if is_projected(row) else _close)(row, settlement, day)
+    further = settlement is not None and settlement.further
+    return (_record if further or is_projected(row) else _close)(row, settlement, day)
 
 
 def _close(

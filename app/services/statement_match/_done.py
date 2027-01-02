@@ -51,7 +51,8 @@ class Unpressed(enum.StrEnum):
     MATCHED = "matched at import"
     #: The rule is his to change.
     BY_A_RULE = "by your rule"
-    #: A card's cash back, which every import adds and no rule can be about (ruling#5726).
+    #: A card's cash back, which every import adds and no rule can be about (ruling#5726), and a
+    #: charge that was exactly the rest of a bill already paid (step#8039, ruling#8048).
     ADDED = "added at import"
 
 
@@ -252,10 +253,12 @@ def _unpressed(
         return None
     if not _recorded_what_it_names(act, shares):
         return Unpressed.MATCHED
-    is_cash_back = cash_back is not None and any(
-        share.is_purchase and share.plan.template_id == cash_back.id for share in shares
+    needs_no_rule = any(
+        cash_back is not None and share.plan.template_id == cash_back.id
+        if share.is_purchase else transfer_legs.cell_key(share.plan) not in _rows_made(act)
+        for share in shares
     )
-    return Unpressed.ADDED if is_cash_back else Unpressed.BY_A_RULE
+    return Unpressed.ADDED if needs_no_rule else Unpressed.BY_A_RULE
 
 
 def _recorded_what_it_names(act: StatementMatch, shares: "Sequence[Share]") -> bool:

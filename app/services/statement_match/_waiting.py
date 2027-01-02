@@ -5,8 +5,8 @@ step#7759.  Four lists, in the order the page draws them:
 * **Are these right?**  A suggested match that changes nothing its owner gave.  One Yes covers
   them all (:attr:`Standing.TOGETHER`).
 * **Check each of these**.  A match with a Yes of its own, because it changes something he gave,
-  asks a question first or was refused at the last press; and a line one of his store rules has
-  a place for (:attr:`Standing.ALONE`).
+  asks a question first or was refused at the last press; a line that is exactly the rest of a
+  paid bill (step#8039); and one of his store rules has a place for (:attr:`Standing.ALONE`).
 * **What was this?**  A line nothing answers for (:attr:`Standing.UNANSWERED`).
 * **Paid to another account of yours**.  A payment the bank says went to another account he
   holds, with no transfer to match (:attr:`Standing.PAYS_ANOTHER`).  It is never counted as
@@ -28,20 +28,31 @@ from typing import TYPE_CHECKING
 
 from ._came_back import FormEcho
 from ._choices import Choices, Refused, choices_for, left_in
-from ._creations import IncomeCreation, PurchaseCreation
+from ._creations import (
+    RECORD_AS_INCOME,
+    BillCharge,
+    IncomeCreation,
+    PurchaseCreation,
+)
 from ._leftovers import CreatableLine, RecordableInflow
+from ._same_name import asked_again
+from ._short_bills import suggested_rests
 from ._suggested import SuggestedMatch, suggested_matches
 from ._transfer import transfers_came_back
-from ._words import Words, by_your_rule
+from ._words import Words, by_your_rule, rest_of
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
-    from collections.abc import Collection
+    from collections.abc import Collection, Mapping
+    from decimal import Decimal
 
+    from ._bills import TakenBill
     from ._choices import Leftover
+    from ._creations import NewEnvelope
     from ._offers import BankLine
     from ._reads import ReviewSet
     from ._scope import ReviewScope
     from ._subjects import CandidateRow
+    from ._transfer_ends import CameBackTransfer
 
 
 class Standing(enum.Enum):
@@ -54,6 +65,25 @@ class Standing(enum.Enum):
 
 
 @dataclass(frozen=True)
+class SuggestedAdd:
+    """What one line is suggested to be added as, where no item of his is its match.
+
+    Attributes:
+        says: What a Yes does with it.
+        destination: What a Yes sends as where it goes, which the page's form is read for.
+        makes: The envelope a Yes makes, where his store's rule asks for one the paycheck has
+            not; else ``None``.
+        bill_id: The paid bill a Yes adds it to, which any other answer says it is no part
+            of; else ``None``.
+    """
+
+    says: Words
+    destination: str
+    makes: "NewEnvelope | None" = None
+    bill_id: "int | None" = None
+
+
+@dataclass(frozen=True)
 class WaitingLine:
     """One bank line with no answer yet, as the page draws it.
 
@@ -61,8 +91,9 @@ class WaitingLine:
         line: The bank line.
         standing: Which list it is in.
         suggested: The match the app suggests for it, or ``None``.
-        by_rule: What a Yes to his store's rule would do with it, where a rule has a place for
-            it and nothing holds the rule back; else ``None``.  Never beside *suggested*.
+        suggested_add: What it is suggested to be added as: the rest of a paid bill, or what
+            his store's rule has a place for, where nothing holds that back; else ``None``.
+            Never beside *suggested*.
         choices: What else it may be answered with.
         refusal: Why the last press recorded nothing for it, or ``None``.
         is_open: Whether its choices are drawn open: a line nothing answers for, one whose
@@ -73,7 +104,7 @@ class WaitingLine:
     line: "BankLine"
     standing: Standing
     suggested: "SuggestedMatch | None"
-    by_rule: "Words | None"
+    suggested_add: "SuggestedAdd | None"
     choices: Choices
     refusal: "str | None"
     is_open: bool
@@ -91,6 +122,21 @@ class WaitingLine:
     def turned_down(self) -> "tuple[CandidateRow, ...]":
         """Return the items any answer but a Yes says this line is not: its suggested match's."""
         return () if self.suggested is None else self.suggested.proposal.rows
+
+    @property
+    def no_part_of(self) -> "tuple[int, ...]":
+        """Return the paid bills any answer but a Yes says this line is no part of.
+
+        The one it is suggested as the rest of, and on a line that came back the ones its owner
+        had said so of already, so that nothing is asked twice (:mod:`._same_name`).
+        """
+        said = set()
+        if self.suggested_add is not None and self.suggested_add.bill_id is not None:
+            said.add(self.suggested_add.bill_id)
+        adding = self.choices.adding
+        if adding is not None and isinstance(adding.tab.refused, PurchaseCreation):
+            said |= adding.tab.refused.no_part_of
+        return tuple(sorted(said))
 
 
 @dataclass(frozen=True)
@@ -138,6 +184,30 @@ class Waiting:
         return len(self.lines) - len(self.pays_another)
 
 
+@dataclass(frozen=True)
+class _ReadOnce:
+    """What every line one page draws is worked out from, read once for them all.
+
+    Attributes:
+        review: The pass's review.
+        echo: What the last press submitted.
+        matches: The match suggested for each line, by the line's id.
+        transfers: The refused TRANSFERs, each as it is drawn again, by its line's id.
+        left: What is left in each open envelope (:func:`~._choices.left_in`).
+        rests: The paid bill each line is suggested as the rest of, by the line's id.
+        asked: The paid bills each refused ADD is asked about, by its line's id
+            (:func:`~._same_name.asked_again`).
+    """
+
+    review: "ReviewSet"
+    echo: FormEcho
+    matches: "Mapping[int, SuggestedMatch]"
+    transfers: "Mapping[int, CameBackTransfer]"
+    left: "Mapping[int, Decimal | None]"
+    rests: "Mapping[int, TakenBill]"
+    asked: "Mapping[int, tuple[TakenBill, ...]]"
+
+
 def waiting_lines(
     scope: "ReviewScope", review: "ReviewSet", echo: FormEcho = FormEcho(),
     only: "Collection[int] | None" = None,
@@ -160,52 +230,67 @@ def waiting_lines(
         if only is None or item.line.line_id in only
     ]
     shown = {item.line.line_id for item in items}
-    matches = suggested_matches(
-        scope, [one for one in review.proposals if one.line.line_id in shown],
+    page = _ReadOnce(
+        review=review,
+        echo=echo,
+        matches=suggested_matches(
+            scope, [one for one in review.proposals if one.line.line_id in shown],
+        ),
+        transfers=transfers_came_back(scope, review, echo.refused_transfers),
+        left=left_in(scope, items),
+        rests=suggested_rests(review),
+        asked=asked_again(scope, review, echo.refused_adds),
     )
-    transfers = transfers_came_back(scope, review, echo.refused_transfers)
-    left = left_in(scope, items)
-    lines = [
-        _waiting_line(
-            item, matches.get(item.line.line_id),
-            choices_for(review, item, left, Refused(
-                add=_refused_add(echo, item), transfer=transfers.get(item.line.line_id),
-            )),
-            echo,
-        )
-        for item in items
-    ]
+    lines = [_waiting_line(item, page) for item in items]
     return Waiting(lines=tuple(sorted(lines, key=lambda one: one.order, reverse=True)))
 
 
-def _waiting_line(
-    item: "Leftover", suggested: "SuggestedMatch | None", choices: Choices, echo: FormEcho,
-) -> WaitingLine:
+def _waiting_line(item: "Leftover", page: _ReadOnce) -> WaitingLine:
     """Return one waiting line in its list.
 
     Args:
         item: The line, as no item explains it.
-        suggested: The match suggested for it, or ``None``.
-        choices: What it may be answered with.
-        echo: What the last press submitted.
+        page: What the page read for every line.
 
     Returns:
         The :class:`WaitingLine`.
     """
-    refusal = echo.reasons.get(item.line.line_id)
-    by_rule = None if suggested is not None else _by_rule(item, choices)
+    line_id = item.line.line_id
+    suggested = page.matches.get(line_id)
+    rest = page.rests.get(line_id)
+    choices = choices_for(
+        page.review, item, page.left,
+        Refused(
+            add=_refused_add(page.echo, item), transfer=page.transfers.get(line_id),
+            # The Yes and No over a bill's rest ask about that bill already.
+            asked=tuple(bill for bill in page.asked.get(line_id, ()) if bill != rest),
+        ),
+        # The bill he is asked about is no second choice once he has said No to it.
+        tuple(
+            bill for bill in (item.more_of if isinstance(item, CreatableLine) else ())
+            if bill != rest
+        ),
+    )
+    suggested_add = None
+    if rest is not None:
+        suggested_add = SuggestedAdd(
+            says=rest_of(rest), destination=rest.select_value, bill_id=rest.transaction_id,
+        )
+    elif suggested is None:
+        suggested_add = _by_rule(item, choices)
+    refusal = page.echo.reasons.get(line_id)
     if suggested is not None and suggested.shares_the_yes and refusal is None:
         standing = Standing.TOGETHER
-    elif suggested is not None or by_rule is not None:
+    elif suggested is not None or suggested_add is not None:
         standing = Standing.ALONE
     elif choices.pays_another:
         standing = Standing.PAYS_ANOTHER
     else:
         standing = Standing.UNANSWERED
     return WaitingLine(
-        line=item.line, standing=standing, suggested=suggested, by_rule=by_rule,
-        choices=choices, refusal=refusal,
-        is_open=refusal is not None or echo.asked_to_open(item.line.line_id)
+        line=item.line, standing=standing, suggested=suggested,
+        suggested_add=suggested_add, choices=choices, refusal=refusal,
+        is_open=refusal is not None or page.echo.asked_to_open(line_id)
         or (suggested is not None and suggested.asks)
         or standing in (Standing.UNANSWERED, Standing.PAYS_ANOTHER),
     )
@@ -227,33 +312,37 @@ def _items(review: "ReviewSet") -> "tuple[Leftover, ...]":
 
 def _refused_add(
     echo: FormEcho, item: "Leftover",
-) -> "PurchaseCreation | IncomeCreation | None":
+) -> "PurchaseCreation | BillCharge | IncomeCreation | None":
     """Return the ADD the last press refused for one line, if it may still be added."""
     if isinstance(item, CreatableLine):
-        return echo.refused_for(PurchaseCreation, item)
+        return echo.refused_for((PurchaseCreation, BillCharge), item)
     if isinstance(item, RecordableInflow):
-        return echo.refused_for(IncomeCreation, item)
+        return echo.refused_for((IncomeCreation,), item)
     return None
 
 
-def _by_rule(item: "Leftover", choices: Choices) -> "Words | None":
-    """Return what a Yes to a store's rule would do with one line, or ``None``.
+def _by_rule(item: "Leftover", choices: Choices) -> "SuggestedAdd | None":
+    """Return what a store's rule suggests one line be added as, or ``None``.
 
     Args:
         item: The line.
         choices: What it may be answered with, whose reasons are what held a rule back.
 
     Returns:
-        The words, where a rule has a place for the line and nothing holds it back: no item of
-        his that could already be this money, no search left unfinished, and no reason it
-        cannot be added.
+        The :class:`SuggestedAdd`, where a rule has a place for the line and nothing holds it
+        back: no item of his that could already be this money, no search left unfinished, no
+        paid bill it is exactly the rest of, and no reason it cannot be added.
     """
     if not isinstance(item, CreatableLine | RecordableInflow) or choices.reasons:
         return None
     placement = item.placement
     if placement is None or item.already_held is not None:
         return None
-    names_one = (
-        placement.names_a_home if isinstance(item, CreatableLine) else placement.records
-    )
-    return by_your_rule(placement) if names_one else None
+    if isinstance(item, RecordableInflow):
+        return SuggestedAdd(
+            says=by_your_rule(placement), destination=RECORD_AS_INCOME,
+        ) if placement.records else None
+    return SuggestedAdd(
+        says=by_your_rule(placement), destination=placement.select_value,
+        makes=placement.new_envelope,
+    ) if placement.names_a_home else None

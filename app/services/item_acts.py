@@ -35,6 +35,7 @@ from app.services.account_projection import is_revolving
 from app.services.entry_service import PurchaseList
 from app.services.money_moved import NamedMatch
 from app.services.planned_and_spent import PlannedAndSpent
+from app.services.statement_match import listed
 from app.services.status_seam import cancel_refusal, undo_act
 from app.services.transaction_service import credit_offered
 from app.services.unplanned_paycheck import UnplannedPaycheck
@@ -161,7 +162,7 @@ class PaidReads:
     Attributes:
         undo_refusal: Why the item itself refuses its undo (``status_seam.undo_refusal``),
             or ``None``.
-        matches: The bank matches its payment is in, each once.
+        matches: The bank matches its payments are in, each once, in the order to undo them.
     """
 
     undo_refusal: str | None
@@ -492,7 +493,8 @@ def _matched_payment(paid: PaidReads | None) -> WhyNot | None:
     """Return why a payment the bank has is left alone, or ``None`` where it has none.
 
     A bill's one line may be matched to more than this payment, and undoing the match frees
-    them all, so what else it holds is said.  A transfer's two lines are named alone.
+    them all, so what else it holds is said.  Several lines are named alone: a transfer's two,
+    and those of a bill the bank took in more than one charge (step#8039).
     """
     if paid is None or not paid.matches:
         return None
@@ -502,13 +504,15 @@ def _matched_payment(paid: PaidReads | None) -> WhyNot | None:
 
 
 def _the_banks_lines(matches: tuple[NamedMatch, ...]) -> str:
-    """Return "Your bank's Dec 22 line is", or its like for a transfer's two."""
-    days = [f"{match.line.posted_on:%b} {match.line.posted_on.day}" for match in matches]
+    """Return "Your bank's Dec 22 line is", or its like for several, by day."""
+    days = [
+        f"{day:%b} {day.day}" for day in sorted(match.line.posted_on for match in matches)
+    ]
     if len(days) == 1:
         return f"Your bank's {days[0]} line is"
     if len(set(days)) == 1:
-        return f"Your bank's two {days[0]} lines are"
-    return f"Your bank's {' and '.join(days)} lines are"
+        return f"Your bank's {'two' if len(days) == 2 else len(days)} {days[0]} lines are"
+    return f"Your bank's {listed(days)} lines are"
 
 
 def _matched_purchases(bought: PurchaseMatches | None) -> WhyNot | None:

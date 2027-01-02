@@ -380,9 +380,12 @@ class TestWhatTheBankHas:
         ((22,), "Your bank's Dec 22 line is matched to this."),
         ((22, 23), "Your bank's Dec 22 and Dec 23 lines are matched to this."),
         ((22, 22), "Your bank's two Dec 22 lines are matched to this."),
+        ((23, 22), "Your bank's Dec 22 and Dec 23 lines are matched to this."),
+        ((24, 22, 23), "Your bank's Dec 22, Dec 23 and Dec 24 lines are matched to this."),
+        ((22, 22, 22), "Your bank's 3 Dec 22 lines are matched to this."),
     ])
     def test_a_matched_payment_is_neither_undone_nor_deleted(self, bill, days, says):
-        """One line for a bill; a transfer can have one on each account."""
+        """One line for a bill, or one for each charge of it; a transfer's two accounts' lines."""
         paid(bill, on=display_today())
         db.session.commit()
         matches = tuple(_match(day, number) for number, day in enumerate(days))

@@ -31,7 +31,7 @@ Architecture:
     task#3097 deleted it.
 """
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -47,7 +47,7 @@ from app.services.cash_ledger import (
     remaining_by_key_or_none,
 )
 from app.services.movement_account import admitted_payment_account_id
-from app.services.money_moved import payments_of, spent_on
+from app.services.money_moved import Share, payments_of, spent_on
 from app.services.money_writer import Recorded
 from app.services.settle_day import SettleDay
 from app.services.status_seam import (
@@ -59,7 +59,12 @@ from app.services.status_seam import (
 from app.services.transaction_service._envelope_close import settle_from_entries
 from app.services.transaction_service._status_rules import settled_status_id
 from app.services.transfer_legs import PlanItem, PlanParent, cell_key, parent_of
-from app.utils.balance_predicates import is_identity_move, is_projected, settled_status_ids
+from app.utils.balance_predicates import (
+    is_done,
+    is_identity_move,
+    is_projected,
+    settled_status_ids,
+)
 from app.utils.money import money_text
 
 from ._card_day import settle_day_on_a_card
@@ -679,9 +684,7 @@ def pay_in_part(
             "Open it to see what it is now."
         )
     if txn.tracks_purchases:
-        raise ValidationError(
-            f"{txn.name} takes purchases, so what was spent on it is added as one."
-        )
+        raise ValidationError(_takes_purchases(txn))
     if not amount:
         raise ValidationError(f"Type how much of {txn.name} was {done}.")
     tender = (
@@ -693,6 +696,78 @@ def pay_in_part(
         settle_day=settle_day or settle_day_on_a_card(txn, tender),
         settlement=Settlement(amount, stated=True, account_id=tender),
     )
+
+
+def pay_further(
+    bill: Transaction, *, amount: Decimal, settle_day: SettleDay, account_id: int,
+) -> Recorded:
+    """Record *amount* as one more payment of a bill already Paid, which stays Paid (step#8039).
+
+    What the bank makes of one bill in two charges: Software, `$200.00`, is Paid by a charge of
+    `$110.00`, and a second of `$90.00` comes.  The bill cost both, so it holds both and reads
+    `$200.00`.  :func:`pay_in_part` is the act for a bill still to be paid.
+
+    **Nothing of the plan is asked**: two charges can come to more than was planned, as one can.
+
+    Args:
+        bill: The bill, Paid.
+        amount: What the bank took, above zero.
+        settle_day: The day it took it, and how that is known.
+        account_id: The account it took it from, one the bill was already paid from: a card's
+            second charge is on the card the first one is on.
+
+    Returns:
+        The payment.
+
+    Raises:
+        ValidationError: Where *bill* is deleted or takes no other charge
+            (:func:`further_payment_refusal`); and as the status code refuses the day.
+    """
+    reject_unsettleable(bill)
+    refusal = further_payment_refusal(bill, payments_of(bill), account_id)
+    if refusal is not None:
+        raise ValidationError(refusal)
+    return apply_status_change(
+        bill, bill.status_id, settle_day=settle_day,
+        settlement=Settlement(amount, stated=True, account_id=account_id, further=True),
+    )
+
+
+def further_payment_refusal(
+    bill: Transaction, payments: Sequence[Share], account_id: int,
+) -> str | None:
+    """Return why *bill* takes no other charge on *account_id*, or ``None`` where it takes one.
+
+    What :func:`pay_further` refuses, apart so that a page offers the bills it takes and no
+    others.
+
+    Args:
+        bill: The row a charge would be added to.
+        payments: What it was paid with (``money_moved.payments_of``), which a caller asking of
+            many bills has read for all of them at once.
+        account_id: The account the charge is on.
+
+    Returns:
+        The sentence.
+    """
+    if not is_done(bill):
+        return (
+            f"{bill.name} is not a paid bill, so no other charge can be added to it. "
+            "Open it to see what it is now."
+        )
+    if bill.tracks_purchases:
+        return _takes_purchases(bill)
+    if all(one.side.account_id != account_id for one in payments):
+        return (
+            f"{bill.name} was not paid from this account, so no charge on it can be added to "
+            "that bill."
+        )
+    return None
+
+
+def _takes_purchases(txn: Transaction) -> str:
+    """Return why no payment is added to *txn*, an envelope: what was spent is a purchase."""
+    return f"{txn.name} takes purchases, so what was spent on it is added as one."
 
 
 def settle_onto_card(

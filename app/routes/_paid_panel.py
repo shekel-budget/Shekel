@@ -19,6 +19,10 @@ So each of the bank's boxes stays where it is, turned off, and the line over the
 Delete each say which bank line it is and lead to the match, where it is undone
 (**ruling#7314**, **ruling#7558**; :attr:`RowUndo.matches` / :attr:`TransferUndo.matches`).
 
+**A bill the bank took in two charges holds a payment for each** (step#8039), and the window
+lists them, each with its day, its amount and the way to its own match
+(:attr:`RowUndo.payments`).
+
 Reads the item and what the caller's pass already priced, and writes nothing.
 """
 
@@ -57,9 +61,10 @@ class _Undo:
     Attributes:
         act: What the undo is called on this item.
         refusal: Why the item itself refuses it, or ``None`` when it does not.
-        matches: The match the payment is in, on each account it is on that has one: none
-            for a payment no bank line is matched to, and for an item holding none.  Two at
-            most, a transfer's, the account it left first.
+        matches: The matches its payments are in: none for a payment no bank line is matched
+            to, and for an item holding none.  A transfer's one payment can be in two, the
+            account it left first.  A bill's payments are each in their own, in the order they
+            can be undone.
     """
 
     act: UndoAct
@@ -84,7 +89,7 @@ class _Undo:
 
 @dataclass(frozen=True)
 class RowPayment:
-    """The payment an undo of a transaction takes away.
+    """One payment of a transaction, which an undo takes away.
 
     Attributes:
         amount: What it was.  The payment's own figure and never the row's
@@ -94,12 +99,14 @@ class RowPayment:
             (step#6537).  A bank line can have taken the money later; with no line matched
             the two are one day.
         account_name: The account or card it moved through.
+        match: The match it is in, or ``None`` where no bank line is matched to it.
     """
 
     amount: Decimal
     moved_on: date
     paid_on: date
     account_name: str
+    match: NamedMatch | None
 
 
 @dataclass(frozen=True)
@@ -107,10 +114,10 @@ class RowUndo(_Undo):
     """What a paid transaction's page says of undoing it.
 
     Attributes:
-        payment: The payment it takes away, or ``None`` for a row no payment finished:
-            an envelope closed from its purchases, or anything closed with nothing left to
-            pay.
-        day: The day the payment moved, or the day the row was closed where it
+        payments: What paid it, by the day each moved: one, or one for each charge the bank
+            made of it (step#8039).  None for a row no payment finished: an envelope closed
+            from its purchases, or anything closed with nothing left to pay.
+        day: The day the last payment moved, or the day the row was closed where it
             holds none (``status_seam.day_on_record``).
         purchases: How many purchases the row keeps.
         held_back: What the row holds back again for an envelope once it is
@@ -118,10 +125,15 @@ class RowUndo(_Undo):
             what an open envelope reserves.
     """
 
-    payment: RowPayment | None
+    payments: tuple[RowPayment, ...]
     day: date | None
     purchases: int
     held_back: Decimal
+
+    @property
+    def payment(self) -> RowPayment | None:
+        """The one payment it takes away, or ``None`` where there is none or are several."""
+        return self.payments[0] if len(self.payments) == 1 else None
 
     @property
     def reopens(self) -> bool:
@@ -180,26 +192,32 @@ def row_undo(txn: Transaction, money: PlannedAndSpent) -> RowUndo | None:
     """
     if not txn.status.is_settled:
         return None
-    payments = [] if txn.closed_on is not None else payments_of(txn)
-    payment = payments[0] if len(payments) == 1 else None
-    settled = day_on_record(txn)
-    paid = (
-        Decimal("0") if payment is None
-        else movement_figure_for(txn, payment.amount)
+    recorded = [] if txn.closed_on is not None else payments_of(txn)
+    matches = matches_of([each.side.id for each in recorded])
+    payments = tuple(
+        RowPayment(
+            amount=movement_figure_for(txn, each.amount),
+            moved_on=each.side.bank_day.civil,
+            paid_on=each.happened.day,
+            account_name=db.session.get(Account, each.side.account_id).name,
+            match=matches.get(each.side.id),
+        )
+        for each in recorded
     )
+    settled = day_on_record(txn)
+    paid = sum((each.amount for each in payments), Decimal("0"))
     return RowUndo(
         act=undo_act(txn),
         refusal=undo_refusal(txn),
-        matches=tuple(matches_of([each.side.id for each in payments]).values()),
-        payment=None if payment is None else RowPayment(
-            amount=paid,
-            moved_on=payment.side.bank_day.civil,
-            paid_on=payment.happened.day,
-            account_name=db.session.get(Account, payment.side.account_id).name,
+        # The last recorded first: a charge added to a paid bill is undone before the match
+        # of the payment it was added beside (``statement_match._undo_plan``).
+        matches=tuple(
+            matches[side_id] for side_id in sorted(matches, reverse=True)
         ),
+        payments=payments,
         day=None if settled is None else settled.day,
         purchases=len(purchases_of(txn)),
-        # The undo takes the payment and keeps the purchases.
+        # The undo takes what was paid and keeps the purchases.
         held_back=replace(money, spent=money.spent - paid).left,
     )
 

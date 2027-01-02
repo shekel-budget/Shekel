@@ -17,6 +17,7 @@
 {% set item_url = url_for('templates.edit_template', template_id=txn.template_id) %}
 {% set leg_account_id = none %}
 {% set match_accounts = none %}
+{% set signed_lines = txn.tracks_purchases %}
 {% set says_where = says_its_paycheck(cell.shown_in, cell.divided) %}
 {% set refusal_says = page_refusal %}
 {% set refusal_is_an_answer = false %}

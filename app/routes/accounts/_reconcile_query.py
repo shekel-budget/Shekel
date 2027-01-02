@@ -132,8 +132,9 @@ def read_creation(
 
     Returns:
         ``(creation, refusal)``: the :class:`~app.services.statement_match.PurchaseCreation`
-        and ``None``; ``None`` twice where nowhere is picked; or ``None`` and the schema's own
-        sentence where the form is not one the page could have drawn.
+        and ``None``; ``None`` twice where nowhere is picked, or a paid bill the line is more
+        of, which names none of his items; or ``None`` and the schema's own sentence where the
+        form is not one the page could have drawn.
     """
     payload = reconcile_creation_payload(form, str(line_id))
     if payload is None:

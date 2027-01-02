@@ -136,6 +136,7 @@ from app.services.paycheck_calculator import (
 from app.services.salary_paydays import paycheck_on, payday_refusal_for_door
 from app.services.tax_withholding_service import year_paydays
 from app.utils.money import ZERO
+from app.utils.names import name_key
 
 if TYPE_CHECKING:
     from app.services.balance_at import BalanceContext
@@ -752,11 +753,6 @@ def _check_ids(figures: StubFigures) -> None:
             raise NotFoundError("a paycheck-line kind the app does not hold")
 
 
-def name_key(name: str) -> str:
-    """The form a name is COMPARED in: capitals and extra spaces ignored (R-SAL51 (b))."""
-    return " ".join(name.split()).casefold()
-
-
 def _one_off_errors(
     profile: SalaryProfile, one_offs: Iterable[OneOffFigure], held: frozenset[str],
 ) -> dict[str, str]:
@@ -957,7 +953,6 @@ __all__ = [
     "form_lines",
     "held_payday_refusal",
     "line_delete_refusal",
-    "name_key",
     "payday_refusal",
     "printed_kinds",
     "record_stub",

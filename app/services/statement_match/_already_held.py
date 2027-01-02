@@ -47,6 +47,14 @@ transfers between the two accounts a TRANSFER would make one more of
 (:mod:`._homes`; ruling#5461: the Transfer button asks this question, not one
 of its own).
 
+**Or that it is a bill of the name the line's new item would have**
+(:func:`~._homes.is_its_bill`, step#8039), whatever line it is suggested for and
+whatever account it is on.  The bank takes a ``$200.00`` bill as ``$110.00`` and
+``$90.00``, both in one file, and the ``$90.00`` is answered first, as a new item
+called what the bill is.  Nobody planned that item, so ``$90.00`` came out of
+Unplanned for money that was planned.  Matched to the bill instead, it leaves the
+``$110.00`` as the rest of it (:mod:`._short_bills`).
+
 **A row on ANOTHER of the owner's accounts counts too** (step#5197), because
 the account written on a row can be the thing that is wrong.  A $50.00 shop in
 Groceries is logged as paid from Checking, which the form opens on, and the
@@ -101,6 +109,9 @@ from decimal import Decimal
 from functools import cached_property
 from typing import TYPE_CHECKING
 
+from app.utils.names import name_key
+
+from ._homes import is_its_bill
 from ._near import names_the_merchant
 from ._pairing import within_window
 from ._sign import is_inflow
@@ -108,6 +119,8 @@ from ._submission import as_reviewed
 from ._words import listed
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
+    from collections.abc import Collection
+
     from ._cash_back_lines import CashBackLines
     from ._homes import (
         EnvelopeHome,
@@ -118,7 +131,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from ._offers import BankLine
     from ._other_accounts import RowOnAnotherAccount
     from ._submission import ReviewedRow
-    from ._subjects import CandidateRow
+    from ._subjects import CandidateRow, RowKind
 
 
 def row_could_be(row: "CandidateRow", line: "BankLine") -> bool:
@@ -254,6 +267,27 @@ class HeldRows:
             if (row.kind, row.row_id) not in listed_already
         )
 
+    def bills_of_its_name(
+        self, line: "BankLine",
+        home: "EnvelopeHome | IncomeHome | RedemptionHome | TransferHome",
+    ) -> "tuple[HeldRow, ...]":
+        """Return the bills called what a new item recording *line* would be (step#8039).
+
+        Args:
+            line: The bank line being asked about.
+            home: Where recording it would put it.
+
+        Returns:
+            Each :class:`HeldRow` near the line that :func:`~._homes.is_its_bill` answers for, in
+            offer order, one suggested for another line included: the line can be more of that
+            bill.  Not one suggested for *line* itself, which its owner has turned down.
+        """
+        return tuple(
+            held for held in self.rows
+            if is_its_bill(home, held.row) and row_could_be(held.row, line)
+            and (held.suggested_for is None or held.suggested_for.line_id != line.line_id)
+        )
+
     @cached_property
     def _suggested_lines(self) -> "frozenset[int]":
         """Return the ids of the lines a suggestion names a row for."""
@@ -358,17 +392,27 @@ class HeldRows:
             held for held in self.rows if self._was_taken_from(held, line)
         )
 
-    def offered_to(self, line: "BankLine") -> "tuple[CandidateRow, ...]":
+    def offered_to(
+        self, line: "BankLine", named: "Collection[tuple[RowKind, int]]" = (),
+    ) -> "tuple[CandidateRow, ...]":
         """Return every row the owner may match *line* against by hand.
 
         Args:
             line: The bank line whose match list is being drawn.
+            named: The ``(kind, row_id)`` of the rows the line is asking about as its form stands
+                (:func:`~._named_rows.named_rows`).  *It is* has to find each of them here, and
+                which bill a new item is called after is not known until it is called it.
 
         Returns:
-            Each row :meth:`_offers` answers for, in offer order.
+            Each row :meth:`_offers` answers for, and each of *named* the line may be matched to,
+            in offer order.
         """
         return tuple(
-            held.row for held in self.rows if self._offers(held, line)
+            held.row for held in self.rows
+            if self._offers(held, line) or (
+                (held.row.kind, held.row.row_id) in named
+                and self.cash_back.may_match(line, held.row)
+            )
         )
 
     def offers_any_to(self, line: "BankLine") -> bool:
@@ -470,8 +514,10 @@ class AlreadyHeld:
             each with the line it is suggested for, if any: the ones named for
             this merchant, and for cash back the redemptions, that the app has
             suggested for another line (:meth:`HeldRows.suggested_away_from`),
-            and for a line whose own suggestion is turned down the ones at
-            exactly its amount (:meth:`HeldRows.at_exactly`).  A row in
+            for a line whose own suggestion is turned down the ones at
+            exactly its amount (:meth:`HeldRows.at_exactly`), and the bills
+            called what the line's new item would be
+            (:meth:`HeldRows.bills_of_its_name`).  A row in
             either of the two above is not in this too.
         on_other_accounts: The rows on the owner's other accounts that could
             be this line, each with what its account is called.  They are
@@ -535,6 +581,33 @@ class AlreadyHeld:
             The sum of their cash effect: negative for money leaving.
         """
         return sum((row.cash_amount for row in self.rows), Decimal("0.00"))
+
+    @property
+    def bill_asked_about(self) -> "str | None":
+        """Return the bill the question is about, where it is about nothing else.
+
+        **The line can be a part of it** (step#8039).  Asked whether ``$90.00`` is *this one*, a
+        bill of ``$200.00``, its owner says it is not, and it comes out of Unplanned.  Asked
+        whether it is *for* that bill, they say it is, whether the bank took the bill whole or in
+        two.
+
+        Returns:
+            Its name, where every row found is a bill of that one name; else ``None``.
+        """
+        rows = self.rows
+        names = {name_key(row.name) for row in rows}
+        if len(names) != 1 or not all(row.is_a_bill for row in rows):
+            return None
+        return rows[0].name
+
+    @property
+    def could_be_part_of_one(self) -> bool:
+        """Return whether a row found is a bill of more than the line, so that the line could be
+        part of it.
+        """
+        return any(
+            row.is_a_bill and abs(row.cash_amount) > abs(self.line.amount) for row in self.rows
+        )
 
     @property
     def _nothing_explains(self) -> str:
@@ -622,7 +695,10 @@ class AlreadyHeld:
             found.append(f"named for {merchant}")
         if self.inside_destination:
             found.append(self.home.where)
-        if self.suggested_elsewhere:
+        bills = [held for held in self.others_here if is_its_bill(self.home, held.row)]
+        if bills:
+            found.append(f"called {bills[0].row.name}")
+        if any(held not in bills for held in self.suggested_elsewhere):
             # A redemption counts by what it is, whatever it is called.
             named = (
                 f"named for {merchant} but " if self.home.cash_back is None
@@ -870,13 +946,17 @@ def already_held(
     found = {(row.kind, row.row_id) for row in (*named, *inside)}
     others_here = tuple({
         (one.row.kind, one.row.row_id): one
-        for one in (*held.suggested_away_from(line), *held.at_exactly(line))
+        for one in (
+            *held.suggested_away_from(line), *held.at_exactly(line),
+            *held.bills_of_its_name(line, home),
+        )
         if (one.row.kind, one.row.row_id) not in found
     }.values())
     on_other_accounts = tuple(
         one for one in held.on_other_accounts
         if row_could_be(one.row, line) and (
             names_the_merchant(line, one.row)
+            or is_its_bill(home, one.row)
             or (
                 home.exact_amount_counts_elsewhere
                 and one.row.cash_amount == line.amount

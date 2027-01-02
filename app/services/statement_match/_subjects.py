@@ -435,6 +435,20 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
         """
         return self.is_envelope and not self.records_money_moved
 
+    @property
+    def is_a_bill(self) -> bool:
+        """Return whether this row is a bill, planned or paid: one plan that money goes out for.
+
+        What another of the bank's charges could be part of (step#8039), which a purchase and a
+        transfer are not.  **An envelope he marked Paid at one figure is paid as a bill is**, and
+        answers so.  One still planned does too, and no line is asked about it: what is spent
+        from it is a purchase (:func:`~._already_held.row_could_be`).
+
+        Returns:
+            ``True`` for a bill, and for what one was paid with.
+        """
+        return self.transaction_id is not None and self.cash_amount < Decimal("0")
+
     def is_outside_its_paycheck(self, day: date) -> bool:
         """Return whether *day* falls outside the paycheck this row is budgeted in.
 

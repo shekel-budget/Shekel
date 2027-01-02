@@ -311,6 +311,18 @@ class TestTheRemovedPaymentLeavesWhatItsPlanLoaded:
             db.session.rollback()
             assert payment_of(hotel).ref == payment.ref
 
+    @pytest.mark.usefixtures("app")
+    def test_a_bill_said_to_stay_paid_needs_another_payment(self, seed_user):
+        """The Hotel's one payment is not taken on the word that it stays paid (step#8039)."""
+        hotel = _settled(seed_user, "Hotel", "120.00")
+        payment = payment_of(hotel)
+
+        with pytest.raises(ValueError, match="would stay paid with payment"):
+            money_writer.remove([payment.ref], stays_paid=hotel)
+
+        db.session.rollback()
+        assert payment_of(hotel).ref == payment.ref
+
     def test_a_transfers_payment_leaves_its_transfer(self, app, seed_user):
         """A Paid $500.00 transfer's payment, both its sides, taken off by the act."""
         with app.app_context():

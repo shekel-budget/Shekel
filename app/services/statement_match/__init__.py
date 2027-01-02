@@ -44,6 +44,10 @@ The public surface, and what each piece is for:
   it did.  It records the correspondence through the same function
   :func:`accept_match` does, so there is still exactly one place a match is
   written.
+* :func:`add_charge_to_bill` -- a bank line that is another charge of a bill
+  already Paid BECOMES one more payment of it (step#8039), so what a planned
+  bill cost never comes out of Unplanned.  **It MOVES MONEY**, as the door
+  above does.
 * :func:`record_income_from_line` -- ruling **bank_import:R-GW** (plan step
   ``bank_import:X-gf-1``): a bank line of money COMING IN that no app row
   explains BECOMES an uncategorized income row, matched to itself.  **It MOVES
@@ -76,7 +80,9 @@ The public surface, and what each piece is for:
   app that MOVES MONEY without a press (ruling **R-GH**, plan step
   ``bank_import:X-ge``).  It makes the matches it is sure of (step#7760,
   ruling#7756): a NEW line whose item is written down already, where a Yes
-  would change nothing of the owner's and nothing else fits.  Then a standing
+  would change nothing of the owner's and nothing else fits.  It adds a NEW line
+  that is exactly the rest of a paid bill to that bill, as surely (step#8039,
+  ruling#8048).  Then a standing
   merchant rule, which is the owner saying once where that merchant's money
   goes, turns a NEW line it answers for into a purchase.  Every match that
   would move an amount or a day they typed waits for its Yes.  The rules file a
@@ -187,6 +193,7 @@ from ._undone import (
     Matched,
     Reading,
     UndoneItem,
+    UndoneKind,
     UndoPlan,
 )
 from ._batch import Consent, ReviewedBatch, apply_reviewed
@@ -201,8 +208,11 @@ from ._container import MintedEnvelopes
 from ._candidates import candidates_for
 from ._create import create_purchase_from_line
 from ._creations import (
+    BILL_PREFIX,
     NEW_ENVELOPE,
     RECORD_AS_INCOME,
+    BillCharge,
+    ChargedToBill,
     CreatedPurchase,
     IncomeCreation,
     LoanMonthAnswer,
@@ -216,6 +226,7 @@ from ._creations import (
     parse_place_token,
     place_token,
 )
+from ._bill_charge import add_charge_to_bill
 from ._destinations import current_destinations, destinations_for
 from ._income import record_income_from_line
 from ._loan_month import LoanMonthQuestion, loan_month_question
@@ -321,7 +332,9 @@ __all__ = [
     "Reading",
     "ShownBy",
     "UndoneItem",
+    "UndoneKind",
     "UndoPlan",
+    "BILL_PREFIX",
     "NEW_ENVELOPE",
     "RECEIPT_LIMIT",
     "RECORD_AS_INCOME",
@@ -336,6 +349,8 @@ __all__ = [
     "Candidates",
     "CreatableLine",
     "RecordableInflow",
+    "BillCharge",
+    "ChargedToBill",
     "CreatedPurchase",
     "IncomeCreation",
     "BarredLine",
@@ -415,6 +430,7 @@ __all__ = [
     "candidates_for",
     "corrected_purchase_day",
     "always_offers",
+    "add_charge_to_bill",
     "create_purchase_from_line",
     "record_income_from_line",
     "make_transfer_from_line",

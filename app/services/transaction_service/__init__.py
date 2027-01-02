@@ -71,7 +71,8 @@ TEN leaves, cut by what each DECIDES rather than by size:
   rows offer it, and whether the C key and the palette press it at once or
   open the popover (task#3114);
 * :mod:`._undo` -- what taking a paid row BACK means, a row on a card among
-  them, and what that leaves the card in credit (step#6229, task#3095);
+  them, and what that leaves the card in credit (step#6229, task#3095); and
+  taking off a charge that was added to a bill already Paid (step#8039);
 * :mod:`._reopen` -- which closed envelope a COMPANION may take back, and the
   same undo pressed by them (step#7082);
 * :mod:`._card_day` -- the day money put on a CARD is dated, by Credit or by
@@ -123,6 +124,8 @@ from app.services.transaction_service._settle import (
     Settled,
     fixed_settle_amount,
     is_correction,
+    further_payment_refusal,
+    pay_further,
     pay_in_part,
     settle_amounts_by_key,
     settle_amounts_by_key_or_none,
@@ -138,6 +141,7 @@ from app.services.transaction_service._status_rules import (
 from app.services.transaction_service._undo import (
     LeftInCredit,
     payment_leaves_in_credit,
+    take_back_further,
     undo_payment,
 )
 
@@ -160,6 +164,8 @@ __all__ = [
     "preview_deletion",
     "fixed_settle_amount",
     "is_correction",
+    "further_payment_refusal",
+    "pay_further",
     "pay_in_part",
     "kept_out_of_the_opening",
     "mark_as_credit",
@@ -177,6 +183,7 @@ __all__ = [
     "settled_status_member",
     "settles_from_entries",
     "states_no_amount",
+    "take_back_further",
     "undo_payment",
     "verify_requested_status",
 ]

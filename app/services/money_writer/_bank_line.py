@@ -34,7 +34,8 @@ class Made:
     Exactly one of the three, as ``ck_statement_match_creations_one_subject`` holds.
 
     Attributes:
-        side_id: A purchase recorded from the bank line.
+        side_id: A purchase recorded from the bank line, or a payment it added to a bill
+            already Paid.
         transaction_id: A plan row: a group's difference, a paycheck, or the envelope a
             purchase was recorded in.
         transfer_id: A transfer, made with its one-time definition.

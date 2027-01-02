@@ -1,4 +1,4 @@
-"""Which suggested matches an import makes with nobody looking.
+"""Which of its suggestions an import makes with nobody looking.
 
 step#7760.  Josh picked that every exact match makes itself when a statement is imported
 (ruling#7756), and in his records a Yes to one never chose anything else: of the 212 new lines
@@ -19,7 +19,21 @@ does, so a suggestion is made only where nothing is left for him to say and noth
   alike, and the nearer is a guess.  Every waiting line and every item no match claims counts,
   whether or not a suggestion takes it already;
 * **no store's name is left over** (:meth:`_Page.has_a_name_left_over`);
-* **the item is not known to be another store's** (:mod:`._known_stores`).
+* **the item is not known to be another store's** (:mod:`._known_stores`);
+* **the line is not exactly what was left of a paid bill** (step#8039).  Electric is planned at
+  $120.00 and the bank took $70.00, and a phone bill is planned at $50.00: the next $50.00 line
+  fits both.
+
+**A charge that is exactly the rest of a paid bill is added to it as surely, or waits** (step#8039,
+ruling#8048: "Add it by itself when you import, as your exact matches will work").  It is one the
+page suggests as the rest of a bill (:func:`~._short_bills.suggested_rests`), and nothing else
+fits (:meth:`_Page.only_rests`): no item of his at that amount, no other waiting line for that
+bill, one with a suggestion of its own included, and no store known to be another.  Who the bill is
+paid to is known from its first charge, where the bank named the store on that one.
+
+**It is asked before anything is matched, so two charges that come in one file wait for him**,
+which is what he was told when he picked it.  A bill's first charge has no line until it is
+matched, and until then the bill takes no other (:meth:`~._bills.PaidBill.refusal`).
 
 **Two kinds of second possibility are none:**
 
@@ -38,7 +52,8 @@ $300.00 transfer would each look like the only pair to the search that found it.
 
 **What the search could not finish holds nothing back.**  A store's rule files a line because
 nothing was found for it, so an item with no amount matters to it
-(:meth:`~._reads.ReviewSet.search_gap_for`).  A match rests on an item that was found.
+(:meth:`~._reads.ReviewSet.search_gap_for`), and to a charge added to a bill for the same reason:
+either records money the books do not hold.  A match rests on an item that was found.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): reads only, plain data in, frozen
 values out, no Flask import.
@@ -51,9 +66,11 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from ._already_held import row_could_be
+from ._creations import BillCharge
 from ._known_stores import KnownStores
 from ._near import names_the_merchant
 from ._paycheck_places import places_had
+from ._short_bills import suggested_rests
 from ._subjects import RowKind
 from ._suggested import suggested_matches
 
@@ -62,6 +79,7 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from decimal import Decimal
 
     from ._already_held import HeldRows
+    from ._bills import TakenBill
     from ._offers import BankLine, MatchProposal
     from ._paycheck_places import Place
     from ._reads import ReviewSet
@@ -72,31 +90,59 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
 _ItemKey = tuple[RowKind, int]
 
 
-def certain_matches(
+@dataclass(frozen=True)
+class Certain:
+    """What an import may do with its new lines with nobody looking.
+
+    Attributes:
+        matches: The suggested matches, in the page's own order.
+        rests: The charges that are exactly the rest of a paid bill, each with the bill, in the
+            page's own order.
+    """
+
+    matches: "tuple[MatchProposal, ...]"
+    rests: "tuple[BillCharge, ...]"
+
+
+def what_is_certain(
     scope: "ReviewScope", review: "ReviewSet", line_ids: "Collection[int]",
-) -> "tuple[MatchProposal, ...]":
+) -> Certain:
     """Return the suggestions for these lines that need nobody.
 
     Args:
         scope: The pass.
         review: Everything the page would show of it.
-        line_ids: The lines that may be matched: the ones an import is the first to show.  Every
+        line_ids: The lines that may be answered: the ones an import is the first to show.  Every
             waiting line counts as a second possibility, whether or not it is one of them.
 
     Returns:
-        The matches, in the page's own order.
+        The :class:`Certain` suggestions.
     """
     page = _Page.of(scope, review)
     pairs = tuple(
         proposal for proposal in review.proposals
         if proposal.line.line_id in line_ids and page.is_the_only_pair(proposal)
     )
+    rests = page.only_rests(review, line_ids)
+    paid = {
+        row.transaction_id: row for row in scope.candidates.rows
+        if row.records_money_moved and row.transaction_id in rests.values()
+    }
     said = suggested_matches(scope, pairs)
-    stores = KnownStores.of(scope, [proposal.rows[0] for proposal in pairs])
-    return tuple(
-        proposal for proposal in pairs
-        if said[proposal.line.line_id].shares_the_yes
-        and not stores.rule_out(proposal.line, proposal.rows[0])
+    stores = KnownStores.of(
+        scope, [*(proposal.rows[0] for proposal in pairs), *paid.values()],
+    )
+    return Certain(
+        matches=tuple(
+            proposal for proposal in pairs
+            if said[proposal.line.line_id].shares_the_yes
+            and not stores.rule_out(proposal.line, proposal.rows[0])
+        ),
+        rests=tuple(
+            BillCharge(line_id=line.line_id, transaction_id=rests[line.line_id])
+            for line in review.unmatched
+            if line.line_id in rests and not stores.rule_out(line, paid[rests[line.line_id]])
+        ),
     )
 
 
@@ -110,12 +156,15 @@ class _Page:
         held_rows: The items no match claims.
         named_elsewhere: The items suggested for one line that name the store of another, which
             has no suggestion (:meth:`~._already_held.HeldRows.suggested_away_from`).
+        finishing: The lines with a suggestion that are exactly the rest of a paid bill too,
+            each with the bills, by the line's id.
     """
 
     items_of: "Mapping[int, list[CandidateRow]]"
     lines_of: "Mapping[_ItemKey, list[BankLine]]"
     held_rows: "HeldRows"
     named_elsewhere: "frozenset[_ItemKey]"
+    finishing: "Mapping[int, tuple[TakenBill, ...]]"
 
     @classmethod
     def of(cls, scope: "ReviewScope", review: "ReviewSet") -> "_Page":
@@ -141,7 +190,34 @@ class _Page:
                 _key(held.row) for line in review.unmatched
                 for held in review.held_rows.suggested_away_from(line)
             ),
+            finishing={
+                item.line.line_id: item.finishes
+                for item in review.if_turned_down.creatable if item.finishes
+            },
         )
+
+    def only_rests(
+        self, review: "ReviewSet", line_ids: "Collection[int]",
+    ) -> "dict[int, int]":
+        """Return the paid bill each of these lines is the rest of, where nothing else fits.
+
+        Args:
+            review: The review the page is of.
+            line_ids: The lines that may be added.
+
+        Returns:
+            ``{line id: the bill's row id}``, for a line suggested as the rest of a bill that no
+            item of his fits at that amount, and whose bill no line with a suggestion of its own
+            is the rest of.
+        """
+        also_finished = {
+            bill.transaction_id for bills in self.finishing.values() for bill in bills
+        }
+        return {
+            line_id: bill.transaction_id for line_id, bill in suggested_rests(review).items()
+            if line_id in line_ids and not self.items_of.get(line_id)
+            and bill.transaction_id not in also_finished
+        }
 
     def is_the_only_pair(self, proposal: "MatchProposal") -> bool:
         """Return whether a suggestion is one item that could be no other line, nor the line it.
@@ -152,7 +228,7 @@ class _Page:
         Returns:
             Whether it is.
         """
-        if len(proposal.rows) != 1:
+        if len(proposal.rows) != 1 or proposal.line.line_id in self.finishing:
             return False
         (item,) = proposal.rows
         line = proposal.line

@@ -22,12 +22,8 @@ from app.extensions import db
 from app.models.coverage_withdrawal import CoverageWithdrawal
 from app.models.statement_import import BankStatementLine
 from app.services.bank_file_coverage import covered_runs
-from app.services.statement_import import (
-    bank_record,
-    delete_import,
-    record_statement,
-    remove_line,
-)
+from app.services.bank_record import bank_record
+from app.services.statement_import import delete_import, record_statement, remove_line
 
 from tests import _csv_builder as build, _ofx_builder as ofx
 from tests._empty import EMPTY_LIST
@@ -245,7 +241,7 @@ class TestABalanceWhoseFileStatesItsDay:
 
 
 class TestTheStretchABalanceRestsOn:
-    """:func:`~app.services.statement_import._balance.placements_of` over a gap."""
+    """:func:`~app.services.statement_import._placements.placements_of` over a gap."""
 
     def test_a_balance_on_the_day_before_its_window_rests_on_nothing_when_its_first_day_goes(
         self, seed_user,

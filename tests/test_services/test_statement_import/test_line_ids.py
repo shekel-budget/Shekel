@@ -37,12 +37,12 @@ from app.models.statement_import import (
     StatementImport,
     StatementLineSighting,
 )
+from app.services.bank_record import bank_record
 from app.services.statement_import import (
     ParsedStatement,
     StatementLine,
     StatementLineIdMoved,
     StatementLineIdsShareALine,
-    bank_record,
     delete_import,
     record_statement,
 )

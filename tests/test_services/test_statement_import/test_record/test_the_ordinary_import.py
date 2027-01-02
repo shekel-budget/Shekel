@@ -11,12 +11,11 @@ from app.enums import StatementBalanceEvidenceEnum
 from app.extensions import db
 from app.models.statement_import import BankStatementLine, StatementImport
 from app.models.transaction import Transaction
+from app.services.bank_record import bank_record, bank_levels
 from app.services.statement_import import (
     StatementBalanceUnexplained,
-    bank_record,
     import_history,
     plan_statement,
-    bank_levels,
 )
 from app.services.ledger_lines import linked_key
 from app.services.row_valuation import settled_figure

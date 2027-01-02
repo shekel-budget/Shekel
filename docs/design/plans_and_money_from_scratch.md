@@ -428,6 +428,10 @@ Groceries, 400.00: 62.10 on Jan 9 and 87.45 on Jan 12.
 
 950.00 on Jan 22, for 300.00, 325.00 and 325.00.
 
+The rows below are for a deposit put down as one. The app stores one event for each of the three
+instead, tied together by the bank line they are matched to (decided on step#6240, 2027-01-01; the
+reason is in `docs/design/event_model.md`, section 1).
+
 | Option | Rows stored |
 |---|---|
 | A | bill Side job 300.00, Side job, Checking; bill Side job 325.00, Side job, Checking; bill Side job 325.00, Side job, Checking; event 9; side Checking Jan 22; share Side job 300.00; share Side job 325.00; share Side job 325.00 |
@@ -933,7 +937,7 @@ What each option does to each. "One table" is any of B, C, D, H and I.
 | step#1172, the stored due date goes | on two tables | on one |
 | step#6239, a bill takes several payments | no change: it is being built now | its rule for what remains becomes every plan's |
 | step#7733, a transfer takes several payments | still needed | **much of it is step#6239's rule, already there**. The key that allows one goes with the event's transfer. What is left is the loan's and card's own part |
-| step#6240, one set of acts, and one deposit is one event | no change | no change, and it reaches transfers too |
+| step#6240, acts that differ for a purchase and a payment, and one deposit for several items | settled on 2027-01-01 with nothing built: each item keeps an event of its own | the same |
 | step#6376, every expense is an envelope | no change | the rule holds for every plan. Which settings an income or a transfer offers is still that step's |
 | step#6237's followers step#6238 and step#6241, the bank's day and the day it happened | no change | no change: they are about a side and an event |
 | step#6537, a payment counts in the paycheck it was made in | two columns on a share, and a transfer's worked out from its event | the same two columns, one path |
@@ -958,7 +962,7 @@ Each stage is a release that can stand on its own. None should move a figure.
 
 | Stage | What is done | What proves it |
 |---|---|---|
-| 0. First | step#6239 and step#6240 land, which are changing how money names its plan now. step#6532, step#6534, step#6535, step#6538 and step#6539 go ahead of this work too: they are about bills and envelopes, or change one rule both kinds share, so nothing in them is written twice | their own release checks |
+| 0. First | step#6239 lands, which is changing how money names its plan now. step#6532, step#6534, step#6535, step#6538 and step#6539 go ahead of this work too: they are about bills and envelopes, or change one rule both kinds share, so nothing in them is written twice | their own release checks |
 | 1. One item table (step#7835) | the 27 transfer items join the 149 others, and the keys that come in pairs become one. The ad-hoc transfer has gone first (step#1188), and every plan has an item, which is step#1189's work | the rows and the figures, below |
 | 2. One plan table (step#7836) | the 162 transfers not hidden join the 881 other rows. A share names every plan, and the event's own key to a transfer goes. A transfer's money is held to its item's accounts. The rule for what is still planned becomes every plan's | the same |
 | Then | step#7733, step#5220, step#5221 and step#5222, each written once | their own release checks |

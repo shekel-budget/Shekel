@@ -734,8 +734,8 @@ def _recorded_loan_balance(user_id, low, high):
 #: span.  An account's recorded balances are every row of
 #: ``account_anchor_history`` -- a bank level a later import RELEASED
 #: included, the conservative side: whether a withdrawn level may sit below
-#: the floor is the bank-import arc's question, and its one narrowing
-#: (``statement_import._balance.standing_bank_levels``) is not exported.  A
+#: the floor is the bank-import arc's question
+#: (``bank_record.standing_bank_levels`` is its one narrowing).  A
 #: loan's ORIGINATION is not here: it is the loan's opening, legal before any
 #: schedule, as an account's books opening is.
 _DATED_MONEY = (

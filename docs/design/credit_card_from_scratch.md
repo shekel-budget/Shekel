@@ -942,11 +942,12 @@ which stays (ruling#2888). This is what step#1034 built:*
   before the deploy.
 - **Afterward**, on a release that holds step#5197, the owner imports a fresh file of the card's and
   takes the matches the page suggests. He types the balance that file states, for the day it states
-  it, because a balance a file carries resets nothing (3.4), and ticks what is left on the card's
-  list. Then he answers the lines left: a charge recorded on checking goes on the card by Credit, or
-  its checking row is deleted where Credit refuses it; each row a line explains is matched, by hand
-  where the page does not suggest it; and only then is any line added. Last, he states the card's
-  terms and the cash back it held when its books opened (3.7). The runbook is `CC-7o` (step#1243).
+  it, because a balance a file carries resets nothing by itself (3.4; since step#7917 it stands in
+  for one typed for a day the file shows whole), and ticks what is left on the card's list. Then he
+  answers the lines left: a charge recorded on checking goes on the card by Credit, or its checking
+  row is deleted where Credit refuses it; each row a line explains is matched, by hand where the
+  page does not suggest it; and only then is any line added. Last, he states the card's terms and
+  the cash back it held when its books opened (3.7). The runbook is `CC-7o` (step#1243).
 - **What that order protects.** *A line added beside the row that already records its charge* counts
   it twice until somebody undoes it, and where that row is on checking no figure of the card's shows
   it: checking's Books vs bank does. The other two come right once the lines are answered.

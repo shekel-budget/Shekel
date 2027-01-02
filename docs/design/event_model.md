@@ -2,8 +2,9 @@
 
 This is the model step#2024 builds. **Its tables hold every record of money that moved**
 (step#7254). Three parts of it are not built yet, and each says so where it stands: a payment that
-waits for the bank (step#6238), a bill paid in several parts (step#6239), and a paycheck of its own
-for recorded money (step#6537). The order and state of the steps are the tracker's
+waits for the bank (step#6238), a paycheck of its own for recorded money (step#6537), and the day
+spending counts on in the reports (step#6241). A bill paid in several parts is built (step#6239),
+and no page offers it until step#7815. The order and state of the steps are the tracker's
 (`quill show step#2024`).
 
 It rests on three decisions recorded on step#2024 on 2026-12-22 (how money that moved is stored; the
@@ -19,16 +20,22 @@ Every amount and day in an example here is made up.
 A **plan** is what the owner intends: a bill, a paycheck, a spending envelope, a transfer. What
 actually happened is recorded apart from it, in three parts:
 
-- an **event**: one real thing that happened, such as a purchase, a bill payment, a deposit, a
-  refund or a transfer. It holds the day it happened, when the owner said it.
+- an **event**: one thing that happened for one plan, such as a purchase, a bill payment, a
+  paycheck's pay, a refund or a transfer. It holds the day it happened, when the owner said it.
 - a **side**: one account the event's money moved through, and what is known about when the bank
   took it. A purchase, a bill payment and a deposit have one side. A transfer has two.
 - a **share**: how much of the event was for which plan. It holds the only amount, but where nobody
   except a bank line ever said how much: then it names the match, and the amount is the line's.
 
-One deposit that pays three paychecks is one event, one side and three shares. A bill paid in two
-parts is two events, each with one share of the same bill. A transfer is one event with two sides
-and one share, so its two accounts cannot disagree about the amount.
+An event has one share: the tables can hold more, and nothing writes more. A bill paid in two parts
+is two events, each with one share of the same bill. A transfer is one event with two sides and one
+share, so its two accounts cannot disagree about the amount.
+
+**One bank deposit that pays three planned items is three events, and the bank line they are matched
+to ties them together** (decided on step#6240). That they came as one deposit is known only from the
+line, so the line's match is its one home, and an event for the whole deposit would say it twice. An
+item put down before the line came keeps the day and amount it was given: while the line is matched
+to it the bank's are read, and its own are read again once it is not.
 
 Three rules follow:
 
@@ -322,7 +329,7 @@ plan is closed. A bill and an envelope follow this one rule (R-BAL374). Electric
 $120.00, paid $70.00 on Oct 5, has $50.00 remaining in the forecast until it is paid or closed.
 Paying more than planned is allowed and shows as over. A refund gives money back to an envelope, so
 it raises what remains of one. It is left out of what an unpaid bill or deposit still owes (Decision
-6 of step#1101); no page records one there yet, and step#6240 builds that with the page that does.
+6 of step#1101), and no page records one on a bill yet.
 
 **Recording a payment is one act and finishing the plan is another** (step#6239). The act that
 records a payment says which it is, with no default: a part payment leaves the plan open, and Paid
@@ -451,7 +458,7 @@ The database is the last line. The writer refuses each of these first, in words.
   dated by that tick (4.2, row 3), and one a match created that he has since changed keeps the
   amount and the days its page showed, as his own.
 - When the bank's figure differs from the owner's, the page shows the bank's while they are matched,
-  or the difference becomes another share, in the same act as the match.
+  or the difference becomes an item of its own, with its own event, in the same act as the match.
 - Where nobody but the line ever said how much, the share stores no amount. Where one of a
   transfer's two lines goes and the other stays, the share names the other.
 
@@ -459,8 +466,9 @@ The database is the last line. The writer refuses each of these first, in words.
 
 **The ledger.** Each share gives two lines, equal and opposite: one on each side's account, and one
 on the plan's category. On a transfer, each side's line is balanced by the money-in-transit account.
-Spending counts on the day it happened and cash on the day the bank took it, and the amount waits in
-an "uncleared" line between the two (R-BAL376). Both count in the plan's pay period (R-BAL381).
+Both lines are dated the day the bank took it until step#6241. Then spending counts on the day it
+happened and cash on the day the bank took it, and the amount waits in an "uncleared" line between
+the two (R-BAL376). Both count in the plan's pay period (R-BAL381).
 
 **A balance** on a day is the account's opening and every side the bank had taken by then. After
 uncleared items, it also counts the sides still waiting. That is the whole of it on checking, and on
@@ -500,11 +508,10 @@ Migration `e4a91c6d7f38` (step#7254) carried every row here and dropped what hel
 
 - `budget.transaction_entries`: the whole table. One row of it was three things at once: what
   happened, the account the money moved through, and the plan it was for. So a second part of a bill
-  needed a second "the payment", a second paycheck on one deposit needed a second deposit, and a
-  transfer was already two rows. `covers_settlement` went with it. For a time whether money was a
-  payment or a purchase followed from its plan, until migration `dc7a2556c5de` (step#6239) gave each
-  share the answer (section 2). So did `settled_day_basis_id`: how a day is known is which column
-  holds it.
+  needed a second "the payment", and a transfer was already two rows. `covers_settlement` went with
+  it. For a time whether money was a payment or a purchase followed from its plan, until migration
+  `dc7a2556c5de` (step#6239) gave each share the answer (section 2). So did `settled_day_basis_id`:
+  how a day is known is which column holds it.
 - `budget.transfers.settled_figure` and its source, which became the share, one for one (R-BAL383).
 - `budget.statement_match_members`. A match names its line, and a side names its match.
 - `ref.settled_day_bases` and `ref.movement_figure_sources`.
@@ -531,9 +538,10 @@ purchase or a bill's payment to another account, states the day the bank took it
 back, says which balance had the money or did not, joins records to a bank line, lets them go, and
 removes an event. Each act is one function, whatever kind of money it is asked of. Pages, imports
 and the other services call it with values, ids and the plan. The lint rule
-`shekel-money-moved-write` refuses a write anywhere else, and says what it cannot see. What is still
-refused for one kind of money and allowed for another is refused above the writer, and step#6240
-settles each.
+`shekel-money-moved-write` refuses a write anywhere else, and says what it cannot see. What is
+refused for one kind of money and allowed for another is refused above the writer. step#6240 read
+each on 2027-01-01 and changed none: each is a true difference between the two, or another step's to
+change, or met by nobody.
 
 There is no value for the event itself yet, since nothing reads one: its day and its name are on the
 share the reader answers with. And the day money moved and the day a typed balance was true are two

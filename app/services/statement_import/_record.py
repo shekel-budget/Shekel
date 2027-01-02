@@ -67,6 +67,7 @@ from app.models.statement_import import (
     StatementImport,
     StatementLineSighting,
 )
+from app.services.bank_record import bank_record
 
 from ._anchor import (
     DayFinding,
@@ -74,7 +75,6 @@ from ._anchor import (
     LineChange,
     release_anchors_from,
 )
-from ._balance import bank_record
 from ._identity import record_identity
 from ._line import KeyedLine, StatementLine
 from ._merchants import resolve_merchants
@@ -343,7 +343,7 @@ def _as_recorded(
 
     Read after everything the import writes, because the import itself changes
     the answer: its lines can withdraw the very balance it was checked against,
-    and its own balance can confirm an earlier one (:mod:`._evidence`).
+    and its own balance can confirm an earlier one (:mod:`app.services.bank_record`).
 
     Args:
         account_id: The account imported into, everything flushed.

@@ -46,6 +46,10 @@
      not_posted -- Decimal or None, present whenever difference is.  On checking, what was
                    spent by that day and not yet posted, taken off the records above
                    because the available balance typed leaves it out (step#1226).
+     by_the_bank -- Decimal or None, always present.  What a card's day would be set to by
+                   the bank's file in place of what was typed, since the file shows that
+                   whole day (step#7917); ``difference`` is then the file's less the
+                   records.  None everywhere else.
      waits_for  -- present where a card has unpaid payments that must be asked about
                    first (ruling#6697): how many of them Save will ask about.  What the
                    records come to turns on the answers, so no figure is drawn.
@@ -54,6 +58,10 @@
    card whose records owe $1,000.00, typed as owing $1,200.00, reads $1,000.00 /
    $1,200.00 / $200.00.  The verdict was decided on the held difference.
 #}
+{% macro goes_by_the_bank(day, figure=none) -%}
+Your bank file already shows the whole of {{ day.strftime('%b %-d') }}, so Shekel will go by
+the file{% if figure is not none %}, {{ money(figure) }},{% endif %} and not by what you enter.
+{%- endmacro %}
 {% if refusal %}
 <div class="small text-body-secondary mt-1">
   <i class="bi bi-info-circle" aria-hidden="true"></i> {{ refusal }}
@@ -64,6 +72,11 @@
   Your records show once you answer: Save asks whether {{ waits_for }} unpaid
   payment{{ ' is' if waits_for == 1 else 's are' }} already in this balance.
 </div>
+{% if by_the_bank is not none %}
+<div class="small text-body-secondary mt-1">
+  {{ goes_by_the_bank(observed_on, by_the_bank) }}
+</div>
+{% endif %}
 {% elif difference is not none %}
 <dl class="small mt-2 mb-0 mw-px-200">
   <div class="d-flex justify-content-between gap-3">
@@ -74,6 +87,12 @@
     <dt class="fw-normal text-body-secondary">{% if only_checks %}You typed{% else %}You entered{% endif %}</dt>
     <dd class="font-mono mb-0">{{ money(recorded) }}</dd>
   </div>
+  {% if by_the_bank is not none %}
+  <div class="d-flex justify-content-between gap-3">
+    <dt class="fw-normal text-body-secondary">By your bank file</dt>
+    <dd class="font-mono mb-0">{{ money(by_the_bank) }}</dd>
+  </div>
+  {% endif %}
   <div class="d-flex justify-content-between gap-3 border-top pt-1 mt-1">
     <dt>Difference</dt>
     <dd class="font-mono mb-0">{{ money(difference) }}</dd>
@@ -83,13 +102,18 @@
     {% if only_checks %}
       {% if verdict == DIFF_AGREES %}They match.{% else %}{{ why_they_differ(verdict == DIFF_UNRECORDED_SPEND, owes) }}{% endif %}
     {% elif verdict == DIFF_AGREES %}
-      your records agree with this balance
+      your records agree with {% if by_the_bank is none %}this balance{% else %}the file{% endif %}
     {% elif verdict == DIFF_UNRECORDED_SPEND %}
       spend Shekel has not recorded, or a payment that moved early
     {% else %}
       money Shekel has not accounted for, or a bill that never left
     {% endif %}
   </div>
+  {% if by_the_bank is not none %}
+  <div class="text-body-secondary fs-xs mt-1">
+    {{ goes_by_the_bank(observed_on) }}
+  </div>
+  {% endif %}
   {% if on_top is not none %}
   <div class="text-body-secondary fs-xs mt-1">
     Purchases not ticked as posted by this day, {{ money(on_top) }}, count on top

@@ -79,6 +79,8 @@ class _StatedRow:
         observed_on: The day the balance was declared true for.
         recorded_on: The day it was entered.
         recorded: The balance recorded.
+        by_the_bank: The same by the bank's file, where the day goes by it
+            (step#7917), or ``None``.
         ledger: What the ledger held just before it, or ``None`` where the card
             shows no ledger column.
         correction: The jump it booked, or ``None`` alongside :attr:`ledger`.
@@ -87,6 +89,7 @@ class _StatedRow:
     observed_on: date
     recorded_on: date
     recorded: liability_sign.WordedBalance
+    by_the_bank: liability_sign.WordedBalance | None
     ledger: liability_sign.WordedBalance | None
     correction: Decimal | None
 
@@ -109,15 +112,20 @@ def _stated(
         One :class:`_StatedRow` per row, in the same order.
     """
     account_type = account.account_type
+
+    def worded(figure: Decimal | None) -> liability_sign.WordedBalance | None:
+        return (
+            None if figure is None
+            else liability_sign.worded_balance(account_type, figure)
+        )
+
     return [
         _StatedRow(
             observed_on=row.observed_on,
             recorded_on=row.recorded_on,
             recorded=liability_sign.worded_balance(account_type, row.recorded),
-            ledger=(
-                None if row.ledger is None
-                else liability_sign.worded_balance(account_type, row.ledger)
-            ),
+            by_the_bank=worded(row.by_the_bank),
+            ledger=worded(row.ledger),
             correction=(
                 None if row.correction is None
                 else liability_sign.page_figure(account_type, row.correction)
@@ -217,7 +225,8 @@ def balance_history_context(
         figure, stated the same way), ``owes`` (whether the figures are what
         the account owes, so the footer says what a correction's sign means
         there: on a card's page alone,
-        :func:`app.services.liability_sign.page_speaks_owed`),
+        :func:`app.services.liability_sign.page_speaks_owed`), ``by_the_bank`` (whether
+        any row's day goes by the bank's file, which the footer then explains, step#7917),
         ``total`` (every assertion the account carries, so the header can name
         what is NOT shown), ``reconcilable`` (whether the ledger / correction
         columns mean anything for this account -- see
@@ -250,6 +259,7 @@ def balance_history_context(
             account.account_type, history.opening.equity,
         ),
         "owes": liability_sign.page_speaks_owed(account.account_type),
+        "by_the_bank": any(row.by_the_bank is not None for row in history.rows),
         "total": len(history.rows),
         "reconcilable": history.reconcilable,
         "only_checks": not typed_balance_sets_it(account),

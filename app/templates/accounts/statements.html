@@ -9,7 +9,8 @@
    ruling R-FP.
 
    The page says WHICH of two things it is doing, above the fold rather than
-   in a caption.  It RECORDS -- storing the bank's own lines moves no figure --
+   in a caption.  It RECORDS -- storing the bank's own lines moves no figure, but on
+   a card, whose typed day goes by a file that shows it whole (step#7917) --
    and since plan step bank_import:X-ge it also FILES: a new swipe from a
    merchant carrying a standing rule becomes a purchase where that rule says,
    with no press, because consent was given when the rule was stated (ruling
@@ -19,7 +20,8 @@
    like it reconciled would be read as having reconciled; one that claimed it
    changed nothing while a rule moved money would be worse.
 
-   Context (accounts.statements): account, sources (the adapters whose files
+   Context (accounts.statements): account, on_a_card (whether the account is
+   a credit card), sources (the adapters whose files
    are for this kind of account, possibly none), span (RecordedSpan), imports
    (ImportPage: one page of ImportRecord, newest first, and how many imports
    and pages there are), lines (BankStatementLine, newest posted day first),
@@ -55,14 +57,22 @@
    a standing rule could file at import (ruling R-GH).  What it says now is the
    split that ruling makes: recording moves no figure, and a rule the owner
    already stated does -- with the acts themselves listed below, each carrying
-   its undo, rather than a promise the page cannot show. #}
+   its undo, rather than a promise the page cannot show.  Since step#7917 recording
+   can move a card's, and a card's page says when in its place. #}
 <div class="alert alert-info d-flex gap-2 align-items-start" role="alert">
   <i class="bi bi-info-circle mt-1"></i>
   <div>
     <strong>This records what your bank said, and files what you have already
     decided.</strong>
     Importing a statement stores the bank's own lines so the app has a record
-    of when money actually moved. That part changes no balance. A new swipe
+    of when money actually moved.
+    {% if on_a_card %}
+    Where you typed this card's balance for a day the file shows in full, Shekel
+    may go by the file for that day, and the card's Balance history says so.
+    {% else %}
+    That part changes no balance.
+    {% endif %}
+    A new swipe
     from a merchant you have given a
     <a href="{{ url_for('accounts.statement_merchants', account_id=account.id) }}#merchant-rules">standing
     rule</a> is <em>also</em> filed as a purchase where that rule says it goes

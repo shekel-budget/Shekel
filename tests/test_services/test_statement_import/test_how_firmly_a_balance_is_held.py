@@ -22,11 +22,10 @@ from datetime import date
 from decimal import Decimal
 
 from app.enums import StatementBalanceEvidenceEnum, StatementSourceEnum
+from app.services.bank_record import bank_record, fold_bank_balances
 from app.services.statement_import import (
     DayFinding,
-    bank_record,
     delete_import,
-    fold_bank_balances,
     import_history,
     record_statement,
 )

@@ -16,7 +16,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from app.extensions import db
-from app.services.statement_import import bank_levels
+from app.services.bank_record import bank_levels
 from tests._statement_rows import seed_import
 from tests._test_helpers import (
     load_migration_module,

@@ -132,7 +132,7 @@ class TestTheReviewPassStopsAsking:
     """The whole point of the store: a skip nothing reads is a line that returns."""
 
     def test_a_skipped_line_leaves_the_undisposed_list(self, seed_user):
-        """FIRING CONTROL for ``statement_match._undisposed.undisposed``'s second term.
+        """FIRING CONTROL for ``bank_record.lines_not_answered_on``'s second term.
 
         Delete that ``NOT IN`` and this reads 1: the line is back, the card is
         drawn again, and the owner's answer has bought them nothing.
@@ -216,10 +216,10 @@ class TestTheReviewPassStopsAsking:
         """One owner's answer may not narrow another's pass.
 
         **NOT a firing control, and saying so is the point.**  It targets
-        nothing: :func:`~app.services.statement_match._undisposed.skipped`'s
+        nothing: :func:`~app.services.bank_record.lines_skipped_on`'s
         ``account_id`` term is redundant with the outer
         ``BankStatementLine.account_id`` filter every caller of
-        :func:`~app.services.statement_match._undisposed.undisposed` applies, and
+        :func:`~app.services.bank_record.lines_not_answered_on` applies, and
         bank line ids come from one sequence, so deleting that term leaves this case GREEN.
         The term is a narrowed subquery and defence in depth, not a control
         this grades.  What this states is the end-to-end property -- two
@@ -278,7 +278,7 @@ class TestASkipMovesNoMoney:
         did not move.  So the bank's own movement for that day must still carry
         the line's full amount -- and the one way this claim fails in future is
         somebody teaching
-        :func:`~app.services.statement_import.bank_record`'s sum to honour
+        :func:`~app.services.bank_record.bank_record`'s sum to honour
         skips, which would quietly close the gap and let the page say the two
         records agree.  Add a skip filter to that query and this case fails.
 
@@ -335,7 +335,7 @@ class TestASkipMovesNoMoney:
         balance to the import's own stated figure ON the compared day, so a
         producer taught to drop skipped lines from the bank's movements leaves
         this figure untouched.  Measured: mutating the sum in
-        :func:`~app.services.statement_import.bank_record` to filter
+        :func:`~app.services.bank_record.bank_record` to filter
         skips fails only the sibling case above, not this one.  The two are a
         PAIR and neither is redundant.
         """

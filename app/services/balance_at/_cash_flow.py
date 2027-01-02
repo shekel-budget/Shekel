@@ -625,8 +625,11 @@ class CashAnchorRow:
             RESET it
             (:attr:`~._assertions.CashAnchorCorrection.balance_before`),
             or ``None`` in the two cases above.
-        correction: ``recorded - ledger``
-            (:attr:`~._assertions.CashAnchorCorrection.delta`) --
+        by_the_bank: What the day is set to by the bank's file in place of
+            :attr:`recorded` (:mod:`._closed_days`, step#7917); ``None`` where the
+            day goes by :attr:`recorded`.
+        correction: ``recorded - ledger``, or ``by_the_bank - ledger`` where there is
+            one (:attr:`~._assertions.CashAnchorCorrection.delta`) --
             the jump THIS assertion booked, or ``None`` alongside
             :attr:`ledger`.
 
@@ -646,7 +649,7 @@ class CashAnchorRow:
             "Difference" on one screen.
 
             This is the LEDGER's arithmetic and the row shows its whole
-            working: ``recorded - ledger`` reconciles on the row, and a day's
+            working: it reconciles on the row, and a day's
             corrections telescope to the day's total (``-7.46 + -38.97 +
             -45.86 = -92.29``, the gap the preview names).
     **It carried an ``is_opening`` flag until plan step X-f3c-2b and no longer
@@ -666,6 +669,7 @@ class CashAnchorRow:
     recorded_at: datetime
     recorded_on: date
     recorded: Decimal
+    by_the_bank: "Decimal | None"
     ledger: "Decimal | None"
     correction: "Decimal | None"
 
@@ -813,6 +817,7 @@ def _opening_row(opening: CashOpeningFact) -> CashOpeningRow:
 
 def _anchor_row(
     typed: CashAnchorFact, booked: "CashAnchorCorrection | None",
+    by_the_bank: "Decimal | None",
 ) -> CashAnchorRow:
     """Return the history's row for one typed balance.
 
@@ -820,6 +825,7 @@ def _anchor_row(
         typed: The assertion.
         booked: What it corrected, or ``None`` where the pair has no meaning on the
             account (:attr:`CashAnchorHistory.reconcilable`).
+        by_the_bank: What its day is set to by the bank's file, or ``None``.
 
     Returns:
         The :class:`CashAnchorRow`.
@@ -829,6 +835,7 @@ def _anchor_row(
         recorded_at=typed.asserted_at,
         recorded_on=typed.recorded_on,
         recorded=typed.anchor_balance,
+        by_the_bank=by_the_bank,
         ledger=None if booked is None else booked.balance_before,
         correction=None if booked is None else booked.delta,
     )
@@ -912,7 +919,9 @@ def cash_anchor_history(
     # borrowed label never could -- whether a human stated the figure.
     opening = _opening_row(folded.walk.opening)
     rows = [
-        _anchor_row(typed, booked.get(typed.anchor_id))
+        _anchor_row(
+            typed, booked.get(typed.anchor_id), folded.walk.set_by_bank.get(typed.anchor_id),
+        )
         for typed in reversed(folded.walk.anchor_facts)
     ]
     return CashAnchorHistory(

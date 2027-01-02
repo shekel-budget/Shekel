@@ -74,6 +74,7 @@ from app.enums import (
 )
 from app.extensions import db
 from app.models.account import Account
+from app.models.pay_period import PayPeriod
 from app.models.transfer import Transfer
 from app.services import balance_at, transfer_service
 from app.utils.dates import add_months, display_today
@@ -84,6 +85,7 @@ from tests._events import Plan, event_of, events_of, side_on
 from tests._test_helpers import (
     add_escrow_line,
     create_loan_account,
+    installment_day,
     loan_params_for,
     LoanSpec,
 )
@@ -241,6 +243,9 @@ def _create_piti_transfer(  # pylint: disable=too-many-arguments
             status_id=projected_id,
             category_id=category_id,
             notes="C14 PITI transfer",
+            due_date=installment_day(
+                db.session.get(Account, to_account_id), db.session.get(PayPeriod, pay_period_id),
+            ),
         ),
     )
     return xfer

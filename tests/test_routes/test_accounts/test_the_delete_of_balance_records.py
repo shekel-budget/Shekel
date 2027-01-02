@@ -37,6 +37,7 @@ from tests._test_helpers import (
     create_transfer,
     LoanSpec,
     StatedBalance,
+    installment_day,
 )
 
 
@@ -287,6 +288,7 @@ class TestItDeletesALoan:
             transfer = create_transfer(
                 seed_user, seed_user["account"], loan,
                 seed_user["bootstrap_period"], Decimal("400.00"),
+                due_date=installment_day(loan, seed_user['bootstrap_period']),
             )
             db.session.commit()
             transfer_service.hide_transfer(transfer.id, seed_user["user"].id)

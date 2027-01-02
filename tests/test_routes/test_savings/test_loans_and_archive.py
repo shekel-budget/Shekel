@@ -20,7 +20,7 @@ from app.services.balance_at import BalanceContext
 from tests._test_helpers import (
     insert_trueup_event,
     loan_params_for,
-    create_account_of_type, create_loan_account, LoanSpec, start_test_pay_list,
+    create_account_of_type, create_loan_account, LoanSpec, start_test_pay_list, installment_day,
 )
 
 from ._helpers import _create_small_loan
@@ -43,6 +43,7 @@ def _make_confirmed_transfer(seed_user, to_account, period, amount):
             amount_ownership=AmountOwnership.own(amount),
             status_id=ref_cache.status_id(StatusEnum.PROJECTED),
             category_id=seed_user["categories"]["Rent"].id,
+            due_date=installment_day(to_account, period),
         ),
     )
     transfer_service.settle_transfer(transfer.id, seed_user["user"].id)
@@ -123,6 +124,7 @@ class TestPaidOffBadge:
                     amount_ownership=AmountOwnership.own(Decimal("1100.00")),
                     status_id=ref_cache.status_id(StatusEnum.PROJECTED),
                     category_id=seed_user["categories"]["Rent"].id,
+                    due_date=installment_day(acct, seed_periods[7]),
                 ),
             )
             db.session.commit()

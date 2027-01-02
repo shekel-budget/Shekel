@@ -26,6 +26,7 @@ from tests._test_helpers import (
     add_escrow_line,
     create_loan_account,
     insert_trueup_event,
+    installment_day,
     loan_params_for,
     LoanSpec,
     start_test_pay_list,
@@ -202,6 +203,7 @@ class TestDebtSummary:
                     amount_ownership=AmountOwnership.own(Decimal("1100.00")),
                     status_id=rc.status_id(StatusEnum.PROJECTED),
                     category_id=seed_user["categories"]["Rent"].id,
+                    due_date=installment_day(paid_off, seed_periods[7]),
                 ),
             )
             # Created Projected, then settled: the create makes no
@@ -240,6 +242,7 @@ class TestDebtSummary:
                     amount_ownership=AmountOwnership.own(Decimal("1100.00")),
                     status_id=rc.status_id(StatusEnum.PROJECTED),
                     category_id=seed_user["categories"]["Rent"].id,
+                    due_date=installment_day(acct, seed_periods[7]),
                 ),
             )
             # Created Projected, then settled: the create makes no
@@ -519,6 +522,7 @@ class TestPrincipalPaidFraction:
                     amount_ownership=AmountOwnership.own(Decimal("1100.00")),
                     status_id=rc.status_id(StatusEnum.PROJECTED),
                     category_id=seed_user["categories"]["Rent"].id,
+                    due_date=installment_day(acct, seed_periods[7]),
                 ),
             )
             # Created Projected, then settled: the create makes no
@@ -573,6 +577,7 @@ class TestPrincipalPaidFraction:
                     amount_ownership=AmountOwnership.own(Decimal("1100.00")),
                     status_id=rc.status_id(StatusEnum.PROJECTED),
                     category_id=seed_user["categories"]["Rent"].id,
+                    due_date=installment_day(paid_off, seed_periods[7]),
                 ),
             )
             # Created Projected, then settled: the create makes no

@@ -33,6 +33,7 @@ from tests._test_helpers import (
     create_settled_transfer,
     create_transfer,
     LoanSpec,
+    installment_day,
 )
 
 # The suite's frozen today is 2026-03-20.  This loan closes 2026-03-01 -- in the
@@ -119,6 +120,7 @@ class TestTheBoundaryIsInclusive:
                 seed_user, checking, acct, seed_periods[5],
                 amount=Decimal("1200.00"),
                 settled_on=date(2026, 3, 18),
+                due_date=installment_day(acct, seed_periods[5]),
             )
             db.session.commit()
 
@@ -452,6 +454,7 @@ class TestTheMoneyItProtects:
                 seed_user, checking, acct, seed_periods[8],
                 amount=Decimal("1200.00"),
                 settled_on=date(2026, 3, 10),
+                due_date=installment_day(acct, seed_periods[8]),
             )
             db.session.commit()
             # Plant the pre-origination installment underneath the guard, which

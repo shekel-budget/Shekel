@@ -67,6 +67,7 @@ from tests._test_helpers import (
     freeze_today,
     LoanSpec,
     StatedBalance,
+    installment_day,
 )
 
 
@@ -245,6 +246,7 @@ class TestTheLoanRulesNameKeys:
             create_settled_transfer(
                 seed_user, seed_user["account"], loan,
                 seed_periods[1], amount=Decimal("1000.00"),
+                due_date=installment_day(loan, seed_periods[1]),
             )
             walk = walk_loan_ledger(loan.id, seed_user["scenario"].id)
 
@@ -308,6 +310,7 @@ class TestTheLoanRulesNameKeys:
             create_settled_transfer(
                 seed_user, seed_user["account"], loan,
                 seed_periods[1], amount=Decimal("150000.00"),
+                due_date=installment_day(loan, seed_periods[1]),
             )
             walk = walk_loan_ledger(loan.id, seed_user["scenario"].id)
             own = linked_key(loan)
@@ -418,6 +421,7 @@ class TestACorrectionBooksOnlyItsOwnAccountsLines:
             xfer = create_settled_transfer(
                 seed_user, seed_user["account"], loan,
                 seed_periods[1], amount=Decimal("1000.00"),
+                due_date=installment_day(loan, seed_periods[1]),
             )
 
             checking = seed_user["account"]

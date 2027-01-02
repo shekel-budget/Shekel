@@ -26,6 +26,7 @@ from tests._test_helpers import (
     create_settled_transfer,
     current_pay_period,
     freeze_today,
+    installment_day,
     last_covered_day,
     LoanSpec,
 )
@@ -603,6 +604,7 @@ class TestBrokenLoanFailsLoud:
                 seed_user, seed_user["account"], acct,
                 periods[1], amount=Decimal("241200.00"),
                 settled_on=periods[1].start_date,
+                due_date=installment_day(acct, periods[1]),
             )
             db.session.commit()
 

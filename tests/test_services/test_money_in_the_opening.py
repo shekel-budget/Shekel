@@ -47,6 +47,7 @@ from tests._test_helpers import (
     create_account_via_service,
     create_loan_account,
     create_settled_transfer,
+    installment_day,
     restate_account_opening,
 )
 
@@ -116,11 +117,14 @@ class _Books:
         db.session.commit()
         return account
 
-    def send(self, to_account, pressed, amount=_TWO_HUNDRED, *, from_account=None):
-        """Send *amount*, from the owner's own checking if no other; Paid is pressed that day."""
+    def send(self, to_account, pressed, amount=_TWO_HUNDRED, *, from_account=None, due_date=None):
+        """Send *amount*, from the owner's own checking if no other; Paid is pressed that day.
+
+        A payment into a loan states its *due_date*.
+        """
         transfer = create_settled_transfer(
             self.seed_user, from_account or self.checking, to_account,
-            self.paycheck, amount=amount, settled_on=self.day(pressed),
+            self.paycheck, amount=amount, settled_on=self.day(pressed), due_date=due_date,
         )
         db.session.commit()
         return _Moved(transfer)
@@ -370,7 +374,7 @@ def test_a_loans_day_is_not_held_to_its_openings(books):
         account_type=AcctTypeEnum.MORTGAGE,
     ))
     restate_account_opening(db.session, loan, books.day(5))
-    moved = books.send(loan, 1)
+    moved = books.send(loan, 1, due_date=installment_day(loan, books.paycheck))
 
     assert side_on(event_of(moved.transfer), loan).bank_day == BankDay(
         books.day(1), HowKnown.WORKED_OUT,

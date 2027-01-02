@@ -45,6 +45,7 @@ from tests._test_helpers import (
     create_settled_transfer,
     create_transfer,
     LoanSpec,
+    installment_day,
     one_off_row_of,
 )
 
@@ -333,6 +334,7 @@ class TestALoanGoalReReadsItsStart:
                 create_settled_transfer(
                     seed_user, seed_user["account"], loan, period,
                     amount=Decimal("1000.00"), settled_on=paid_on,
+                    due_date=installment_day(loan, period),
                 )
             db.session.commit()
 
@@ -364,6 +366,7 @@ class TestALoanGoalReReadsItsStart:
                 create_settled_transfer(
                     seed_user, seed_user["account"], loan, period,
                     amount=Decimal("1000.00"), settled_on=paid_on,
+                    due_date=installment_day(loan, period),
                 )
             db.session.commit()
             later = date(2026, 3, 20)

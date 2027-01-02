@@ -52,6 +52,7 @@ from ._loans import (
     insert_tracking_start_event,
     create_loan_account,
     loan_params_for,
+    installment_day,
     add_escrow_line,
     create_loan_with_trueup,
     create_loan_with_a_late_opening_record,

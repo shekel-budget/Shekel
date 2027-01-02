@@ -27,6 +27,7 @@ from tests._test_helpers import (
     an_entered_day,
     create_loan_account,
     generate_transfer_of,
+    installment_day,
     last_covered_day,
     loan_params_for,
     LoanSpec,
@@ -293,6 +294,7 @@ def _create_transfer_to_loan(seed_user, loan_account, period, amount,
                 else status_id
             ),
             category_id=seed_user["categories"]["Rent"].id,
+            due_date=installment_day(loan_account, period),
         ),
     )
     if settled:

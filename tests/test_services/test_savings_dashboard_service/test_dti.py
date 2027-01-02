@@ -30,6 +30,7 @@ from app.services.transfer_service import create_transfer, settle_transfer, Tran
 from tests._test_helpers import (
     add_test_pay_stub,
     current_pay_period,
+    installment_day,
     make_salary_profile,
     fica_only_law,
     start_test_pay_list,
@@ -136,6 +137,7 @@ class TestDTI:
                     amount_ownership=AmountOwnership.own(Decimal("1100.00")),
                     status_id=ref_cache.status_id(StatusEnum.PROJECTED),
                     category_id=seed_user["categories"]["Rent"].id,
+                    due_date=installment_day(acct, seed_periods[7]),
                 ),
             )
             # Created Projected, then settled: the create makes no

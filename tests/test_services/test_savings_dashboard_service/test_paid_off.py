@@ -26,6 +26,7 @@ from tests._test_helpers import (
     create_account_of_type,
     create_settled_transfer,
     insert_trueup_event,
+    installment_day,
     settle_instant_on,
 )
 
@@ -60,6 +61,7 @@ class TestPaidOffFlag:
                     amount_ownership=AmountOwnership.own(Decimal("1100.00")),
                     status_id=rc.status_id(StatusEnum.PROJECTED),
                     category_id=seed_user["categories"]["Rent"].id,
+                    due_date=installment_day(acct, seed_periods[7]),
                 ),
             )
             # Created Projected, then settled: the create makes no
@@ -116,6 +118,7 @@ class TestPaidOffFlag:
                     amount_ownership=AmountOwnership.own(Decimal("500.00")),
                     status_id=rc.status_id(StatusEnum.PROJECTED),
                     category_id=seed_user["categories"]["Rent"].id,
+                    due_date=installment_day(acct, seed_periods[7]),
                 ),
             )
             # Created Projected, then settled: the create makes no
@@ -152,6 +155,7 @@ class TestPaidOffFlag:
                     amount_ownership=AmountOwnership.own(Decimal("1100.00")),
                     status_id=rc.status_id(StatusEnum.PROJECTED),
                     category_id=seed_user["categories"]["Rent"].id,
+                    due_date=installment_day(acct, seed_periods[7]),
                 ),
             )
             db.session.commit()
@@ -254,6 +258,7 @@ class TestPaidOffReadsTheLedgerNotTheReplay:
                 seed_user, seed_user["account"], acct,
                 seed_periods_today[4], amount=Decimal("1100.00"),
                 settled_on=seed_periods_today[4].start_date,
+                due_date=installment_day(acct, seed_periods_today[4]),
             )
             db.session.commit()
 
@@ -291,6 +296,7 @@ class TestPaidOffReadsTheLedgerNotTheReplay:
                 create_settled_transfer(
                     seed_user, seed_user["account"], acct,
                     seed_periods_today[idx], amount=Decimal("100.00"),
+                    due_date=installment_day(acct, seed_periods_today[idx]),
                 )
             db.session.commit()
 

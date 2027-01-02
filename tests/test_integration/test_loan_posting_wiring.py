@@ -59,6 +59,7 @@ from tests._test_helpers import (
     LoanSpec,
     SPLIT_LOAN,
     StatedBalance,
+    installment_day,
 )
 
 # The shared synthetic split-loan fixture ($250,000 @ 6%, trued up to $100,000 --
@@ -96,6 +97,7 @@ def _settle(seed_user, loan, period, amount=Decimal("1000.00"), scenario=None):
     return create_settled_transfer(
         seed_user, seed_user["account"], loan, period,
         amount=amount, scenario=scenario,
+        due_date=installment_day(loan, period),
     )
 
 
@@ -158,6 +160,7 @@ class TestASettleBooksItsSplit:
                 seed_user, seed_user["account"], loan,
                 seed_periods[_P1], amount=Decimal("100.00"),
                 settled_amount=Decimal("1000.00"),
+                due_date=installment_day(loan, seed_periods[_P1]),
             )
             db.session.commit()
 
@@ -564,7 +567,10 @@ class TestRouteChokepoints:
                          term=360, origination_date=date(2025, 12, 1)),
                 StatedBalance(_ANCHOR_BALANCE, date(2026, 1, 25)),
             )
-            _settle(seed_user, loan, seed_periods[_P1])
+            create_settled_transfer(
+                seed_user, seed_user["account"], loan,
+                seed_periods[_P1], amount=Decimal("1000.00"),
+            )
             db.session.commit()
             interest_key = _interest_key(loan)
             assert ledger_net(
@@ -599,7 +605,10 @@ class TestRouteChokepoints:
                 seed_user, db.session, "Auto Loan", "Unconfigured Loan",
             )
             db.session.commit()
-            xfer = _settle(seed_user, loan, seed_periods[_P1])
+            xfer = create_settled_transfer(
+                seed_user, seed_user["account"], loan,
+                seed_periods[_P1], amount=Decimal("1000.00"),
+            )
             db.session.commit()
             # Not resolvable yet -> no correction at settle.
             assert loan_correction_lines(db.session, xfer.id, loan.id) == EMPTY_LIST

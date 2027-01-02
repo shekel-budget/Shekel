@@ -22,6 +22,7 @@ from app.models.scenario import Scenario
 from app.services import transfer_service
 from tests._test_helpers import (
     create_transfer,
+    installment_day,
     one_off_row_of,
 )
 
@@ -52,6 +53,7 @@ class TestWhatNeitherHalfHolds:
             transfer = create_transfer(
                 seed_user, checking, loan, period,
                 Decimal("1500.00"),
+                due_date=installment_day(loan, period),
             )
             db.session.commit()
             assert _halves(loan, scenario_id) == ([], [transfer.id]), (
@@ -77,6 +79,7 @@ class TestWhatNeitherHalfHolds:
             transfer = create_transfer(
                 seed_user, seed_user["account"], loan,
                 seed_periods[_PERIOD], Decimal("1500.00"),
+                due_date=installment_day(loan, seed_periods[_PERIOD]),
             )
             other_scenario = Scenario(
                 user_id=seed_user["user"].id,

@@ -11,9 +11,9 @@ with the sign falling out of which day comes first, so no branch decides it.
 **One anchor PER RUN, and every other level in the run is a CHECKPOINT**
 (plan step ``balance:X-bj-1b``, finding **N-343**, rulings **R-BAL63** to
 **R-BAL66**).  The recorded days fall into RUNS -- contiguous stretches some
-import covers (:func:`covered_runs`) -- and a run is as far as any walk can
-honestly go, so the choice of what to walk from is a choice per run: the
-strongest standing bank level the run reaches, then the latest day.  Every
+import covers (:func:`~app.services.bank_file_coverage.covered_runs`) -- and a
+run is as far as any walk can honestly go, so the choice of what to walk from is
+a choice per run: the strongest standing bank level the run reaches, then the latest day.  Every
 other standing bank level the run reaches is read as a checkpoint,
 ``walked - observed``, which is the bank's record checked against itself: two
 of its own figures with every line between them recorded either agree to the
@@ -87,7 +87,11 @@ from app.models.statement_import import (
     StatementImport,
     StatementLineSighting,
 )
-from app.services.bank_file_coverage import covered_runs
+from app.services.bank_file_coverage import (
+    ImportCoverage,
+    coverage_by_import,
+    runs_of,
+)
 
 from ._evidence import StandingFigure, evidence_among
 
@@ -188,7 +192,8 @@ class RecordedRun:
     """One contiguous stretch of recorded days, and what prices it.
 
     Attributes:
-        first_day: The run's first recorded day (:func:`covered_runs`).
+        first_day: The run's first recorded day
+            (:func:`~app.services.bank_file_coverage.covered_runs`).
         last_day: Its last.
         anchor: The :class:`BankAnchor` the run walks from, or ``None`` when
             the run reaches no standing bank level -- an ordinary state, not a
@@ -444,7 +449,7 @@ def reaches_end_of(
     """Return whether one run's recorded lines carry the walk from one day to another.
 
     Args:
-        run: One of this account's :func:`covered_runs`, ``(first, last)``.
+        run: One of the account's runs of covered days, ``(first, last)``.
         anchor_day: The day the anchor states a balance for.
         end_day: The day whose END balance is being derived.
 
@@ -592,20 +597,20 @@ def _evidence_in_run(
 
 
 def _recorded_runs(
-    account_id: int, standing: "list[AccountAnchorHistory]",
+    covered: "list[tuple[date, date]]", standing: "list[AccountAnchorHistory]",
     days: "list[date]", cumulative: "list[Decimal]",
 ) -> "tuple[list[RecordedRun], dict[int, StatementBalanceEvidenceEnum]]":
     """Return every recorded run, and how firmly each standing level is held.
 
     Args:
-        account_id: The account whose runs to read.
+        covered: The days the account's files cover together (:func:`runs_of`).
         standing: Its standing bank levels.
         days: The ascending distinct recorded days.
         cumulative: The running total through each of them.
 
     Returns:
-        One :class:`RecordedRun` per :func:`covered_runs` entry, ascending, with
-        its anchor, if any, and its checkpoints; and ``{import_id: evidence}``
+        One :class:`RecordedRun` per entry of *covered*, ascending, with its
+        anchor, if any, and its checkpoints; and ``{import_id: evidence}``
         over *standing*, whole.
 
     **A standing bank level belongs to at most one run**
@@ -621,7 +626,7 @@ def _recorded_runs(
     proved = _proved_imports(names)
     runs: "list[RecordedRun]" = []
     evidence: "dict[int, StatementBalanceEvidenceEnum]" = {}
-    for first_day, last_day in covered_runs(account_id):
+    for first_day, last_day in covered:
         reached = sorted(
             (
                 level for level in standing
@@ -689,6 +694,8 @@ class BankRecord:
     price days the first read never drew.
 
     Attributes:
+        files: The days each import covers, in the order they ran
+            (:func:`~app.services.bank_file_coverage.coverage_by_import`).
         runs: Every recorded run, as :class:`BankBalances` carries them.
         days: The ascending distinct days carrying a recorded line.
         cumulative: The running total through each of them.
@@ -697,6 +704,7 @@ class BankRecord:
             placed it (:mod:`._evidence`), one entry for every one of them.
     """
 
+    files: "list[ImportCoverage]"
     runs: "list[RecordedRun]"
     days: "list[date]"
     cumulative: "list[Decimal]"
@@ -720,6 +728,28 @@ class BankRecord:
                     run.anchor, self.days, self.cumulative, day,
                 )
         return BankBalances(runs=self.runs, balances=balances)
+
+    def closed_at(self, day: date) -> "Decimal | None":
+        """Return what the bank held at the end of *day*, once a file shows the day was over.
+
+        **One and the same file covers the day and the day after it** (step#7917).  The
+        bank writes a file as it stands, so one that ends on the day may have been taken
+        at noon, and what posted that evening is in no file yet; one that holds the next
+        day was taken once this one had ended.  Two files that meet there do not say it:
+        the first may have been taken at noon and the second begin after midnight.
+
+        Args:
+            day: The civil day.
+
+        Returns:
+            The balance, or ``None`` where no one file covers both days, or the record
+            prices the day nowhere.
+        """
+        if not any(
+            file.covers(day) and file.covers(day + _ONE_DAY) for file in self.files
+        ):
+            return None
+        return self.sampled_at((day,)).balances.get(day)
 
     def moved_on(self, day: date) -> Decimal:
         """Return the signed total of the lines recorded on *day*.
@@ -747,15 +777,21 @@ def bank_record(account_id: int) -> BankRecord:
         The :class:`BankRecord`.  An account no import covers has no run and
         no day.
     """
+    files = coverage_by_import(account_id)
+    if not files:
+        # Every line and every balance is some import's, so nothing is left to read.
+        return BankRecord(
+            files=[], runs=[], days=[], cumulative=[], levels=[], evidence={},
+        )
     days, cumulative = _recorded_day_totals(account_id)
     levels = bank_levels(account_id)
     runs, evidence = _recorded_runs(
-        account_id,
+        runs_of(files),
         [level for level, release in levels if release is None],
         days, cumulative,
     )
     return BankRecord(
-        runs=runs, days=days, cumulative=cumulative,
+        files=files, runs=runs, days=days, cumulative=cumulative,
         levels=levels, evidence=evidence,
     )
 

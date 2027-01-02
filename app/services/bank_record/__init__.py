@@ -12,7 +12,8 @@ worked out nowhere else:
 * :func:`bank_levels` / :func:`standing_bank_levels` -- the balances the files stated, with
   each one's withdrawal, and the ones that stand.
 * :func:`lines_not_answered_on` / :func:`lines_skipped_on` -- which lines no act has
-  answered, and which a skip has.
+  answered, and which a skip has; and :func:`answers_by_day`, the days they leave
+  answered (:class:`AnswersByDay`).
 * :func:`walk_rank` and :func:`file_names_of` -- the rule for which balance is walked
   from, and the files' names, which the import door and its pages read beside them.
 
@@ -25,7 +26,12 @@ which imports the seam.  It reads models, :mod:`app.services.bank_file_coverage`
 It reads and never writes.  Services-boundary discipline: no Flask import, no clock read.
 """
 
-from ._answered import lines_not_answered_on, lines_skipped_on
+from ._answered import (
+    AnswersByDay,
+    answers_by_day,
+    lines_not_answered_on,
+    lines_skipped_on,
+)
 from ._walk import (
     BankAnchor,
     BankBalances,
@@ -42,11 +48,13 @@ from ._walk import (
 )
 
 __all__ = [
+    "AnswersByDay",
     "BankAnchor",
     "BankBalances",
     "BankRecord",
     "Checkpoint",
     "RecordedRun",
+    "answers_by_day",
     "bank_balance_on",
     "bank_levels",
     "bank_record",

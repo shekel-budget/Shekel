@@ -206,7 +206,7 @@ def account_corrections(
         *(
             AccountAnchorCorrection(
                 observed_on=correction.observed_on.civil,
-                target_balance=correction.anchor.anchor_balance,
+                target_balance=correction.resets_to,
                 ledger_before=correction.balance_before,
                 opens_the_books=False,
             )

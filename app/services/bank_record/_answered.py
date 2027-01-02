@@ -13,9 +13,15 @@ is answered before it goes by the bank's close of it, and the Reconcile inbox
 
 from __future__ import annotations
 
-from sqlalchemy import Select, and_, select
+from collections.abc import Collection
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+
+from sqlalchemy import Select, and_, or_, select
 from sqlalchemy.sql.elements import ColumnElement
 
+from app.extensions import db
 from app.models.statement_import import BankStatementLine
 from app.models.statement_line_skip import StatementLineSkip
 from app.services.money_moved import lines_explaining_money_on
@@ -61,4 +67,73 @@ def lines_not_answered_on(account_id: int) -> "ColumnElement[bool]":
     return and_(
         ~lines_explaining_money_on(account_id),
         BankStatementLine.id.notin_(lines_skipped_on(account_id)),
+    )
+
+
+@dataclass(frozen=True)
+class AnswersByDay:
+    """Which days of an account's bank lines are answered, and what some of them hold.
+
+    Attributes:
+        amounts: ``{day: what each of its lines moved}``, for the days asked about that
+            have a line.
+        not_answered_on: Every day holding a line no act has answered.
+        not_matched_on: Every day holding a line no match has, a skipped one among them.
+    """
+
+    amounts: "dict[date, list[Decimal]]"
+    not_answered_on: "frozenset[date]"
+    not_matched_on: "frozenset[date]"
+
+    def all_answered(self, *, after: date, through: date) -> bool:
+        """Return whether every line past *after*, by *through*, is matched or skipped."""
+        return not any(after < day <= through for day in self.not_answered_on)
+
+    def all_matched(self, *, after: date, through: date) -> bool:
+        """Return whether every line past *after*, by *through*, is matched to a record."""
+        return not any(after < day <= through for day in self.not_matched_on)
+
+
+def answers_by_day(account_id: int, days: "Collection[date]") -> AnswersByDay:
+    """Return which days of *account_id*'s lines are answered, and the lines of *days*.
+
+    What a card's balance asks before it goes by the bank's own balance of a day
+    (``balance_at._closed_days``).
+
+    Args:
+        account_id: The account.
+        days: The days whose lines' amounts are wanted.
+
+    Returns:
+        The :class:`AnswersByDay`.  One statement, over the lines of *days* and every line
+        with no match.
+    """
+    rows = (
+        db.session.query(
+            BankStatementLine.posted_on,
+            BankStatementLine.amount,
+            lines_explaining_money_on(account_id),
+            lines_not_answered_on(account_id),
+        )
+        .filter(
+            BankStatementLine.account_id == account_id,
+            or_(
+                BankStatementLine.posted_on.in_(days),
+                ~lines_explaining_money_on(account_id),
+            ),
+        )
+        .all()
+    )
+    amounts: "dict[date, list[Decimal]]" = {}
+    for day, amount, _matched, _not_answered in rows:
+        if day in days:
+            amounts.setdefault(day, []).append(amount)
+    return AnswersByDay(
+        amounts=amounts,
+        not_answered_on=frozenset(
+            day for day, _amount, _matched, not_answered in rows if not_answered
+        ),
+        not_matched_on=frozenset(
+            day for day, _amount, matched, _not_answered in rows if not matched
+        ),
     )

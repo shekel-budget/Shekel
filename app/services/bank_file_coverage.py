@@ -270,11 +270,22 @@ def covered_runs(account_id: int) -> "list[tuple[date, date]]":
     it), the window stands on what the survivor said, which is what a
     declared window means.
     """
-    return merged_runs(
-        piece
-        for coverage in coverage_by_import(account_id)
-        for piece in coverage.pieces
-    )
+    return runs_of(coverage_by_import(account_id))
+
+
+def runs_of(files: "Iterable[ImportCoverage]") -> "list[tuple[date, date]]":
+    """Return the days *files* cover together, as :func:`covered_runs` merges them.
+
+    For a reader that has asked what each file covers already, and would read it twice
+    (:func:`~app.services.bank_record.bank_record`).
+
+    Args:
+        files: What each import covers (:func:`coverage_by_import`).
+
+    Returns:
+        The runs, ascending and disjoint.
+    """
+    return merged_runs(piece for file in files for piece in file.pieces)
 
 
 def merged_runs(
@@ -428,6 +439,7 @@ __all__ = [
     "coverage_by_import",
     "covered_runs",
     "merged_runs",
+    "runs_of",
     "spending_shown",
     "withdraw_coverage",
 ]

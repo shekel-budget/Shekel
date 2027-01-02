@@ -90,8 +90,8 @@ def one_time_expenses_in(
 ) -> list[Transaction]:
     """Return the one-time expenses of some paychecks, paid or not, whatever each answers.
 
-    **An expense that does not repeat**, on any account.  Whether it repeats is asked of its
-    item now, so one given a schedule since is no longer among them.  Income and a card's own
+    **An expense no schedule wrote**, on any account, whether or not its item repeats.  One a
+    schedule has taken in since is no longer among them.  Income and a card's own
     interest, fees and cash back are asked nothing
     (:data:`~app.services.one_time_answer.NOT_ASKED`), so none is here.
 

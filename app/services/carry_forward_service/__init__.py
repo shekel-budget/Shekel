@@ -75,7 +75,6 @@ here so ``from app.services import carry_forward_service`` and every
 from ._execute import carry_forward_unpaid
 from ._preview import (
     BLOCK_AMBIGUOUS_TARGETS,
-    BLOCK_CLOSED_TARGET,
     BLOCK_EARLIER_PAYCHECK,
     BLOCK_NOWHERE_TO_LAND,
     PLAN_KIND_DISCRETE,
@@ -101,7 +100,6 @@ __all__ = [
     "PLAN_KIND_TRANSFER",
     "PLAN_KIND_PAYOFF",
     "BLOCK_AMBIGUOUS_TARGETS",
-    "BLOCK_CLOSED_TARGET",
     "BLOCK_EARLIER_PAYCHECK",
     "BLOCK_NOWHERE_TO_LAND",
 ]

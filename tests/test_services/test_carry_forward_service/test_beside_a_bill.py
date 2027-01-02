@@ -4,8 +4,7 @@ And money carried into an envelope keeps it one: made a bill it would add the mo
 what the bill cost.  Two of the step's Decisions on the first, which are step#1101's Decision 14:
 what a paycheck does with an expense is dated, so an envelope can carry into a paycheck where its
 item is a bill.  The money left over waits there on a line of its own and is never added to the
-bill, or pressing Paid would record more than the bill cost.  A one-time item holds one row a
-paycheck, so there the window refuses before the press and names the way out.
+bill, or pressing Paid would record more than the bill cost, whether the item repeats or not.
 """
 
 from dataclasses import replace
@@ -419,27 +418,44 @@ def _days_of(period):
 
 
 class TestAOneTimeItem:
-    """It holds one row a paycheck, so its money has no line to wait on beside a bill."""
+    """Its money waits on a line of its own beside a bill, as a repeating item's does."""
 
-    def test_the_window_stops_it_and_says_what_to_press(self, app, seed_user, seed_periods_today):
-        """Blocked before the press, refused by it, and nothing is written."""
+    def test_its_money_waits_beside_the_bill(self, app, seed_user, seed_periods_today):
+        """$80.00 of Trip, $52.10 spent: $27.90 on its own line, and the bill plans $80.00."""
         with app.app_context():
             here, there = seed_periods_today[:2]
             source, bill = _trip(seed_user, [here, there], there)
             spend_on_payday(source, "52.10")
 
             (plan,) = _window(seed_user, here, there).plans
-            assert plan.blocked is True
-            assert "Back to checking" in plan.block_reason
-            with pytest.raises(ValidationError, match="Back to checking"):
-                press_carry_forward(seed_user, here, there)
-            db.session.rollback()
+            assert (plan.blocked, plan.beside_a_bill) == (False, True)
+            assert plan.leftover == Decimal("27.90")
+            press_carry_forward(seed_user, here, there)
 
-            assert source.rolled_into_id is None
-            assert source.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
+            line = source.rolled_into
+            assert settled_figure(source) == Decimal("52.10")
+            assert _live_rows(source.template, there) == [bill, line]
+            assert_rolled_into(line, "27.90", source, own="0.00")
+            assert resolved_amount(bill) == Decimal("80.00")
+            assert bill.carried_from == EMPTY_LIST
+
+    def test_a_second_envelopes_money_joins_the_first(self, app, seed_user, seed_periods_today):
+        """27.90 from the first and 80.00 - 30.00 from the second: one line of $77.90."""
+        with app.app_context():
+            first_pay, second_pay, there = seed_periods_today[:3]
+            first, second, bill = _trip(seed_user, [first_pay, second_pay, there], there)
+            spend_on_payday(first, "52.10")
+            spend_on_payday(second, "30.00")
+
+            press_carry_forward(seed_user, first_pay, there)
+            line = first.rolled_into
+            press_carry_forward(seed_user, second_pay, there)
+
+            assert _live_rows(first.template, there) == [bill, line]
+            assert_rolled_into(line, "77.90", first, second, own="0.00")
             assert resolved_amount(bill) == Decimal("80.00")
 
-    def test_what_it_says_to_press_lets_it_through(self, app, seed_user, seed_periods_today):
+    def test_set_to_go_back_nothing_waits(self, app, seed_user, seed_periods_today):
         """Set to go back on its card, it closes at $52.10 and the bill is still a bill.
 
         A one-time item's card edits the item's own answer, from its paycheck to the
@@ -521,11 +537,11 @@ class TestAnEnvelopeMoneyWasCarriedIntoStaysOne:
             with pytest.raises(ValidationError, match="holds money carried into the"):
                 answer_from(template, _UNPAID, seed_periods[1])
 
-    def test_a_one_time_envelope_given_no_date_is_refused_too(self, app, seed_user, seed_periods):
-        """Trip's row there is $0.00 of its own, given no day, and holds 80.00 - 12.10.
+    def test_a_one_time_line_that_only_holds_it_becomes_a_bill(self, app, seed_user, seed_periods):
+        """Trip's row there is $0.00 of its own and holds 80.00 - 12.10: $67.90 unpaid.
 
-        A repeating item's row like it is the line money waits on beside its bill, which
-        holds nobody back; a one-time item has no bill beside it (step#6536).
+        It has no cost for the carried money to be added to, so Paid records the $67.90
+        the page shows (a Decision on step#6532).
         """
         with app.app_context():
             here, there, later = seed_periods[:3]
@@ -534,7 +550,26 @@ class TestAnEnvelopeMoneyWasCarriedIntoStaysOne:
             press_carry_forward(seed_user, here, there)
             target = source.rolled_into
             assert_rolled_into(target, "67.90", source, own="0.00")
-            assert (target.stated_due_date, target.occurs_on) == (None, None)
+
+            answer_from(source.template, _UNPAID, there)
+            db.session.commit()
+
+            assert target.tracks_purchases is False
+            assert_rolled_into(target, "67.90", source, own="0.00")
+            transaction_service.settle_transaction(target)
+            db.session.commit()
+            assert settled_figure(target) == Decimal("67.90")
+
+    def test_a_one_time_envelope_with_its_own_amount_is_refused_too(
+        self, app, seed_user, seed_periods,
+    ):
+        """Trip's $80.00 there holds $67.90 more: Paid would record $147.90 for it."""
+        with app.app_context():
+            here, there, later = seed_periods[:3]
+            source, target = _trip(seed_user, [here, there], later)
+            spend_on_payday(source, "12.10")
+            press_carry_forward(seed_user, here, there)
+            assert_rolled_into(target, "147.90", source, own="80.00")
 
             with pytest.raises(ValidationError, match="holds money carried into the"):
                 answer_from(source.template, _UNPAID, there)
@@ -565,6 +600,22 @@ class TestAnEnvelopeMoneyWasCarriedIntoStaysOne:
 
             answer_from(template, _BACK, there)
             answer_from(template, _UNPAID, there)
+            db.session.commit()
+
+            assert bill.tracks_purchases is False
+            assert resolved_amount(bill) == Decimal("80.00")
+            assert_rolled_into(source.rolled_into, "67.90", source, own="0.00")
+
+    def test_nor_does_a_one_time_items_line(self, app, seed_user, seed_periods):
+        """Trip set to go back by a wrong press, then put right: still $80.00 and $67.90."""
+        with app.app_context():
+            here, there = seed_periods[:2]
+            source, bill = _trip(seed_user, [here, there], there)
+            spend_on_payday(source, "12.10")
+            press_carry_forward(seed_user, here, there)
+
+            answer_from(source.template, _BACK, there)
+            answer_from(source.template, _UNPAID, there)
             db.session.commit()
 
             assert bill.tracks_purchases is False

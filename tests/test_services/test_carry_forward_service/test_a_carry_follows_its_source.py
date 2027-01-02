@@ -11,9 +11,6 @@ the door the owner, or the bank's statement, uses.
 from datetime import date
 from decimal import Decimal
 
-import pytest
-
-from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.models.transaction import Transaction
@@ -297,45 +294,39 @@ class TestAFullySpentEnvelopeIsLinkedToo:
 
             assert_rolled_into(target, "40.00", source, own="0.00")
 
-    def test_a_closed_target_refuses_it_and_names_a_remedy_that_works(
+    def test_beside_a_closed_row_it_points_at_one_of_its_own(
         self, app, seed_user, seed_periods,
     ):
-        """A rule-less envelope whose next row has closed: refused, mark it paid.
+        """A one-time envelope spent to the last dollar, its next row paid: it still closes.
 
-        It has no unspent amount to move by hand, so neither the confirmation
-        nor the refusal may offer only that.  The remedy each names is then
-        carried out: the envelope settles at the `$100.00` it spent, linked to
-        nothing.
+        It points at a new row worth `$0.00` beside the paid one, and `$40.00` taken off
+        what it spent waits there.
         """
         with app.app_context():
             template = envelope_item(seed_user, name="Father's Day")
             source = generate_row_of(template, seed_periods[0])
             sibling = generate_row_of(template, seed_periods[1])
             clear_the_schedule(template)
-            purchase_on_jan_5(source, "100.00")
+            purchase_on_jan_5(source, "60.00")
+            errant = purchase_on_jan_5(source, "40.00")
             purchase_on_jan_5(sibling, "5.00")
             transaction_service.settle_transaction(sibling)
             db.session.commit()
 
             [plan] = _preview(seed_user, seed_periods[0], seed_periods[1]).plans
-            assert plan.block_reason_code == (
-                carry_forward_service.BLOCK_CLOSED_TARGET
-            )
-            assert plan.block_reason.endswith(
-                "so there is no row for it to carry into.  "
-                "It is fully spent, so mark it paid yourself instead."
-            )
-            with pytest.raises(
-                ValidationError, match="mark this envelope paid if it is fully spent",
-            ):
-                _carry(seed_user, seed_periods[0], seed_periods[1])
-            db.session.rollback()
-            assert not source.status.is_settled
-
-            transaction_service.settle_transaction(source)
-            db.session.commit()
+            assert plan.blocked is False
+            assert plan.target_estimated_after == Decimal("0.00")
+            _carry(seed_user, seed_periods[0], seed_periods[1])
+            target = source.rolled_into
             assert settled_figure(source) == Decimal("100.00")
-            assert source.rolled_into is None
+            assert target.pay_period_id == seed_periods[1].id
+            assert_rolled_into(target, "0.00", source, own="0.00")
+
+            entry_service.delete_entry(errant.ref, seed_user["user"].id)
+            db.session.commit()
+
+            assert_rolled_into(target, "40.00", source, own="0.00")
+            assert settled_figure(sibling) == Decimal("5.00")
 
 
 class TestTheTargetKeepsItsOwnPrice:

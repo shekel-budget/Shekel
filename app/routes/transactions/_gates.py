@@ -147,7 +147,7 @@ def _reject_generated_due_date_edit(txn, data):
     (**ruling#2965**).  Its amount is its own, so the move prices nothing
     differently.  CLEARING it takes the day back (step#6885), and the save
     refuses the one row that may not, a bill its card already counts from that
-    day (``._field_updates._refuse_the_dates_left``): which rows those are turns
+    day (``._field_updates._refuse_where_it_lands``): which rows those are turns
     on what else the save changes.
 
     Args:

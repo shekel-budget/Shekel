@@ -59,7 +59,6 @@ from app.services.pay_calendar import calendar_for
 from app.utils.archive_helpers import holds_a_carry
 from app.utils.balance_predicates import is_projected_clause
 from app.utils.dates import day_with_year_if_not_this
-from app.utils.due_days import day_a_row_shows
 from app.utils.effective_dated import history_status, in_effect_on
 from app.utils.leftover import LeftoverSetting
 
@@ -130,16 +129,14 @@ def save_answer(definition: TransactionTemplate, save: AnswerSave) -> None:
     Raises:
         ValidationError: Where the save would make a bill of a row that must stay an
             envelope, naming the paycheck and the first one the answer can start
-            from; where it would turn money paid into money received
-            (:func:`_refuse_another_type_over_a_payment`); and where it
-            would leave a one-time item due twice on one day.
+            from; and where it would turn money paid into money received
+            (:func:`_refuse_another_type_over_a_payment`).
     """
     before = definition.leftover_setting
     after = setting_after(definition, save)
     _refuse_another_type_over_a_payment(definition, save)
     _refuse_a_bill_where_an_envelope_holds(definition, before, after, save)
     turned = _turned_rows(definition, before, after, save)
-    _refuse_two_on_one_day(definition, turned)
     with db.session.no_autoflush:
         for row, dates in turned:
             state_dates(row, PlacedDates(dates.due_date, dates.on_card_from))
@@ -234,45 +231,6 @@ def _turned_rows(
         if row.id != save.dated_row_id
         and before.is_envelope_on(row.payday) != after.is_envelope_on(row.payday)
     ]
-
-
-def _refuse_two_on_one_day(
-    definition: TransactionTemplate, turned: list[tuple[Transaction, RowDates]],
-) -> None:
-    """Refuse a save that would leave a one-time item due twice on one day.
-
-    An item is due once a day, so two of its
-    rows whose days have passed cannot both be due today.  A repeating item's rows answer
-    the days its schedule names, whenever they are due.
-
-    Args:
-        definition: The stored item.
-        turned: :func:`_turned_rows`' answer.
-
-    Raises:
-        ValidationError: Naming both paychecks and the way out.
-    """
-    if definition.recurs or not turned:
-        return
-    turning = {row.id for row, _dates in turned}
-    answered = {
-        row.due_date: row for row in db.session.query(Transaction).filter(
-            Transaction.template_id == definition.id,
-            Transaction.is_deleted.is_(False),
-        ) if row.id not in turning
-    }
-    for row, dates in turned:
-        due = day_a_row_shows(dates.due_date, row.payday, dates.on_card_from)
-        other = answered.setdefault(due, row)
-        if other is row:
-            continue
-        first, second = sorted((other.payday, row.payday))
-        raise ValidationError(
-            f'"{definition.name}" would be due {day_with_year_if_not_this(due)} '
-            f"in both its {day_with_year_if_not_this(first)} and "
-            f"{day_with_year_if_not_this(second)} paychecks, and an item is due once a "
-            f"day. Mark one of them Paid, or give it another due date, and try again."
-        )
 
 
 def _store_changes(

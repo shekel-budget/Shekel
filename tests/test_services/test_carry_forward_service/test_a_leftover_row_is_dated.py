@@ -1,5 +1,5 @@
 """A carried-forward leftover row takes the date its definition resolves in the target paycheck
-(R-BAL44's arms, R-R97's tie-break), and the refusals the adversarial reviews found.
+(R-BAL44's arms, R-R97's tie-break), whatever the paycheck already holds of its item.
 """
 
 from datetime import timedelta
@@ -9,16 +9,17 @@ import pytest
 
 from app import ref_cache
 from app.enums import StatusEnum
-from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import carry_forward_service, recurrence_engine, transaction_service
+from app.services.amount_ownership import state_own_amount
 from app.services.balance_at import BalanceContext
 from app.services.carry_forward_service import _execute
 from app.services.generation_schedule import GenerationSchedule
-from app.services.one_off import PlacedDates, state_dates
+from app.services.one_off import PlacedDates, place_row_of, state_dates
 from app.services.row_valuation import settled_figure
 from tests._carried_envelopes import assert_rolled_into, envelope_item, purchase_on_jan_5
+from tests._empty import EMPTY_LIST
 from tests._events import events_of
 from tests._test_helpers import (
     derived_span,
@@ -26,6 +27,7 @@ from tests._test_helpers import (
     make_expense_template,
     resolved_amount,
     leftover_answer_for,
+    row_to_place,
 )
 from tests._test_helpers import clear_the_schedule, given_another_schedule
 from tests.oracles.recurrence_baseline import ANNUAL, MONTHLY
@@ -157,7 +159,7 @@ class TestACarriedForwardLeftoverRowIsDated:
         WHOLE (option (i) of ``from_scratch_architecture.md`` 10.4 trace 4)
         and this case asserted *one row of the definition, the same one, now
         in the target*.  R-BAL24 then amended the premise -- a rule-less
-        definition holds *its placed rows*, one per paycheck -- and a row
+        definition holds *its placed rows* -- and a row
         moved whole into a paycheck already holding its sibling collided on
         the occurrence index (finding **BAL-496**).  **Ruling R-BAL44**
         (developer 2026-09-16, leaf 7b-3): a rule-less ENVELOPE takes the
@@ -249,16 +251,19 @@ class TestACarriedForwardLeftoverRowIsDated:
             assert_rolled_into(sibling, "170.00", rows[0], own="100.00")
             assert rows[0].status.is_settled is True
 
-    @pytest.mark.parametrize("given", [0, 2], ids=["its payday", "two days on"])
+    @pytest.mark.parametrize(
+        ("given", "taken_by"), [(-1, "dated"), (0, "undated"), (2, "undated")],
+        ids=["the day before", "its payday", "two days on"],
+    )
     def test_of_two_rows_there_the_earlier_day_shown_takes_the_money(
-        self, app, seed_user, seed_periods, given,
+        self, app, seed_user, seed_periods, given, taken_by,
     ):
         """One of the two was given no day, so the day it shows is compared (step#6536).
 
         The target holds two rows of the item: one given no day, due on its payday, and
-        one given *given* days after it.  Two days on, the undated one is earlier and
-        takes the $70.00.  On the payday the two are due together, and which one the
-        money is for is a guess, so it is refused as it always was.
+        one given a day *given* days from it.  The earlier takes the $70.00, and on the
+        payday itself, where both are due together, the one added first does
+        (step#6532): the two come to one total whichever holds the money.
         """
         with app.app_context():
             template = envelope_item(seed_user, name="Father's Day")
@@ -267,38 +272,61 @@ class TestACarriedForwardLeftoverRowIsDated:
             )
             clear_the_schedule(template)
             undated.stated_due_date = None
-            day = undated.payday + timedelta(days=given)
             dated.pay_period_id = undated.pay_period_id
-            dated.stated_due_date = day
+            dated.stated_due_date = undated.payday + timedelta(days=given)
             purchase_on_jan_5(source, "30.00")
             db.session.commit()
-            asked = (
+            assert undated.id < dated.id
+
+            carry_forward_service.carry_forward_unpaid(
                 seed_periods[0].id, seed_periods[1].id, seed_user["scenario"].id,
+                balance_ctx=BalanceContext.build(seed_user["user"].id),
             )
-            ctx = BalanceContext.build(seed_user["user"].id)
+            db.session.commit()
 
-            if given:
-                carry_forward_service.carry_forward_unpaid(*asked, balance_ctx=ctx)
-                db.session.commit()
-                assert source.rolled_into is undated
-            else:
-                (plan,) = carry_forward_service.preview_carry_forward(
-                    *asked, balance_ctx=ctx,
-                ).plans
-                assert plan.block_reason_code == (
-                    carry_forward_service.BLOCK_AMBIGUOUS_TARGETS
-                )
+            taker, other = (
+                (dated, undated) if taken_by == "dated" else (undated, dated)
+            )
+            assert source.rolled_into is taker
+            # $100.00 of its own and the $70.00; the other keeps its $100.00.
+            assert_rolled_into(taker, "170.00", source, own="100.00")
+            assert resolved_amount(other) == Decimal("100.00")
 
-    def test_a_rule_less_envelope_whose_sibling_has_closed_is_refused(
+    def test_the_schedules_amount_takes_it_before_one_added_beside_it(
         self, app, seed_user, seed_periods,
     ):
-        """R-BAL44's one refusal: the target's row of the definition has finalised.
+        """$100.00 of the schedule's and $25.00 added, due first: the $100.00 takes the $70.00."""
+        with app.app_context():
+            template = envelope_item(seed_user, name="Groceries")
+            source, planned = (
+                generate_row_of(template, period) for period in seed_periods[:2]
+            )
+            target = derived_span(seed_periods[1])
+            added = place_row_of(
+                template, target,
+                row_to_place("25.00", due_date=target.start_date - timedelta(days=1)),
+                scenario_id=seed_user["scenario"].id,
+            )
+            purchase_on_jan_5(source, "30.00")
+            db.session.commit()
+            assert added.due_date < planned.due_date
 
-        A second row there would be due on the day the closed one is, and an item
-        is due once a day (``one_off.another_row_answers``), so the door refuses
-        in its own words and the preview blocks with the same code.  A recurring
-        definition in this state takes a fresh override row instead, which
-        answers no occurrence; that arm is graded by its own cases above.
+            carry_forward_service.carry_forward_unpaid(
+                seed_periods[0].id, seed_periods[1].id, seed_user["scenario"].id,
+                balance_ctx=BalanceContext.build(seed_user["user"].id),
+            )
+            db.session.commit()
+
+            assert_rolled_into(planned, "170.00", source)
+            assert resolved_amount(added) == Decimal("25.00")
+
+    def test_beside_a_row_that_has_closed_the_money_takes_a_row_of_its_own(
+        self, app, seed_user, seed_periods,
+    ):
+        """The next paycheck's row is paid, so the $70.00 waits in a new one beside it.
+
+        As a repeating item's does.  It was refused while a one-time item held one row a
+        paycheck (step#6532).
         """
         with app.app_context():
             template = envelope_item(
@@ -319,32 +347,31 @@ class TestACarriedForwardLeftoverRowIsDated:
                 seed_user["scenario"].id,
                 balance_ctx=BalanceContext.build(seed_user["user"].id),
             )
-            blocked = [
-                item for item in plan.plans
-                if item.block_reason_code == carry_forward_service.BLOCK_CLOSED_TARGET
-            ]
-            assert len(blocked) == 1 and plan.any_blocked
+            assert plan.any_blocked is False
+            assert plan.plans[0].target_estimated_after == Decimal("70.00")
 
-            with pytest.raises(ValidationError, match="already closed"):
-                carry_forward_service.carry_forward_unpaid(
-                    seed_periods[0].id, seed_periods[1].id,
-                    seed_user["scenario"].id,
-                    balance_ctx=BalanceContext.build(seed_user["user"].id),
-                )
-            db.session.rollback()
-            db.session.refresh(source)
-            assert source.pay_period_id == seed_periods[0].id
-            assert source.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
+            carry_forward_service.carry_forward_unpaid(
+                seed_periods[0].id, seed_periods[1].id,
+                seed_user["scenario"].id,
+                balance_ctx=BalanceContext.build(seed_user["user"].id),
+            )
+            db.session.commit()
 
-    def test_a_source_the_owner_dated_on_the_targets_start_is_refused_too(
+            placed = source.rolled_into
+            assert settled_figure(source) == Decimal("30.00")
+            assert placed.pay_period_id == seed_periods[1].id
+            assert placed.id not in (source.id, sibling.id)
+            assert_rolled_into(placed, "70.00", source, own="0.00")
+            # The paid one still cost $5.00, and nothing was carried into it.
+            assert settled_figure(sibling) == Decimal("5.00")
+            assert sibling.carried_from == EMPTY_LIST
+
+    def test_a_source_the_owner_dated_on_the_targets_start_carries_too(
         self, app, seed_user, seed_periods,
     ):
-        """CLOSED's second arm (found by 7b-3's adversarial review).
+        """The $70.00 waits in a row due the day its own envelope was due.
 
-        No row of the definition sits in the target, so the first build
-        took CREATE and placed the leftover on the target's start, the
-        day the SOURCE, dated there by its owner, is already due.  The refusal
-        names the day.
+        The two are due on one day, which was refused until step#6532.
         """
         with app.app_context():
             template = envelope_item(
@@ -358,66 +385,60 @@ class TestACarriedForwardLeftoverRowIsDated:
             db.session.commit()
             assert source.stated_due_date == target_start
 
-            plan = carry_forward_service.preview_carry_forward(
+            carry_forward_service.carry_forward_unpaid(
                 seed_periods[0].id, seed_periods[1].id,
                 seed_user["scenario"].id,
                 balance_ctx=BalanceContext.build(seed_user["user"].id),
             )
-            blocked = [
-                item for item in plan.plans
-                if item.block_reason_code == carry_forward_service.BLOCK_CLOSED_TARGET
-            ]
-            assert len(blocked) == 1
-            assert target_start.isoformat() in blocked[0].block_reason
+            db.session.commit()
 
-            with pytest.raises(
-                ValidationError, match=f"already due on {target_start.isoformat()}",
-            ):
-                carry_forward_service.carry_forward_unpaid(
-                    seed_periods[0].id, seed_periods[1].id,
-                    seed_user["scenario"].id,
-                    balance_ctx=BalanceContext.build(seed_user["user"].id),
-                )
-            db.session.rollback()
-            assert (
-                db.session.query(Transaction)
-                .filter_by(template_id=template.id, is_deleted=False)
-                .count()
-            ) == 1
+            placed = source.rolled_into
+            assert placed.pay_period_id == seed_periods[1].id
+            assert (placed.due_date, source.due_date) == (target_start, target_start)
+            assert_rolled_into(placed, "70.00", source, own="0.00")
 
-    def test_a_plain_placed_row_carried_onto_its_siblings_paycheck_is_refused(
+    def test_a_plain_placed_row_moves_in_beside_its_sibling(
         self, app, seed_user, seed_periods,
     ):
-        """The discrete branch's twin of CLOSED (found by 7b-3's adversarial review).
+        """An unpaid bill moves whole into a paycheck that holds one of its item (step#6532).
 
-        A bank-born envelope the owner made a bill (the definition's
-        setting, R-BAL36) leaves plain rows, one per paycheck, and a plain row moves WHOLE
-        (R-BAL44), onto the day its sibling there is due.  The move refuses in its own words,
-        and nothing moved.
+        Each is a purchase of its own: $40.00 carried and $25.00 there, $65.00 planned in
+        the paycheck, and neither amount is changed.
         """
         with app.app_context():
             template = make_expense_template(
-                db.session, seed_user, amount="0.00", name="Amazon",
+                db.session, seed_user, amount="40.00", name="Amazon",
                 category_key="Groceries", is_envelope=True,
             )
             source = generate_row_of(template, seed_periods[0])
             sibling = generate_row_of(template, seed_periods[1])
             clear_the_schedule(template)
+            state_own_amount(sibling, Decimal("25.00"))
             template.leftover_answer_id = leftover_answer_for()
             db.session.commit()
             assert source.is_placed and not source.tracks_purchases
 
-            with pytest.raises(ValidationError, match="already holds a row"):
-                carry_forward_service.carry_forward_unpaid(
-                    seed_periods[0].id, seed_periods[1].id,
-                    seed_user["scenario"].id,
-                    balance_ctx=BalanceContext.build(seed_user["user"].id),
-                )
-            db.session.rollback()
-            db.session.refresh(source)
-            db.session.refresh(sibling)
-            assert source.pay_period_id == seed_periods[0].id
-            assert sibling.pay_period_id == seed_periods[1].id
+            plan = carry_forward_service.preview_carry_forward(
+                seed_periods[0].id, seed_periods[1].id,
+                seed_user["scenario"].id,
+                balance_ctx=BalanceContext.build(seed_user["user"].id),
+            )
+            assert plan.any_blocked is False
+            carry_forward_service.carry_forward_unpaid(
+                seed_periods[0].id, seed_periods[1].id,
+                seed_user["scenario"].id,
+                balance_ctx=BalanceContext.build(seed_user["user"].id),
+            )
+            db.session.commit()
+
+            db.session.expire_all()
+            assert [
+                (row.pay_period_id, resolved_amount(row), row.status.is_settled)
+                for row in (source, sibling)
+            ] == [
+                (seed_periods[1].id, Decimal("40.00"), False),
+                (seed_periods[1].id, Decimal("25.00"), False),
+            ]
 
     def test_the_leftover_never_takes_its_items_price(
         self, app, seed_user, seed_periods,

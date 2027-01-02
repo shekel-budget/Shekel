@@ -32,6 +32,7 @@ from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
     make_income_template,
+    resolved_amount,
     row_to_place,
 )
 from tests.test_routes._row_cards import placed_one_off, submit_row_card
@@ -315,23 +316,24 @@ class TestAOneTimeItemOnACard:
         assert self._owed(seed_user, card, _JAN_30) == Decimal("180.00")
         assert (groceries.due_date, groceries.stated_due_date) == (_JAN_30, None)
 
-    def test_two_that_would_be_due_the_same_day_are_refused(
-        self, groceries, auth_client, seed_user, seed_periods,
+    def test_two_may_be_due_the_same_day(
+        self, card, groceries, auth_client, seed_user, seed_periods,
     ):
-        """An item answers one day once, so Jan 2's and Jan 16's cannot both be due today."""
+        """Made bills today, Jan 22, Jan 2's $30.00 and Jan 16's $80.00 are each due today.
+
+        The card owes 100.00 + 30.00 + 80.00 = $210.00 by Jan 30.
+        """
         earlier = place_row_of(
-            groceries.template, derived_span(seed_periods[0]), row_to_place("80.00"),
+            groceries.template, derived_span(seed_periods[0]), row_to_place("30.00"),
             scenario_id=seed_user["scenario"].id,
         )
         db.session.commit()
 
         answer = submit_row_card(auth_client, earlier, leftover_answer_id=_id(_UNPAID))
 
-        assert answer.status_code == 400
-        assert (
-            "would be due Jan 22 in both its Jan 2 and Jan 16 paychecks, and an item "
-            "is due once a day. Mark one of them Paid, or give it another due date"
-        ) in answer.data.decode()
-        db.session.expire_all()
-        assert groceries.tracks_purchases is True
-        assert (earlier.due_date, groceries.due_date) == (date(2026, 1, 2), _JAN_16)
+        assert answer.status_code == 200, answer.data[:400]
+        assert self._owed(seed_user, card, _JAN_30) == Decimal("210.00")
+        assert [
+            (row.tracks_purchases, row.due_date, resolved_amount(row))
+            for row in (earlier, groceries)
+        ] == [(False, _JAN_22, Decimal("30.00")), (False, _JAN_22, Decimal("80.00"))]

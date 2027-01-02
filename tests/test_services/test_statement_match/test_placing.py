@@ -416,8 +416,8 @@ class TestThePlaceArmAtTheCreateDoor:
 
         The screen never offers PLACE where the paycheck holds a row of the
         definition, cancelled here; a submission naming it anyway meets the
-        door's own refusal (``one_off.holds_a_row_in``), not the occurrence
-        index.  One that takes a purchase is given it
+        door's own refusal (``_offerable.holds_a_row_in``): the cancelled one may be
+        this very purchase.  One that takes a purchase is given it
         (``test_an_envelope_put_in_the_paycheck_is_found_there_by_the_next_line``).
         """
         with app.app_context():
@@ -569,9 +569,8 @@ class TestTheTemplatePlacement:
     def test_a_paycheck_holding_a_cancelled_row_of_it_is_not_placed_again(self, app, seed_user):
         """No row AT ALL, not no offerable row (found by 7b-3's adversarial reviews).
 
-        A cancelled row takes no purchase, so it is not offered -- but it is
-        still the paycheck's one row of the definition.  The definition's
-        ``held_in`` is what the arm reads.
+        A cancelled row takes no purchase, so it is not offered -- but it
+        may be this very purchase.  The definition's ``held_in`` is what the arm reads.
         """
         with app.app_context():
             existing = a_one_off_envelope(seed_user, name="Amazon")

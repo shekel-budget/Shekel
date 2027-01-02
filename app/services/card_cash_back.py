@@ -25,8 +25,8 @@ is made), so a page load never writes.
 (:func:`place_redemption`), decided at step#1038 (R-BAL207: card accounts are
 not in production):
 
-* the item holds **one row a paycheck**, as every rule-less envelope does
-  (ruling **R-BAL24**), and the row holds however many redemptions the card
+* the item holds **one row a paycheck**
+  (:mod:`app.services.card_item_row`), and the row holds however many redemptions the card
   made in it, two on one day included;
 * **the row is closed from birth**, recording what its entries come to.  An
   envelope still Projected holds back what is left of its budget, and money

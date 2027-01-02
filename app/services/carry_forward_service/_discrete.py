@@ -10,7 +10,6 @@ module until step#6530, which cut it out whole.
 from dataclasses import dataclass
 from datetime import date
 
-from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services.one_off import PlacedDates
@@ -69,10 +68,6 @@ def _move_discrete_rows(ctx: _CarryForwardContext) -> int:
 
     Returns:
         The number of rows that moved.
-
-    Raises:
-        ValidationError: A placed row the batch cannot carry
-            (:func:`_partition_discrete`).
     """
     if not ctx.discrete_txns:
         return 0
@@ -183,22 +178,13 @@ def _partition_discrete(ctx: _CarryForwardContext) -> _DiscretePartition:
     """Sort the discrete rows into the UPDATEs the move writes.
 
     A NON-ENVELOPE placed row reaches this branch since ruling
-    **R-BAL44** (an envelope of a definition takes the rollover), and
-    its definition holds ONE row in almost every case -- the grid's
-    one-off, ``mint_uncategorized``'s row -- but not every: an owner
-    who sets a bank-born envelope to "Unpaid until paid"
-    (the definition's setting, R-BAL36) leaves its rows plain, one per
-    paycheck (finding **BAL-496**'s last case), so a move can be REFUSED.
+    **R-BAL44**; an envelope of a definition takes the rollover.
 
     Args:
         ctx: The batch's context (:func:`_build_carry_forward_context`).
 
     Returns:
         The two passes.
-
-    Raises:
-        ValidationError: A placed row the batch cannot carry
-            (:func:`._carried_dates._discrete_dates`).
     """
     carried = _discrete_dates(ctx)
     recurring: "dict[date | None, list[int]]" = {}
@@ -209,10 +195,5 @@ def _partition_discrete(ctx: _CarryForwardContext) -> _DiscretePartition:
             due = None if move is None or move.due == t.due_date else move.due
             recurring.setdefault(due, []).append(t.id)
             continue
-        if move.refusal is not None:
-            raise ValidationError(
-                f"Carry forward refused for source transaction "
-                f"{t.id} ('{t.name}'): {move.refusal}"
-            )
         placed.setdefault(_what_a_placed_row_takes(t, move.dates, ctx), []).append(t.id)
     return _DiscretePartition(recurring=recurring, placed=placed)

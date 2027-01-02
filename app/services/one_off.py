@@ -51,10 +51,11 @@ placing the row a rule-less envelope's leftover rolls into (**R-BAL44**).
   whether the row was bought** (**ruling#2976**): the same function states that too.
   Every door that moves a row takes it: carry-forward's move-whole arm and the popover's
   period move, and ``transfer_service._placed`` for a transfer.
-* **Two rows of one definition are never due on one day, and never share a
-  paycheck** (**R-BAL24**; :func:`another_row_answers`,
-  :func:`holds_a_row_in`): every writer that dates or places a row asks
-  before writing.
+* **A bill's row holds as many purchases as were made** (ruling#7985, step#6532): any
+  number in one paycheck, and any number due on one day, each with its own amount, state
+  and bank match.  **Money set aside is one open amount a paycheck**, which every door that
+  adds to it adds to; the one that moves a row by hand asks
+  :func:`meets_an_open_pot_in` first.
 * **The row carries no flag.**  ``tracks_purchases`` and
   ``visible_to_companion`` read the definition for every template-linked
   row, so the sealed cells on the row are never written here; the cutover
@@ -62,7 +63,7 @@ placing the row a rule-less envelope's leftover rolls into (**R-BAL44**).
 
 :func:`place_row_of` is the placing half alone -- a row of an EXISTING
 rule-less definition in a paycheck -- split out because a bank-born envelope
-definition places one row per paycheck it is filed into (**R-BAL24**), and
+definition places a row in each paycheck it is filed into (**R-BAL24**), and
 because it states the definition-derived columns through the same
 :func:`~app.services.recurrence_engine.unruled_row_fields` the maintain twin
 re-declares them with, so a row as born and a row as re-declared cannot
@@ -99,6 +100,7 @@ from app.services.card_row_dates import RowDates
 from app.services.one_time_answer import OneTimeTerms, columns_of
 from app.services.pay_calendar import DerivedPeriod
 from app.services.recurrence_engine import unruled_row_fields
+from app.utils.balance_predicates import is_projected_clause
 from app.utils.due_days import day_a_row_shows
 
 
@@ -344,76 +346,36 @@ def dates_after_move(row: RowToMove, payday: date) -> PlacedDates:
     return PlacedDates(kept, row.on_card_from)
 
 
-def another_row_answers(
-    definition_id: int, scenario_id: int, day: date, *,
-    except_row_id: "int | None" = None,
-) -> bool:
-    """Whether a live row of *definition_id* other than *except_row_id* is due on *day*.
+def meets_an_open_pot_in(row: Transaction, period: DerivedPeriod) -> bool:
+    """Whether *period* holds money set aside for *row*'s item, still open, beside *row*.
 
-    Whatever its state, and whether somebody gave it the day or it is due then by its
-    paycheck.  Every writer that dates or places a one-time
-    row asks it before writing, so a collision is a designed refusal: the
-    popover's date and period moves, the bank door placing a row, carry-forward's moves
-    and its leftover placement.
+    **Asked where a row that would be money set aside there is moved by hand** (a Decision on
+    step#6532).  Each amount keeps what it overspends to itself, so two of one item hold back
+    too much: $600.00 and $25.00 set aside for Groceries, with $610.00 spent from the first,
+    hold back $25.00 where $15.00 is left.  A closed one holds back nothing, and a bill is no
+    money set aside, so neither stops a move.
 
-    Args:
-        definition_id: The rule-less definition.
-        scenario_id: The scenario the rows are in.
-        day: The day a row would be due.
-        except_row_id: The row being moved, which may be due on *day* already.
-
-    Returns:
-        ``True`` when an item would be due twice on one day.
-    """
-    query = db.session.query(Transaction.id).filter(
-        Transaction.template_id == definition_id,
-        Transaction.scenario_id == scenario_id,
-        Transaction.due_date == day,
-        Transaction.is_deleted.is_(False),
-    )
-    if except_row_id is not None:
-        query = query.filter(Transaction.id != except_row_id)
-    return query.first() is not None
-
-
-def holds_a_row_in(
-    definition_id: int, scenario_id: int, period_id: int, *,
-    except_row_id: "int | None" = None, undated: bool = False,
-) -> bool:
-    """Whether a live row of *definition_id* other than *except_row_id* sits in *period_id*.
-
-    **R-BAL24's rule, stated once**: a rule-less definition holds ONE placed
-    row per paycheck, whatever that row's status -- a cancelled, credited,
-    match-claimed or fixed-figure-closed row is still the paycheck's row of
-    it, though none of those is OFFERABLE as a place to file.  The bank
-    door's PLACE arm and the popover's period move ask this, and
-    :func:`another_row_answers` beside it, where a row is placed.
-
-    **A row left where it is asks only for an *undated* one** (step#6885).  Several in one
-    paycheck, each with its day, stand.  Two with none do not: on a card each is due the
-    day it came onto it, so :func:`another_row_answers` does not see the pair.
+    Two can still be open at once, and each is right by itself: a schedule that names a
+    paycheck twice, and a bill's row of several purchases turned into spending money.
 
     Args:
-        definition_id: The rule-less definition.
-        scenario_id: The scenario the rows are in.
-        period_id: The paycheck.
-        except_row_id: The row being moved or dated.
-        undated: Whether to count only a row nobody gave a day.
+        row: The row to be moved, before any write.
+        period: The paycheck it would move to.
 
     Returns:
-        ``True`` when the paycheck already holds such a row of the definition.
+        ``True`` where another live, unpaid row of its item there takes purchases.
     """
-    query = db.session.query(Transaction.id).filter(
-        Transaction.template_id == definition_id,
-        Transaction.scenario_id == scenario_id,
-        Transaction.pay_period_id == period_id,
-        Transaction.is_deleted.is_(False),
+    return any(
+        other.tracks_purchases
+        for other in db.session.query(Transaction).filter(
+            Transaction.template_id == row.template_id,
+            Transaction.scenario_id == row.scenario_id,
+            Transaction.pay_period_id == period.period_id,
+            Transaction.id != row.id,
+            Transaction.is_deleted.is_(False),
+            is_projected_clause(Transaction),
+        )
     )
-    if undated:
-        query = query.filter(Transaction.stated_due_date.is_(None))
-    if except_row_id is not None:
-        query = query.filter(Transaction.id != except_row_id)
-    return query.first() is not None
 
 
 def amounts_planned_last(item_ids: Collection[int]) -> dict[int, Decimal]:
@@ -611,10 +573,9 @@ __all__ = [
     "RowToMove",
     "RowToPlace",
     "amounts_planned_last",
-    "another_row_answers",
     "dates_after_move",
     "day_kept_by_a_move",
-    "holds_a_row_in",
+    "meets_an_open_pot_in",
     "place_one_off",
     "place_row_of",
     "state_dates",

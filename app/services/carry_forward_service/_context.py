@@ -40,10 +40,7 @@ from app.services.cash_ledger import (
 )
 from app.services.generation_schedule import GenerationSchedule
 from app.services.loan_ledger import LoanCalendars
-from app.services.one_off import (
-    PlacedDates,
-    another_row_answers,
-)
+from app.services.one_off import PlacedDates
 from app.services.one_time_answer import (
     OneTimeTerms,
     terms_after_a_move,
@@ -178,9 +175,9 @@ def _partition(
             # ``recurs`` -- a rule-less envelope moved WHOLE -- because a
             # second row of a rule-less definition contradicted R-BAL20's
             # *one placed occurrence*; R-BAL24 amended that to *its placed
-            # rows*, one per paycheck, and a rule-less envelope carried whole
-            # into a paycheck already holding its sibling collided on the
-            # occurrence index (finding **BAL-496**).  So the rollover is
+            # rows*, and a rule-less envelope carried whole
+            # into a paycheck already holding its sibling would be a second
+            # amount set aside there (finding **BAL-496**).  So the rollover is
             # every ENVELOPE OF A DEFINITION's, and every row names one
             # (``Transaction.recurs`` says why).  A LEGACY link-less envelope
             # fell through to the discrete branch and moved WHOLE with its
@@ -482,11 +479,17 @@ def _leftover_recipient(mutable):
     next obligation, and the next obligation is the first occurrence in it.
 
     **Genuine ambiguity still refuses**, and it is the state the guard was
-    written for: two rows answering the SAME occurrence, or a repeating item's
-    row that answers none beside any other, are states no cadence produces and
+    written for: of a schedule's rows, two answering the SAME occurrence, or one the
+    owner changed by hand beside another, are states no cadence produces and
     no pass should guess at.  Refusing there is what the old
     ``len(mutable) > 1`` test meant when the index made every multi-row
-    paycheck corrupt.  A row no schedule wrote is told apart by the day it is due.
+    paycheck corrupt.
+
+    **Of several no schedule wrote, the earliest due takes it**, and the one added first
+    where two are due together (a Decision on step#6532): a bill's row of several purchases
+    turned into spending money is several amounts set aside, and their total is the same
+    whichever one takes the money.  **Beside a schedule's row the schedule's takes it**,
+    whatever else waits there: an amount added by itself, or a line an earlier carry made.
 
     Args:
         mutable: The target period's rows that can still receive a carry --
@@ -497,10 +500,11 @@ def _leftover_recipient(mutable):
         The row to carry into, or ``None`` when there is none to choose (an empty
         period) or the choice cannot be made honestly.
     """
-    if not mutable:
-        return None
-    if len(mutable) == 1:
-        return mutable[0]
+    planned = [row for row in mutable if row.recurs]
+    if not planned:
+        return min(mutable, key=lambda row: (row.due_date, row.id), default=None)
+    if len(planned) == 1:
+        return planned[0]
     # **An OVERRIDE row disqualifies the whole tie-break**, and an adversarial
     # review of plan step R17 is why this is stated rather than assumed.  The
     # developer ruled the earliest occurrence among rows a CADENCE names; a row
@@ -517,15 +521,10 @@ def _leftover_recipient(mutable):
     # set it on its target until that step, which made a second envelope of
     # one definition read its own batch as ambiguous (finding#4553).
     # It is the more reachable producer of a multi-row target, not the rarer one.
-    if any(row.is_override for row in mutable):
+    if any(row.is_override for row in planned):
         return None
-    named = {
-        (row.occurs_on if row.recurs else row.due_date, row.place_in_line or 0): row
-        for row in mutable
-    }
-    if any(day is None for day, _place in named):
-        return None
-    if len(named) != len(mutable):
+    named = {(row.occurs_on, row.place_in_line or 0): row for row in planned}
+    if len(named) != len(planned) or any(day is None for day, _place in named):
         return None
     # The date is not a name since step#5216: a row that kept its day through a change
     # of its schedule's dates can share one with another place, and the earlier place
@@ -555,9 +554,7 @@ def _line_beside_the_bill(rows: "Iterable[Transaction]") -> "Transaction | None"
 
     The line an earlier carry made there: it states `$0.00` of its own, holds no
     purchase, and no schedule wrote it.  A schedule's bill typed down to
-    `$0.00` is not taken.  A rule-less definition holds one
-    row a paycheck, whether or not it was given a day, so its `$0.00` row is the
-    one.
+    `$0.00` is not taken.
 
     Args:
         rows: The definition's open rows there.
@@ -620,8 +617,6 @@ class _TargetKind(enum.Enum):
     #                          beside the bill, where the item is one there
     MOVE = "move"            # CREATE, but the batch holds an empty row -> it moves
     AMBIGUOUS = "ambiguous"  # >1 mutable row, unresolvable -> refuse
-    CLOSED = "closed"        # a rule-less definition's one row here has closed,
-    #                          or is a bill, which no money joins
 
 
 @dataclass(frozen=True)
@@ -639,11 +634,7 @@ class _TargetResolution:
         kind: One of the :class:`_TargetKind` outcomes.
         row: The row to carry into for ``TOP_UP``; the empty source row that
             moves, and that the definition's other envelopes carry into, for
-            ``MOVE``; for ``CLOSED``, the target's row of the definition where
-            that is the arm that fired, finalised or an open bill, and ``None``
-            where a row elsewhere answers the day a row there would take
-            (*taken_day*; the callers word the refusal by which); ``None``
-            otherwise.
+            ``MOVE``; ``None`` otherwise.
         generated: For ``GENERATE``, what the FIRST row the engine would
             create in the target carries
             (``recurrence_engine.rows_to_generate_in_period``, in creation
@@ -651,14 +642,12 @@ class _TargetResolution:
             ``None`` otherwise.
         beside_a_bill: Whether the item is a bill in the target, so the money
             waits there on a line of its own.
-        taken_day: For ``CLOSED``, the day a row elsewhere answers.
     """
 
     kind: _TargetKind
     row: Optional[Transaction] = None
     generated: Optional["DerivedRowFields"] = None
     beside_a_bill: bool = False
-    taken_day: Optional[date] = None
 
 
 def _placed_dates(
@@ -725,41 +714,6 @@ def _dates_of_the_empty_row(
     return PlacedDates(None if given is None else day_on_a_card(given, today), today)
 
 
-def _day_another_row_answers(
-    source_txn: Transaction, ctx: _CarryForwardContext,
-    empty: "Transaction | None",
-) -> "date | None":
-    """Return the day a rule-less definition's row in the target would meet another's.
-
-    An item is due once a day, and a live row of the
-    definition may take that day already from another paycheck: the source itself,
-    dated there by its owner, or a sibling.  *empty* is asked as the row it is: one
-    that keeps its day, as a row whose owner gave one does
-    (:func:`_dates_of_the_empty_row`), takes no new day to collide on.
-
-    Args:
-        source_txn: An envelope of the rule-less definition.
-        ctx: The batch's context.
-        empty: The definition's empty row, which would move, or ``None`` where
-            a row would be placed.
-
-    Returns:
-        The day the write would collide on, or ``None`` where it would not.
-    """
-    dates = (
-        _placed_dates(source_txn, ctx) if empty is None
-        else _dates_of_the_empty_row(empty, ctx)
-    )
-    day = dates.shown_in(ctx.target_period.start_date)
-    if empty is not None and day == empty.due_date:
-        return None
-    answered = another_row_answers(
-        source_txn.template_id, ctx.scenario_id, day,
-        except_row_id=None if empty is None else empty.id,
-    )
-    return day if answered else None
-
-
 def _classify_leftover_target(
     source_txn: Transaction, ctx: _CarryForwardContext,
     empty: "Transaction | None",
@@ -779,12 +733,12 @@ def _classify_leftover_target(
 
       * ``AMBIGUOUS`` -- more than one mutable row matches ``(template,
         period, scenario)`` and :func:`_leftover_recipient` cannot choose
-        between them honestly: they answer the same occurrence, or one of
-        them answers none.  The caller refuses rather than guess which open
-        row to credit.
+        between them honestly: two of a schedule's answer the same occurrence,
+        or the owner changed one of them by hand.  The caller refuses rather than guess
+        which open row to credit.
       * ``TOP_UP`` -- one mutable row, or several answering DIFFERENT
-        occurrences of a cadence that names this paycheck more than once, in
-        which case the earliest occurrence receives it
+        occurrences of a cadence that names this paycheck more than once, or
+        several no schedule wrote, in which case the earliest receives it
         (:func:`_leftover_recipient`).
       * ``GENERATE`` -- no rows at all and the template is active in the
         destination; the recurrence engine would create the canonical,
@@ -799,28 +753,17 @@ def _classify_leftover_target(
         empty row however many paydays pass (**ruling#4902**).  Where the
         target has a row to take, or the engine would make one, the empty row
         closes into it like any other envelope.
-      * ``CLOSED`` -- a RULE-LESS definition whose row in the target has
-        FINALISED, or a row of it -- the source itself, dated by its owner
-        into the target, or any sibling -- that is already due on the
-        target's start (:func:`_day_another_row_answers`; the second arm
-        found by 7b-3's adversarial review, which dated the source at the
-        target's start and met the index).  Such a definition places ONE row
-        per paycheck, due on the paycheck's start (ruling **R-BAL24**), so a
-        second row there would leave the item due twice on one day; the
-        leftover has nowhere to go and the caller refuses rather than guess.
-        A recurring definition in the same state takes ``CREATE`` because
-        its fresh row is an override answering no occurrence.  **An envelope's
-        leftover takes the first day on a card too**: no card counts from an
-        envelope's date (:func:`_card_today`), so **ruling#2976**
-        changes neither this day nor the refusals that name it.
+
+    **A rule-less definition's row there stops none of it** (a Decision on step#6532):
+    closed, or a bill, the money takes ``CREATE`` or ``MOVE`` beside it as a recurring
+    one's does.  It was refused while such a definition held one row a paycheck.
 
     **Where the item is a bill in the target, the money waits beside it on a
     line of its own and is never added to it** (step#6530's Decision, which is
     step#1101's Decision 14): `$47.90` left beside a `$100.00` bill, added, would
     have Paid record `$147.90` where `$100.00` was paid.  So the only row there
     that takes a carry is the line an earlier one made
-    (:func:`_line_beside_the_bill`); every other state is ``CREATE`` or ``MOVE``,
-    and ``CLOSED`` where a rule-less definition's one row there is the bill.
+    (:func:`_line_beside_the_bill`); every other state is ``CREATE`` or ``MOVE``.
     The engine is not asked for a row there, since the money would not join it,
     and the line never stops it writing the bill's own
     (``_occurrence_claims.OccurrenceClaims``).
@@ -877,15 +820,6 @@ def _classify_leftover_target(
     )
     if generated:
         return _TargetResolution(_TargetKind.GENERATE, generated=generated[0])
-    if not source_txn.template.recurs:
-        if non_deleted:
-            return _TargetResolution(
-                _TargetKind.CLOSED, row=non_deleted[0],
-                beside_a_bill=beside_a_bill,
-            )
-        taken = _day_another_row_answers(source_txn, ctx, empty)
-        if taken is not None:
-            return _TargetResolution(_TargetKind.CLOSED, taken_day=taken)
     return _TargetResolution(
         _TargetKind.CREATE if empty is None else _TargetKind.MOVE, row=empty,
         beside_a_bill=beside_a_bill,

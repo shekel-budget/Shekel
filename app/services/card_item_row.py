@@ -2,10 +2,11 @@
 Shekel Budget App -- The row of a card's own item that one entry goes under
 
 A card's item (:mod:`app.services.card_item`) holds one row a paycheck, placed
-by the first entry dated in it (ruling **R-BAL24**: a definition that never
-repeats has one row a paycheck).  Two writers put entries under an item: the
-one that records cash back (:mod:`app.services.card_cash_back`), and the
-Reconcile page's, which records the interest and the fees a statement shows
+by the first entry dated in it, and that row stays paid
+(``status_seam.card_item_refusal``), so none is ever moved in beside another.
+Two writers put entries under an item: the one that records cash back
+(:mod:`app.services.card_cash_back`), and the Reconcile page's, which records the
+interest and the fees a statement shows
 (:mod:`app.services.statement_match`, ruling#6720).  Which row takes the entry,
 and whether the act placed it, is one question for both, so it is answered here
 once: with two answers, one of them would place a second row in a paycheck that

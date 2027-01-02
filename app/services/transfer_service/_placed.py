@@ -59,14 +59,12 @@ reused as they are:
   generates for a definition with no schedule, so its date guards no double
   write, and no door asks whether another transfer already holds a day.  Until
   task#5915 a date index held one live transfer per day and three guards kept
-  each door off it.  A bill's doors still ask
-  (:func:`~app.services.one_off.another_row_answers`).
+  each door off it.
 * **A paycheck holds one transfer of a definition that answers no
   occurrence** (:func:`meets_an_undated_sibling`, step#6536), refused before
   ``idx_transfers_template_scenario_undated`` can: nothing but its item and
   its paycheck tells such a transfer from another.  A dated one beside it is
-  allowed, where ``one_off.holds_a_row_in`` states **R-BAL24**'s
-  one-row-per-paycheck rule for a bill's rule-less definition.
+  allowed.
 
 Flask-isolated like the rest of the package: ORM rows and plain data in,
 ``updates`` mutated in place, no flush or commit of its own.  Reading the
@@ -273,8 +271,7 @@ def meets_an_undated_sibling(
     """Whether an update puts two of *xfer*'s item that answer no day in one paycheck.
 
     One answering no occurrence is known by its item and its paycheck (step#6536), so a
-    paycheck holds one of them: ``idx_transfers_template_scenario_undated``.  A bill's
-    twin is ``one_off.holds_a_row_in``, which counts a dated row too (**R-BAL24**).
+    paycheck holds one of them: ``idx_transfers_template_scenario_undated``.
 
     Args:
         xfer: The placed transfer, before any write.

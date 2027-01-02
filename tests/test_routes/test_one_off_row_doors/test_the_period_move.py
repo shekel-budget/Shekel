@@ -1,5 +1,5 @@
 """The period move on a rule-less row: is_override is not flipped, a day given stays and a row
-given none follows its paycheck, and a move onto a sibling's paycheck or day is refused.
+given none follows its paycheck, and only money set aside is refused a paycheck that has some.
 """
 
 from datetime import timedelta
@@ -8,10 +8,16 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
-from app.models.transaction import Transaction
+from app.services import transaction_service
 from app.services.one_off import place_row_of
 from app.services.template_amount_service import states_no_price
-from tests._test_helpers import derived_span, resolved_amount, row_to_place
+from tests._test_helpers import (
+    derived_span,
+    generate_row_of,
+    make_expense_template,
+    resolved_amount,
+    row_to_place,
+)
 from tests.test_routes._row_cards import placed_one_off, submit_row_card
 
 from ._helpers import _one_off, _recurring, _rendered_companion
@@ -143,79 +149,138 @@ class TestAPeriodMoveAndTheDate:
             assert row.stated_due_date == typed
 
 
-class TestAMoveOntoASiblingsPaycheckOrDayIsRefused:
-    """Leaf 7b-3's two guards at the popover (found by its adversarial review).
+class TestAMoveWhereTheItemAlreadyHasOne:
+    """Bills of one item share a paycheck; money set aside is one open amount there (step#6532)."""
 
-    A bank-born envelope holds one row per paycheck (R-BAL24), and an item is
-    due once a day.  A move onto the sibling's paycheck, or a date onto the
-    sibling's day, met a unique index as a bare *Invalid reference*; each is
-    a designed 400 now, and the row is left where it was.
-    """
+    @staticmethod
+    def _beside(seed_user, row, period, amount):
+        """Another of *row*'s item in *period*, at *amount*, committed."""
+        sibling = place_row_of(
+            row.template, derived_span(period), row_to_place(amount),
+            scenario_id=seed_user["scenario"].id,
+        )
+        db.session.commit()
+        return sibling
 
-    def test_a_period_move_onto_the_paycheck_holding_a_sibling_is_refused(
+    def test_a_bill_moves_in_beside_another(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """The target already holds this item's row: record into that one instead."""
+        """$40.00 moved to the paycheck holding $25.00 of the same item: each keeps its own."""
         with app.app_context():
             row = placed_one_off(
-                seed_user, seed_periods_today[0], amount="0.00", name="Amazon",
+                seed_user, seed_periods_today[0], amount="40.00",
             )
-            sibling = place_row_of(
-                row.template, derived_span(seed_periods_today[1]), row_to_place("0.00"),
-                scenario_id=seed_user["scenario"].id,
-            )
-            db.session.commit()
+            sibling = self._beside(seed_user, row, seed_periods_today[1], "25.00")
+
             resp = submit_row_card(
                 auth_client, row, pay_period_id=str(seed_periods_today[1].id),
             )
-            assert resp.status_code == 400
-            assert b"already holds this item" in resp.data
-            assert b"Invalid reference" not in resp.data
-            db.session.expire_all()
-            row = db.session.get(Transaction, row.id)
-            sibling = db.session.get(Transaction, sibling.id)
-            assert row.pay_period_id == seed_periods_today[0].id
-            assert sibling.pay_period_id == seed_periods_today[1].id
-            assert row.due_date == derived_span(seed_periods_today[0]).start_date
 
-    def test_a_date_onto_the_day_a_sibling_answers_is_refused(
+            assert resp.status_code == 200, resp.data
+            db.session.expire_all()
+            assert [
+                (one.pay_period_id, one.due_date, resolved_amount(one))
+                for one in (row, sibling)
+            ] == [
+                (seed_periods_today[1].id, seed_periods_today[1].start_date, Decimal(amount))
+                for amount in ("40.00", "25.00")
+            ]
+
+    def test_money_set_aside_is_not_moved_onto_an_open_amount(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """An owner-stated day equal to the sibling's: pick a different day."""
+        """The paycheck already has some for this item: change that amount instead."""
         with app.app_context():
             row = placed_one_off(
-                seed_user, seed_periods_today[0], amount="0.00", name="Amazon",
+                seed_user, seed_periods_today[0],
+                amount="40.00", name="Amazon", is_envelope=True,
             )
-            sibling = place_row_of(
-                row.template, derived_span(seed_periods_today[1]), row_to_place("0.00"),
-                scenario_id=seed_user["scenario"].id,
+            sibling = self._beside(seed_user, row, seed_periods_today[1], "25.00")
+
+            resp = submit_row_card(
+                auth_client, row, pay_period_id=str(seed_periods_today[1].id),
+            )
+
+            assert resp.status_code == 400
+            assert b"already has money set aside for Amazon" in resp.data
+            db.session.expire_all()
+            assert row.pay_period_id == seed_periods_today[0].id
+            assert row.due_date == derived_span(seed_periods_today[0]).start_date
+            assert sibling.pay_period_id == seed_periods_today[1].id
+
+    def test_one_added_beside_a_schedules_amount_is_not_moved_onto_the_next(
+        self, app, auth_client, seed_user, seed_periods_today,
+    ):
+        """An item that repeats holds one open amount too, and the same words say so."""
+        with app.app_context():
+            template = make_expense_template(
+                db.session, seed_user, amount="100.00", name="Groceries",
+                category_key="Groceries", is_envelope=True,
+            )
+            planned, there = (
+                generate_row_of(template, period) for period in seed_periods_today[:2]
             )
             db.session.commit()
-            was = row.due_date
+            added = self._beside(seed_user, planned, seed_periods_today[0], "40.00")
+            assert there.tracks_purchases and added.tracks_purchases
+
             resp = submit_row_card(
-                auth_client, row, due_date=sibling.due_date.isoformat(),
+                auth_client, added, pay_period_id=str(seed_periods_today[1].id),
             )
+
             assert resp.status_code == 400
-            assert b"already due that day" in resp.data
-            assert b"Invalid reference" not in resp.data
-            db.session.expire_all()
-            row = db.session.get(Transaction, row.id)
-            assert row.due_date == was
-            assert row.stated_due_date is None
+            assert b"already has money set aside for" in resp.data
+            db.session.refresh(added)
+            assert added.pay_period_id == seed_periods_today[0].id
+
+    def test_a_closed_amount_there_stops_nothing(
+        self, app, auth_client, seed_user, seed_periods_today,
+    ):
+        """The $25.00 there is paid, so the $40.00 is the paycheck's one open amount."""
+        with app.app_context():
+            row = placed_one_off(
+                seed_user, seed_periods_today[0], amount="40.00", is_envelope=True,
+            )
+            sibling = self._beside(seed_user, row, seed_periods_today[1], "25.00")
+            transaction_service.settle_transaction(sibling)
+            db.session.commit()
+
+            resp = submit_row_card(
+                auth_client, row, pay_period_id=str(seed_periods_today[1].id),
+            )
+
+            assert resp.status_code == 200, resp.data
+            db.session.refresh(row)
+            assert row.pay_period_id == seed_periods_today[1].id
+            assert resolved_amount(row) == Decimal("40.00")
+
+    def test_a_date_another_is_due_on_is_taken(
+        self, app, auth_client, seed_user, seed_periods_today,
+    ):
+        """Dated by hand on the day one in the next paycheck is due: both are due then."""
+        with app.app_context():
+            row = placed_one_off(
+                seed_user, seed_periods_today[0], amount="40.00", is_envelope=True,
+            )
+            sibling = self._beside(seed_user, row, seed_periods_today[1], "25.00")
+            day = sibling.due_date
+
+            resp = submit_row_card(auth_client, row, due_date=day.isoformat())
+
+            assert resp.status_code == 200, resp.data
+            db.session.refresh(row)
+            assert (row.due_date, row.stated_due_date) == (day, day)
+            assert row.pay_period_id == seed_periods_today[0].id
 
     def test_a_move_onto_an_empty_paycheck_beside_a_sibling_still_lands(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """THE CONTROL: the guards refuse the collision, not the sibling."""
+        """THE CONTROL: only the paycheck holding an open amount is refused."""
         with app.app_context():
             row = placed_one_off(
-                seed_user, seed_periods_today[0], amount="0.00", name="Amazon",
+                seed_user, seed_periods_today[0], amount="40.00", is_envelope=True,
             )
-            place_row_of(
-                row.template, derived_span(seed_periods_today[1]), row_to_place("0.00"),
-                scenario_id=seed_user["scenario"].id,
-            )
-            db.session.commit()
+            self._beside(seed_user, row, seed_periods_today[1], "25.00")
             target = seed_periods_today[2]
             resp = submit_row_card(auth_client, row, pay_period_id=str(target.id))
             assert resp.status_code == 200, resp.data

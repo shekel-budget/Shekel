@@ -51,8 +51,6 @@ from app.services.money_moved import Share
 from app.services.one_off import (
     OneOffToPlace,
     RowToPlace,
-    another_row_answers,
-    holds_a_row_in,
     place_one_off,
     place_row_of,
 )
@@ -69,6 +67,7 @@ from ._creations import (
     envelope_answer_key,
 )
 from ._destinations import current_destinations
+from ._offerable import holds_a_row_in
 from ._scope import ReviewScope
 
 
@@ -520,13 +519,10 @@ def _placed_or_held(
     before the door resolves anything -- so what arrives here is a definition
     with no offerable row in this paycheck.
 
-    **Placed only where the paycheck holds NO row of the definition and no
-    row of it is due on the paycheck's start** (``one_off.holds_a_row_in``,
-    ``one_off.another_row_answers``: R-BAL24's one row per paycheck and one
-    due date a day, asked at the door as the placement
-    asks them at the screen).  A cancelled, credited, match-claimed or
-    fixed-figure-closed row is the paycheck's row of the definition though
-    it is not offerable.  A stale page is the
+    **Placed only where the paycheck holds NO row of the definition**
+    (:func:`~._offerable.holds_a_row_in`, asked at the door as the placement asks it at
+    the screen): a cancelled, match-claimed or fixed-figure-closed one takes no purchase,
+    and may be this very money.  A stale page is the
     reachable case; the refusal is a designed 400 and costs one item.
 
     Args:
@@ -540,8 +536,8 @@ def _placed_or_held(
 
     Raises:
         ValidationError: When the definition is a bill in that paycheck, the
-            paycheck already holds a row of it, a row of it answers the day the
-            placed row would, or its account's books open after the line posted.
+            paycheck already holds a row of it, or its account's books open after the
+            line posted.
     """
     already = act.minted.row_for(definition.id, period.period_id)
     if already is not None:
@@ -553,12 +549,10 @@ def _placed_or_held(
             f"another place.  Nothing was changed."
         )
     scenario_id = require_baseline_scenario(act.scope.owner_id).id
-    if holds_a_row_in(
-        definition.id, scenario_id, period.period_id,
-    ) or another_row_answers(definition.id, scenario_id, period.start_date):
+    if holds_a_row_in(definition.id, scenario_id, period.period_id):
         raise ValidationError(
             f"This paycheck already has {definition.name}, in a form that "
-            f"cannot take a purchase, and it can be there only once.  Pick "
+            f"cannot take a purchase, and this one may be in it already.  Pick "
             f"another place.  Nothing was changed."
         )
     _reject_before_the_envelopes_books(

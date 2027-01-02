@@ -49,9 +49,8 @@ from app.services.card_today import today_on_a_card
 from app.services.one_off import (
     PlacedDates,
     RowToMove,
-    another_row_answers,
     dates_after_move,
-    holds_a_row_in,
+    meets_an_open_pot_in,
     state_dates,
     takes_the_day_back,
 )
@@ -313,29 +312,28 @@ def _state_what_it_says_of_unplanned(
     state_terms(txn, terms)
 
 
-def _refuse_the_dates_left(
-    txn: Transaction, data: dict, dates: PlacedDates, moves_to: DerivedPeriod | None,
+def _refuse_where_it_lands(
+    txn: Transaction, data: dict, dates: PlacedDates,
+    moves_to: DerivedPeriod | None, answered: AnswerSave | None,
 ):
-    """The end of act 0 of :func:`_apply_field_updates`: dates a placed row may not hold.
+    """The end of act 0 of :func:`_apply_field_updates`: what a placed row may not do.
 
-    A day taken back that the row keeps all the same, being the day a card counts it
-    from; then a one-time item's other rows: the target paycheck
-    (``one_off.holds_a_row_in``), and the day the row would be due, given or not
-    (``one_off.another_row_answers``).  A repeating item holds its schedule's rows beside
-    any other, so neither is asked of one.  **Before the first write**, since each
-    question's own query would flush it.
+    Have a day taken back that it keeps all the same, being the day a card counts it from;
+    or, as money set aside, move beside an open amount of its item's
+    (``one_off.meets_an_open_pot_in``).  **Before the first write**, since that question's
+    own query would flush it.
 
     Args:
         txn: The placed row being edited.
         data: The PATCH payload, its ``due_date`` one typed or taken back.
         dates: What the save leaves it with (:func:`_dates_left`).
         moves_to: The paycheck the row moves to; ``None`` when it does not.
+        answered: The answer for money left over this save states, if any.
 
     Returns:
-        A designed 400 response tuple, or ``None`` when the row may hold them.
+        A designed 400 response tuple, or ``None`` when the save may go on.
     """
-    taken_back = takes_the_day_back(txn, data)
-    if taken_back and dates.stated is not None:
+    if takes_the_day_back(txn, data) and dates.stated is not None:
         noun = "deposit" if txn.is_income else "bill"
         return _error_transaction_response(
             txn.id,
@@ -343,36 +341,15 @@ def _refuse_the_dates_left(
             "that day and the date cannot be taken away. You can type a different "
             "day.",
         )
-    if txn.template.recurs:
-        return None
-    if moves_to is not None and holds_a_row_in(
-        txn.template_id, txn.scenario_id, moves_to.period_id,
-        except_row_id=txn.id,
+    if (
+        moves_to is not None
+        and _is_an_envelope_on(txn, moves_to.start_date, answered)
+        and meets_an_open_pot_in(txn, moves_to)
     ):
         return _error_transaction_response(
             txn.id,
-            "That paycheck already holds this item's row, and an item "
-            "holds one row per paycheck. Record into that row instead.",
-        )
-    due = dates.shown_in(
-        txn.payday if moves_to is None else moves_to.start_date,
-    )
-    if due != txn.due_date and another_row_answers(
-        txn.template_id, txn.scenario_id, due, except_row_id=txn.id,
-    ):
-        return _error_transaction_response(
-            txn.id,
-            "Another row of this item is already due that day, so "
-            "this one cannot be. Pick a different day.",
-        )
-    if taken_back and moves_to is None and holds_a_row_in(
-        txn.template_id, txn.scenario_id, txn.pay_period_id,
-        except_row_id=txn.id, undated=True,
-    ):
-        return _error_transaction_response(
-            txn.id,
-            "This paycheck already holds another row of this item with no due "
-            "date, so this one needs a date of its own.",
+            f"That paycheck already has money set aside for {txn.name}. Change that "
+            "amount instead, or pick another paycheck.",
         )
     return None
 
@@ -432,6 +409,22 @@ def _refuse_what_the_purchases_answer(txn: Transaction, data: dict):
     return None
 
 
+def _is_an_envelope_on(
+    txn: Transaction, payday: date, answered: AnswerSave | None,
+) -> bool:
+    """Whether placed *txn* is money set aside in the paycheck beginning *payday*.
+
+    Args:
+        txn: The placed row being edited.
+        payday: The first day of the paycheck the save leaves it in.
+        answered: The answer for money left over this save states, if any: the row is
+            what its item says it is there once the save is done.
+    """
+    if answered is None:
+        return txn.template.leftover_setting.is_envelope_on(payday)
+    return ref_cache.leftover_answer_is_pooled(answered.answer_id)
+
+
 def _row_to_date(
     txn: Transaction, data: dict, payday: date, answered: AnswerSave | None,
 ) -> RowToMove:
@@ -442,8 +435,7 @@ def _row_to_date(
         data: The PATCH payload, read for a ``due_date`` typed or taken back.
         payday: The first day of the paycheck the save leaves it in.
         answered: The answer for money left over this save states, if any: a card
-            counts a bill's row from its date and an envelope's never, and the row
-            is what its item says it is in the paycheck the save leaves it in.
+            counts a bill's row from its date and an envelope's never.
     """
     return RowToMove(
         typed=data.get("due_date"),
@@ -451,12 +443,7 @@ def _row_to_date(
         shown=txn.due_date,
         on_card_from=txn.on_card_from,
         card_today=today_on_a_card(
-            txn.account,
-            is_envelope=(
-                txn.template.leftover_setting.is_envelope_on(payday)
-                if answered is None
-                else ref_cache.leftover_answer_is_pooled(answered.answer_id)
-            ),
+            txn.account, is_envelope=_is_an_envelope_on(txn, payday, answered),
         ),
         was_envelope=txn.tracks_purchases,
     )
@@ -541,13 +528,9 @@ def _apply_field_updates(
        (step#6885), follows its paycheck
        (``one_off.dates_after_move``), but on a card by
        **ruling#2976**.  **Its refusals are asked at the end of act 0**
-       (:func:`_refuse_the_dates_left`), a day a card already counts from
-       among them, and two of a one-time item's other rows
-       (leaf 7b-3, found by adversarial review at this door): a period move
-       into a paycheck that already holds a row of the definition
-       (``one_off.holds_a_row_in``, R-BAL24's one row per paycheck), and a
-       day another row of the definition already takes
-       (``one_off.another_row_answers``).  Before act 3, whose
+       (:func:`_refuse_where_it_lands`): a day a card already counts from, and money
+       set aside moved beside an open amount of its item's
+       (``one_off.meets_an_open_pot_in``).  Before act 3, whose
        propagation states the row again at its date.  **Then the item's answer for
        money left over** (``leftover_setting_service.save_answer``), here
        because it asks which paychecks the item has rows in, so the row must
@@ -679,7 +662,8 @@ def _apply_field_updates(
         if placed else None
     )
     refused = (
-        None if left is None else _refuse_the_dates_left(txn, data, left, moves_to)
+        None if left is None
+        else _refuse_where_it_lands(txn, data, left, moves_to, answered)
     )
     if refused is not None:
         return refused

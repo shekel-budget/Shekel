@@ -142,23 +142,18 @@ def occurrence_keys(placement) -> "tuple[tuple[AnswersBy, object], ...]":
 def plans_nothing(row) -> bool:
     """Whether *row* only holds money carried into it, and plans none of its own.
 
-    It is a repeating item's, answers no occurrence and states `$0.00` as its own
-    amount: the row ``carry_forward_service`` makes for an envelope's money left over to
-    wait on (step#6530's Decisions).
-
-    **A one-time item's row is never one.**  It is the item's own row in its paycheck,
-    whatever it states: an envelope placed at `$0.00` to take money left over is that
-    paycheck's envelope.
+    It answers no occurrence and states `$0.00` as its own amount: the row
+    ``carry_forward_service`` makes for an envelope's money left over to wait on
+    (step#6530's Decisions), whether its item repeats or not (task#8008).
 
     Args:
         row: The Transaction.
 
     Returns:
-        ``True`` when all three hold.
+        ``True`` when both hold.
     """
     return (
         row.occurs_on is None
-        and row.template.recurs
         and row.amount_ownership.figure == Decimal("0")
     )
 

@@ -54,7 +54,7 @@ class Placeable:
             paychecks a row of it takes purchases (step#6530).
         accounts: Which account it is on, by the day (step#5218).
         held_in: The paychecks that already hold a LIVE row of it, any status,
-            offerable or not: a cancelled one holds its paycheck too.
+            offerable or not.
     """
 
     category_id: "int | None"
@@ -72,9 +72,11 @@ class Placeable:
     def takes_a_new_row_in(self, period: DerivedPeriod) -> bool:
         """Return whether a row of it that takes a purchase may be placed in *period*.
 
-        It is an envelope there, and the paycheck holds no row of it: R-BAL24's
-        one row per paycheck (``one_off.holds_a_row_in`` is the same fact asked
-        at the door).
+        It is an envelope there, and the paycheck holds no row of it
+        (:func:`holds_a_row_in` is the same fact asked at the door).  **One that can take
+        no purchase may hold this one already** (a Decision on step#6532): closed at a typed
+        $69.27, it is as likely as not what the bank's $69.27 line was, and a second row
+        would count the money twice.  So the line waits for its owner.
         """
         return (
             self.leftover.is_envelope_on(period.start_date)
@@ -119,6 +121,25 @@ def placeable_among(
         )
         for template_id, row in rule_less.items()
     }
+
+
+def holds_a_row_in(definition_id: int, scenario_id: int, period_id: int) -> bool:
+    """Whether a live row of *definition_id* sits in *period_id*, whatever its state.
+
+    :attr:`Placeable.held_in` asked once more as a row is placed, for a page drawn before
+    the row was there.
+
+    Args:
+        definition_id: The rule-less definition.
+        scenario_id: The scenario the rows are in.
+        period_id: The paycheck.
+    """
+    return db.session.query(Transaction.id).filter(
+        Transaction.template_id == definition_id,
+        Transaction.scenario_id == scenario_id,
+        Transaction.pay_period_id == period_id,
+        Transaction.is_deleted.is_(False),
+    ).first() is not None
 
 
 def offerable_template_rows(

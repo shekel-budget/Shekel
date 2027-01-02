@@ -14,9 +14,7 @@ from app.services import transfer_service
 from app.services.one_off import (
     PlacedDates,
     RowToMove,
-    another_row_answers,
     dates_after_move,
-    holds_a_row_in,
 )
 from app.services.repeating_row_move import repeating_date_after_move
 
@@ -29,8 +27,9 @@ class _CarriedDate:
 
     Attributes:
         due: The day it is due after the batch, given or not.
-        refusal: The clause naming why the batch cannot carry it, for the modal
-            and for the Confirm's refusal alike; ``None`` when it can.
+        refusal: The clause naming why the batch cannot carry a transfer, for the
+            modal and for the Confirm's refusal alike; ``None`` when it can, and for
+            every row.
         dates: What the batch writes on a PLACED row; ``None`` for a repeating one,
             whose date is *due*, and for a transfer, whose door writes its own.
     """
@@ -41,7 +40,7 @@ class _CarriedDate:
 
 
 def _discrete_dates(ctx: _CarryForwardContext) -> "dict[int, _CarriedDate]":
-    """Return each placed row the batch moves whole: its date, and what refuses it.
+    """Return the date each placed row the batch moves whole is left with.
 
     **The one decision the batch and its preview read**, as
     :func:`_classify_leftover_target` is for an envelope.  The dates are
@@ -51,14 +50,9 @@ def _discrete_dates(ctx: _CarryForwardContext) -> "dict[int, _CarriedDate]":
     context sends those to the rollover.  Its item can be one from the target paycheck on
     (step#6530), and there no card counts it from its date.
 
-    **Two refusals of a one-time item's row**, each a whole batch's.  The target already
-    holds a row of the definition (``one_off.holds_a_row_in``, R-BAL24), found by 7b-3's
-    adversarial review.  Or another row takes the day (``one_off.another_row_answers``),
-    and an item is due once a day.  The line money left over waits on moves beside its
-    repeating item's own row there, as it waited beside one here.
-    A row keeping its date takes what it took, so only a row the batch re-dates
-    is asked, and only a re-dated row's new day counts against the rows after it: on a
-    card two dated ahead would follow it onto one day.
+    **None is refused** (a Decision on step#6532): a one-time item holds any number of
+    rows in a paycheck and on a day, so each moves in beside what is there, as the line
+    money left over waits on moves beside its repeating item's own row.
 
     Args:
         ctx: The batch's context (:func:`_build_carry_forward_context`).
@@ -70,7 +64,6 @@ def _discrete_dates(ctx: _CarryForwardContext) -> "dict[int, _CarriedDate]":
         it answered).  No other row's date is the move's to write: a
         schedule's off a card is its rule's.
     """
-    taken: "set[tuple[int, date]]" = set()
     carried = {}
     for row in ctx.discrete_txns:
         if row.recurs:
@@ -85,26 +78,9 @@ def _discrete_dates(ctx: _CarryForwardContext) -> "dict[int, _CarriedDate]":
             on_card_from=row.on_card_from,
             card_today=_card_today(row, ctx),
         ), ctx.target_period.start_date)
-        due = dates.shown_in(ctx.target_period.start_date)
-        if row.template.recurs:
-            carried[row.id] = _CarriedDate(due, dates=dates)
-            continue
-        refusal = None
-        if holds_a_row_in(
-            row.template_id, row.scenario_id, ctx.target_period.period_id,
-            except_row_id=row.id,
-        ):
-            refusal = (
-                "the next paycheck already holds a row of that item, and an item "
-                "holds one row per paycheck."
-            )
-        elif due != row.due_date:
-            if (row.template_id, due) in taken or another_row_answers(
-                row.template_id, row.scenario_id, due, except_row_id=row.id,
-            ):
-                refusal = _day_is_answered(due)
-            taken.add((row.template_id, due))
-        carried[row.id] = _CarriedDate(due, refusal, dates)
+        carried[row.id] = _CarriedDate(
+            dates.shown_in(ctx.target_period.start_date), dates=dates,
+        )
     return carried
 
 
@@ -171,20 +147,3 @@ _ANOTHER_HAS_NO_DATE_THERE = (
     "Move one of the two by its own edit, typing a date beside the move, then try "
     "again."
 )
-
-
-def _day_is_answered(day: date) -> str:
-    """Return the clause refusing a row's move onto *day*, which another row answers.
-
-    Args:
-        day: The day the move would date the row.
-
-    Returns:
-        The clause, naming the day and what clears it: a date that has passed stays
-        through the batch, and leaves the day free if it was the other row's.
-    """
-    return (
-        f"another row of that item is already due on {day.isoformat()}, the day "
-        "the move would date it.  Date one of the two on a day that has passed, "
-        "then try again."
-    )

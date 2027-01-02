@@ -143,8 +143,8 @@ def unruled_live_rows(template) -> list[Transaction]:
 
     Returns:
         The matching :class:`~app.models.transaction.Transaction` rows,
-        oldest first: a one-off's placed row, a bank-born envelope's one per
-        paycheck (**R-BAL24**), what was added beside a repeating bill.
+        oldest first: a one-off's placed rows, a bank-born envelope's, what was
+        added beside a repeating bill.
     """
     return db.session.query(Transaction).filter(
         Transaction.template_id == template.id,

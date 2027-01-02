@@ -214,12 +214,14 @@ class TestEachDefinitionIsAnsweredExactly:
             asked[0].occurrence, asked[1].occurrence,
         ]
 
-    def test_a_one_time_items_row_is_no_line_money_waits_on(self, seed_user, seed_periods):
-        """It answers no occurrence and states $0.00, and is still its item's own row.
+    def test_a_one_time_items_row_at_nothing_is_a_line_money_waits_on(
+        self, seed_user, seed_periods,
+    ):
+        """It states $0.00 of its own, so it plans nothing, as beside a repeating bill.
 
-        The shape Carry Forward leaves a one-time envelope's money in (step#6536): what
-        tells it from the line that waits beside a repeating bill is the repeat.  No
-        schedule wrote it, so it claims nothing of one its item is given later.
+        The shape Carry Forward leaves a one-time envelope's money in, whether a bill of the
+        item stands beside it or not (a Decision on step#6532); at $5.00 of its own it plans
+        that.  No schedule wrote it, so it claims nothing of one its item is given later.
         """
         trip = one_off_row_of(
             seed_periods[3], name="Trip", amount=Decimal("0.00"),
@@ -232,8 +234,11 @@ class TestEachDefinitionIsAnsweredExactly:
         db.session.flush()
 
         assert (trip.stated_due_date, trip.occurs_on) == (None, None)
-        assert plans_nothing(trip) is False
+        assert plans_nothing(trip) is True
         assert OccurrenceClaims.over([trip]).keys == frozenset()
+
+        state_own_amount(trip, Decimal("5.00"))
+        assert plans_nothing(trip) is False
 
     def test_transactions_and_transfers_are_answered_from_their_own_tables(
         self, seed_user, seed_periods,

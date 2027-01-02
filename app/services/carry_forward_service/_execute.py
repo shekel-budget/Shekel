@@ -14,7 +14,7 @@ from datetime import date
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import LeftoverAnswerEnum, StatusEnum
+from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.amount_ownership import AmountOwnership
@@ -36,11 +36,9 @@ from ._context import (
     _classify_leftover_target,
     _dates_of_the_empty_row,
     _empty_rows,
-    _is_finalised,
     _placed_dates,
     _states_and_records_nothing,
     _TargetKind,
-    _TargetResolution,
     _terms_once_carried,
 )
 from ._discrete import _move_discrete_rows
@@ -91,23 +89,18 @@ def carry_forward_unpaid(source_period_id, target_period_id, scenario_id,
     Raises:
         NotFoundError: If either period is not in *balance_ctx*'s calendar --
             it does not exist, or it is not this owner's.
-        ValidationError: On six conditions, any of which fails the WHOLE
+        ValidationError: On four conditions, any of which fails the WHOLE
             batch -- the caller must rollback the session before issuing any
             follow-up writes.  (a) The envelope branch's ``AMBIGUOUS`` guard: a
             destination period with more than one mutable row for the same
             (template, scenario), a corrupt pre-existing state.  All other
             former block conditions (inactive template, finalised or
             soft-deleted destination) now create a fresh override row instead.
-            (c) The envelope branch's ``CLOSED`` guard and (d) the discrete
-            branch's twin of it (ruling **R-BAL44**, leaf 7b-3): a rule-less
-            definition's row carried into a paycheck that already holds a
-            row of it, or whose carry would be placed on a day a row of it
-            answers.  Both envelope guards apply to a fully spent envelope too
-            (**ruling#3976**), and neither to one whose money goes back to
-            checking, which asks for no destination.  (e) A placed row or transfer whose move
-            would date it on a day another row of its definition answers
-            (:func:`._carried_dates._discrete_dates`, and for a transfer
-            ``update_transfer``'s own refusal).  (f) A card's payoff row
+            The guard applies to a fully spent envelope too
+            (**ruling#3976**), and not to one whose money goes back to
+            checking, which asks for no destination.  (c) A placed transfer whose
+            move would leave two of its definition with no date in one paycheck
+            (``update_transfer``'s own refusal).  (d) A card's payoff row
             carried to an EARLIER paycheck than its own
             (**ruling#4910**, ``update_transfer``'s refusal too).
             (b) Since plan step C9b, a carried TRANSFER that is a loan payment
@@ -171,7 +164,7 @@ def _carry_forward(source_period_id, target_period_id, scenario_id,
         # linked to the target paycheck's row of its definition, whose amount
         # counts whatever the source did not spend; an empty row moves there
         # instead where no row would take the link.  The route catches its
-        # refusals (AMBIGUOUS, CLOSED) and rolls back the session for batch
+        # refusal (AMBIGUOUS) and rolls back the session for batch
         # atomicity.
         count += _settle_and_link_envelopes(ctx)
         count += _close_what_goes_back(ctx)
@@ -255,8 +248,8 @@ def _settle_and_link_envelopes(ctx) -> int:
 
     **A FULLY SPENT envelope is linked too** (**ruling#3976**), so a
     purchase removed from it later rolls forward.  So it needs a row to point
-    at: one is created where the target holds none, and the ``AMBIGUOUS`` and
-    ``CLOSED`` refusals apply to it, where until that step it settled without
+    at: one is created where the target holds none, and the ``AMBIGUOUS``
+    refusal applies to it, where until that step it settled without
     looking at the target.
 
     **The target is decided ONCE per definition**, because every envelope of
@@ -268,11 +261,10 @@ def _settle_and_link_envelopes(ctx) -> int:
     second was created beside it.
 
     Mutations land on the rows in place; the caller owns the session and its
-    ``no_autoflush`` block.  Two flushes can happen inside it, each
-    index-safe: ``recurrence_engine.generate_for_template``'s, when it creates
+    ``no_autoflush`` block.  Two flushes can happen inside it:
+    ``recurrence_engine.generate_for_template``'s, when it creates
     a canonical; and ``one_off.place_row_of``'s, when a rule-less definition's
-    row is placed (ruling **R-BAL44**), written only after ``CLOSED`` has
-    refused the states it could collide with.  A source's settle day and its
+    row is placed (ruling **R-BAL44**).  A source's settle day and its
     link are written together, and the mapped relationship puts a new target's
     INSERT before the link to it.
 
@@ -287,11 +279,9 @@ def _settle_and_link_envelopes(ctx) -> int:
     Raises:
         AmountUnresolvable: From pricing a row that may be empty, as the
             preview the batch was confirmed from raises it.
-        ValidationError: On the ``AMBIGUOUS`` guard -- a paycheck holding more
-            than one open row of the definition that no rule can choose between
-            -- and on ``CLOSED`` (a rule-less definition whose target already
-            answers the occurrence, ruling **R-BAL44**).  Each names the source
-            row.
+        ValidationError: On the ``AMBIGUOUS`` guard: a paycheck holding more
+            than one open row of the definition that no rule can choose between.
+            It names the source row.
     """
     # Only a row that states nothing and records nothing is priced: what is
     # left to ask of it is whether money carried into it is still there.
@@ -320,7 +310,7 @@ def _close_what_goes_back(ctx: _CarryForwardContext) -> int:
     it did not spend is in no plan: a `$80.00` envelope that spent `$52.10` closes
     at `$52.10`, and the other `$27.90` is no longer held back.  An untouched one
     closes at `$0.00`.  It asks for no row in the target paycheck, so the
-    refusals about one (``AMBIGUOUS``, ``CLOSED``) do not reach it.
+    refusal about one (``AMBIGUOUS``) does not reach it.
 
     Args:
         ctx: The batch's context.  Its ``returning_txns`` meet
@@ -425,52 +415,6 @@ def _undated_rows_day(row: Transaction, ctx: _CarryForwardContext) -> date:
     )
 
 
-def _nowhere_to_roll(
-    source_txn: Transaction, resolution: _TargetResolution,
-) -> str:
-    """Return the sentence refusing a ``CLOSED`` target, by which state it is in.
-
-    ``_TargetKind.CLOSED`` carries the argument for each: the item's one row in
-    the target is a bill there (step#6530's Decision), or has closed, or a row
-    elsewhere -- the source itself, dated by its owner into the target, or a
-    sibling -- already answers the day a new one would take (ruling
-    **R-BAL44**).
-
-    Args:
-        source_txn: The envelope that has nowhere to carry into.
-        resolution: The decision.
-
-    Returns:
-        The refusal, naming the envelope and what its owner can do.
-    """
-    name = source_txn.name
-    refused = (
-        f"Carry forward refused for source transaction "
-        f"{source_txn.id} ('{name}'): "
-    )
-    if resolution.row is None:
-        return (
-            f"{refused}a row of {name} is already due on "
-            f"{resolution.taken_day.isoformat()}, the day any unspent budget "
-            f"would be placed on, so it has nowhere to roll.  Move that row's "
-            f"due date, add an unspent amount to a later paycheck's envelope "
-            f"yourself, or mark this envelope paid if it is fully spent."
-        )
-    if _is_finalised(resolution.row):
-        return (
-            f"{refused}its envelope in the next paycheck has already closed, so "
-            f"any unspent {name} budget has nowhere to roll.  Add an unspent "
-            f"amount to a later paycheck's envelope yourself, or mark this "
-            f"envelope paid if it is fully spent."
-        )
-    return (
-        f"{refused}{name} is a bill in the next paycheck and already has one "
-        f"there, and money left over is never added to a bill.  Set this "
-        f'envelope to "{LeftoverAnswerEnum.BACK_TO_CHECKING.value}" on its card '
-        f"to let what is left go, or mark it paid if it is fully spent."
-    )
-
-
 def _resolve_or_create_target_row(
     source_txn: Transaction, ctx, empty: "Transaction | None",
 ) -> Transaction:
@@ -492,13 +436,10 @@ def _resolve_or_create_target_row(
       * ``MOVE`` -- ``CREATE``'s state, where the batch carries an empty row
         of the definition: move it there and return it
         (:func:`_move_empty_row`).
-      * ``CLOSED`` -- a rule-less definition whose row in the target has
-        finalised or is a bill; refused, since a second row there would answer
-        the same occurrence (:func:`_nowhere_to_roll`).
       * ``AMBIGUOUS`` -- more than one mutable row for the same
         ``(template, period, scenario)`` that ``_leftover_recipient``
-        cannot choose between: they answer the same occurrence, or one
-        answers none.  Since plan step R17 a paycheck may legitimately hold
+        cannot choose between: they answer the same occurrence, or the owner
+        changed one by hand.  Since plan step R17 a paycheck may legitimately hold
         several rows of one template (a cadence that names it more than
         once), and those are TOP_UP on the earliest occurrence rather than
         a refusal.  The route catches the ``ValidationError`` and rolls the
@@ -521,8 +462,7 @@ def _resolve_or_create_target_row(
         not be flushed yet, so it may hold no id.
 
     Raises:
-        ValidationError: On the ``AMBIGUOUS`` corrupt-state guard, and on
-            ``CLOSED``.
+        ValidationError: On the ``AMBIGUOUS`` corrupt-state guard.
     """
     target_period = ctx.target_period
     resolution = _classify_leftover_target(source_txn, ctx, empty)
@@ -535,8 +475,6 @@ def _resolve_or_create_target_row(
             f"template {source_txn.template_id}.  Resolve the duplicate "
             f"rows manually before retrying."
         )
-    if resolution.kind is _TargetKind.CLOSED:
-        raise ValidationError(_nowhere_to_roll(source_txn, resolution))
 
     if resolution.kind is _TargetKind.MOVE:
         _move_empty_row(resolution.row, ctx)
@@ -569,10 +507,7 @@ def _resolve_or_create_target_row(
     # the override row does**, so it is worth the carried money alone: no rule
     # budgets this definition in the target, so the row exists only to hold what
     # rolled -- the CREATE arm's "before" the preview already promises.
-    # CLOSED above refused a target that holds a live row of the
-    # definition, and one where a row of it -- the source dated there
-    # by its owner, or any sibling -- is due on the target's start.  A
-    # RECURRING definition's row is the fresh override row it always was.
+    # A RECURRING definition's row is the fresh override row it always was.
     if not source_txn.template.recurs:
         return place_row_of(
             source_txn.template, target_period,

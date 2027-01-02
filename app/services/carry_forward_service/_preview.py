@@ -11,7 +11,6 @@ from datetime import date
 from decimal import Decimal
 from typing import List, Optional
 
-from app.enums import LeftoverAnswerEnum
 from app.models.transaction import Transaction
 from app.services import transfer_service
 from app.services.cash_ledger import (
@@ -33,7 +32,6 @@ from ._context import (
     _CarryForwardContext,
     _classify_leftover_target,
     _empty_rows,
-    _is_finalised,
     _TargetKind,
     _TargetResolution,
 )
@@ -63,14 +61,8 @@ PLAN_KIND_PAYOFF = "payoff"
 # (template, scenario), a corrupt pre-existing state.  Using a code (not a raw
 # string) lets tests assert the failure type without coupling to wording.
 BLOCK_AMBIGUOUS_TARGETS = "ambiguous_targets"
-# A rule-less definition's row in the target has finalised or is a bill, or a row
-# of it already answers the day a new one would take, so the leftover has no row to roll into
-# and none may be placed (ruling **R-BAL44**; ``_context._TargetKind.CLOSED``
-# carries the argument).
-BLOCK_CLOSED_TARGET = "closed_target"
-# A placed row or transfer that moves whole has nowhere to land: the target holds a
-# row of its definition, another row answers the day the move would date a row, or two
-# transfers of it would have no date there (``_carried_dates._CarriedDate``).
+# A placed transfer has nowhere to land: two of its definition would have no date in the
+# target (``_carried_dates._CarriedDate``).
 BLOCK_NOWHERE_TO_LAND = "nowhere_to_land"
 # A card's payoff row carried to an earlier paycheck than its own, which no
 # payoff row may move to (**ruling#4910**).
@@ -533,9 +525,6 @@ def _resolve_envelope_target_fields(
 
       * ``AMBIGUOUS`` -> blocked; more than one mutable destination row
         is a corrupt state the user resolves manually.
-      * ``CLOSED`` -> blocked; a rule-less definition's row in the target
-        has finalised or is a bill, or a row of it already answers the day a
-        new one would take.
       * ``TOP_UP`` / ``GENERATE`` / ``CREATE`` / ``MOVE`` -> actionable.
         The destination stands at *base* (the existing row's resolved amount,
         what the row the engine would generate resolves to, or
@@ -572,12 +561,6 @@ def _resolve_envelope_target_fields(
                 f"rows manually before retrying."
             ),
         }
-    if resolution.kind is _TargetKind.CLOSED:
-        return {
-            "blocked": True,
-            "block_reason_code": BLOCK_CLOSED_TARGET,
-            "block_reason": _closed_reason(resolution, leftover, target_period),
-        }
 
     return {
         "target_estimated_before": base,
@@ -587,68 +570,6 @@ def _resolve_envelope_target_fields(
         ),
         "beside_a_bill": resolution.beside_a_bill,
     }
-
-
-def _closed_reason(
-    resolution: _TargetResolution, leftover: Decimal,
-    target_period: DerivedPeriod,
-) -> str:
-    """Return why a rule-less envelope has no row to carry into, and what to do instead.
-
-    Three states (``_TargetKind.CLOSED``): its row in the target paycheck has
-    finalised, or is a bill (step#6530's Decision), or a row of it elsewhere
-    already answers the day a fresh one
-    would be placed on.  And two remedies, by what the envelope has left.  One
-    holding unspent budget has money to move by hand.  A FULLY SPENT one
-    (**ruling#3976** put it under this refusal) has none, so telling its
-    owner to move "the unspent amount" would name nothing: marking it paid
-    settles it at its purchases, which is all the carry had to do.
-
-    Args:
-        resolution: The ``CLOSED`` decision, whose ``row`` says which state.
-        leftover: What the source holds unspent.
-        target_period: The destination paycheck.
-
-    Returns:
-        The sentence the modal prints under the blocked envelope.
-    """
-    spent = leftover == Decimal("0")
-    if resolution.row is not None and _is_finalised(resolution.row):
-        blocked_by = f"This envelope's row in {target_period.label} has already closed"
-        remedy = (
-            "It is fully spent, so mark it paid yourself instead."
-            if spent else
-            "Add the unspent amount to a later paycheck's envelope yourself."
-        )
-    elif resolution.row is not None:
-        blocked_by = (
-            f"It is a bill in {target_period.label} and already has one there, "
-            f"and money left over is never added to a bill"
-        )
-        remedy = (
-            "It is fully spent, so mark it paid yourself instead."
-            if spent else
-            f'Set it to "{LeftoverAnswerEnum.BACK_TO_CHECKING.value}" on its '
-            f"card to let the rest go."
-        )
-    else:
-        blocked_by = (
-            f"A row of this envelope is already due on "
-            f"{resolution.taken_day.isoformat()}, the day "
-            f"a new one would be placed on"
-        )
-        remedy = (
-            "Move that row's due date, or mark this envelope paid yourself, "
-            "since it is fully spent."
-            if spent else
-            "Move that row's due date, or add the unspent amount to a later "
-            "paycheck's envelope yourself."
-        )
-    nowhere = (
-        "there is no row for it to carry into"
-        if spent else "its unspent budget has nowhere to roll"
-    )
-    return f"{blocked_by}, so {nowhere}.  {remedy}"
 
 
 def _target_bases(
@@ -708,7 +629,7 @@ def _target_bases(
 
     Returns:
         ``{definition id: base}`` for each actionable decision; a refused one
-        (``AMBIGUOUS``, ``CLOSED``) is absent.
+        (``AMBIGUOUS``) is absent.
 
     Raises:
         AmountUnresolvable: From either door: a destination row whose rule
@@ -768,10 +689,7 @@ def _build_discrete_plan(
 ) -> CarryForwardPlan:
     """Plan for a discrete (non-envelope) row: defer whole.
 
-    A row of a recurring definition never blocks: the relaxed partial unique
-    index allows the moved row to coexist with any rule-generated sibling in
-    the target period.  A placed row is re-placed, and can have nowhere to land
-    (:func:`._carried_dates._discrete_dates`).
+    It never blocks: a row moves in beside whatever its item has in the target.
 
     Args:
         source_txn: The row that would move whole.

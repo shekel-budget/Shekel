@@ -63,8 +63,7 @@ class PlacementKind(enum.Enum):
       naming a definition that generates nothing -- a grid one-off's, or the
       one a NEW-ENVELOPE answer minted the first time it fired -- reaches
       every later paycheck this way, and so does a NEW-ENVELOPE answer he has
-      such a definition for already (step#7759), one placed row per paycheck
-      through
+      such a definition for already (step#7759), through
       ``one_off.place_row_of``.  Before this kind existed such an answer
       resolved UNRESOLVED everywhere but the one paycheck holding a row
       (``from_scratch_architecture.md`` 10.6-D's regression);
@@ -336,8 +335,8 @@ def _template_placement(
       across paychecks means.  **Only where it is an envelope** in that
       paycheck (step#6530), and **no row at all, not no offerable row**
       (:meth:`~._offerable.Placeable.takes_a_new_row_in`; found by 7b-3's
-      adversarial reviews): a cancelled, credited, match-claimed or fixed-figure-closed
-      row is still the paycheck's one row of the definition.  A definition
+      adversarial reviews): a cancelled, match-claimed or fixed-figure-closed
+      row may be this very purchase.  A definition
       with a rule takes the next
       arm instead: its rows are the ENGINE's, and placing one beside them
       would be a second writer of what its cadence says;

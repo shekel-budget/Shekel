@@ -17,8 +17,8 @@ it states against the ruling that states it:
   **R-BAL28**), naming no price list;
 * a definition may carry NO category (**R-BAL24**, migration
   ``9c1e4b7a2d3f``), which the bank door needs;
-* :func:`place_row_of` places a SECOND row of the same definition in another
-  paycheck, which is the shape a bank-born envelope takes at ``X-f6c``.
+* :func:`place_row_of` places a SECOND row of the same definition, in another
+  paycheck or the same one.
 
 Every case builds through the producer and reads back through the app's own
 readers (``resolved_amount`` is the one resolver), never through a hand-built
@@ -28,19 +28,22 @@ writes.
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import StatusEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.amount_ownership import AmountOwnership
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
+from app.services import transaction_service
 from app.services.one_off import (
     OneOffToPlace,
     PlacedDates,
     RowToMove,
     amounts_planned_last,
-    another_row_answers,
     dates_after_move,
+    meets_an_open_pot_in,
     place_one_off,
     place_row_of,
     state_dates,
@@ -572,48 +575,59 @@ class TestTheOneWriterOfAPlacedRowsDate:
             assert row.due_date == came
 
 
-class TestAnItemIsDueOnceADay:
-    """``another_row_answers``: the sibling refusal's one question."""
+class TestMoneySetAsideIsOneOpenAmountAPaycheck:
+    """``meets_an_open_pot_in``: whether a paycheck already holds some of a row's item."""
 
-    def test_a_row_given_no_day_takes_the_day_it_is_due(
+    @staticmethod
+    def _two(seed_user, seed_periods_today, *, is_envelope=True):
+        """Two of one item, in the fourth and the fifth of the owner's paychecks."""
+        scenario_id = seed_user["scenario"].id
+        here, there = (
+            _period(seed_user, seed_periods_today, index) for index in (4, 5)
+        )
+        row = place_one_off(
+            _spec(seed_user, is_envelope=is_envelope), here,
+            row_to_place("40.00"), scenario_id=scenario_id,
+        )
+        other = place_row_of(
+            row.template, there, row_to_place("25.00"), scenario_id=scenario_id,
+        )
+        db.session.commit()
+        return row, here, other, there
+
+    def test_an_open_one_is_met_where_it_is_and_nowhere_else(
         self, app, seed_user, seed_periods_today,
     ):
-        """The day it is worked out to be due is taken as a day given is."""
+        """Its own paycheck holds only itself."""
         with app.app_context():
-            period = _period(seed_user, seed_periods_today, 4)
-            scenario_id = seed_user["scenario"].id
-            row = place_one_off(
-                _spec(seed_user), period,
-                row_to_place("162.25"), scenario_id=scenario_id,
-            )
-            db.session.commit()
+            row, here, _other, there = self._two(seed_user, seed_periods_today)
 
-            assert another_row_answers(row.template_id, scenario_id, period.start_date)
-            assert not another_row_answers(
-                row.template_id, scenario_id, period.start_date, except_row_id=row.id,
-            )
-            assert not another_row_answers(
-                row.template_id, scenario_id, period.start_date + timedelta(days=1),
+            assert meets_an_open_pot_in(row, there) is True
+            assert meets_an_open_pot_in(row, here) is False
+
+    def test_a_bill_there_is_no_money_set_aside(self, app, seed_user, seed_periods_today):
+        """An unpaid purchase of the item holds no open amount."""
+        with app.app_context():
+            row, _here, _other, there = self._two(
+                seed_user, seed_periods_today, is_envelope=False,
             )
 
-    def test_a_row_given_a_day_takes_that_one_and_not_its_payday(
-        self, app, seed_user, seed_periods_today,
+            assert meets_an_open_pot_in(row, there) is False
+
+    @pytest.mark.parametrize("gone", ["paid", "deleted"])
+    def test_one_that_is_closed_or_gone_is_not_met(
+        self, app, seed_user, seed_periods_today, gone,
     ):
-        """Its paycheck's first day is free for a sibling."""
+        """No money is set aside in one that is paid, nor in one taken off the grid."""
         with app.app_context():
-            period = _period(seed_user, seed_periods_today, 4)
-            scenario_id = seed_user["scenario"].id
-            given = period.start_date + timedelta(days=5)
-            row = place_one_off(
-                _spec(seed_user), period,
-                row_to_place("162.25", due_date=given), scenario_id=scenario_id,
-            )
+            row, _here, other, there = self._two(seed_user, seed_periods_today)
+            if gone == "paid":
+                transaction_service.settle_transaction(other)
+            else:
+                other.is_deleted = True
             db.session.commit()
 
-            assert another_row_answers(row.template_id, scenario_id, given)
-            assert not another_row_answers(
-                row.template_id, scenario_id, period.start_date,
-            )
+            assert meets_an_open_pot_in(row, there) is False
 
 class TestTheAmountAnItemShows:
     """``amounts_planned_last``: what the newest purchase of an item was planned to cost."""

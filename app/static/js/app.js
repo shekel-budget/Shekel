@@ -672,8 +672,8 @@ document.addEventListener('keydown', function(e) {
 
 // --- Keyboard activation for click-to-edit affordances ---
 // Elements wired for click only (role="button" tabindex="0") -- the anchor
-// balance cells and the calendar day cells -- must also activate on Enter /
-// Space for keyboard users, or the role="button" is a lie.  Opt-in via
+// balance cells, the calendar day cells and the rows of a companion's page
+// -- must also activate on Enter / Space for keyboard users, or the role="button" is a lie.  Opt-in via
 // data-keyboard-activate so this never hijacks Enter/Space on unrelated
 // controls.  (The dashboard's #balance-display has its own handler in
 // dashboard_pulse.js.)

@@ -555,7 +555,7 @@ data-shown-in="{{ period_id }}"{% if divided %} data-divided{% endif %} hx-vals=
       {%- if can_edit %}
       {% if is_leg %}data-xfer-id="{{ txn.transfer.id }}" data-leg-account-id="{{ txn.account_id }}"{% else %}data-txn-id="{{ txn.id }}"{% if lists %} data-box="1"{% endif %}{% endif %} aria-haspopup="dialog"
       {%- else %}
-      data-mobile-txn-id="{{ txn.id }}"
+      data-keyboard-activate data-mobile-txn-id="{{ txn.id }}"
       aria-expanded="{{ 'true' if is_open else 'false' }}"
       aria-controls="{{ _card_id | replace("card-", "card-expansion-", 1) }}"
       {%- endif %}

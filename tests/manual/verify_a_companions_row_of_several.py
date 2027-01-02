@@ -213,8 +213,12 @@ def test_a_thumb_reaches_each_line(page_at, size):
 
 
 def test_by_the_keyboard(page_at):
-    """Enter opens the row and then a line in it."""
+    """Enter opens a row of one thing, then the row of two in its place, and a line in it."""
     theirs, (first, _second) = page_at("computer")
+    theirs.row("Parking").focus()
+    theirs.page.keyboard.press("Enter")
+    theirs.settle()
+    assert len(theirs.shown()) == 1
     theirs.row("Snow Boots").focus()
     theirs.page.keyboard.press("Enter")
     theirs.settle()

@@ -8,7 +8,7 @@ is not where a change of terms moves a due date or cuts a cycle
 (:func:`~app.services.card_statement.close_of_statement_paid_on`), and a refund is
 dated the day it was made whether or not the bank has been seen to give it.  A
 reward, income on the card, is dated by its row's date whether or not it is
-marked received (task#4586, which found no test reading it), and an ad-hoc transfer
+marked received (task#4586, which found no test reading it), and a one-time transfer
 into the card with no date by its paycheck's first day (task#5814).  Each
 figure is computed by hand in the test that asserts it.  The rule itself is
 :mod:`tests.test_services.test_card_payment_price`.
@@ -476,7 +476,7 @@ class TestARewardHasOneDate:
 
 
 class TestATransferWithNoDate:
-    """An ad-hoc transfer into the card with no date counts from its paycheck's first day."""
+    """A one-time transfer into the card with no date counts from its paycheck's first day."""
 
     @pytest.mark.parametrize(
         "moved_on", [None, date(2026, 1, 7)],
@@ -494,7 +494,7 @@ class TestATransferWithNoDate:
         card = a_visa(seed_user)
         plan_charge(seed_user, card, seed_periods[0], "2000.00", date(2026, 1, 3))
         transfer = one_off_payment(seed_user, card, seed_periods[0], "500.00", None)
-        assert transfer.due_date is None, "precondition: undated"
+        assert transfer.stated_due_date is None, "precondition: undated"
         if moved_on is not None:
             transfer_service.settle_transfer(
                 transfer.id, transfer.user_id, submitted=None,

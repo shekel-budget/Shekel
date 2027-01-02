@@ -152,15 +152,15 @@ The state-tax and FICA POST doors were deleted at plan step salary:X-at-1: the t
 
 #### Transfer Instance Operations
 
-| Category | Tests Needed                                                                       | Status                                                                         |
-| -------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| HP       | PATCH `/transfers/instance/<id>` -- updates amount                                  | ✅ `test_update_transfer_amount`                                               |
-| HP       | POST `/transfers/instance/<id>/mark-done` -- sets status to done                    | ✅ `test_mark_done`                                                            |
-| HP       | POST `/transfers/instance/<id>/cancel` -- sets status to cancelled                  | ✅ `test_cancel_transfer`                                                      |
-| HP       | DELETE `/transfers/instance/<id>` -- soft-delete (template) or hard-delete (ad-hoc) | ✅ `test_delete_ad_hoc_transfer`, `test_delete_template_transfer_soft_deletes` |
-| SM       | Template transfer → `is_override=True` on amount change                            | ✅ `test_template_transfer_override_on_amount_change`                          |
-| SM       | Cancel → `effective_amount` returns Decimal("0")                                   | ✅ `test_cancelled_transfer_effective_amount_zero`                             |
-| IDOR     | PATCH `/transfers/instance/<id>` -- other user's transfer → 404                     | ✅ `test_update_other_users_transfer`                                          |
+| Category | Tests Needed                                                                          | Status                                                              |
+| -------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| HP       | PATCH `/transfers/instance/<id>` -- updates amount                                    | ✅ `test_update_transfer_amount`                                    |
+| HP       | POST `/transfers/instance/<id>/mark-done` -- sets status to done                      | ✅ `test_mark_done`                                                 |
+| HP       | POST `/transfers/instance/<id>/cancel` -- sets status to cancelled                    | ✅ `test_cancel_transfer`                                           |
+| HP       | DELETE `/transfers/instance/<id>` -- soft-delete (template) or hard-delete (one-time) | ✅ `test_delete_one_time_transfer`, `test_delete_template_transfer` |
+| SM       | Template transfer → `is_override=True` on amount change                               | ✅ `test_template_transfer_override_on_amount_change`               |
+| SM       | Cancel → `effective_amount` returns Decimal("0")                                      | ✅ `test_cancelled_transfer_effective_amount_zero`                  |
+| IDOR     | PATCH `/transfers/instance/<id>` -- other user's transfer → 404                       | ✅ `test_update_other_users_transfer`                               |
 
 #### Dashboard
 

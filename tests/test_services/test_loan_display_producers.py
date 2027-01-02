@@ -452,8 +452,7 @@ class TestAPaymentIsNamedByTheInstallmentItPays:
                 seed_periods[4], amount=Decimal("1000.00"),
                 settled_on=_MAR_10, due_date=_MAR_10,
             )
-            # Planned at $1,200.00 so the two 03-10 transfers are distinct
-            # ad-hoc rows (``uq_transfers_adhoc_dedupe``); it moves $0.00.
+            # Planned at $1,200.00; it moves $0.00.
             create_settled_transfer(
                 seed_user, seed_user["account"], loan,
                 seed_periods[4], amount=Decimal("1200.00"),

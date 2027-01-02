@@ -481,9 +481,9 @@ class TestThePayingAccountsList:
     def test_a_yes_about_one_with_no_date(self, client, seed_user, seed_periods, card):
         """Ticked on checking's Jan 17 statement and in Jan 10's $800.00: it stays in it.
 
-        With no date of its own it took checking's day, Jan 17, after the balance: $600.00.
-        Two balances had it and nothing else says when it moved, so it had moved by the earlier
-        of the two, on both accounts (step#7254's Decision).
+        Nobody gave it a day, so it is due on its paycheck's first day, Jan 2.  Both balances it
+        is in are later, so it moved that day, on both accounts, and the card owes the $800.00
+        that had counted it.  Dated checking's Jan 17, after the balance, it would owe $600.00.
         """
         row = one_off_payment(seed_user, card, seed_periods[0], "200.00", None)
         balance = _typed(card, "800.00", _JAN_10)
@@ -493,7 +493,7 @@ class TestThePayingAccountsList:
         )
 
         assert response.status_code == 200, response.data[:400]
-        assert [day for day, _basis in _days(row)] == [_JAN_10, _JAN_10]
+        assert [day for day, _basis in _days(row)] == [_JAN_2, _JAN_2]
         assert _ends_at(seed_user, card) == _IN_IT
 
 

@@ -143,8 +143,8 @@ class TestOnChecking:
     def test_both_sides_of_a_transfer_are_one_item(self, seed_user, seed_periods):
         """$200.00 to savings on Feb 10: out of checking, into savings, one key.
 
-        So what one account gave the other cancels.  It names no definition, so it is known by
-        its own row.
+        So what one account gave the other cancels.  It is its item's only transfer and has no
+        place in a line, so it is known by the two together: its item and its own row.
         """
         savings = empty_savings(seed_user)
         moved = one_off_payment(
@@ -156,7 +156,9 @@ class TestOnChecking:
 
         assert out == [(date(2026, 2, 10), _dollars("-200.00"), key_of(moved))]
         assert into[-1] == (date(2026, 2, 10), _dollars("200.00"), key_of(moved))
-        assert (key_of(moved).definition_id, key_of(moved).record_id) == (None, moved.id)
+        assert (key_of(moved).definition_id, key_of(moved).record_id) == (
+            moved.transfer_template_id, moved.id,
+        )
 
     def test_read_after_the_last_saved_paycheck_they_reach_the_day_read(
         self, seed_user, seed_periods,

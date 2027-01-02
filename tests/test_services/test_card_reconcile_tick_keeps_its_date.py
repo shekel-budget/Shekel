@@ -26,7 +26,6 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.models.amount_ownership import AmountOwnership
 from app.models.transfer import Transfer
 from app.services import cash_ledger, reconcile_service, transfer_service
 from app.services.balance_at import BalanceContext, balance_at, cash_balance_at
@@ -53,6 +52,7 @@ from tests._test_helpers import (
     make_expense_template,
     generate_row_of,
     outstanding_set_of,
+    create_transfer,
 )
 from tests._typed_balances import true_up_card
 
@@ -505,18 +505,10 @@ class TestAPaymentOnTheCardsBooks:
             Decimal("1000.00"), _JAN_10,
         )
         db.session.commit()
-        transfer = transfer_service.create_transfer(transfer_service.TransferSpec(
-            user_id=seed_user["user"].id,
-            from_account_id=late.id,
-            to_account_id=card.id,
-            pay_period_id=seed_periods[0].id,
-            scenario_id=seed_user["scenario"].id,
-            amount_ownership=AmountOwnership.own(Decimal("200.00")),
-            status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-            category_id=seed_user["categories"]["Rent"].id,
-            name="Extra to the Visa",
-            due_date=_JAN_5,
-        ))
+        transfer = create_transfer(
+            seed_user, late, card, seed_periods[0],
+            amount=Decimal("200.00"), name="Extra to the Visa", due_date=_JAN_5,
+        )
         db.session.commit()
         true_up_card(card, "0.00", _JAN_20)
 

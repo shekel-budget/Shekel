@@ -25,11 +25,10 @@ from app.services.balance_at import BalanceContext
 from app.services import account_service
 from app.services.cash_ledger import amounts_by_key, derived_amount_basis
 from app.services.row_valuation import settled_contribution
-from app.models.amount_ownership import AmountOwnership
 from tests._other_user_fixtures import add_other_owner
 from tests._test_helpers import (
     cadence_payload, one_off_row_of, priced_alone, state_template_price,
-    leftover_answer_for,
+    leftover_answer_for, create_transfer,
 )
 
 
@@ -158,18 +157,13 @@ class TestEffectiveAmountDecimal:
         cancelled = db.session.query(Status).filter_by(name="Cancelled").one()
         savings_acct = _create_savings_account(seed_user["user"].id)
 
-        xfer = Transfer(
-            user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=savings_acct.id,
-            pay_period_id=seed_periods[0].id,
-            scenario_id=seed_user["scenario"].id,
-            status_id=cancelled.id,
-            name="Cancelled Transfer",
-            amount_ownership=AmountOwnership.own(Decimal("200.00")),
+        xfer = create_transfer(
+            seed_user, seed_user["account"], savings_acct, seed_periods[0],
+            amount=Decimal("200.00"), name="Cancelled Transfer",
         )
-        db.session.add(xfer)
-        db.session.flush()
+        transfer_service.update_transfer(
+            xfer.id, seed_user["user"].id, status_id=cancelled.id,
+        )
 
         basis = derived_amount_basis(seed_user["user"].id, seed_user["scenario"].id)
         amount = priced_alone(amounts_by_key, xfer, basis)
@@ -178,21 +172,12 @@ class TestEffectiveAmountDecimal:
 
     def test_transfer_active_returns_decimal(self, seed_user, seed_periods):
         """An active transfer resolves to its own amount, as a Decimal."""
-        projected = db.session.query(Status).filter_by(name="Projected").one()
         savings_acct = _create_savings_account(seed_user["user"].id)
 
-        xfer = Transfer(
-            user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=savings_acct.id,
-            pay_period_id=seed_periods[0].id,
-            scenario_id=seed_user["scenario"].id,
-            status_id=projected.id,
-            name="Active Transfer",
-            amount_ownership=AmountOwnership.own(Decimal("200.00")),
+        xfer = create_transfer(
+            seed_user, seed_user["account"], savings_acct, seed_periods[0],
+            amount=Decimal("200.00"), name="Active Transfer",
         )
-        db.session.add(xfer)
-        db.session.flush()
 
         basis = derived_amount_basis(seed_user["user"].id, seed_user["scenario"].id)
         amount = priced_alone(amounts_by_key, xfer, basis)
@@ -456,22 +441,12 @@ class TestBalanceWithTransfers:
 
     def test_outgoing_transfer_reduces_balance(self, seed_user, seed_periods):
         """A Projected transfer reduces its source account's balance by its amount."""
-        projected = db.session.query(Status).filter_by(name="Projected").one()
         savings_acct = _create_savings_account(seed_user["user"].id)
         account = seed_user["account"]
 
-        transfer_service.create_transfer(
-            transfer_service.TransferSpec(
-                user_id=seed_user["user"].id,
-                from_account_id=account.id,
-                to_account_id=savings_acct.id,
-                pay_period_id=seed_periods[1].id,
-                scenario_id=seed_user["scenario"].id,
-                amount_ownership=AmountOwnership.own(Decimal("200.00")),
-                status_id=projected.id,
-                category_id=seed_user["categories"]["Rent"].id,
-                name="To Savings",
-            ),
+        create_transfer(
+            seed_user, account, savings_acct, seed_periods[1],
+            amount=Decimal("200.00"), name="To Savings",
         )
         db.session.commit()
 
@@ -495,22 +470,12 @@ class TestBalanceWithTransfers:
 
     def test_incoming_transfer_increases_balance(self, seed_user, seed_periods):
         """A Projected transfer increases its destination account's balance by its amount."""
-        projected = db.session.query(Status).filter_by(name="Projected").one()
         savings_acct = _create_savings_account(seed_user["user"].id)
         account = seed_user["account"]
 
-        transfer_service.create_transfer(
-            transfer_service.TransferSpec(
-                user_id=seed_user["user"].id,
-                from_account_id=savings_acct.id,
-                to_account_id=account.id,
-                pay_period_id=seed_periods[1].id,
-                scenario_id=seed_user["scenario"].id,
-                amount_ownership=AmountOwnership.own(Decimal("300.00")),
-                status_id=projected.id,
-                category_id=seed_user["categories"]["Rent"].id,
-                name="From Savings",
-            ),
+        create_transfer(
+            seed_user, savings_acct, account, seed_periods[1],
+            amount=Decimal("300.00"), name="From Savings",
         )
         db.session.commit()
 
@@ -534,23 +499,13 @@ class TestBalanceWithTransfers:
 
     def test_cancelled_transfer_no_effect(self, seed_user, seed_periods):
         """A Cancelled transfer does not move its source account's balance."""
-        projected = db.session.query(Status).filter_by(name="Projected").one()
         cancelled = db.session.query(Status).filter_by(name="Cancelled").one()
         savings_acct = _create_savings_account(seed_user["user"].id)
         account = seed_user["account"]
 
-        xfer = transfer_service.create_transfer(
-            transfer_service.TransferSpec(
-                user_id=seed_user["user"].id,
-                from_account_id=account.id,
-                to_account_id=savings_acct.id,
-                pay_period_id=seed_periods[1].id,
-                scenario_id=seed_user["scenario"].id,
-                amount_ownership=AmountOwnership.own(Decimal("500.00")),
-                status_id=projected.id,
-                category_id=seed_user["categories"]["Rent"].id,
-                name="Cancelled",
-            ),
+        xfer = create_transfer(
+            seed_user, account, savings_acct, seed_periods[1],
+            amount=Decimal("500.00"), name="Cancelled",
         )
         # Cancel the transfer through its own door; its status is one column.
         transfer_service.update_transfer(

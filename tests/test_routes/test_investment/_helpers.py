@@ -12,21 +12,20 @@ from app.enums import (
     CalcMethodEnum,
     PaycheckLineKindEnum,
     EmployerContributionTypeEnum,
-    StatusEnum,
 )
 from app.models.investment_params import InvestmentParams
 from app.models.paycheck_line import PaycheckLine
 from app.models.ref import AccountType, FilingStatus
 from app.models.salary_profile import SalaryProfile
 from app.models.transfer_template import TransferTemplate
-from app.services import account_service, transfer_service
+from app.services import account_service
 from app.services.investment_projection import AccountPayrollFeed
 from app.services.paycheck_contributions import PaycheckContribution
 from app.services.investment_dashboard_service._context import _ProjectionContext
-from app.models.amount_ownership import AmountOwnership
 from app.utils.dates import display_today
 from tests._events import bought
 from tests._test_helpers import (
+    create_transfer,
     generate_row_of,
     make_every_period_rule,
     make_expense_template,
@@ -334,20 +333,9 @@ def _make_projected_shadow_income(
     Planned for a paycheck and not settled, so the balance holds it from the
     day it is planned for.
     """
-    projected_id = ref_cache.status_id(StatusEnum.PROJECTED)
-    cat = seed_user["categories"]["Groceries"]
-    xfer = transfer_service.create_transfer(
-        transfer_service.TransferSpec(
-            user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=to_account.id,
-            pay_period_id=period.id,
-            scenario_id=seed_user["scenario"].id,
-            amount_ownership=AmountOwnership.own(amount),
-            status_id=projected_id,
-            category_id=cat.id,
-            name="current-period contribution",
-        ),
+    xfer = create_transfer(
+        seed_user, seed_user["account"], to_account, period,
+        amount=amount, name="current-period contribution",
     )
     db_session.commit()
     return xfer

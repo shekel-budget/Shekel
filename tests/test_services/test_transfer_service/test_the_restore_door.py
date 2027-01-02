@@ -39,10 +39,9 @@ class TestRestoreTransfer:
     and a restore that moved its due date or cleared its category fails
     none (measured by the review of that checkpoint).
 
-    Every case holds an AD-HOC transfer.  The shape production restores is
-    a transfer of a definition (un-archiving a template restores its
-    transfers), and a restore that un-hid ad-hoc transfers only fails six
-    route cases (two in the templates' route tests, two in
+    Every case holds a one-time transfer.  The transfers that come back when
+    a template is un-archived are held by six route cases, each failing under
+    a restore that left those hidden (two in the templates' route tests, two in
     ``test_archived_rows_bound_the_books.py``, one each in
     ``test_archived_definition_edit.py`` and
     ``test_a_revert_below_the_books.py``; measured by that review).

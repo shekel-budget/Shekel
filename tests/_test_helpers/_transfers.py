@@ -5,14 +5,15 @@ transfer, a settled cash transaction, and the default grid account.
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import StatusEnum, TxnTypeEnum
+from app.enums import AmountSourceEnum, StatusEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.amount_ownership import AmountOwnership
 from app.models.scenario import Scenario
 from app.models.transfer import Transfer
 from app.models.user import UserSettings
-from app.services import balance_at
+from app.services import balance_at, template_amount_service, transfer_service
+from app.services.amount_ownership import derived_ownership
 # Pylint: ``shekel-private-module-import`` -- the seam publishes the contract line's projections
 # over a stored loan alone (``balance_at.loan_contract_installments``), so the line replayed with
 # an extra is replayed by the seam module's own what-if, as the contract line's own tests do.
@@ -280,6 +281,41 @@ def stored_transfer_of_no_item(
     db.session.add(transfer)
     db.session.flush()
     return transfer
+
+
+def create_spec_of(definition, period, scenario, **stated):
+    """What a door asks of ``transfer_service.create_transfer`` for a transfer of *definition*.
+
+    **Only for a test whose subject is that create.**  It asks what the app's two askers do
+    (:func:`~app.services.one_time_transfer.place_one_time_transfer` and the engine's
+    ``transfer_recurrence._create_from_definition``): a Projected transfer between the
+    definition's accounts, under its name and category, priced by it.  So nothing but what the
+    case states stands between the spec and a row.  Any other test takes :func:`create_transfer`.
+
+    Args:
+        definition: The :class:`~app.models.transfer_template.TransferTemplate` it is of.
+        period: The :class:`~app.models.pay_period.PayPeriod` it is placed in.
+        scenario: The :class:`~app.models.scenario.Scenario` it is placed in.
+        **stated: Fields of the spec the case sets or replaces.  With no ``due_date`` and no
+            ``occurs_on`` of these, the transfer states no day.
+
+    Returns:
+        The :class:`~app.services.transfer_service.TransferSpec`, nothing written.
+    """
+    return transfer_service.TransferSpec(**{
+        "user_id": definition.user_id,
+        "from_account_id": definition.newest_from_account_id,
+        "to_account_id": definition.newest_to_account_id,
+        "pay_period_id": period.id,
+        "scenario_id": scenario.id,
+        "amount_ownership": derived_ownership(AmountSourceEnum.TEMPLATE),
+        "status_id": ref_cache.status_id(StatusEnum.PROJECTED),
+        "category_id": definition.category_id,
+        "name": definition.name,
+        "transfer_template_id": definition.id,
+        "series_number": template_amount_service.current_series(definition),
+        **stated,
+    })
 
 
 def create_settled_transfer(

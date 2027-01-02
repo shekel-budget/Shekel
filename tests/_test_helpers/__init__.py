@@ -120,6 +120,7 @@ from ._transfers import (
     seam_confirmed_rows,
     contract_forward_references,
     seam_cash_balance_at,
+    create_spec_of,
     create_transfer,
     stored_transfer_of_no_item,
     create_settled_transfer,

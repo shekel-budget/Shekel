@@ -15,10 +15,9 @@ from app import ref_cache
 from app.enums import StatusEnum, TxnTypeEnum
 from app.extensions import db
 from app.services.balance_at import BalanceContext
-from app.models.amount_ownership import AmountOwnership
 from app.models.ref import AccountType
 from app.models.transaction import Transaction
-from app.services import account_service, transfer_service
+from app.services import account_service
 from app.utils.dates import display_today
 from tests._events import bought, paid
 from tests._test_helpers import (
@@ -32,6 +31,7 @@ from tests._test_helpers import (
     make_expense_template,
     restate_opening_equity,
     stored_transfer_of_no_item,
+    create_transfer,
 )
 from tests._unplanned import bought_once, set_aside
 
@@ -194,18 +194,9 @@ class TestDashboardPulseRendering:
             )
             db.session.add(savings)
             db.session.flush()
-            transfer_service.create_transfer(
-                transfer_service.TransferSpec(
-                    user_id=seed_user["user"].id,
-                    from_account_id=seed_user["account"].id,
-                    to_account_id=savings.id,
-                    pay_period_id=cur.id,
-                    scenario_id=seed_user["scenario"].id,
-                    amount_ownership=AmountOwnership.own(Decimal("200.00")),
-                    status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-                    category_id=None,
-                    due_date=cur.start_date + timedelta(days=4),
-                ),
+            create_transfer(
+                seed_user, seed_user["account"], savings, cur,
+                amount=Decimal("200.00"), due_date=cur.start_date + timedelta(days=4),
             )
             db.session.commit()
 

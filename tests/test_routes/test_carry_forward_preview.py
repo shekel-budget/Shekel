@@ -38,15 +38,13 @@ import pytest
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
-from app.models.amount_ownership import AmountOwnership
 from app.models.pay_period import PayPeriod
-from app.models.ref import AccountType, Status
+from app.models.ref import AccountType
 from app.models.scenario import Scenario
 from app.models.transaction import Transaction
 from app.services import (
     pay_period_write,
     transaction_service,
-    transfer_service,
 )
 from app.services.pay_calendar import calendar_for
 from app.services.row_valuation import settled_figure
@@ -54,6 +52,7 @@ from app.utils.dates import display_today
 from app.services import account_service
 from tests._events import bought
 from tests._test_helpers import (
+    create_transfer,
     current_pay_period,
     derived_span,
     generate_row_of,
@@ -121,19 +120,9 @@ def _make_savings_account(seed_user):
 def _make_transfer(seed_user, period):
     """Create a transfer in *period*; returns the parent Transfer."""
     savings = _make_savings_account(seed_user)
-    projected = db.session.query(Status).filter_by(name="Projected").one()
-    return transfer_service.create_transfer(
-        transfer_service.TransferSpec(
-            user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=savings.id,
-            pay_period_id=period.id,
-            scenario_id=seed_user["scenario"].id,
-            amount_ownership=AmountOwnership.own(Decimal("75.00")),
-            status_id=projected.id,
-            category_id=seed_user["categories"]["Rent"].id,
-            name="CFP Transfer",
-        ),
+    return create_transfer(
+        seed_user, seed_user["account"], savings, period,
+        amount=Decimal("75.00"), name="CFP Transfer",
     )
 
 

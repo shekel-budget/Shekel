@@ -10,8 +10,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 import pytest
 
-from app import ref_cache as rc
-from app.enums import AcctTypeEnum, StatusEnum
+from app.enums import AcctTypeEnum
 from app.extensions import db
 from app.models.ref import AccountType, FilingStatus
 from app.models.salary_profile import SalaryProfile
@@ -19,9 +18,8 @@ from app.services import amortization_engine as ae, balance_at, savings_dashboar
 from app.services import account_service
 from app.services.balance_at import BalanceContext
 from app.services.liability_sign import owed
-from app.models.amount_ownership import AmountOwnership
 from app.services.savings_dashboard_service._debt_line import debt_line_loans
-from app.services.transfer_service import create_transfer, settle_transfer, TransferSpec
+from app.services.transfer_service import settle_transfer
 from tests._test_helpers import (
     add_escrow_line,
     create_loan_account,
@@ -31,6 +29,7 @@ from tests._test_helpers import (
     LoanSpec,
     start_test_pay_list,
     StatedBalance,
+    create_transfer,
 )
 
 from ._helpers import _create_small_loan
@@ -194,17 +193,8 @@ class TestDebtSummary:
             )
             # Pay off the second loan with a confirmed transfer.
             payment = create_transfer(
-                TransferSpec(
-                    user_id=seed_user["user"].id,
-                    from_account_id=seed_user["account"].id,
-                    to_account_id=paid_off.id,
-                    pay_period_id=seed_periods[7].id,
-                    scenario_id=seed_user["scenario"].id,
-                    amount_ownership=AmountOwnership.own(Decimal("1100.00")),
-                    status_id=rc.status_id(StatusEnum.PROJECTED),
-                    category_id=seed_user["categories"]["Rent"].id,
-                    due_date=installment_day(paid_off, seed_periods[7]),
-                ),
+                seed_user, seed_user["account"], paid_off, seed_periods[7],
+                amount=Decimal("1100.00"), due_date=installment_day(paid_off, seed_periods[7]),
             )
             # Created Projected, then settled: the create makes no
             # settled transfer (ruling R-BAL379).
@@ -233,17 +223,8 @@ class TestDebtSummary:
         with app.app_context():
             acct = _create_small_loan(seed_user, db.session)
             payment = create_transfer(
-                TransferSpec(
-                    user_id=seed_user["user"].id,
-                    from_account_id=seed_user["account"].id,
-                    to_account_id=acct.id,
-                    pay_period_id=seed_periods[7].id,
-                    scenario_id=seed_user["scenario"].id,
-                    amount_ownership=AmountOwnership.own(Decimal("1100.00")),
-                    status_id=rc.status_id(StatusEnum.PROJECTED),
-                    category_id=seed_user["categories"]["Rent"].id,
-                    due_date=installment_day(acct, seed_periods[7]),
-                ),
+                seed_user, seed_user["account"], acct, seed_periods[7],
+                amount=Decimal("1100.00"), due_date=installment_day(acct, seed_periods[7]),
             )
             # Created Projected, then settled: the create makes no
             # settled transfer (ruling R-BAL379).
@@ -513,17 +494,8 @@ class TestPrincipalPaidFraction:
             acct = _create_small_loan(seed_user, db.session)
             # A confirmed payment so the loan reads as "ever paid off".
             payment = create_transfer(
-                TransferSpec(
-                    user_id=seed_user["user"].id,
-                    from_account_id=seed_user["account"].id,
-                    to_account_id=acct.id,
-                    pay_period_id=seed_periods[7].id,
-                    scenario_id=seed_user["scenario"].id,
-                    amount_ownership=AmountOwnership.own(Decimal("1100.00")),
-                    status_id=rc.status_id(StatusEnum.PROJECTED),
-                    category_id=seed_user["categories"]["Rent"].id,
-                    due_date=installment_day(acct, seed_periods[7]),
-                ),
+                seed_user, seed_user["account"], acct, seed_periods[7],
+                amount=Decimal("1100.00"), due_date=installment_day(acct, seed_periods[7]),
             )
             # Created Projected, then settled: the create makes no
             # settled transfer (ruling R-BAL379).
@@ -568,17 +540,8 @@ class TestPrincipalPaidFraction:
             )
             # Confirmed payment so the first loan reads as "ever paid off".
             payment = create_transfer(
-                TransferSpec(
-                    user_id=seed_user["user"].id,
-                    from_account_id=seed_user["account"].id,
-                    to_account_id=paid_off.id,
-                    pay_period_id=seed_periods[7].id,
-                    scenario_id=seed_user["scenario"].id,
-                    amount_ownership=AmountOwnership.own(Decimal("1100.00")),
-                    status_id=rc.status_id(StatusEnum.PROJECTED),
-                    category_id=seed_user["categories"]["Rent"].id,
-                    due_date=installment_day(paid_off, seed_periods[7]),
-                ),
+                seed_user, seed_user["account"], paid_off, seed_periods[7],
+                amount=Decimal("1100.00"), due_date=installment_day(paid_off, seed_periods[7]),
             )
             # Created Projected, then settled: the create makes no
             # settled transfer (ruling R-BAL379).

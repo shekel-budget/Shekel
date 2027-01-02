@@ -34,7 +34,7 @@ from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.services import pay_period_admin, transfer_service
+from app.services import pay_period_admin
 from app.services.ledger_lines import linked_key
 from app.services.pay_period_locks import PeriodLockReason
 # The APP's civil day, never ``date.today()`` -- these fixtures build periods
@@ -42,7 +42,6 @@ from app.services.pay_period_locks import PeriodLockReason
 # assertion, and that day is the display-timezone one (CI runs a zone where
 # the two differ, deliberately).
 from app.utils.dates import display_today
-from app.models.amount_ownership import AmountOwnership
 from scripts.integrity_check import (
     check_balance_anomalies,
     check_referential_integrity,
@@ -66,6 +65,7 @@ from tests._test_helpers import (
     populate_in_a_fresh_pass,
     restate_account_opening,
     seam_cash_balance_at,
+    create_transfer,
 )
 from tests._test_helpers import clear_the_schedule
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
@@ -98,18 +98,12 @@ def _txns_in(db_session, period_id):
     return db_session.query(Transaction).filter_by(pay_period_id=period_id).count()
 
 
-def _make_adhoc_transfer(db_session, seed_user, to_account, period):
-    """Create an ad-hoc (no template) projected transfer in a period."""
-    xfer = transfer_service.create_transfer(transfer_service.TransferSpec(
-        user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=to_account.id,
-        pay_period_id=period.id,
-        scenario_id=seed_user["scenario"].id,
-        amount_ownership=AmountOwnership.own(Decimal("150.00")),
-        status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-        category_id=None,
-    ))
+def _make_one_time_transfer(db_session, seed_user, to_account, period):
+    """Create a projected one-time transfer in a period."""
+    xfer = create_transfer(
+        seed_user, seed_user["account"], to_account, period,
+        amount=Decimal("150.00"),
+    )
     db_session.flush()
     return xfer
 
@@ -632,15 +626,15 @@ class TestTruncateDiscardGate:
             assert deleted == 2
             assert_pay_period_invariants(db.session, user_id)
 
-    def test_adhoc_transfer_requires_confirm(self, app, seed_user):
-        """An ad-hoc (no-template) transfer is not regenerable -- confirm needed."""
+    def test_one_time_transfer_requires_confirm(self, app, seed_user):
+        """A one-time transfer is not regenerable -- confirm needed."""
         with app.app_context():
             periods = _future_periods(db.session, seed_user, count=4)
             user_id = seed_user["user"].id
             savings = create_savings_account(
                 seed_user, db.session, "Savings", Decimal("500.00"),
             )
-            _make_adhoc_transfer(db.session, seed_user, savings, periods[2])
+            _make_one_time_transfer(db.session, seed_user, savings, periods[2])
             db.session.commit()
 
             with pytest.raises(PayPeriodDiscardRequired):

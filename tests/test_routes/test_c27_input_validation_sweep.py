@@ -47,11 +47,10 @@ from app.services import pay_period_write, transfer_service
 from app.services import account_service
 from app.services.auth_service import hash_password
 from app.utils.error_fragments import DESIGNED_FRAGMENT_HEADER
-from app.models.amount_ownership import AmountOwnership
 from app.services.row_valuation import settled_figure
 from tests._test_helpers import (
     one_off_row_of, open_books_before_the_first_assertion, rhythm_of,
-    state_template_price,
+    state_template_price, create_transfer,
 )
 from tests._definition_price import newest_price
 
@@ -98,20 +97,13 @@ def _create_savings_account(seed_user):
 
 
 def _create_transfer(seed_user, period, savings):
-    """Create a Projected $100.00 transfer, checking to *savings*, via the service."""
-    projected_id = ref_cache.status_id(StatusEnum.PROJECTED)
-    xfer = transfer_service.create_transfer(
-        transfer_service.TransferSpec(
-            user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=savings.id,
-            pay_period_id=period.id,
-            scenario_id=seed_user["scenario"].id,
-            amount_ownership=AmountOwnership.own(Decimal("100.00")),
-            status_id=projected_id,
-            category_id=seed_user["categories"]["Rent"].id,
-            name="C-27 Transfer",
-        ),
+    """Create a Projected $100.00 transfer, checking to *savings*, filed under Rent."""
+    xfer = create_transfer(
+        seed_user, seed_user["account"], savings, period,
+        amount=Decimal("100.00"), name="C-27 Transfer",
+    )
+    transfer_service.update_transfer(
+        xfer.id, seed_user["user"].id, category_id=seed_user["categories"]["Rent"].id,
     )
     db.session.commit()
     return xfer

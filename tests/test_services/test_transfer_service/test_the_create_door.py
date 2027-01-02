@@ -11,11 +11,10 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from app import ref_cache
-from app.enums import AmountSourceEnum, StatusEnum
+from app.enums import StatusEnum
 from app.models.ref import Status
 from app.models.transfer import Transfer
 from app.services import transfer_service
-from app.services.amount_ownership import derived_ownership
 from app.exceptions import NotFoundError, ValidationError
 from app.extensions import db
 from app.models.amount_ownership import AmountOwnership
@@ -29,7 +28,7 @@ from tests._test_helpers import (
     transfer_amount,
 )
 
-from ._helpers import _create_basic_transfer, _reread
+from ._helpers import _reread, _spec
 
 
 # ── Creation Tests ─────────────────────────────────────────────────
@@ -63,14 +62,16 @@ class TestCreateTransfer:
         """
         with app.app_context():
             td = transfer_data
-            xfer_id = _create_basic_transfer(td).id
+            definition = td["transfer_template"]
+            xfer_id = transfer_service.create_transfer(_spec(td)).id
 
             row = _reread(xfer_id)
-            assert transfer_amount(row) == Decimal("250.00")
+            assert row.amount is None
+            assert transfer_amount(row) == Decimal("200.00"), "its definition's price"
             assert row.status_id == td["projected_status"].id
             assert row.pay_period_id == td["periods"][0].id
             assert row.scenario_id == td["scenario"].id
-            assert row.transfer_template_id is None
+            assert (row.transfer_template_id, row.name) == (definition.id, definition.name)
             assert row.is_override is False
             assert row.is_deleted is False
             assert row.from_account_id == td["account"].id
@@ -92,18 +93,7 @@ class TestCreateTransfer:
             td = transfer_data
             rent_cat = td["categories"]["Rent"]
 
-            xfer = transfer_service.create_transfer(
-                transfer_service.TransferSpec(
-                    user_id=td["user"].id,
-                    from_account_id=td["account"].id,
-                    to_account_id=td["savings_account"].id,
-                    pay_period_id=td["periods"][0].id,
-                    scenario_id=td["scenario"].id,
-                    amount_ownership=AmountOwnership.own(Decimal("500.00")),
-                    status_id=td["projected_status"].id,
-                    category_id=rent_cat.id,
-                ),
-            )
+            xfer = transfer_service.create_transfer(_spec(td, category_id=rent_cat.id))
 
             assert _reread(xfer.id).category_id == rent_cat.id
 
@@ -124,7 +114,7 @@ class TestCreateTransfer:
         engine-generated one while it is still Projected (this read's own
         state, asked there since checkpoint 2e-2b-1b-2c) and again once it
         is settled, and that file's ``TestBothSidesShowTheTransfer``, which
-        asks it of committed ad-hoc transfers.
+        asks it of two committed one-time transfers and a recurring one.
         **The link read is not graded by a mutant**: dropping the link at
         the create is refused there by the transfers' CHECK, so that mutant
         never reaches the read (measured on this read and on the one before
@@ -155,26 +145,14 @@ class TestCreateTransfer:
         """
         with app.app_context():
             td = transfer_data
-            xfer = transfer_service.create_transfer(
-                transfer_service.TransferSpec(
-                    user_id=td["user"].id,
-                    from_account_id=td["account"].id,
-                    to_account_id=td["savings_account"].id,
-                    pay_period_id=td["periods"][0].id,
-                    scenario_id=td["scenario"].id,
-                    amount_ownership=AmountOwnership.own(Decimal("300.00")),
-                    status_id=td["projected_status"].id,
-                    category_id=td["categories"]["Rent"].id,
-                    name="Mortgage Payment",
-                ),
-            )
+            xfer = transfer_service.create_transfer(_spec(td, name="Mortgage Payment"))
 
             assert _reread(xfer.id).name == "Mortgage Payment"
 
     def test_returns_transfer_object(self, app, transfer_data):
         """create_transfer returns a Transfer with a valid ID."""
         with app.app_context():
-            xfer = _create_basic_transfer(transfer_data)
+            xfer = transfer_service.create_transfer(_spec(transfer_data))
             assert isinstance(xfer, Transfer)
             assert xfer.id is not None
 
@@ -190,7 +168,7 @@ class TestCreateTransfer:
         """
         with app.app_context():
             td = transfer_data
-            name = _reread(_create_basic_transfer(td).id).name
+            name = _reread(transfer_service.create_transfer(_spec(td, name=None)).id).name
             assert name == (
                 f"{td['account'].name} to {td['savings_account'].name}"
             )
@@ -207,54 +185,25 @@ class TestCreateTransferValidation:
         with app.app_context():
             td = transfer_data
             with pytest.raises(ValidationError, match="positive"):
-                transfer_service.create_transfer(
-                    transfer_service.TransferSpec(
-                        user_id=td["user"].id,
-                        from_account_id=td["account"].id,
-                        to_account_id=td["savings_account"].id,
-                        pay_period_id=td["periods"][0].id,
-                        scenario_id=td["scenario"].id,
-                        amount_ownership=AmountOwnership.own(Decimal("0")),
-                        status_id=td["projected_status"].id,
-                        category_id=td["categories"]["Rent"].id,
-                    ),
-                )
+                transfer_service.create_transfer(_spec(
+                    td, amount_ownership=AmountOwnership.own(Decimal("0")),
+                ))
 
     def test_negative_amount_rejected(self, app, transfer_data):
         """Negative amount raises ValidationError."""
         with app.app_context():
             td = transfer_data
             with pytest.raises(ValidationError, match="positive"):
-                transfer_service.create_transfer(
-                    transfer_service.TransferSpec(
-                        user_id=td["user"].id,
-                        from_account_id=td["account"].id,
-                        to_account_id=td["savings_account"].id,
-                        pay_period_id=td["periods"][0].id,
-                        scenario_id=td["scenario"].id,
-                        amount_ownership=AmountOwnership.own(Decimal("-100")),
-                        status_id=td["projected_status"].id,
-                        category_id=td["categories"]["Rent"].id,
-                    ),
-                )
+                transfer_service.create_transfer(_spec(
+                    td, amount_ownership=AmountOwnership.own(Decimal("-100")),
+                ))
 
     def test_same_account_rejected(self, app, transfer_data):
         """Same from and to account raises ValidationError."""
         with app.app_context():
             td = transfer_data
             with pytest.raises(ValidationError, match="different"):
-                transfer_service.create_transfer(
-                    transfer_service.TransferSpec(
-                        user_id=td["user"].id,
-                        from_account_id=td["account"].id,
-                        to_account_id=td["account"].id,
-                        pay_period_id=td["periods"][0].id,
-                        scenario_id=td["scenario"].id,
-                        amount_ownership=AmountOwnership.own(Decimal("100")),
-                        status_id=td["projected_status"].id,
-                        category_id=td["categories"]["Rent"].id,
-                    ),
-                )
+                transfer_service.create_transfer(_spec(td, to_account_id=td["account"].id))
 
     def test_transfer_out_of_a_loan_is_rejected(self, app, transfer_data):
         """A transfer whose SOURCE is an amortizing loan raises ValidationError.
@@ -279,18 +228,9 @@ class TestCreateTransferValidation:
             transfers_before = db.session.query(Transfer).count()
 
             with pytest.raises(ValidationError, match="out of a loan"):
-                transfer_service.create_transfer(
-                    transfer_service.TransferSpec(
-                        user_id=td["user"].id,
-                        from_account_id=loan.id,      # loan as SOURCE: forbidden
-                        to_account_id=td["account"].id,
-                        pay_period_id=td["periods"][0].id,
-                        scenario_id=td["scenario"].id,
-                        amount_ownership=AmountOwnership.own(Decimal("100")),
-                        status_id=td["projected_status"].id,
-                        category_id=td["categories"]["Rent"].id,
-                    ),
-                )
+                transfer_service.create_transfer(_spec(
+                    td, from_account_id=loan.id, to_account_id=td["account"].id,
+                ))
             # The guard fired before any write: no transfer (and so no shadows).
             assert db.session.query(Transfer).count() == transfers_before
 
@@ -299,36 +239,16 @@ class TestCreateTransferValidation:
         with app.app_context():
             td = transfer_data
             with pytest.raises(NotFoundError):
-                transfer_service.create_transfer(
-                    transfer_service.TransferSpec(
-                        user_id=td["user"].id,
-                        from_account_id=second_user["account"].id,
-                        to_account_id=td["savings_account"].id,
-                        pay_period_id=td["periods"][0].id,
-                        scenario_id=td["scenario"].id,
-                        amount_ownership=AmountOwnership.own(Decimal("100")),
-                        status_id=td["projected_status"].id,
-                        category_id=td["categories"]["Rent"].id,
-                    ),
-                )
+                transfer_service.create_transfer(_spec(
+                    td, from_account_id=second_user["account"].id,
+                ))
 
     def test_nonexistent_account_rejected(self, app, transfer_data):
         """Non-existent account ID raises NotFoundError."""
         with app.app_context():
             td = transfer_data
             with pytest.raises(NotFoundError):
-                transfer_service.create_transfer(
-                    transfer_service.TransferSpec(
-                        user_id=td["user"].id,
-                        from_account_id=99999,
-                        to_account_id=td["savings_account"].id,
-                        pay_period_id=td["periods"][0].id,
-                        scenario_id=td["scenario"].id,
-                        amount_ownership=AmountOwnership.own(Decimal("100")),
-                        status_id=td["projected_status"].id,
-                        category_id=td["categories"]["Rent"].id,
-                    ),
-                )
+                transfer_service.create_transfer(_spec(td, from_account_id=99999))
 
     def test_wrong_user_period_rejected(self, app, transfer_data, second_user):
         """Period belonging to another user raises NotFoundError."""
@@ -344,18 +264,7 @@ class TestCreateTransferValidation:
             db.session.flush()
 
             with pytest.raises(NotFoundError):
-                transfer_service.create_transfer(
-                    transfer_service.TransferSpec(
-                        user_id=td["user"].id,
-                        from_account_id=td["account"].id,
-                        to_account_id=td["savings_account"].id,
-                        pay_period_id=other_periods[0].id,
-                        scenario_id=td["scenario"].id,
-                        amount_ownership=AmountOwnership.own(Decimal("100")),
-                        status_id=td["projected_status"].id,
-                        category_id=td["categories"]["Rent"].id,
-                    ),
-                )
+                transfer_service.create_transfer(_spec(td, pay_period_id=other_periods[0].id))
 
     def test_wrong_user_category_rejected(self, app, transfer_data, second_user):
         """Category belonging to another user raises NotFoundError."""
@@ -364,18 +273,7 @@ class TestCreateTransferValidation:
             other_cat = second_user["categories"]["Rent"]
 
             with pytest.raises(NotFoundError):
-                transfer_service.create_transfer(
-                    transfer_service.TransferSpec(
-                        user_id=td["user"].id,
-                        from_account_id=td["account"].id,
-                        to_account_id=td["savings_account"].id,
-                        pay_period_id=td["periods"][0].id,
-                        scenario_id=td["scenario"].id,
-                        amount_ownership=AmountOwnership.own(Decimal("100")),
-                        status_id=td["projected_status"].id,
-                        category_id=other_cat.id,
-                    ),
-                )
+                transfer_service.create_transfer(_spec(td, category_id=other_cat.id))
 
     @pytest.mark.parametrize("priced_by", ["its_own_figure", "its_template"])
     @pytest.mark.parametrize("settled", [StatusEnum.DONE, StatusEnum.RECEIVED])
@@ -391,13 +289,13 @@ class TestCreateTransferValidation:
         row exists: the owner's transfer count is unchanged after the refusal.
         It created such a transfer, with its sides' records, until then.
 
-        **Asked of both ways a transfer is priced**: an ad-hoc transfer owning
+        **Asked of both ways a transfer is priced**: one owning
         its figure, and one priced by its template, which states no figure.
         The second is the state the deleted figure-less refusal stood guard
         over: a refusal asked only of a spec owning a figure lets it through
         to commit Paid with neither side holding a record, the ``$0.00`` close
         ruling **R-BAL82** names, and every other case in this package passes
-        (measured by 4d-4a's review, its mutant D).  The template-priced spec
+        (measured by 4d-4a's review, its mutant D).  Each spec
         carries the template link, due date and occurrence the engine's own
         spec does (``transfer_recurrence``), so nothing but the status stands
         between it and a row.
@@ -407,34 +305,17 @@ class TestCreateTransferValidation:
             start = td["periods"][0].start_date
             pricing = (
                 {"amount_ownership": AmountOwnership.own(Decimal("100"))}
-                if priced_by == "its_own_figure"
-                else {
-                    "amount_ownership": derived_ownership(
-                        AmountSourceEnum.TEMPLATE,
-                    ),
-                    "transfer_template_id": td["transfer_template"].id,
-                    "series_number": 1,
-                    "due_date": start,
-                    "occurs_on": start,
-                }
+                if priced_by == "its_own_figure" else {}
             )
             owned = db.session.query(Transfer).filter_by(user_id=td["user"].id)
             before = owned.count()
             with pytest.raises(
                 ValidationError, match="create it Projected, then settle it",
             ):
-                transfer_service.create_transfer(
-                    transfer_service.TransferSpec(
-                        user_id=td["user"].id,
-                        from_account_id=td["account"].id,
-                        to_account_id=td["savings_account"].id,
-                        pay_period_id=td["periods"][0].id,
-                        scenario_id=td["scenario"].id,
-                        status_id=ref_cache.status_id(settled),
-                        category_id=td["categories"]["Rent"].id,
-                        **pricing,
-                    ),
-                )
+                transfer_service.create_transfer(_spec(
+                    td, status_id=ref_cache.status_id(settled),
+                    due_date=start, occurs_on=start, **pricing,
+                ))
             assert owned.count() == before
 
     def test_a_status_no_row_carries_is_refused_by_its_foreign_key(self, app, transfer_data):
@@ -452,18 +333,7 @@ class TestCreateTransferValidation:
             td = transfer_data
             unknown = db.session.query(db.func.max(Status.id)).scalar() + 1000
             with pytest.raises(IntegrityError):
-                transfer_service.create_transfer(
-                    transfer_service.TransferSpec(
-                        user_id=td["user"].id,
-                        from_account_id=td["account"].id,
-                        to_account_id=td["savings_account"].id,
-                        pay_period_id=td["periods"][0].id,
-                        scenario_id=td["scenario"].id,
-                        amount_ownership=AmountOwnership.own(Decimal("100")),
-                        status_id=unknown,
-                        category_id=td["categories"]["Rent"].id,
-                    ),
-                )
+                transfer_service.create_transfer(_spec(td, status_id=unknown))
             db.session.rollback()
 
     def test_invalid_amount_string_rejected(self, app, transfer_data):
@@ -471,15 +341,6 @@ class TestCreateTransferValidation:
         with app.app_context():
             td = transfer_data
             with pytest.raises(ValidationError, match="Invalid amount"):
-                transfer_service.create_transfer(
-                    transfer_service.TransferSpec(
-                        user_id=td["user"].id,
-                        from_account_id=td["account"].id,
-                        to_account_id=td["savings_account"].id,
-                        pay_period_id=td["periods"][0].id,
-                        scenario_id=td["scenario"].id,
-                        amount_ownership=AmountOwnership.own("not-a-number"),
-                        status_id=td["projected_status"].id,
-                        category_id=td["categories"]["Rent"].id,
-                    ),
-                )
+                transfer_service.create_transfer(_spec(
+                    td, amount_ownership=AmountOwnership.own("not-a-number"),
+                ))

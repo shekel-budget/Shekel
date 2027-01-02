@@ -14,7 +14,7 @@ from decimal import ROUND_HALF_UP, Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import GoalModeEnum, IncomeUnitEnum, StatusEnum, WithholdingKindEnum
+from app.enums import GoalModeEnum, IncomeUnitEnum, WithholdingKindEnum
 from app.extensions import db
 from app.models.pay_stub import PayStub
 from app.models.ref import FilingStatus, RaiseType
@@ -22,11 +22,10 @@ from app.models.salary_profile import SalaryProfile
 from app.models.savings_goal import SavingsGoal
 from app.services import savings_dashboard_service
 from app.services.balance_at import BalanceContext
-from app.models.amount_ownership import AmountOwnership
 from app.models.salary_raise import SalaryRaise
 from app.services.savings_dashboard_service import _orchestrator
 from app.services.savings_dashboard_service._metrics import _dti_metrics, _get_dti_label
-from app.services.transfer_service import create_transfer, settle_transfer, TransferSpec
+from app.services.transfer_service import settle_transfer
 from tests._test_helpers import (
     add_test_pay_stub,
     current_pay_period,
@@ -35,6 +34,7 @@ from tests._test_helpers import (
     fica_only_law,
     start_test_pay_list,
     insert_trueup_event,
+    create_transfer,
 )
 
 from ._helpers import _create_small_loan
@@ -128,17 +128,8 @@ class TestDTI:
             start_test_pay_list(profile, Decimal("3000.00"))  # $78,000.00 a year / 26
             acct = _create_small_loan(seed_user, db.session)
             payment = create_transfer(
-                TransferSpec(
-                    user_id=seed_user["user"].id,
-                    from_account_id=seed_user["account"].id,
-                    to_account_id=acct.id,
-                    pay_period_id=seed_periods[7].id,
-                    scenario_id=seed_user["scenario"].id,
-                    amount_ownership=AmountOwnership.own(Decimal("1100.00")),
-                    status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-                    category_id=seed_user["categories"]["Rent"].id,
-                    due_date=installment_day(acct, seed_periods[7]),
-                ),
+                seed_user, seed_user["account"], acct, seed_periods[7],
+                amount=Decimal("1100.00"), due_date=installment_day(acct, seed_periods[7]),
             )
             # Created Projected, then settled: the create makes no
             # settled transfer (ruling R-BAL379).

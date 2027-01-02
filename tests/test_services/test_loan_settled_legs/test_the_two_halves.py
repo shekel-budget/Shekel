@@ -87,8 +87,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
         The old partition keyed the settled half on the TWIN's status, so a
         twin Paid under a Projected parent was in BOTH halves and a parent
         Paid over a still-Projected twin in neither.  Each transfer carries
-        its own figure because ``uq_transfers_adhoc_dedupe`` refuses two
-        identical ad-hoc transfers in one period.
+        its own figure.
 
         **The undone member** is planned because its transfer is Projected
         (the status alone since plan step ``balance:X-bi-6-5``'s third leaf),

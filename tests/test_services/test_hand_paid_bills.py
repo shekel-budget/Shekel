@@ -57,6 +57,7 @@ from tests._hand_paid_bills import monthly_bill
 from tests._reconcile_ticks import balance_typed_for
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
+    add_txn,
     capture_sql_statements,
     generate_row_of,
     generate_transfer_of,
@@ -178,6 +179,23 @@ class TestWhenABillIsToPay:
         leaves, _reaches = side_legs(sent)
 
         assert _mark(leaves, today) == mark
+
+    @pytest.mark.parametrize("due_date, today, mark", [
+        (_JAN_22, date(2026, 1, 23), HandPaidMark(HandPaid.LATE, _JAN_22, 1)),
+        (None, _JAN_20, HandPaidMark(HandPaid.TO_PAY, None)),
+        (None, date(2026, 2, 20), HandPaidMark(HandPaid.TO_PAY, None)),
+    ])
+    def test_one_added_beside_it_is_late_where_somebody_gave_it_a_day(
+        self, seed_user, phone, due_date, today, mark,
+    ):
+        """$26.50 added to the phone's row by hand on Jan 20 is not 4 days late that day."""
+        added = add_txn(
+            db.session, seed_user, phone.pay_period, phone.name, "26.50",
+            due_date=due_date, category_key="Rent",
+        )
+        assert added.template_id == phone.template_id
+
+        assert _mark(added, today) == mark
 
 
 class TestWhatHasNoMark:

@@ -211,12 +211,13 @@ def _day_given(item: UnpaidItem) -> date | None:
 
     Every item shows a due day, the first day of its paycheck where nobody gave one.  A repeat
     always gives one, its payday where it repeats every paycheck: a card paid off each payday is
-    due that day (ruling#7700).  An item that does not repeat has one when somebody gave it.
+    due that day (ruling#7700).  A bill no repeat wrote has one when somebody gave it, one added
+    by hand beside a repeating bill of its name among them (step#6532).
 
     Args:
         item: A bill of an item that is paid by hand.
     """
-    return item.days.due_date if item.definition.recurs else item.record.stated_due_date
+    return item.days.due_date if item.record.recurs else item.record.stated_due_date
 
 
 def _with_a_payment_to_make(

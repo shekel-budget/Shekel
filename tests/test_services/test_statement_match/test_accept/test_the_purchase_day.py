@@ -432,7 +432,7 @@ class TestTheStoredTransactionDayReachesTheScreen:
                         statement_match.as_reviewed(r) for r in proposal.rows
                     ),
                 ),
-                a_scope(seed_user),
+                a_scope(seed_user), filed_at_import=False,
             )
 
 

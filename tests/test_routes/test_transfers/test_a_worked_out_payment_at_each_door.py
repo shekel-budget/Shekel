@@ -472,7 +472,7 @@ class TestTheStatementReview:
         scope = a_scope(seed_user)
 
         statement_match.accept_match(
-            a_submission(scope, line=line, transfers=[row]), scope,
+            a_submission(scope, line=line, transfers=[row]), scope, filed_at_import=False,
         )
         db.session.commit()
 

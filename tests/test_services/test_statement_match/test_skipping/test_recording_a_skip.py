@@ -145,7 +145,7 @@ class TestRecordingASkip:
         txn = a_transaction(seed_user, amount="180.00")
         scope = a_scope(seed_user)
         statement_match.accept_match(
-            a_submission(scope, line=line, transactions=[txn]), scope,
+            a_submission(scope, line=line, transactions=[txn]), scope, filed_at_import=False,
         )
         db.session.flush()
         owner_id, account_id = _owner(seed_user)
@@ -283,7 +283,7 @@ class TestTheExclusivityRunsBOTHWays:
 
         with pytest.raises(ValidationError) as caught:
             statement_match.accept_match(
-                a_submission(scope, line=line, transactions=[txn]), scope,
+                a_submission(scope, line=line, transactions=[txn]), scope, filed_at_import=False,
             )
 
         assert "already skipped" in str(caught.value)
@@ -296,7 +296,7 @@ class TestTheExclusivityRunsBOTHWays:
 
         with pytest.raises(ValidationError):
             statement_match.accept_match(
-                a_submission(scope, line=line, transactions=[txn]), scope,
+                a_submission(scope, line=line, transactions=[txn]), scope, filed_at_import=False,
             )
 
         assert db.session.query(StatementLineSkip).count() == 1
@@ -351,7 +351,7 @@ class TestTheExclusivityRunsBOTHWays:
         scope = a_scope(seed_user)
 
         accepted = statement_match.accept_match(
-            a_submission(scope, line=line, transactions=[txn]), scope,
+            a_submission(scope, line=line, transactions=[txn]), scope, filed_at_import=False,
         )
 
         assert accepted.match_id is not None

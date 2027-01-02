@@ -102,7 +102,8 @@ def _redeemed_in_words(card_name: str, redeemed: RedeemedByHand) -> str:
     return (
         f"Recorded a {paid_out} cash back redemption on {card_name} for {day}.  "
         f"It lowers what the card owes from that day.  When you import the "
-        f"statement that shows it, its line is offered as the match."
+        f"statement that shows it, its line is matched to this, or waits on the "
+        f"Reconcile page for your Yes."
     )
 
 

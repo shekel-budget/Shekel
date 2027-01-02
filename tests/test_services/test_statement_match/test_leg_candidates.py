@@ -198,7 +198,7 @@ class TestAStillPlannedTransferIsOfferedAsItsLeg:
         )
         scope = a_scope(seed_user)
         statement_match.accept_match(
-            a_submission(scope, line=line, transfers=[transfer]), scope,
+            a_submission(scope, line=line, transfers=[transfer]), scope, filed_at_import=False,
         )
         payment = transfer_side_record(db.session, transfer.id, seed_user["account"].id)
         leg = CandidateRow(
@@ -375,7 +375,7 @@ class TestAcceptingALeg:
         scope = a_scope(seed_user)
 
         accepted = statement_match.accept_match(
-            a_submission(scope, line=line, transfers=[transfer]), scope,
+            a_submission(scope, line=line, transfers=[transfer]), scope, filed_at_import=False,
         )
         db.session.flush()
 
@@ -401,7 +401,7 @@ class TestAcceptingALeg:
         scope = a_scope(seed_user)
 
         accepted = statement_match.accept_match(
-            a_submission(scope, line=line, transfers=[named]), scope,
+            a_submission(scope, line=line, transfers=[named]), scope, filed_at_import=False,
         )
         db.session.flush()
 
@@ -419,7 +419,7 @@ class TestAcceptingALeg:
         )
         scope = a_scope(seed_user)
         statement_match.accept_match(
-            a_submission(scope, line=line, transfers=[transfer]), scope,
+            a_submission(scope, line=line, transfers=[transfer]), scope, filed_at_import=False,
         )
         db.session.flush()
 
@@ -447,7 +447,7 @@ class TestAcceptingALeg:
         )
         scope = a_scope(seed_user)
         statement_match.accept_match(
-            a_submission(scope, line=line, transfers=[transfer]), scope,
+            a_submission(scope, line=line, transfers=[transfer]), scope, filed_at_import=False,
         )
         db.session.flush()
         (act,) = acts_where(seed_user["user"].id, checking.id)
@@ -470,7 +470,7 @@ class TestAcceptingALeg:
         )
         scope = a_scope(seed_user)
         statement_match.accept_match(
-            a_submission(scope, line=line, transfers=[transfer]), scope,
+            a_submission(scope, line=line, transfers=[transfer]), scope, filed_at_import=False,
         )
         checking_id = seed_user["account"].id
 
@@ -544,7 +544,7 @@ class TestAStaleFormIsRefused:
         _settle(seed_user, transfer)
 
         with pytest.raises(ValidationError, match="no longer available"):
-            statement_match.accept_match(submission, scope)
+            statement_match.accept_match(submission, scope, filed_at_import=False)
 
     def test_a_paid_side_undone_since_the_screen_was_drawn_re_prices_to_nothing(self, seed_user):
         """The leg-payment arm re-reads the payment, and the undo removed it.
@@ -598,6 +598,6 @@ class TestAStaleFormIsRefused:
                     line=ReviewedLine(line_id=line.id, happened_on=line.days.made_on),
                     rows=frozenset({forged}),
                 ),
-                scope,
+                scope, filed_at_import=False,
             )
         assert not elsewhere.status.is_settled

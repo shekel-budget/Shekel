@@ -129,7 +129,7 @@ def _match(seed_user, line, txn):
     scope = a_scope(seed_user)
     return statement_match.accept_match(
         a_submission(scope, line=line, transactions=[txn]),
-        scope,
+        scope, filed_at_import=False,
     )
 
 

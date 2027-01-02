@@ -773,7 +773,7 @@ def test_all_that_happened_is_renumbered_in_its_order(plant_and_read, records, s
         line=db.session.query(BankStatementLine).filter_by(
             account_id=records.bills, amount=Decimal("-30.00")).one(),
         transactions=[db.session.query(Transaction).filter_by(name="Water").one()],
-    ), scope)
+    ), scope, filed_at_import=False)
     db.session.commit()
 
     def held():

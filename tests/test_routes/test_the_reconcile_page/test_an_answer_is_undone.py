@@ -80,7 +80,9 @@ def test_the_last_line_that_shows_a_transfer_takes_it_away(auth_client, seed_use
     (transfer,) = transfers_of(seed_user)
     theirs = a_line(seed_user, "Online Transfer", str(MOVED), account=savings)
     scope = a_scope(seed_user, savings)
-    accept_match(a_submission(scope, line=theirs, transfers=[transfer]), scope)
+    accept_match(
+        a_submission(scope, line=theirs, transfers=[transfer]), scope, filed_at_import=False,
+    )
     db.session.commit()
     release_match(made.match_id, seed_user["user"].id, seed_user["account"].id)
     db.session.commit()

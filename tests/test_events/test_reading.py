@@ -697,7 +697,9 @@ class TestAMatch:
         assert not matches()
 
         scope = a_scope(seed_user)
-        accept_match(a_submission(scope, line=line, transactions=[bill]), scope)
+        accept_match(
+            a_submission(scope, line=line, transactions=[bill]), scope, filed_at_import=False,
+        )
         db.session.commit()
 
         accepted = Match(

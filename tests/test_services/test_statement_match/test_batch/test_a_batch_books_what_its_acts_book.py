@@ -187,7 +187,7 @@ class TestABatchBooksWhatTheSameActsBookOneAtATime:
             singly_did = []
             for submission in matches:
                 singly_did.append(statement_match.accept_match(
-                    submission, a_scope(seed_user),
+                    submission, a_scope(seed_user), filed_at_import=False,
                 ))
                 db.session.flush()
             for creation in creations:

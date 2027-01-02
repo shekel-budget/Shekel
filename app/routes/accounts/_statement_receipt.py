@@ -449,6 +449,26 @@ def _counted(reasons: "list[str]") -> str:
     )
 
 
+def _matches_sentence(filing) -> str:
+    """Return what the receipt says of the matches the import made (step#7760, ruling#7756).
+
+    **It names everything that was marked paid**, however many, since nobody pressed for any of
+    it, and counts the rest: every match is in Done, below it on the page the import lands on.
+
+    Args:
+        filing: The :class:`~app.services.statement_match.ImportFiling`.
+
+    Returns:
+        The sentence, or the empty string where the import matched nothing.
+    """
+    count = filing.matched.applied_count
+    if not count:
+        return ""
+    items = "an item" if count == 1 else "items"
+    marked = f", which marked {filing.marked_paid}" if filing.newly_paid else ""
+    return f"  {count} of the new lines matched {items} you already had{marked}."
+
+
 def _rules_sentence(filing) -> str:
     """Return what the receipt says the owner's standing rules filed.
 
@@ -525,7 +545,11 @@ def _cash_back_sentence(filing) -> str:
 
 
 def filing_sentence(filing) -> str:
-    """Return what the import receipt says it filed with no press.
+    """Return what the import receipt says it did with no press.
+
+    **What it matched comes first and apart from what it filed** (step#7760): a match adds
+    nothing to his records, so no count or figure of what was filed has one in it
+    (:func:`_matches_sentence`).
 
     **It names MONEY and not only a count** (ruling **R-GD(a)**'s rule, on the
     one act in this app nobody presses): a receipt for work the owner did not
@@ -559,12 +583,13 @@ def filing_sentence(filing) -> str:
     if filing.says_nothing:
         return ""
     if filing.unavailable is not None:
-        # **"Filing at import", not "your standing rules"** (step#1038): a
-        # card's cash back is filed by the same pass with no rule, so the
-        # sentence is true of a card holding none.
-        return f"  Filing at import did not run: {filing.unavailable}."
+        # **Neither "your standing rules" nor "filed" alone** (step#1038,
+        # step#7760): the pass that could not run matches too, and files a
+        # card's cash back, each with no rule.
+        return f"  Matching and filing at import did not run: {filing.unavailable}."
     parts = []
-    if filing.outcome.applied:
+    if filing.matched.applied or filing.outcome.applied:
+        parts.append(_matches_sentence(filing))
         parts.append(_rules_sentence(filing))
         parts.append(_cash_back_sentence(filing))
         # The import lands on Reconcile (step#7759), whose Done lists every line answered since
@@ -582,6 +607,12 @@ def filing_sentence(filing) -> str:
             f"  {advice}"
             for item in filing.withheld for advice in item.said_once
         ))
+    if filing.matched.refused:
+        parts.append(
+            f"  {filing.matched.refused_count} line(s) this import tried to "
+            f"match were refused, and still wait for you: "
+            f"{_counted([item.reason for item in filing.matched.refused])}."
+        )
     if filing.outcome.refused:
         parts.append(
             f"  {filing.outcome.refused_count} line(s) this import tried to "

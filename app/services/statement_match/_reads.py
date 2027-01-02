@@ -45,7 +45,7 @@ from ._already_held import (
 )
 from ._bars import BarredLine, CreationBar, MerchantAnswers
 from ._cash_back_lines import PageMatches, propose_for_the_page
-from ._creations import IncomeCreation, PurchaseCreation
+from ._creations import BillCharge, IncomeCreation, PurchaseCreation
 from ._gaps import ReviewBounds, search_gap
 from ._homes import EnvelopeHome, IncomeHome, RedemptionHome
 from ._leftovers import CreatableLine, Leftovers, RecordableInflow, leftovers
@@ -463,7 +463,7 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
         return ()
 
     def held_if_added(
-        self, creation: "PurchaseCreation | IncomeCreation",
+        self, creation: "PurchaseCreation | IncomeCreation | BillCharge",
     ) -> "AlreadyHeld | None":
         """Return what the books may already hold a line as, filed where it says.
 
@@ -471,7 +471,9 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
         the merchant's rule names.  The owner may file the line in another, and
         a purchase already in THAT one could be this line just as well
         (ruling#5151), so it is searched beside the rule's.  A deposit is filed
-        in no envelope, so what its card was drawn with is the whole answer.
+        in no envelope, so what its card was drawn with is the whole answer, and so
+        it is of another charge of a bill (step#8039): every payment the bill holds has a
+        line of its own, so the bill adds nothing it could be.
 
         **A new envelope of a name he already has is the one he has**
         (:meth:`aimed`, step#7759), so that one is searched.  One that an
@@ -493,6 +495,8 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
         item = self.creatable_line(creation.line_id)
         if item is None:
             return None
+        if isinstance(creation, BillCharge):
+            return item.already_held
         creation = self.aimed(creation)
         return already_held(
             self.held_rows, item.line,

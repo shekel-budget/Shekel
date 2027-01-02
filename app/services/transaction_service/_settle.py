@@ -31,7 +31,7 @@ Architecture:
     task#3097 deleted it.
 """
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -47,7 +47,7 @@ from app.services.cash_ledger import (
     remaining_by_key_or_none,
 )
 from app.services.movement_account import admitted_payment_account_id
-from app.services.money_moved import payments_of, spent_on
+from app.services.money_moved import Share, payments_of, spent_on
 from app.services.money_writer import Recorded
 from app.services.settle_day import SettleDay
 from app.services.status_seam import (
@@ -683,7 +683,8 @@ def pay_in_part(
             f"{txn.name} is not waiting to be {done}, so no payment can be added to it. "
             "Open it to see what it is now."
         )
-    _reject_one_that_takes_purchases(txn)
+    if txn.tracks_purchases:
+        raise ValidationError(_takes_purchases(txn))
     if not amount:
         raise ValidationError(f"Type how much of {txn.name} was {done}.")
     tender = (
@@ -719,40 +720,54 @@ def pay_further(
         The payment.
 
     Raises:
-        ValidationError: Where *bill* is deleted, is no expense that is Paid, takes purchases, or
-            was not paid from *account_id*; and as the status code refuses the day.
+        ValidationError: Where *bill* is deleted or takes no other charge
+            (:func:`further_payment_refusal`); and as the status code refuses the day.
     """
     reject_unsettleable(bill)
-    if not is_done(bill):
-        raise ValidationError(
-            f"{bill.name} is not a paid bill, so no other charge can be added to it. "
-            "Open it to see what it is now."
-        )
-    _reject_one_that_takes_purchases(bill)
-    if all(one.side.account_id != account_id for one in payments_of(bill)):
-        raise ValidationError(
-            f"{bill.name} was not paid from this account, so no charge on it can be added to "
-            "that bill."
-        )
+    refusal = further_payment_refusal(bill, payments_of(bill), account_id)
+    if refusal is not None:
+        raise ValidationError(refusal)
     return apply_status_change(
         bill, bill.status_id, settle_day=settle_day,
         settlement=Settlement(amount, stated=True, account_id=account_id, further=True),
     )
 
 
-def _reject_one_that_takes_purchases(txn: Transaction) -> None:
-    """Refuse a payment of an envelope: what was spent on it is a purchase, and is added as one.
+def further_payment_refusal(
+    bill: Transaction, payments: Sequence[Share], account_id: int,
+) -> str | None:
+    """Return why *bill* takes no other charge on *account_id*, or ``None`` where it takes one.
+
+    What :func:`pay_further` refuses, apart so that a page offers the bills it takes and no
+    others.
 
     Args:
-        txn: The row a payment would be added to.
+        bill: The row a charge would be added to.
+        payments: What it was paid with (``money_moved.payments_of``), which a caller asking of
+            many bills has read for all of them at once.
+        account_id: The account the charge is on.
 
-    Raises:
-        ValidationError: Where it takes purchases.
+    Returns:
+        The sentence.
     """
-    if txn.tracks_purchases:
-        raise ValidationError(
-            f"{txn.name} takes purchases, so what was spent on it is added as one."
+    if not is_done(bill):
+        return (
+            f"{bill.name} is not a paid bill, so no other charge can be added to it. "
+            "Open it to see what it is now."
         )
+    if bill.tracks_purchases:
+        return _takes_purchases(bill)
+    if all(one.side.account_id != account_id for one in payments):
+        return (
+            f"{bill.name} was not paid from this account, so no charge on it can be added to "
+            "that bill."
+        )
+    return None
+
+
+def _takes_purchases(txn: Transaction) -> str:
+    """Return why no payment is added to *txn*, an envelope: what was spent is a purchase."""
+    return f"{txn.name} takes purchases, so what was spent on it is added as one."
 
 
 def settle_onto_card(

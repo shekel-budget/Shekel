@@ -614,6 +614,45 @@ class IncomeCreation:
 
 
 @dataclass(frozen=True)
+class BillCharge:
+    """What the owner submitted to add one bank line to a bill already Paid (step#8039).
+
+    The figure and the day come from the recorded LINE inside the same transaction, as a
+    purchase's do (:class:`PurchaseCreation`).
+
+    Attributes:
+        line_id: The bank line to record.
+        transaction_id: The bill it is another charge of.
+        reviewed_line: See :attr:`PurchaseCreation.reviewed_line`.
+        separate_from: See :attr:`PurchaseCreation.separate_from`.
+    """
+
+    line_id: int
+    transaction_id: int
+    reviewed_line: "ReviewedLine | None" = None
+    separate_from: "frozenset[ReviewedRow]" = frozenset()
+
+
+@dataclass(frozen=True)
+class ChargedToBill:
+    """What adding one bank line to a paid bill did (step#8039).
+
+    Attributes:
+        transaction_id: The bill.
+        bill_name: What it is called.
+        side_id: The payment made of the line (``money_moved.Side.id``).
+        match_id: The act recording that this line IS that payment.
+        amount: What the bank moved, on its own convention: below zero, money leaving.
+    """
+
+    transaction_id: int
+    bill_name: str
+    side_id: int
+    match_id: int
+    amount: Decimal
+
+
+@dataclass(frozen=True)
 class FiledUnder:
     """What the row holding one bank line of money coming in is filed under.
 

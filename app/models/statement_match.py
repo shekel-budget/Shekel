@@ -229,7 +229,8 @@ class StatementMatchCreation(db.Model):
 
     * a group's residual is BOTH -- created, and named, so it closes the gap
       (ruling **R-FN**);
-    * a purchase recorded from a bank line is BOTH;
+    * a purchase recorded from a bank line is BOTH, and so is a payment added
+      to a bill already Paid (step#8039), whose bill the act did not make;
     * the ENVELOPE that purchase went into, when the act minted one, is
       created and NOT named -- naming an envelope beside its own purchase
       counts the same money twice (ruling **R-FM**), and no act can: a match
@@ -253,7 +254,8 @@ class StatementMatchCreation(db.Model):
             is held so too, by ``fk_statement_match_creations_event_owner``, and
             is on the statement's account because the match names its side.
         transaction_id -- the budget row, when the subject is one.
-        event_id -- the purchase, when the subject is one.
+        event_id -- the purchase, or the payment added to a paid bill, when
+            the subject is one.
         transfer_id -- the transfer, when the subject is one: held to the
             owner by ``fk_statement_match_creations_transfer_owner``, as a
             created row is, since a transfer is on two accounts and the

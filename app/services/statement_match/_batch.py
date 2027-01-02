@@ -32,10 +32,15 @@ the whole request loud (``CLAUDE.md`` rule 4).  *It was the stored ledger's
 ``PostingError``, from a door's ledger reconcile, until step#2914
 stopped the doors reconciling that ledger.*
 
-**Order: every match, then every create, then every income, then every
-transfer, then every skip, each in the order it was submitted.**
+**Order: every match, then every create, then every income, then every charge
+of a bill, then every transfer, then every skip, each in the order it was
+submitted.**
 
-**The transfers run after both ADD arms** (step#5047): the ADDs are checked
+**A bill's charge runs after the matches for a reason of its own** (step#8039):
+a bill takes one once every payment it holds has its line, so the match that
+gives the first its line and the charge that is the rest can be one press.
+
+**The transfers run after every ADD arm** (step#5047): the ADDs are checked
 against one reading of the books taken after the matches, and a transfer made
 before them would be a row that reading never saw.  The transfers are checked
 against the same reading (ruling#5258, ruling#5461): a row an earlier ADD or
@@ -119,8 +124,9 @@ from app.extensions import db
 
 from ._accept import accept_match
 from ._adding import AddPass
+from ._bill_charge import add_charge_to_bill
 from ._create import MintedEnvelopes, create_purchase_from_line
-from ._creations import IncomeCreation, PurchaseCreation, TransferCreation
+from ._creations import BillCharge, IncomeCreation, PurchaseCreation, TransferCreation
 from ._income import record_income_from_line
 from ._outcome import AppliedItem, BatchOutcome, RefusedItem, Tally
 from ._reads import ReviewSet, review_set
@@ -218,6 +224,11 @@ class ReviewedBatch:
             ``budget.statement_line_skips`` holds no figure, so a skip records
             a decision rather than a movement.  Its submission is one id and
             nothing else.
+        bill_charges: The bank lines that are another charge of a bill already
+            Paid (step#8039), each naming the bill.  **Its own list** for
+            *incomes*' reason: it writes a payment, where a purchase goes in an
+            envelope.  An import's pass may carry one: it makes a record from a new
+            bank line and changes none the owner made.
         consent: Who agreed to these acts (:class:`Consent`, ruling **R-GH**).
             **Required, with no default**, for the reason
             :func:`~._accept.record_match` gives its own keyword-only flag: the
@@ -232,6 +243,7 @@ class ReviewedBatch:
     transfers: "tuple[TransferCreation, ...]"
     skips: "tuple[SkipRequest, ...]"
     consent: Consent
+    bill_charges: "tuple[BillCharge, ...]" = ()
 
     def __post_init__(self) -> None:
         """Refuse an import's pass carrying a MATCH, a TRANSFER or a SKIP.
@@ -334,6 +346,14 @@ class ReviewedBatch:
         # grow is the one still refused.
 
     @property
+    def adds(self) -> "tuple[PurchaseCreation | IncomeCreation | BillCharge, ...]":
+        """Return every act that records a line the books do not hold, whichever door it reaches.
+
+        What :class:`~._adding.AddPass` is read for.
+        """
+        return self.creations + self.incomes + self.bill_charges
+
+    @property
     def item_count(self) -> int:
         """Return how many acts this batch asks for.
 
@@ -343,7 +363,7 @@ class ReviewedBatch:
         .submitted_item_count` records having shipped once.
         """
         return (
-            len(self.matches) + len(self.creations) + len(self.incomes)
+            len(self.matches) + len(self.adds)
             + len(self.transfers) + len(self.skips)
         )
 
@@ -363,7 +383,7 @@ class ReviewedBatch:
         ) | frozenset(
             item.line_id
             for item in (
-                self.creations + self.incomes + self.transfers + self.skips
+                self.adds + self.transfers + self.skips
             )
         )
 
@@ -477,7 +497,7 @@ def _after_the_matches(
 
     **After the matches and before the first ADD**, which is what makes the
     reading the right one (:mod:`._adding`, :mod:`._held_transfers`), and once
-    for the three arms: each row an ADD writes and each transfer a TRANSFER
+    for every one of those arms: each row an ADD writes and each transfer a TRANSFER
     makes is matched to its line as it is written, so it is no row the next
     could be.
 
@@ -494,7 +514,7 @@ def _after_the_matches(
         (:meth:`~._scope.ReviewScope.after_the_matches`), and the review of it,
         ``None`` where no arm asks it.
     """
-    if not (batch.creations or batch.incomes or batch.transfers):
+    if not (batch.adds or batch.transfers):
         return scope, None
     if batch.matches:
         left = scope.after_the_matches()
@@ -506,7 +526,7 @@ def _apply_adds(
     tally, batch: ReviewedBatch, scope: ReviewScope,
     review: ReviewSet | None,
 ) -> None:
-    """Run both ADD arms against the pass's one reading of the books.
+    """Run every ADD arm against the pass's one reading of the books.
 
     Which envelope a new one is, the one thing an ADD does settle for the
     next, :class:`~._container.MintedEnvelopes` carries.
@@ -519,7 +539,7 @@ def _apply_adds(
             (:func:`_after_the_matches`), ``None`` exactly where the
             pass holds no ADD and no TRANSFER.
     """
-    if not batch.creations and not batch.incomes:
+    if not batch.adds:
         return
     adds = AddPass.after_the_matches(
         scope,
@@ -532,6 +552,7 @@ def _apply_adds(
     )
     _apply_creations(tally, batch, adds)
     _apply_incomes(tally, batch, adds)
+    _apply_bill_charges(tally, batch, adds)
 
 
 def _apply_creations(tally, batch: ReviewedBatch, adds: AddPass) -> None:
@@ -639,6 +660,29 @@ def _apply_incomes(tally, batch: ReviewedBatch, adds: AddPass) -> None:
             # here would report a deposit as a withdrawal.
             amount=deposited.amount,
             cash_back_item=filed_under.cash_back_item,
+        ))
+
+
+def _apply_bill_charges(tally, batch: ReviewedBatch, adds: AddPass) -> None:
+    """Add every line that is another charge of a bill, in the order it was submitted.
+
+    Args:
+        tally: The running count.
+        batch: What the owner ticked.
+        adds: What the creation arm was given.
+    """
+    for charge in batch.bill_charges:
+        line_ids = (charge.line_id,)
+        charged = _run(
+            tally, line_ids, lambda c=charge: add_charge_to_bill(c, adds),
+        )
+        if charged is None:
+            continue
+        tally.applied.append(AppliedItem(
+            line_ids=line_ids,
+            # Already the bank's own signed figure: the door read it off the line.
+            amount=charged.amount,
+            charged_bill=charged.bill_name,
         ))
 
 

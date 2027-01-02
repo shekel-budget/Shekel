@@ -123,9 +123,7 @@ _logger = logging.getLogger(__name__)
 
 
 def _load_line(
-    creation: PurchaseCreation,
-    scope: ReviewScope,
-    answers: MerchantAnswers,
+    line_id: int, scope: ReviewScope, answers: MerchantAnswers,
 ) -> BankStatementLine:
     """Return the submitted line, refusing one this door may not record.
 
@@ -179,7 +177,7 @@ def _load_line(
     schema allows (``ck_bank_statement_lines_amount_real_nonzero``).
 
     Args:
-        creation: What the owner submitted.
+        line_id: The bank line submitted.
         scope: The pass, which is the ONE statement of which account's lines
             may be reached.
         answers: What the owner has said about this account's merchants
@@ -192,7 +190,7 @@ def _load_line(
     Raises:
         ValidationError: On any of the three.
     """
-    line = load_line(scope.account_id, creation.line_id, for_write=True)
+    line = load_line(scope.account_id, line_id, for_write=True)
     # **An inflow is a purchase only where the owner's own rule claims it**
     # (plan step ``bank_import:X-gj-2b-2``, ruling **R-HT(a)**).  A merchant
     # credit from a merchant whose SPENDING the owner has placed is a refund
@@ -222,12 +220,71 @@ def _load_line(
     return line
 
 
-def _observed(line: BankStatementLine) -> SettleDay:
+def line_to_add(
+    line_id: int, adds: AddPass, subject: str,
+) -> BankStatementLine:
+    """Return a bank line that may be added as money spent, refusing every other.
+
+    What is refused of the LINE, whatever it is added to, for the two doors that add
+    one: a purchase (:func:`create_purchase_from_line`) and another charge of a bill
+    (:func:`~._bill_charge.add_charge_to_bill`, step#8039).  A line no purchase may be
+    made of is no charge of a bill either.
+
+    Args:
+        line_id: The bank line submitted.
+        adds: What every ADD in this pass reads.
+        subject: What is being recorded, as the owner would name it: "this purchase".
+
+    Returns:
+        The line, locked.
+
+    Raises:
+        ValidationError: On any of the refusals.
+    """
+    scope, answers = adds.scope, adds.review.answers
+    line = _load_line(line_id, scope, answers)
+    # **Before anything is staged**, and before the destination is even looked
+    # at: for a barred line there is no destination that would make it legal,
+    # so resolving one first would answer a request that may not be made with a
+    # sentence about the answer it gave (ruling **R-GJ**).
+    reject_barred_line(line, answers.bars)
+    # **Before the destination is resolved and before anything is staged**
+    # (plan step **balance:X-f3c-2b-2b**, finding **N-383**).  A line the
+    # account's books cannot hold is money already inside its opening equity,
+    # so there is no destination that would make recording it legal -- the
+    # same reason the bar above runs where it does.  ``create_entry``'s settle
+    # verb refuses the day too, and refuses it AFTER ``resolve_destination``
+    # may have minted an envelope for a purchase that will never exist; this
+    # module's own promise is that every refusal fires before anything is
+    # written (:func:`~._income.record_income_from_line`), and the savepoint
+    # that would have covered it is the batch's rather than this door's.
+    scope.reject_line_before_books_open(line.posted_on, subject)
+    # An archived account takes no new purchase, whichever envelope it would go in.
+    scope.reject_add_on_an_archived_account()
+    # **The third refusal that has to fire here for the same reason** (plan
+    # step ``bank_import:X-gm``, finding **N-325**).  A line the bank dates
+    # MADE after it POSTED can become no purchase at all: ``create_entry``
+    # refuses the resulting pair through
+    # ``entry_service._reject_settled_before_purchase`` -- and refuses it
+    # AFTER ``resolve_destination`` may have minted an envelope, which is
+    # exactly what the comment above says this module does not do.  The screen
+    # withholds the ADD control on the same sentence
+    # (:func:`~._leftovers._add_refusal`), so a stale page and a crafted body
+    # are answered in the same words.  **The BankLine is built rather than the
+    # comparison re-spelled**: the predicate is
+    # :attr:`~._offers.BankLine.states_impossible_days` and this door asks it
+    # through the view model the page reads.
+    reject_impossible_days(as_bank_line(line))
+    return line
+
+
+def observed_day(line: BankStatementLine) -> SettleDay:
     """Return *line*'s posting day as a day a bank statement SHOWED.
 
-    One statement of the basis this module writes, for the two places that
-    write it -- the purchase born from the line, and the envelope made for it
-    (:func:`~._container.close_container`) -- because a second spelling of
+    One statement of the basis an ADD writes, for the places that write it --
+    the purchase born from the line, the envelope made for it
+    (:func:`~._container.close_container`), and the payment added to a bill
+    (:mod:`._bill_charge`) -- because a second spelling of
     "what kind of day is a bank line's posting day" is the shape finding
     **N-332** is about one tier down.
 
@@ -270,7 +327,7 @@ def _born_purchase(
             carrying a posting day, and the only one whose basis could never be
             anything else.**  Taken rather than built, because the container's
             own close needs the identical value and a second construction is the
-            duplication :func:`_observed` exists to remove.
+            duplication :func:`observed_day` exists to remove.
         scope: The pass, which is the ONE statement of whose account this is.
             **The purchase names the STATEMENT's account whatever account its
             envelope is on** (task#5051, design
@@ -438,39 +495,7 @@ def create_purchase_from_line(
     # The destination refusal re-asks the row itself
     # (``_destinations.current_destinations``).
     scope, answers = adds.scope, adds.review.answers
-    line = _load_line(creation, scope, answers)
-    # **Before anything is staged**, and before the destination is even looked
-    # at: for a barred line there is no destination that would make it legal,
-    # so resolving one first would answer a request that may not be made with a
-    # sentence about the answer it gave (ruling **R-GJ**).
-    reject_barred_line(line, answers.bars)
-    # **Before the destination is resolved and before anything is staged**
-    # (plan step **balance:X-f3c-2b-2b**, finding **N-383**).  A line the
-    # account's books cannot hold is money already inside its opening equity,
-    # so there is no destination that would make recording it legal -- the
-    # same reason the bar above runs where it does.  ``create_entry``'s settle
-    # verb refuses the day too, and refuses it AFTER ``resolve_destination``
-    # may have minted an envelope for a purchase that will never exist; this
-    # module's own promise is that every refusal fires before anything is
-    # written (:func:`~._income.record_income_from_line`), and the savepoint
-    # that would have covered it is the batch's rather than this door's.
-    scope.reject_line_before_books_open(line.posted_on, "this purchase")
-    # An archived account takes no new purchase, whichever envelope it would go in.
-    scope.reject_add_on_an_archived_account()
-    # **The third refusal that has to fire here for the same reason** (plan
-    # step ``bank_import:X-gm``, finding **N-325**).  A line the bank dates
-    # MADE after it POSTED can become no purchase at all: ``create_entry``
-    # refuses the resulting pair through
-    # ``entry_service._reject_settled_before_purchase`` -- and refuses it
-    # AFTER ``resolve_destination`` may have minted an envelope, which is
-    # exactly what the comment above says this module does not do.  The screen
-    # withholds the ADD control on the same sentence
-    # (:func:`~._leftovers._add_refusal`), so a stale page and a crafted body
-    # are answered in the same words.  **The BankLine is built rather than the
-    # comparison re-spelled**: the predicate is
-    # :attr:`~._offers.BankLine.states_impossible_days` and this door asks it
-    # through the view model the page reads.
-    reject_impossible_days(as_bank_line(line))
+    line = line_to_add(creation.line_id, adds, "this purchase")
     # The day the bank says it was MADE, by the package's one spelling
     # (:attr:`~app.utils.bank_line_days.BankDays.made_on`).  SECU states one
     # on 182 of 361 lines.
@@ -478,8 +503,8 @@ def create_purchase_from_line(
     # ONE construction of the bank's own day for this act, for the two
     # writers that need it: the purchase is born carrying it, and the
     # container may close on it.  A second construction is the
-    # duplication :func:`_observed` exists to remove.
-    observed = _observed(line)
+    # duplication :func:`observed_day` exists to remove.
+    observed = observed_day(line)
 
     # ONE period for both arms, resolved once: it is where the purchase is
     # BUDGETED, so it decides which envelopes may hold it and which period a

@@ -43,6 +43,10 @@ The public surface, and what each piece is for:
   it did.  It records the correspondence through the same function
   :func:`accept_match` does, so there is still exactly one place a match is
   written.
+* :func:`add_charge_to_bill` -- a bank line that is another charge of a bill
+  already Paid BECOMES one more payment of it (step#8039), so what a planned
+  bill cost never comes out of Unplanned.  **It MOVES MONEY**, as the door
+  above does.
 * :func:`record_income_from_line` -- ruling **bank_import:R-GW** (plan step
   ``bank_import:X-gf-1``): a bank line of money COMING IN that no app row
   explains BECOMES an uncategorized income row, matched to itself.  **It MOVES
@@ -198,6 +202,8 @@ from ._create import create_purchase_from_line
 from ._creations import (
     NEW_ENVELOPE,
     RECORD_AS_INCOME,
+    BillCharge,
+    ChargedToBill,
     CreatedPurchase,
     IncomeCreation,
     LoanMonthAnswer,
@@ -211,6 +217,7 @@ from ._creations import (
     parse_place_token,
     place_token,
 )
+from ._bill_charge import add_charge_to_bill
 from ._destinations import current_destinations, destinations_for
 from ._income import record_income_from_line
 from ._loan_month import LoanMonthQuestion, loan_month_question
@@ -331,6 +338,8 @@ __all__ = [
     "Candidates",
     "CreatableLine",
     "RecordableInflow",
+    "BillCharge",
+    "ChargedToBill",
     "CreatedPurchase",
     "IncomeCreation",
     "BarredLine",
@@ -410,6 +419,7 @@ __all__ = [
     "candidates_for",
     "corrected_purchase_day",
     "always_offers",
+    "add_charge_to_bill",
     "create_purchase_from_line",
     "record_income_from_line",
     "make_transfer_from_line",

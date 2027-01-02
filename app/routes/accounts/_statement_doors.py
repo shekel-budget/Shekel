@@ -674,9 +674,8 @@ def outcome_counts(outcome) -> dict:
     hand-built match carries no creation, no income, no transfer and no skip,
     so ``recorded_count``, ``refunded_count``, ``envelopes_created``,
     ``deposited_count``, ``uncategorized_count``, ``redeemed_count``,
-    ``charged_count``,
-    ``transferred_count``, ``skipped_count`` and ``already_skipped_count`` are
-    structurally zero there
+    ``charged_count``, ``transferred_count``, ``bill_charge_count``,
+    ``skipped_count`` and ``already_skipped_count`` are structurally zero there
     -- and they are still emitted, because an audit trail whose FIELDS depend
     on which door wrote the row cannot be queried across the two.
 
@@ -732,6 +731,7 @@ def outcome_counts(outcome) -> dict:
         # Added with the transfer door (step#5047), for this function's own
         # stated reason: every count, whichever door can produce it.
         "transferred_count": outcome.transferred_count,
+        "bill_charge_count": outcome.bill_charge_count,
     }
 
 

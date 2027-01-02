@@ -569,6 +569,14 @@ EVT_STATEMENT_LINE_RECORDED = _register(
     "line, which MOVES MONEY: the app now records a movement it did not have.",
 )
 
+EVT_STATEMENT_BILL_CHARGE_ADDED = _register(
+    "statement_bill_charge_added", BUSINESS,
+    "A bank line the app had no record of became another payment of a bill "
+    "already paid, which MOVES MONEY: the app now records a movement it did "
+    "not have.  The bank took one planned bill in more than one charge "
+    "(step#8039).",
+)
+
 EVT_STATEMENT_INCOME_RECORDED = _register(
     "statement_income_recorded", BUSINESS,
     "A bank line of money COMING IN that no app row explained became an "

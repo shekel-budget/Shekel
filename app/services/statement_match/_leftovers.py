@@ -117,6 +117,7 @@ if TYPE_CHECKING:  # pragma: no cover -- the edge back would be a cycle
     from app.services.pay_calendar import DerivedPeriod
 
     from ._already_held import AlreadyHeld
+    from ._bills import TakenBill
     from ._verdict import RuleVerdict
 
 
@@ -124,10 +125,11 @@ if TYPE_CHECKING:  # pragma: no cover -- the edge back would be a cycle
 class CreatableLine:  # pylint: disable=too-many-instance-attributes
     """One bank line the app has no row for, in EITHER direction, and where it could go.
 
-    Pylint: ``too-many-instance-attributes`` (8/7) -- **eight because the
-    card reads eight disjoint facts about the line**, three of which the PASS
-    sets after the line is built (:attr:`verdict`, :attr:`warning`,
-    :attr:`already_held`), and the value is the seam those three cross.  The
+    Pylint: ``too-many-instance-attributes`` (9/7) -- **nine because the
+    card reads nine disjoint facts about the line**, four of which the PASS
+    sets after the line is built (:attr:`more_of`, :attr:`verdict`,
+    :attr:`warning`, :attr:`already_held`), and the value is the seam those
+    four cross.  The
     eighth is :attr:`already_held`, the double-count safeguard (ruling
     **bank_import:R-BI19**), and it rides HERE rather than being re-derived by
     the card because the card and ruling **R-GH**'s automatic door must read
@@ -196,6 +198,10 @@ class CreatableLine:  # pylint: disable=too-many-instance-attributes
             set whether or not a rule reaches the line**: the screen's
             positive signal -- *your records already hold this* -- is owed
             to a bill no rule names just as much (finding **N-381**).
+        more_of: The paid bills the bank took for less than was planned that
+            this charge could be more of, by name and then the newest first
+            (:func:`~._short_bills.with_their_bills`, step#8039).  Empty for
+            most lines.
     """
 
     line: BankLine
@@ -206,6 +212,14 @@ class CreatableLine:  # pylint: disable=too-many-instance-attributes
     warning: "str | None" = None
     withheld: "str | None" = None
     already_held: "AlreadyHeld | None" = None
+    more_of: "tuple[TakenBill, ...]" = ()
+
+    @property
+    def finishes(self) -> "tuple[TakenBill, ...]":
+        """Return the bills of :attr:`more_of` this charge is exactly the rest of."""
+        return tuple(
+            bill for bill in self.more_of if bill.rest == abs(self.line.amount)
+        )
 
 
 @dataclass(frozen=True)

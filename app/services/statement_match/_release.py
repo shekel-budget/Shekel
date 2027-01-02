@@ -10,8 +10,9 @@ order (step#7253):
    owner's own is written as his;
 3. each payment that only a match said was made is undone, as its own Undo button undoes it.
    After the matches, since a matched payment is not undone (``money_writer._matched``);
-4. what they made goes, each thing through the door that owns it: purchases, then the envelopes
-   that held them and the items made whole, then transfers with their one-time item;
+4. what they made goes, each thing through the door that owns it: purchases and the charges
+   added to a bill, then the envelopes that held them and the items made whole, then transfers
+   with their one-time item;
 5. an envelope left standing that closed on an ended line's day closes on the latest day of what
    is still in it (:mod:`._closing_day`), but for one he has changed, which keeps its day.
 
@@ -42,7 +43,7 @@ from ._acts import acts_of, shares_named
 from ._closing_day import close_on_the_latest_day, holds_one_of_its_day
 from ._naming import unname_the_disposed_definition
 from ._undo_plan import undo_plan
-from ._undone import UndoneItem, UndoPlan
+from ._undone import UndoneItem, UndoneKind, UndoPlan
 
 _logger = logging.getLogger(__name__)
 
@@ -135,12 +136,13 @@ def _unpay(item: UndoneItem, owner_id: int) -> None:
 
 
 def _removal_order(item: UndoneItem) -> int:
-    """Return when *item* is removed: purchases, then rows, then transfers.
+    """Return when *item* is removed: purchases and added charges, then rows, then transfers.
 
     An envelope's delete takes what it still holds, so its purchases go first, each through its
-    own door.
+    own door.  A bill made from one line can have had another's charge added to it, which goes
+    before it for the same reason.
     """
-    if item.purchase_id is not None:
+    if item.kind is not UndoneKind.PLAN:
         return 0
     return 1 if isinstance(item.plan, Transaction) else 2
 
@@ -149,7 +151,8 @@ def _remove(item: UndoneItem, owner_id: int) -> None:
     """Remove one thing a match made, through the door that owns it.
 
     **It is handed the thing itself and looks none up** (finding **N-371**), but for a purchase,
-    whose door takes its id and proves the owner.
+    whose door takes its id and proves the owner.  A charge added to a bill goes alone: the match
+    did not make the bill.
 
     A definition a merchant's rule came to name when the match made it has the rule put back
     first (:func:`~._naming.unname_the_disposed_definition`), and goes with its last row or its
@@ -163,7 +166,9 @@ def _remove(item: UndoneItem, owner_id: int) -> None:
         entry_service.delete_entry(item.purchase_id, owner_id)
         return
     made = parent_of(item.plan)
-    if isinstance(made, Transaction):
+    if item.kind is UndoneKind.ADDED_CHARGE:
+        transaction_service.take_back_further(made, item.matched.side_id)
+    elif isinstance(made, Transaction):
         unname_the_disposed_definition(made)
         transaction_service.delete_transaction(
             made, owner_id,

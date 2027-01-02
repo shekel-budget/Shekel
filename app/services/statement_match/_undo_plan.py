@@ -14,7 +14,9 @@ one of these is true, asked in this order:
 1. another match still shows the transfer, by its other account's line: **it stays**;
 2. the match made it: it is **removed**, unless the owner has changed it, and then **it stays**
    as his (ruling#5423).  What he answered about a balance that already had the money is no
-   change of the thing: the Transfer button asks it as it makes a transfer;
+   change of the thing: the Transfer button asks it as it makes a transfer.  **A charge the
+   match added to a bill already Paid is that payment alone**: the bill was Paid before it, and
+   stays as it was (step#8039);
 3. the match recorded the payment and nobody else has said it moved: it is **unpaid** again;
 4. it was recorded before the match: it goes **back** to what he entered.
 
@@ -30,8 +32,9 @@ where the owner has changed it, or something is left in it that no line shows.
 
 **Everything that refuses an undo is asked here, before anything is written**: a payment that
 may not be waiting to be paid again, in the words of its own Undo button
-(``status_seam.undo_refusal``), and a match another account's line rests on
-(:func:`_another_line_rests_on`).  One refusal refuses the whole set.
+(``status_seam.undo_refusal``), a match another account's line rests on
+(:func:`_another_line_rests_on`), and the match of a bill's payment while another line's charge
+stands on that bill (:func:`_a_charge_was_added`).  One refusal refuses the whole set.
 
 Services-boundary discipline: reads only, no Flask import.
 """
@@ -47,15 +50,28 @@ from sqlalchemy import or_
 from app.extensions import db
 from app.models.account import Account
 from app.models.financial_event import EventShare, EventSide
+from app.models.statement_import import BankStatementLine
 from app.models.statement_match import StatementMatch, StatementMatchCreation
 from app.models.transaction import Transaction
 from app.services.money_moved import Share, only_a_line_says_so, recorded_for
 from app.services.status_seam import undo_refusal
 from app.services.transfer_legs import TransferLeg, parent_of, preload_side_records
 from app.utils.balance_predicates import settled_status_ids
+from app.utils.dates import day_with_year_if_not_this
+from app.utils.money import money_text
 
 from ._acts import named_rows
-from ._undone import Afterwards, FreedLine, KeptBy, Matched, Reading, UndoneItem, UndoPlan
+from ._undone import (
+    Afterwards,
+    FreedLine,
+    KeptBy,
+    Matched,
+    Reading,
+    UndoneItem,
+    UndoneKind,
+    UndoPlan,
+)
+from ._words import listed
 
 
 @dataclass(frozen=True)
@@ -167,7 +183,7 @@ class _Undoing:
         if refusal is not None:
             return UndoPlan(refusal=refusal)
         closing = self._closed_with(items)
-        listed = {id(item.plan) for item, _ in envelopes}
+        already = {id(item.plan) for item, _ in envelopes}
         handed_on = {
             creation.id: min(standing) for _, creation in (*records, *envelopes)
             if creation is not None and (standing := self._still_showing(creation))
@@ -175,7 +191,7 @@ class _Undoing:
         return UndoPlan(
             items=(*items, *(
                 _envelope_kept(envelope, KeptBy.ANOTHER_LINE)
-                for envelope in closing if id(envelope) not in listed
+                for envelope in closing if id(envelope) not in already
             )),
             lines=_lines_of(self.matches),
             handed_on=handed_on, closing=closing,
@@ -191,8 +207,11 @@ class _Undoing:
         for match in self.matches:
             made = _made_by(match)
             for side, share in zip(match.sides, self.named[match.id], strict=True):
-                creation = made.get(_subject(side, share))
-                yield _item(match, share, *self._afterwards(share, side, creation)), creation
+                creation = _maker_of(made, side, share)
+                yield _item(
+                    match, share, _kind_of(share, creation),
+                    *self._afterwards(share, side, creation),
+                ), creation
 
     def _envelopes(
         self, going: Collection[int | None],
@@ -246,7 +265,7 @@ class _Undoing:
             return Afterwards.UNPAID, None
         return Afterwards.BACK, None
 
-    def _refusal(self, items: Iterable[UndoneItem]) -> str | None:
+    def _refusal(self, items: Sequence[UndoneItem]) -> str | None:
         """Return why they may not end, the first there is, or ``None``.
 
         Args:
@@ -256,6 +275,9 @@ class _Undoing:
             rested_on = _another_line_rests_on(match, self.named[match.id])
             if rested_on is not None:
                 return rested_on
+        added_to = _a_charge_was_added(items, self.matches)
+        if added_to is not None:
+            return added_to
         for item in items:
             if item.afterwards is not Afterwards.UNPAID:
                 continue
@@ -282,7 +304,7 @@ class _Undoing:
         """
         gone = {
             item.plan.id for item in items
-            if item.afterwards is Afterwards.REMOVED and item.purchase_id is None
+            if item.afterwards is Afterwards.REMOVED and item.kind is UndoneKind.PLAN
             and isinstance(item.plan, Transaction)
         }
         closed = {
@@ -295,25 +317,46 @@ class _Undoing:
 
 
 def _made_by(match: StatementMatch) -> dict[tuple, StatementMatchCreation]:
-    """Return the records of what *match* made, by :func:`_subject`'s keys."""
+    """Return the records of what *match* made, by the row, the event and the transfer of each."""
     return {
         (made.transaction_id, made.event_id, made.transfer_id): made
         for made in match.creations
     }
 
 
-def _subject(side: EventSide, share: Share) -> tuple[int | None, int | None, int | None]:
-    """Return the row, purchase or transfer a record of its making would name, the others None.
+def _maker_of(
+    made: Mapping[tuple, StatementMatchCreation], side: EventSide, share: Share,
+) -> StatementMatchCreation | None:
+    """Return the record of making one thing a match names, or ``None`` where it did not make it.
+
+    **A payment is made alone or with its plan**: a charge added to a bill already Paid is
+    recorded by its event, as a purchase is, and a deposit filed from a line by its row.
 
     Args:
-        side: What a match names, as it is stored.
+        made: What the match made (:func:`_made_by`).
+        side: What it names, as it is stored.
         share: The same, as it is read.
     """
-    if share.is_purchase:
-        return None, side.event_id, None
+    alone = made.get((None, side.event_id, None))
+    if alone is not None or share.is_purchase:
+        return alone
     if isinstance(share.plan, TransferLeg):
-        return None, None, share.plan.transfer.id
-    return share.plan.id, None, None
+        return made.get((None, None, share.plan.transfer.id))
+    return made.get((share.plan.id, None, None))
+
+
+def _kind_of(share: Share, creation: StatementMatchCreation | None) -> UndoneKind:
+    """Return what one record a match names is.
+
+    Args:
+        share: The record.
+        creation: The record of its making, where its match made it.
+    """
+    if share.is_purchase:
+        return UndoneKind.PURCHASE
+    if creation is not None and creation.event_id is not None:
+        return UndoneKind.ADDED_CHARGE
+    return UndoneKind.PLAN
 
 
 def _transfer_id(share: Share) -> int | None:
@@ -322,13 +365,15 @@ def _transfer_id(share: Share) -> int | None:
 
 
 def _item(
-    match: StatementMatch, share: Share, afterwards: Afterwards, kept_by: KeptBy | None,
+    match: StatementMatch, share: Share, kind: UndoneKind, afterwards: Afterwards,
+    kept_by: KeptBy | None,
 ) -> UndoneItem:
     """Return one record *match* names, and what becomes of it.
 
     Args:
         match: The match.
         share: The record.
+        kind: What it is.
         afterwards: What becomes of it.
         kept_by: What keeps it, where it stays.
     """
@@ -336,8 +381,7 @@ def _item(
     if share.is_purchase and share.name != name:
         name = f"{name}: {share.name}"
     return UndoneItem(
-        afterwards=afterwards, name=name, amount=share.amount, plan=share.plan,
-        purchase_id=share.side.id if share.is_purchase else None,
+        afterwards=afterwards, name=name, amount=share.amount, plan=share.plan, kind=kind,
         matched=Matched(
             side_id=share.side.id, reading=Reading.of(share), shares_it=len(match.sides) > 1,
         ),
@@ -448,3 +492,79 @@ def _another_line_rests_on(match: StatementMatch, named: Sequence[Share]) -> str
         f"that line adds up only at the ${moved.moved:,.2f} this match says it "
         f"moved.  Undo the match on {account}'s statement first.  Nothing was changed."
     )
+
+
+def _a_charge_was_added(
+    items: Sequence[UndoneItem], ending: Sequence[StatementMatch],
+) -> str | None:
+    """Return the refusal of ending a bill's match while another line's charge stands on it.
+
+    **The charge was added because the bank's lines had paid the bill** (step#8039).  Electric,
+    typed at $200.00, was taken as $110.00, and a second charge of $90.00 was added to it.  Undo
+    the first match alone and the first payment is the $200.00 he typed again, so the bill
+    reads $290.00.
+
+    The charges do not rest on one another, so one of several may go, and all of them may go
+    with the match, as an import that holds every line does.
+
+    Args:
+        items: What ending the matches would do.
+        ending: The matches.
+
+    Returns:
+        The sentence, naming each charge to undo first, or ``None``.
+    """
+    bills = {
+        item.plan.id: item.plan for item in items
+        if item.kind is UndoneKind.PLAN and item.matched is not None
+        and isinstance(item.plan, Transaction)
+    }
+    added = _charges_added(bills, ending)
+    if not added:
+        return None
+    bill_id, charges = next(iter(added.items()))
+    return (
+        f"{bills[bill_id].name} also holds what the bank took on "
+        f"{'another line' if len(charges) == 1 else 'other lines'}: {listed(charges)}.  Undo "
+        f"{'that match' if len(charges) == 1 else 'those matches'} first.  Nothing was changed."
+    )
+
+
+def _charges_added(
+    bill_ids: Collection[int], ending: Sequence[StatementMatch],
+) -> dict[int, list[str]]:
+    """Return the charges other lines added to these bills, in words, by the day each posted.
+
+    One query for them all, and none where there are no bills.
+
+    Args:
+        bill_ids: The bills.
+        ending: The matches that end, whose own charges are left out.
+
+    Returns:
+        ``{bill id: its charges}``, each ``$90.00 on Jan 19 in Checking``.  A bill with none is
+        left out.
+    """
+    if not bill_ids:
+        return {}
+    added: dict[int, list[str]] = {}
+    for bill_id, amount, posted_on, account in (
+        db.session.query(
+            EventShare.transaction_id, BankStatementLine.amount, BankStatementLine.posted_on,
+            Account.name,
+        )
+        .join(StatementMatchCreation, StatementMatchCreation.event_id == EventShare.event_id)
+        .join(StatementMatch, StatementMatch.id == StatementMatchCreation.match_id)
+        .join(StatementMatch.line)
+        .join(Account, Account.id == StatementMatch.account_id)
+        .filter(
+            EventShare.transaction_id.in_(bill_ids),
+            EventShare.is_purchase.is_(False),
+            StatementMatch.id.notin_([match.id for match in ending]),
+        )
+        .order_by(BankStatementLine.posted_on, BankStatementLine.id)
+    ):
+        added.setdefault(bill_id, []).append(
+            f"{money_text(abs(amount))} on {day_with_year_if_not_this(posted_on)} in {account}"
+        )
+    return added

@@ -29,6 +29,7 @@ from app.services.statement_match import (
     FreedLine,
     KeptBy,
     UndoneItem,
+    UndoneKind,
     UndoPlan,
     listed,
 )
@@ -368,11 +369,14 @@ class _Words:
         """
         item = one.item
         amount, why, fate = self._became(one)
-        short = _short(item.name)
+        name, in_a_receipt = item.name, _short(item.name)
+        if item.matched is None:
+            name, in_a_receipt = f"{name}, its envelope", f"the {in_a_receipt} envelope"
+        elif item.kind is UndoneKind.ADDED_CHARGE:
+            # The bill is not what goes.
+            name, in_a_receipt = f"{name}, one charge", f"one charge of {in_a_receipt}"
         return Row(
-            name=item.name if item.matched is not None else f"{item.name}, its envelope",
-            amount=amount, why=why, fate=fate,
-            in_a_receipt=short if item.matched is not None else f"the {short} envelope",
+            name=name, amount=amount, why=why, fate=fate, in_a_receipt=in_a_receipt,
             is_as_before=fate is _AS_ENTERED and one.reading == item.matched.reading,
         )
 
@@ -405,6 +409,12 @@ class _Words:
             return (
                 f"{self._maker(item)} made it and no other bank line shows it, so it goes from "
                 f"both accounts."
+            )
+        if item.kind is UndoneKind.ADDED_CHARGE:
+            # Where several matches end, the bill's own can be among them.
+            return (
+                f"{self.match} added it to the bill, and nothing else in the bill changes."
+                if self.is_one else f"{self.match} added it to the bill."
             )
         if item.purchase_id is not None and item.matched.reading.amount > 0:
             return f"{self.match} made the purchase."

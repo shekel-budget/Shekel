@@ -30,6 +30,7 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.models.account import Account
 from app.models.transaction import Transaction
+from app.services import money_writer
 from app.services.balance_at import (
     BalanceContext,
     cash_balance_without_movement,
@@ -81,6 +82,28 @@ def undo_payment(txn: Transaction, payment_id: int | None = None) -> None:
         txn, ref_cache.status_id(StatusEnum.PROJECTED),
         stated=StatedRecord(payment_id=payment_id),
     )
+
+
+def take_back_further(bill: Transaction, payment_id: int) -> None:
+    """Take off *bill* a charge that was added once it was Paid, and leave it as it was then.
+
+    The inverse of :func:`~._settle.pay_further` (step#8039).  Software was Paid by a charge of
+    $110.00 and a second of $90.00 was added: undone, it is Paid at $110.00 again, and no $90.00
+    is waiting to be paid.  :func:`undo_payment` is the act for a payment that was part of paying
+    the bill, and opens it.
+
+    **Nothing is said of a card it was on**: the bill is on it still, by the charge that paid it.
+
+    Args:
+        bill: The bill, already proven the caller's.  One opened since stays open.
+        payment_id: The charge's payment (``money_moved.Side.id``), which no bank line is
+            matched to any more.
+
+    Raises:
+        MatchedToABankLine: When one is.
+        ValueError: When the bill would be left Paid by nothing: a programming error.
+    """
+    money_writer.remove([payment_id], stays_paid=bill)
 
 
 @dataclass(frozen=True)

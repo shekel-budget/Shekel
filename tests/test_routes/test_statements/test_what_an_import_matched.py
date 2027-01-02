@@ -10,7 +10,6 @@ Which matches it makes are the service's own cases (``test_certain.py`` and
 
 from datetime import timedelta
 from decimal import Decimal
-import html
 import re
 
 import pytest
@@ -27,12 +26,8 @@ from tests._plans import a_plan, day_of, savings_of
 from tests._statement_rows import a_rule
 from tests._test_helpers import LogCapture, create_transfer, restate_account_opening
 from tests._undo_question import undo
-from tests.test_routes._statement_upload import upload_statement
 
-from ._helpers import _flash_toasts, _payload
-
-#: What the message ends with: where each line is, on the page the import lands on.
-_WHERE = "  Each is under Done on this page, with an Undo."
+from ._helpers import _WHERE, _import
 
 
 @pytest.fixture(name="planned")
@@ -45,21 +40,6 @@ def _planned(seed_user):
         purchased_on=day_of(seed_user, 1),
     )
     db.session.commit()
-
-
-def _import(client, seed_user, *lines):
-    """Import *lines*, each ``(amount, store)`` on the paycheck's third day.
-
-    Returns:
-        The message, in the words he reads, and the page the import lands on.
-    """
-    answer = upload_statement(client, seed_user["account"].id, _payload(entries=[
-        (day_of(seed_user, 2), amount, f"POINT OF SALE DEBIT L340 {store.upper()} ({store})")
-        for amount, store in lines
-    ]))
-    page = BankPage.answering(client, answer)
-    (said,) = [said for _, said in _flash_toasts(page.html) if "Recorded" in said]
-    return html.unescape(said), page
 
 
 _THREE = (("-180.00", "Duke Energy"), ("1500.00", "Payroll"), ("-25.00", "Coffee"))

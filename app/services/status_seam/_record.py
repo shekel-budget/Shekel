@@ -104,6 +104,10 @@ class Settlement:
     the link is the REVERT, which carries no record: the seam drops it with
     the settle day (**ruling#3977**).
 
+    **Its fifth says that it is ANOTHER payment** (step#8039): the bank took a bill in two
+    charges, and the second is found once the bill is Paid.  A figure beside a paid row is
+    otherwise a correction of a payment it holds, so the act says which it means.
+
     Attributes:
         amount: What moved.  ``None`` exactly when the row's own purchases
             state the figure -- an envelope closed from them, or a
@@ -127,21 +131,26 @@ class Settlement:
             flushed it, and because only the relationship puts the link on
             the target's loaded ``carried_from``.  Set only on a
             record with no figure.
+        further: Whether this is a payment beside the ones a paid row holds, which stays
+            paid and keeps the day it was closed, if it says one.  ``False`` corrects one of
+            them.  A row settling now, and one that stays open, record a new payment either
+            way.  Set only on a record of some money.
     """
 
     amount: Optional[Decimal]
     stated: bool = False
     account_id: Optional[int] = None
     rolled_into: Optional[Transaction] = None
+    further: bool = False
 
     def __post_init__(self) -> None:
-        """Refuse a record whose figure, tender and carry contradict each other.
+        """Refuse a record whose figure, tender, carry and kind contradict each other.
 
         Raises:
             ValueError: When a figure is below zero, somebody is said to have stated a
                 figure there is none of, a tender is on a record that
-                books no payment, or a carry is on a record that states a
-                figure.  A programming error at the call site
+                books no payment, a carry is on a record that states a
+                figure, or a further payment is of nothing.  A programming error at the call site
                 rather than a user error, so it is not a ``ValidationError``:
                 no form can express any of them (every ``settled_amount``
                 field validates non-negative; the settle verb's purchases
@@ -173,6 +182,11 @@ class Settlement:
                 "nothing forward: a carry divides an envelope's budget at what "
                 "its purchases came to, so only a record with no figure "
                 "names a row its unspent budget rolled into."
+            )
+        if self.further and (self.amount is None or self.amount == 0):
+            raise ValueError(
+                f"A further payment is of some money, not {self.amount}: one of nothing "
+                "would be no payment beside the others."
             )
 
     @classmethod

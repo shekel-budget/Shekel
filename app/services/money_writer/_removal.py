@@ -8,8 +8,9 @@ in the same request never meets one that is gone.
 a plan, so no delete of a plan, single or in bulk, can take money with it.  An event goes
 whole, its sides and its share with it.
 
-**It says nothing of the plan, and refuses to leave one paid with a payment gone** (step#6239):
-whether a bill stays, goes or waits to be paid again is its caller's, which writes it first.
+**It says nothing of the plan, and refuses to leave one paid with a payment gone** (step#6239)
+unless its caller says so of a bill another payment paid (step#8039): whether a bill stays, goes
+or waits to be paid again is its caller's, which writes it first.
 """
 
 from collections.abc import Collection
@@ -27,6 +28,7 @@ from ._records import raise_plans_version, records
 
 def remove(
     side_ids: Collection[int], *, plans_leaving: Collection[Transaction | Transfer] = (),
+    stays_paid: Transaction | None = None,
 ) -> None:
     """Take these records off the books, unless a bank line is matched to one of them.
 
@@ -38,18 +40,21 @@ def remove(
         side_ids: The records (``money_moved.Side.id``), already proven the caller's: the
             whole set one press takes.  Both sides of a transfer, or neither.
         plans_leaving: The bills or transfers the caller deletes in the same press.
+        stays_paid: The bill that was Paid before the one payment named here was added to it,
+            and stays so by what else paid it.
 
     Raises:
         MatchedToABankLine: When a bank line is matched to one of them.  Nothing is written.
         ValueError: When handed one side of a transfer without the other, or the payment of a
-            plan that would stay paid without it: a programming error.
+            plan that would stay paid without it, and is not *stays_paid* or has no other: a
+            programming error.
     """
     reject_unsaying_the_bank(side_ids, BanksWord.PLACE)
     for event in _whole_events(records(side_ids)):
         if event.transfer_id is not None:
             _take_off_its_transfer(event, leaves=event.transfer in plans_leaving)
         else:
-            _take_off_its_plan(event, plans_leaving)
+            _take_off_its_plan(event, plans_leaving, stays_paid)
         db.session.delete(event)
 
 
@@ -83,17 +88,20 @@ def _take_off_its_transfer(event: FinancialEvent, *, leaves: bool) -> None:
 
 def _take_off_its_plan(
     event: FinancialEvent, plans_leaving: Collection[Transaction | Transfer],
+    stays_paid: Transaction | None,
 ) -> None:
     """Take *event*'s share off its plan's list, a payment's raising the plan's version.
 
     **Taking a payment back opens its plan** (a Decision on step#6239).  The database holds
     that a paid plan has a payment or says the day it was closed, and one that has another
     payment passes it: a ``$120.00`` bill paid ``$70.00`` and ``$50.00`` would read paid with
-    the ``$50.00`` gone.
+    the ``$50.00`` gone.  So it is asked here, and a charge that was added to a bill already
+    Paid is the one that may go and leave it so, while another payment is left (step#8039).
 
     Args:
         event: The event about to be deleted.
         plans_leaving: As :func:`remove` takes it.
+        stays_paid: As :func:`remove` takes it.
 
     Raises:
         ValueError: When the plan is still paid, and says no day it was closed: a programming
@@ -102,7 +110,13 @@ def _take_off_its_plan(
     for share in event.shares:
         plan = share.transaction
         if not share.is_purchase and plan not in plans_leaving:
-            if plan.status_id in settled_status_ids() and plan.closed_on is None:
+            still_paid = plan is stays_paid and any(
+                other is not share and not other.is_purchase for other in plan.shares
+            )
+            if (
+                plan.status_id in settled_status_ids() and plan.closed_on is None
+                and not still_paid
+            ):
                 raise ValueError(
                     f"Transaction {plan.id} would stay paid with payment {share.id} taken "
                     "back. Open it, or write the day it was closed, first."

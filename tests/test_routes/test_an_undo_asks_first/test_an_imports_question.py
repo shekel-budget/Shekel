@@ -9,6 +9,8 @@ The figures are made up.  Days are counted from the seeded paycheck's first day.
 from decimal import Decimal
 
 from app.extensions import db
+from app.models.transaction import Transaction
+from tests._another_charge import add_charge
 from tests._events import matched, paid
 from tests._plans import a_plan, day_of
 from tests._statement_rows import a_bank_line, an_import
@@ -107,6 +109,23 @@ def test_one_that_goes_back_unchanged_is_named(auth_client, seed_user):
     assert imported.ask(auth_client).groups == {
         BACK: [("Gas", f"$40.00, paid {said_day(seed_user, 3)}", THE_SAME)],
         UNPAID: [("Water", "planned $30.00", "Only its match said it was paid.")],
+    }
+
+
+def test_a_bill_and_the_charge_added_to_it(auth_client, seed_user):
+    """$70.00 paid Electric and $50.00 was added, each on a line of this import."""
+    imported = _Import(seed_user)
+    imported.bill("Electric", "120.00", line="70.00", was_paid=False)
+    [bill] = db.session.query(Transaction).filter_by(name="Electric")
+    line = a_bank_line(
+        seed_user, imported.statement, amount="-50.00", posted_on=day_of(seed_user, 3),
+    )
+    db.session.commit()
+    add_charge(seed_user, line, bill)
+
+    assert imported.ask(auth_client).groups == {
+        UNPAID: [("Electric", "planned $120.00", "Only its match said it was paid.")],
+        REMOVED: [("Electric, one charge", "$50.00", "Its match added it to the bill.")],
     }
 
 

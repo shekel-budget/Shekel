@@ -121,7 +121,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from ._subjects import CandidateRow
 
 
-def _could_be(row: "CandidateRow", line: "BankLine") -> bool:
+def row_could_be(row: "CandidateRow", line: "BankLine") -> bool:
     """Return whether *row* is a candidate for *line* at all.
 
     The three tests the module header lists after the first, which hold in
@@ -174,7 +174,7 @@ class HeldRow:
         return (
             other is not None
             and other.line_id != line.line_id
-            and _could_be(self.row, line)
+            and row_could_be(self.row, line)
             and names_the_merchant(line, self.row)
             and not names_the_merchant(other, self.row)
         )
@@ -242,7 +242,7 @@ class HeldRows:
             group it paired with another line as well.  None is a row
             :meth:`suggested_away_from` answers with, so no row counts twice.
         """
-        near = tuple(row for row in self.unexplained if _could_be(row, line))
+        near = tuple(row for row in self.unexplained if row_could_be(row, line))
         listed_already = {
             (row.kind, row.row_id) for row in (
                 *near,
@@ -278,7 +278,7 @@ class HeldRows:
             line.line_id in self._suggested_lines
             and (other is None or other.line_id != line.line_id)
             and held.row.cash_amount == line.amount
-            and _could_be(held.row, line)
+            and row_could_be(held.row, line)
         )
 
     def at_exactly(self, line: "BankLine") -> "tuple[HeldRow, ...]":
@@ -341,7 +341,7 @@ class HeldRows:
             and self.cash_back.is_one(line)
             and not self.cash_back.is_one(other)
             and self.cash_back.is_a_redemption(held.row)
-            and _could_be(held.row, line)
+            and row_could_be(held.row, line)
         )
 
     def suggested_away_from(self, line: "BankLine") -> "tuple[HeldRow, ...]":
@@ -389,7 +389,7 @@ class HeldRows:
         task#5274 of step#5047: where the books hold one, MATCH is what the
         card names (item 4 of the card).  **A transfer that fits THIS line**:
         one side of a transfer, moving the line's way near its day
-        (:func:`_could_be`, the test TRANSFER's own question asks), that the
+        (:func:`row_could_be`, the test TRANSFER's own question asks), that the
         line's match list offers.
 
         **One only planned must be planned in the line's own paycheck** (a
@@ -410,7 +410,7 @@ class HeldRows:
         return tuple(
             held.row for held in self.rows
             if held.row.transfer_id is not None
-            and _could_be(held.row, line)
+            and row_could_be(held.row, line)
             and self._offers(held, line)
             and (
                 held.row.records_money_moved
@@ -875,7 +875,7 @@ def already_held(
     }.values())
     on_other_accounts = tuple(
         one for one in held.on_other_accounts
-        if _could_be(one.row, line) and (
+        if row_could_be(one.row, line) and (
             names_the_merchant(line, one.row)
             or (
                 home.exact_amount_counts_elsewhere

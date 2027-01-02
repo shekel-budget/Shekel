@@ -4,7 +4,7 @@ hold.
 """
 
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -17,9 +17,7 @@ from app.services.statement_match import (
     DAY_WINDOW,
     Consent,
     IncomeCreation,
-    MatchSubmission,
     ReviewedBatch,
-    ReviewedLine,
     review_set,
 )
 from app.services.statement_match._homes import (
@@ -198,35 +196,6 @@ class TestWhichConsentReachesThisDoor:
         )
 
         assert batch.item_count == 1
-
-    @pytest.mark.usefixtures("seed_user")
-    def test_a_rule_consented_batch_carrying_a_match_is_still_unconstructible(self):
-        """The boundary R-HT(a) did NOT move, and the reason it did not.
-
-        **R-HT(b)'s group rule names a ROW SET**, which modifies rows the owner
-        made by hand, so it applies only on their OK -- and that is exactly the
-        act reaching ``accept_match``.  Kept unrepresentable rather than
-        maintained, which is what the income arm's removal must not be read as
-        weakening.
-        """
-        with pytest.raises(ValueError, match="cannot carry a match"):
-            ReviewedBatch(
-                transfers=(),
-                skips=(),
-                consent=Consent.STANDING,
-                # The submission's CONTENT is irrelevant here: the refusal is
-                # about the act CLASS a rule may consent to, and it fires in
-                # ``__post_init__`` before anything reads the item.
-                matches=(
-                    MatchSubmission(
-                        line=ReviewedLine(
-                            line_id=1, happened_on=date(2024, 1, 5),
-                        ),
-                        rows=frozenset(),
-                    ),
-                ),
-                creations=(), incomes=(),
-            )
 
     def test_a_ticked_deposit_is_never_marked_applied_by_a_rule(self, seed_user):
         """R-GT's fact: the door records the consent it was GIVEN.

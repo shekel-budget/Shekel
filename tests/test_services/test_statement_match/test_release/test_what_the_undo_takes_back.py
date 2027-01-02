@@ -377,7 +377,7 @@ class TestWhatTheUndoLEAVESStanding:
             a_submission(
                 scope, line=line, transactions=bills, residual="-10.00",
             ),
-            scope,
+            scope, filed_at_import=False,
         )
         db.session.commit()
         leftover = db.session.query(Transaction).filter(
@@ -413,7 +413,7 @@ class TestWhatTheUndoLEAVESStanding:
         line = a_bank_line(seed_user, statement)
         txn = a_transaction(seed_user, amount="180.00")
         accepted = statement_match.accept_match(
-            _a_submission(seed_user, line, txn), a_scope(seed_user),
+            _a_submission(seed_user, line, txn), a_scope(seed_user), filed_at_import=False,
         )
         db.session.flush()
 

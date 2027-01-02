@@ -336,7 +336,9 @@ class TestTheThreeDoorsRefuseIt:
         with pytest.raises(
             ValidationError, match="Your bank posted this line on",
         ):
-            accept_match(a_submission(scope, line=line, transactions=[row]), scope)
+            accept_match(
+                a_submission(scope, line=line, transactions=[row]), scope, filed_at_import=False,
+            )
 
         assert not row.status.is_settled
 
@@ -379,7 +381,9 @@ class TestTheBoundAgainstAMatchADOORMade:
         db.session.flush()
         scope = a_scope(seed_user)
 
-        accept_match(a_submission(scope, line=line, transactions=[row]), scope)
+        accept_match(
+            a_submission(scope, line=line, transactions=[row]), scope, filed_at_import=False,
+        )
         db.session.commit()
 
         # The MECHANISM: nobody gave its day, so the bound on the days given

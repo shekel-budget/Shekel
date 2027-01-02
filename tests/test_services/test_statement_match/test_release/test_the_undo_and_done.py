@@ -110,7 +110,7 @@ class TestWhatTheUndoNames:
         line = a_bank_line(seed_user, statement)
         txn = a_transaction(seed_user, amount="180.00")
         act = statement_match.accept_match(
-            _a_submission(seed_user, line, txn), a_scope(seed_user),
+            _a_submission(seed_user, line, txn), a_scope(seed_user), filed_at_import=False,
         )
         db.session.flush()
 
@@ -291,7 +291,7 @@ class TestDoneDoesNotCostMoreForEachAct:
                     sequence_in_group=ordinal,
                 )
                 scope = a_scope(seed_user)
-                accept_match(a_submission(scope, line=line, **named), scope)
+                accept_match(a_submission(scope, line=line, **named), scope, filed_at_import=False)
 
         match_one_of_each(0)
         few = _statements_issued(lambda: _all_done(seed_user))
@@ -350,6 +350,7 @@ def test_a_bill_renamed_since_it_was_matched_reads_by_its_name_now(seed_user):
     )
     accept_match(
         a_submission(a_scope(seed_user), line=line, transactions=[bill]), a_scope(seed_user),
+        filed_at_import=False,
     )
     bill.name = "Water and sewer"
     db.session.commit()

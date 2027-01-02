@@ -1,15 +1,17 @@
 """Apply every act of one press or one import, and say what each one did.
 
-One press answers one line, or every line under *Yes, all* (step#7759); an import files every
-new line a standing rule answers for.  Either is a :class:`ReviewedBatch`, and one derivation
-of the account serves the whole of it: re-derived for each act, the 215 acts of one statement
-took 12.88 minutes on 2026-08-19, against 5.80 s through this door (finding **N-306**).
+One press answers one line, or every line under *Yes, all* (step#7759); an import makes the
+matches it is sure of (step#7760), and then files every new line a standing rule answers for.
+Each of them is a :class:`ReviewedBatch`, and one derivation of the account serves the whole of
+it: re-derived for each act, the 215 acts of one statement took 12.88 minutes on 2026-08-19,
+against 5.80 s through this door (finding **N-306**).
 
 **It is not "accept everything"** (ruling **R-FP**).  Nothing here decides
-anything: every item in a batch is one the owner ticked, carrying the same ids
-the screen showed, and every one of them goes through the same door, the same
-refusals and the same settle verbs a single-item request always did.  What the
-batch removes is the round trip, not the review.
+anything: every item in a batch is one the owner ticked or the import's own
+pass worked out (:mod:`._filing`), carrying the same ids the screen shows, and
+every one of them goes through the same door, the same refusals and the same
+settle verbs a single-item request always did.  What the batch removes is the
+round trip, not the review.
 
 **The failure policy is the developer's ruling of 2026-08-19**: a refused item
 leaves nothing behind and the rest still land, each refusal quoted with its own
@@ -134,22 +136,19 @@ from ._transfer import make_transfer_from_line
 class Consent(enum.Enum):
     """WHO agreed to the acts in one batch (ruling **R-GH**).
 
-    Plan step ``bank_import:X-ge``.  **Consent splits by ACT CLASS and a
-    standing rule is consent**, so a pass through this door is one of exactly
-    two things and never a mixture: a person read a screen and ticked, or a
-    rule the owner stated earlier fired on lines an import had just recorded.
+    Plan step ``bank_import:X-ge``.  A pass through this door is one of exactly
+    two things and never a mixture: a person read a screen and pressed, or an
+    import acted on lines it had just recorded, on consent that stood before it
+    ran.  **Three things are that standing consent** (:attr:`STANDING`):
 
-    **A card's cash back is the second kind with no rule of the owner's**
-    (step#1038, ruling#5675, Josh 2026-12-21: "A: at import").  A line the
-    card's statement calls cash back is a redemption under its Cash back item
-    whatever was answered, so the import records it with no press: the ruling
-    is the consent for a redemption, as the owner's rule is for a rule-filed
-    line, and :attr:`STANDING` is either: consent that stood before the import
-    ran.  A redemption is still a CREATE from a new bank line and modifies
-    nothing the owner made by hand, so :meth:`ReviewedBatch.__post_init__`'s
-    boundary holds for it unchanged, and
-    :meth:`~._adding.AddPass.reject_unreviewed` still refuses it where the app
-    suggests a row for the line or the books may hold it.
+    * **a rule the owner gave a store** (ruling **R-GH**);
+    * **ruling#5675, for a card's cash back** (step#1038, Josh 2026-12-21:
+      "A: at import").  A line the card's statement calls cash back is a
+      redemption under its Cash back item whatever was answered.
+      :meth:`~._adding.AddPass.reject_unreviewed` still refuses it where the
+      app suggests a row for the line or the books may hold it;
+    * **ruling#7756, for a match that changes nothing of his** and could be
+      nothing else (step#7760, :mod:`._certain`).
 
     **It is an enum rather than the boolean the column holds**, and the reason
     is that the two are not the same fact at the same grain.
@@ -176,7 +175,7 @@ class Consent(enum.Enum):
 
 @dataclass(frozen=True)
 class ReviewedBatch:
-    """What the owner ticked, in the order the screen showed it.
+    """What the owner ticked, or an import worked out, in the order the screen shows it.
 
     Ids and the state each row was REVIEWED in, exactly as
     :class:`~._submission.MatchSubmission` and
@@ -234,30 +233,21 @@ class ReviewedBatch:
     consent: Consent
 
     def __post_init__(self) -> None:
-        """Refuse an import's pass carrying a MATCH, a TRANSFER or a SKIP.
+        """Refuse an import's pass carrying a TRANSFER or a SKIP.
 
-        **It refused an INCOME too until plan step ``bank_import:X-gj-2a``**
-        (ruling **R-HT(a)**); the comment below the match arm records why that
-        sentence went false and why this one did not.
-
-        **Ruling R-GH's boundary, made unrepresentable rather than maintained**
-        (plan step ``bank_import:X-ge``).  A rule is consent for CREATING a row
-        from a new bank swipe; every act that modifies a row the owner made by
-        hand -- re-date, re-price, settle, group-match -- keeps its tick, and
-        those are exactly the acts :func:`~._accept.accept_match` performs.
-        That door hardcodes ``filed_at_import=False`` and says no import reaches
-        it; this is the same sentence one tier up, where a caller could
-        otherwise assemble the batch that contradicts it.
+        **It may carry a match since step#7760** (ruling#7756).  Ruling
+        **R-GH** kept every match for a press, because one can move an amount
+        or a day the owner typed, and this refused the batch.  Which matches an
+        import may make is a question about what is stored and what else fits,
+        which no batch can answer about itself: :mod:`._certain` answers it.
 
         A TICKED batch carrying no items at all is legal and ordinary -- it is
         what an untouched form posts -- so nothing here counts.
 
-        **An import's pass may not carry a SKIP either** (plan step
-        ``bank_import:X-gj-4b``), and this arm is about the STORE rather than
-        about the act class -- which is why it is a second sentence and not a
-        widening of the first.  Ruling **R-GH** would permit it on its own
-        terms: a skip creates a decision and modifies no row the owner made by
-        hand.  What refuses it is that ``budget.statement_line_skips`` carries
+        **An import's pass may not carry a SKIP** (plan step
+        ``bank_import:X-gj-4b``), and what refuses it is the STORE: a skip
+        creates a decision and modifies no row the owner made by hand, but
+        ``budget.statement_line_skips`` carries
         no ``filed_at_import`` column, so nothing could record that an import
         performed the act -- and three surfaces then state something false.
         Done would list the line as one the owner skipped;
@@ -280,28 +270,23 @@ class ReviewedBatch:
         (ruling **bank_import:R-JY**), where authorship is one column over all
         four verbs.
 
-        **A rule pass may not carry a TRANSFER either** (step#5047), and on
-        the STORE's ground as well as the act's: no standing answer says *this
-        line is a transfer to that account* (:class:`~._rules.RuleAnswer`), so
-        nothing could have filed one, and the door records every transfer as
-        a person's act (``filed_at_import=False``).  A rule that could name
-        one would lift this as the income arm was lifted.
+        **It may not MAKE a TRANSFER either** (step#5047): no standing answer
+        says *this line is a transfer to that account*
+        (:class:`~._rules.RuleAnswer`), so nothing could have filed one, and
+        the door records every transfer as a person's act
+        (``filed_at_import=False``).  A rule that could name one would lift
+        this as the income arm was lifted.  A line that is a transfer he has
+        planned already is a match.
 
         Raises:
             ValueError: When a :attr:`Consent.STANDING` batch names a
-                MATCH, a TRANSFER or a SKIP.  **A programming error rather than a designed
+                TRANSFER or a SKIP.  **A programming error rather than a designed
                 refusal**, so it is not a ``ValidationError``: no wire value
                 reaches this field, the route states it as a literal, and there
                 is no sentence to write for an owner who cannot have caused it.
         """
         if self.consent is not Consent.STANDING:
             return
-        if self.matches:
-            raise ValueError(
-                "An import may create a row from a new bank line and may not "
-                "modify a row the owner made by hand (R-GH), so a batch on "
-                "standing consent cannot carry a match."
-            )
         if self.transfers:
             raise ValueError(
                 "No standing answer says a line is a transfer to another "
@@ -318,20 +303,6 @@ class ReviewedBatch:
                 "neither itemise nor undo it, and ImportFiling.filed_total "
                 "would report its line as money the import filed."
             )
-        # **A batch on standing consent MAY carry an income since plan step
-        # ``bank_import:X-gj-2a``**, where this refused one.  The refusal read
-        # *a merchant rule says where that merchant's SPENDING goes (R-GI), so
-        # no rule can mean "record this deposit" (bank_import:R-GW)* -- true
-        # while the answer set had four members, and ruling **R-HT(a)** added a
-        # fifth that says what a DEPOSIT from a signature IS.  It is the same
-        # act class R-GH consents to: it CREATES a row from a new bank line and
-        # modifies nothing the owner made by hand.
-        #
-        # **The MATCH refusal above is untouched and is the whole boundary
-        # now.** R-HT(b)'s group rule names a ROW SET, which modifies rows the
-        # owner made, so it applies only on their press -- and that is exactly the
-        # act that reaches ``accept_match``.  So the one arm this may never
-        # grow is the one still refused.
 
     @property
     def item_count(self) -> int:
@@ -441,17 +412,20 @@ def _run(tally: Tally, line_ids: "tuple[int, ...]", act) -> object:
 
 
 def _apply_matches(tally, batch: ReviewedBatch, scope: ReviewScope) -> None:
-    """Accept every ticked match, in the order it was submitted.
+    """Make every match, in the order it was submitted.
 
     Args:
         tally: The running count.
-        batch: What the owner ticked.
+        batch: What the owner ticked, or an import is sure of.
         scope: The pass's derived offer set.
     """
     for submission in batch.matches:
         line_ids = tuple(sorted(submission.line_ids))
         accepted = _run(
-            tally, line_ids, lambda s=submission: accept_match(s, scope),
+            tally, line_ids,
+            lambda s=submission: accept_match(
+                s, scope, filed_at_import=batch.consent.filed_at_import,
+            ),
         )
         if accepted is None:
             continue

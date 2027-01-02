@@ -97,7 +97,7 @@ class TestTheRowsRefusalsApplyToItsPayment:
             with pytest.raises(
                 ValidationError, match="other account's statement already shows",
             ):
-                accept_match(submission, scope)
+                accept_match(submission, scope, filed_at_import=False)
             db.session.rollback()
             # Savings' match alone: Checking's was refused.
             assert len(matches()) == 1
@@ -181,6 +181,6 @@ class TestTheClaimsSeeARowThroughItsPayment:
             _correct_tender(txn, savings.id)
 
             with pytest.raises(ValidationError, match="no longer available"):
-                accept_match(stale, a_scope(seed_user, checking))
+                accept_match(stale, a_scope(seed_user, checking), filed_at_import=False)
             db.session.rollback()
             assert not matches()

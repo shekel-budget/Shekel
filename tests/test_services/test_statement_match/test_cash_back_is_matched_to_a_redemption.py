@@ -143,7 +143,7 @@ def _match(seed_user, card, **members):
     scope = a_scope(seed_user, card)
     try:
         accepted = statement_match.accept_match(
-            a_submission(scope, **members), scope,
+            a_submission(scope, **members), scope, filed_at_import=False,
         )
     except ValidationError:
         db.session.rollback()

@@ -97,7 +97,11 @@ No day can be compared with your bank yet. Import a statement that says your bal
   {% endif %}
 
   <section class="bank-section" id="bank-done"{% if not done.lines %} hidden{% endif %}>
-    {% if not done.is_the_skipped %}<div class="bank-head"><h2>Done <small>{{ done.lines | length }}</small></h2></div>{% endif %}
+    {% if not done.is_the_skipped %}
+    {% set saved = done.lines | length %}
+    {% set themselves = done.themselves_count %}
+    <div class="bank-head"><h2>Done <small><span class="bank-saved">{% if saved != themselves %}{{ saved }}{% if themselves %}, {% endif %}{% endif %}</span>{% if themselves %}{{ themselves }} matched by {{ "itself" if themselves == 1 else "themselves" }}{% endif %}</small></h2></div>
+    {% endif %}
     <ul class="bank-list bank-list-done" data-list="done">
       {% for one in done.lines %}{{ done_line(one) }}{% endfor %}
     </ul>

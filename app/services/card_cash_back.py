@@ -41,7 +41,8 @@ not in production):
 * **the entry carries the bank's day once a statement shows it.**  A
   redemption the statement brought in is born with it; one recorded by hand
   has none, so it is money in flight, which a card counts from the day it was
-  made (ruling#2926), and the import offers it as the statement line's match.
+  made (ruling#2926), until the import matches the statement's line to it
+  (ruling#7756) or the owner does.
 
 **A redemption by hand is the card page's Redeem door's**
 (:func:`redeem_by_hand`, task#5577): the same entry, dated the day the owner
@@ -314,7 +315,7 @@ def redeem_by_hand(
     (:func:`place_redemption`), a credit on the card that lowers what it owes
     from that day, so its payment from checking drops by it.  No bank day is
     on it until the statement's cash-back line is matched to it: the import
-    offers it as the line's match rather than recording a second (the
+    makes that match, or suggests it, rather than recording a second (the
     double-count guard of ``statement_match._already_held`` and its pairing
     window).  The same with or without an automatic threshold in force (the
     owner's note on ruling#5569): the automatic redemptions are worked out

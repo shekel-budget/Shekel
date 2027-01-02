@@ -32,5 +32,5 @@ def bills_on_one_line(seed_user, amount, count, *, difference=None, lands_on=Non
         scope, line=line, transactions=bills,
         residual=difference,
         attributed=None if lands_on is None else (RowKind.TRANSACTION, bills[lands_on]),
-    ), scope)
+    ), scope, filed_at_import=False)
     return line, bills

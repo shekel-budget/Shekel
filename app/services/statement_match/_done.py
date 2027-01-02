@@ -43,9 +43,16 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
 #: Where money coming in went, when it was recorded under no category.
 _MONEY_IN = "money in"
 
-#: Why an import recorded a line with no press of his.  A rule is his to change.  No rule can be
-#: about a card's cash back, which every import adds (ruling#5726).
-_BY_A_RULE, _BY_THE_IMPORT = "by your rule", "added at import"
+
+class Unpressed(enum.StrEnum):
+    """Why an import recorded a line with no press of his, in the words the line says it in."""
+
+    #: It was an item of his already (step#7760, ruling#7756).
+    MATCHED = "matched at import"
+    #: The rule is his to change.
+    BY_A_RULE = "by your rule"
+    #: A card's cash back, which every import adds and no rule can be about (ruling#5726).
+    ADDED = "added at import"
 
 
 class Listed(enum.Enum):
@@ -66,16 +73,21 @@ class DoneLine:
         where: What the line is in his records: the envelope of a purchase, the name of a bill
             or a transfer, or the category of money that came in.  ``None`` for one he put
             aside.
-        unpressed: Why an import recorded it with no press of his, as the line says it, or
-            ``None`` for one he answered.
+        unpressed: Why an import recorded it with no press of his, or ``None`` for one he
+            answered.
         answered_at: When it was answered.
     """
 
     line: "BankLine"
     act_id: int
     where: "str | None"
-    unpressed: "str | None"
+    unpressed: "Unpressed | None"
     answered_at: "datetime"
+
+    @property
+    def matched_itself(self) -> bool:
+        """Return whether an import matched the line to an item of his, with no press."""
+        return self.unpressed is Unpressed.MATCHED
 
     @property
     def is_skip(self) -> bool:
@@ -96,6 +108,11 @@ class DoneList:
     lines: "tuple[DoneLine, ...]"
     listed: Listed
     left_out_count: int
+
+    @property
+    def themselves_count(self) -> int:
+        """Return how many of the lines an import matched by itself."""
+        return sum(one.matched_itself for one in self.lines)
 
     @property
     def is_the_skipped(self) -> bool:
@@ -219,7 +236,7 @@ def _put_aside(owner_id: int, account_id: int, *narrowed) -> "tuple[DoneLine, ..
 
 def _unpressed(
     act: StatementMatch, shares: "Sequence[Share]", cash_back: "TransactionTemplate | None",
-) -> "str | None":
+) -> "Unpressed | None":
     """Return why an import recorded one matched line with no press of his.
 
     Args:
@@ -229,14 +246,41 @@ def _unpressed(
             account holds none.
 
     Returns:
-        The words, or ``None`` for a match he pressed.
+        Why, or ``None`` for a match he pressed.
     """
     if not act.filed_at_import:
         return None
+    if not _recorded_what_it_names(act, shares):
+        return Unpressed.MATCHED
     is_cash_back = cash_back is not None and any(
         share.is_purchase and share.plan.template_id == cash_back.id for share in shares
     )
-    return _BY_THE_IMPORT if is_cash_back else _BY_A_RULE
+    return Unpressed.ADDED if is_cash_back else Unpressed.BY_A_RULE
+
+
+def _recorded_what_it_names(act: StatementMatch, shares: "Sequence[Share]") -> bool:
+    """Return whether an act recorded the purchase or deposit it names, or found it there.
+
+    **Not whether the act created anything.**  What an act made passes to another when its own
+    is undone: a transfer to the act on its other account (ruling#5259), and an envelope to one
+    with a purchase in it (step#7253).  An import's match can be that other act.
+
+    Args:
+        act: The match, loaded whole.
+        shares: What it names (:func:`~._acts.shares_named`).
+    """
+    made = _rows_made(act)
+    return any(creation.event_id is not None for creation in act.creations) or any(
+        not share.is_purchase and transfer_legs.cell_key(share.plan) in made
+        for share in shares
+    )
+
+
+def _rows_made(act: StatementMatch) -> "set[int | None]":
+    """Return the ids of the deposits, bills and envelopes one act holds as made by it."""
+    return {
+        creation.transaction_id for creation in act.creations if creation.transfer_id is None
+    }
 
 
 def _where(act: StatementMatch, shares: "Sequence[Share]") -> str:
@@ -251,9 +295,7 @@ def _where(act: StatementMatch, shares: "Sequence[Share]") -> str:
         and that this act recorded is named for the bank's own words for it, which the line
         says already, so its category is given instead.
     """
-    made = {
-        creation.transaction_id for creation in act.creations if creation.transfer_id is None
-    }
+    made = _rows_made(act)
     names = []
     for share in shares:
         if share.is_purchase or transfer_legs.cell_key(share.plan) not in made:

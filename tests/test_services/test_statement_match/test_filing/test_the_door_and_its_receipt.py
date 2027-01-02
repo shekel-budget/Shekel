@@ -218,45 +218,23 @@ class TestAnImportWithNothingToDoDerivesNothing:
             assert _purchases_in(envelope) == EMPTY_LIST
 
 
-class TestARuleMayNotModifyAHandMadeRow:
-    """The boundary R-GH draws, made unrepresentable rather than maintained."""
+class TestWhatAPassMayCarry:
+    """A match and a purchase may be an import's, as they may be a press's.
 
-    def test_a_rule_consented_batch_carrying_a_match_is_unconstructible(self):
-        """``ReviewedBatch.__post_init__``, at the value rather than the door.
+    What an import may not carry has its own cases: a skip in
+    ``test_batch/test_the_skip_verb.py``, and a transfer in
+    ``test_transfer/test_the_reviewed_pass.py``.
+    """
 
-        A standing rule is consent for CREATING a row from a new swipe.  Every
-        act that modifies a row the owner made by hand reaches
-        ``accept_match``, which hardcodes ``filed_at_import=False`` and says no
-        import reaches it -- so the batch that would contradict that sentence
-        cannot be built at all.
-        """
-        with pytest.raises(ValueError) as refused:
-            ReviewedBatch(
-                transfers=(),
-                skips=(),
-                consent=Consent.STANDING,
-                incomes=(),
-                matches=(MatchSubmission(
-                    line=ReviewedLine(
-                        line_id=1, happened_on=date(2024, 1, 5),
-                    ),
-                    rows=frozenset({"transaction:1"}),
-                ),),
-                creations=(),
-            )
-
-        assert "R-GH" in str(refused.value)
-
-    def test_a_ticked_batch_may_carry_matches(self):
-        """The control that stops the guard above refusing everything.
-
-        Without it, a ``__post_init__`` raising unconditionally would pass the
-        case above and break every reviewed pass in the app.
-        """
+    @pytest.mark.parametrize("consent, by_the_import", [
+        (Consent.TICKED, False), (Consent.STANDING, True),
+    ])
+    def test_a_match(self, consent, by_the_import):
+        """Ruling#7756: an import matches what it is sure of, where R-GH had refused it any."""
         batch = ReviewedBatch(
             transfers=(),
             skips=(),
-            consent=Consent.TICKED,
+            consent=consent,
             incomes=(),
             matches=(MatchSubmission(
                 line=ReviewedLine(
@@ -268,7 +246,7 @@ class TestARuleMayNotModifyAHandMadeRow:
         )
 
         assert batch.item_count == 1
-        assert batch.consent.filed_at_import is False
+        assert batch.consent.filed_at_import is by_the_import
 
     def test_a_rule_consented_batch_of_creations_is_legal(self):
         """...and the arm the filing door actually builds is not refused."""

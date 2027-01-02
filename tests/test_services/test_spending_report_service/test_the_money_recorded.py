@@ -41,7 +41,7 @@ from tests._test_helpers import (
     stored_transfer_of_no_item,
 )
 
-from ._helpers import _pp_window
+from ._helpers import _month_of
 
 
 @pytest.fixture(name="plan")
@@ -79,7 +79,7 @@ def _listed(report):
 
 
 def test_an_open_envelope_a_refund_a_bill_closed_at_nothing_and_an_unpaid_one(
-    seed_user, seed_periods, plan,
+    seed_user, monthly_periods, plan,
 ):
     """The recorded Decision's own case: $90.00 spent, two lines, and one surprise.
 
@@ -88,7 +88,7 @@ def test_an_open_envelope_a_refund_a_bill_closed_at_nothing_and_an_unpaid_one(
     at nothing, which is no money and so no line, and is 0 - 50 = -$50.00 as a surprise.  The
     $60.00 internet bill is not paid.  Groceries is not $10.00 under while it is open.
     """
-    period = seed_periods[0]
+    period = monthly_periods[0]
     day = period.start_date
     bought(plan(period, "Groceries", "100.00"), Decimal("90.00"), day)
     clothing = plan(period, "Clothing", "40.00")
@@ -97,7 +97,7 @@ def test_an_open_envelope_a_refund_a_bill_closed_at_nothing_and_an_unpaid_one(
     paid(plan(period, "Gym", "50.00", is_envelope=False), amount=Decimal("0.00"))
     plan(period, "Internet", "60.00", is_envelope=False)
 
-    report = _report(seed_user, _pp_window(period))
+    report = _report(seed_user, _month_of(period))
 
     assert report.hero.spent_total == report.series[-1].total == Decimal("90.00")
     assert _listed(report) == [("Groceries", Decimal("90.00")), ("Clothing", Decimal("0"))]
@@ -110,15 +110,15 @@ def test_an_open_envelope_a_refund_a_bill_closed_at_nothing_and_an_unpaid_one(
     assert report.hero.payment_timing is None
 
 
-def test_closing_the_envelope_moves_no_spending(seed_user, seed_periods, plan):
+def test_closing_the_envelope_moves_no_spending(seed_user, monthly_periods, plan):
     """$90.00 before and after, in one category; closed, it is a surprise of 90 - 100."""
-    period = seed_periods[0]
+    period = monthly_periods[0]
     groceries = plan(period, "Groceries", "100.00")
     bought(groceries, Decimal("90.00"), period.start_date)
 
-    still_open = _report(seed_user, _pp_window(period))
+    still_open = _report(seed_user, _month_of(period))
     paid(groceries)
-    closed = _report(seed_user, _pp_window(period))
+    closed = _report(seed_user, _month_of(period))
 
     assert still_open.breakdown == closed.breakdown
     assert still_open.changes == closed.changes
@@ -128,12 +128,12 @@ def test_closing_the_envelope_moves_no_spending(seed_user, seed_periods, plan):
     assert [row.delta for row in closed.surprises.rows] == [Decimal("-10.00")]
 
 
-def test_what_the_bank_has_not_shown_and_what_is_on_the_card(seed_user, seed_periods, plan):
+def test_what_the_bank_has_not_shown_and_what_is_on_the_card(seed_user, monthly_periods, plan):
     """$20.00 the bank took, $15.00 it has not shown and $40.00 on the Visa: $75.00.
 
     A planned payment to the card and a planned transfer to savings have moved nothing.
     """
-    period = seed_periods[0]
+    period = monthly_periods[0]
     day = period.start_date
     card, savings = add_card(seed_user), create_savings_account(
         seed_user, db.session, "Savings", Decimal("0.00"),
@@ -145,7 +145,7 @@ def test_what_the_bank_has_not_shown_and_what_is_on_the_card(seed_user, seed_per
     for account in (card, savings):
         create_transfer(seed_user, seed_user["account"], account, period, amount=Decimal("40.00"))
 
-    report = _report(seed_user, _pp_window(period))
+    report = _report(seed_user, _month_of(period))
 
     assert report.hero.spent_total == Decimal("75.00")
     assert _listed(report) == [("Groceries", Decimal("75.00"))]
@@ -173,7 +173,7 @@ def test_the_month_is_the_envelopes_not_the_purchases(seed_user, seed_periods, p
     assert february.breakdown == EMPTY_LIST
 
 
-def test_new_is_money_now_and_none_the_window_before(seed_user, seed_periods, plan):
+def test_new_is_money_now_and_none_the_window_before(seed_user, monthly_periods, plan):
     """Four categories over two paychecks, and what the second says of each.
 
     ========  ==============================  ===================  =========================
@@ -185,7 +185,7 @@ def test_new_is_money_now_and_none_the_window_before(seed_user, seed_periods, pl
     Petrol    nothing                         $8.00 and its refund new, at $0.00
     ========  ==============================  ===================  =========================
     """
-    first, second = seed_periods[0], seed_periods[1]
+    first, second = monthly_periods[0], monthly_periods[1]
 
     def _bought(period, name, *amounts):
         envelope = plan(period, name, "100.00")
@@ -201,7 +201,7 @@ def test_new_is_money_now_and_none_the_window_before(seed_user, seed_periods, pl
     paid(_bought(second, "Coffee"), amount=Decimal("0.00"))
     _bought(second, "Petrol", "8.00", "-8.00")
 
-    report = _report(seed_user, _pp_window(second))
+    report = _report(seed_user, _month_of(second))
 
     assert {
         row.item_name: (row.amount, row.delta, row.is_new, group.is_new)
@@ -221,16 +221,16 @@ def test_new_is_money_now_and_none_the_window_before(seed_user, seed_periods, pl
     }
 
 
-def test_the_comparisons_count_open_envelopes_of_earlier_windows(seed_user, seed_periods, plan):
+def test_the_comparisons_count_open_envelopes_of_earlier_windows(seed_user, monthly_periods, plan):
     """Three paychecks' open envelopes hold $60.00, $100.00 and $90.00.
 
     The third is against the second, 90 - 100 = -$10.00, and against the average of the two,
     (60 + 100) / 2 = $80.00: +$10.00.
     """
-    for period, amount in zip(seed_periods, ("60.00", "100.00", "90.00")):
+    for period, amount in zip(monthly_periods, ("60.00", "100.00", "90.00")):
         bought(plan(period, "Groceries", "120.00"), Decimal(amount), period.start_date)
 
-    report = _report(seed_user, _pp_window(seed_periods[2]))
+    report = _report(seed_user, _month_of(monthly_periods[2]))
 
     assert [point.total for point in report.series[-3:]] == [
         Decimal("60.00"), Decimal("100.00"), Decimal("90.00"),
@@ -265,21 +265,21 @@ def _savings_envelope(seed_user, savings):
 
 @pytest.mark.parametrize("paid_from", ["card", "checking"])
 def test_an_envelope_on_savings_is_spending_once_the_set_paid_into_it(
-    seed_user, seed_periods, savings_envelope, paid_from,
+    seed_user, monthly_periods, savings_envelope, paid_from,
 ):
     """$40.00 bought from checking or the card into a Savings envelope is $40.00 spent.
 
     Savings paid for none of it, so the page names no account beside checking and the card.
     What it missed its $100.00 by waits, as any open envelope's does.
     """
-    period = seed_periods[0]
+    period = monthly_periods[0]
     account = {"card": add_card(seed_user), "checking": seed_user["account"]}[paid_from]
     bought(
         savings_envelope(period, "Vacation"), Decimal("40.00"), period.start_date,
         account=account,
     )
 
-    report = _report(seed_user, _pp_window(period))
+    report = _report(seed_user, _month_of(period))
 
     assert report.hero.spent_total == report.series[-1].total == Decimal("40.00")
     assert _listed(report) == [("Groceries", Decimal("40.00"))]
@@ -289,14 +289,14 @@ def test_an_envelope_on_savings_is_spending_once_the_set_paid_into_it(
 
 
 def test_what_savings_paid_into_its_own_envelope_is_not_counted(
-    seed_user, seed_periods, savings_envelope,
+    seed_user, monthly_periods, savings_envelope,
 ):
     """$40.00 on the card and $25.00 from Savings into one envelope: $40.00, Savings not named.
 
     A second envelope Savings paid the whole $30.00 of is on no line.  Closed, the first came
     out at 65 - 100 = -$35.00 on Savings' own plan, and neither is a surprise of this page.
     """
-    period = seed_periods[0]
+    period = monthly_periods[0]
     day = period.start_date
     mixed, savings_own = (savings_envelope(period, name) for name in ("Vacation", "Holiday"))
     bought(mixed, Decimal("40.00"), day, account=add_card(seed_user))
@@ -305,7 +305,7 @@ def test_what_savings_paid_into_its_own_envelope_is_not_counted(
     for envelope in (mixed, savings_own):
         paid(envelope)
 
-    report = _report(seed_user, _pp_window(period))
+    report = _report(seed_user, _month_of(period))
 
     assert report.hero.spent_total == report.series[-1].total == Decimal("40.00")
     assert _listed(report) == [("Groceries", Decimal("40.00"))]
@@ -316,7 +316,7 @@ def test_what_savings_paid_into_its_own_envelope_is_not_counted(
 
 
 def test_money_moved_to_savings_and_spent_there_is_counted_once(
-    seed_user, seed_periods, savings, savings_envelope,
+    seed_user, monthly_periods, savings, savings_envelope,
 ):
     """The recorded Decision's own case: $100.00 spent, and $100.00 on the page.
 
@@ -324,7 +324,7 @@ def test_money_moved_to_savings_and_spent_there_is_counted_once(
     $60.00, the transfer.  Then $40.00 goes on the card into the same envelope: 60 + 40 =
     $100.00.  Counted whole, the envelope was 60 + 40 again beside the transfer, $160.00.
     """
-    period = seed_periods[0]
+    period = monthly_periods[0]
     day = period.start_date
     transferred(
         create_transfer(
@@ -334,22 +334,22 @@ def test_money_moved_to_savings_and_spent_there_is_counted_once(
     )
     vacation = savings_envelope(period, "Vacation")
     bought(vacation, Decimal("60.00"), day)
-    before = _report(seed_user, _pp_window(period))
+    before = _report(seed_user, _month_of(period))
     bought(vacation, Decimal("40.00"), day, account=add_card(seed_user))
 
-    after = _report(seed_user, _pp_window(period))
+    after = _report(seed_user, _month_of(period))
 
     assert before.hero.spent_total == Decimal("60.00")
     assert after.hero.spent_total == Decimal("100.00")
     assert _listed(after) == [("Uncategorized", Decimal("60.00")), ("Groceries", Decimal("40.00"))]
 
 
-def test_a_savings_bill_checking_paid_is_spending(seed_user, seed_periods, savings):
+def test_a_savings_bill_checking_paid_is_spending(seed_user, monthly_periods, savings):
     """A $120.00 bill filed on Savings and paid from checking: $120.00, on time (step#7100).
 
     One Savings pays itself, $75.00, is not spending from checking and is on no line.
     """
-    period = seed_periods[0]
+    period = monthly_periods[0]
     by_checking, by_savings = (
         generate_row_of(
             make_expense_template(
@@ -361,7 +361,7 @@ def test_a_savings_bill_checking_paid_is_spending(seed_user, seed_periods, savin
     paid(by_checking, on=by_checking.due_date, account=seed_user["account"])
     paid(by_savings, on=by_savings.due_date)
 
-    report = _report(seed_user, _pp_window(period))
+    report = _report(seed_user, _month_of(period))
 
     assert report.hero.spent_total == Decimal("120.00")
     assert _listed(report) == [("Rent", Decimal("120.00"))]
@@ -369,20 +369,20 @@ def test_a_savings_bill_checking_paid_is_spending(seed_user, seed_periods, savin
     assert report.hero.payment_timing["total_bills_paid"] == 1
 
 
-def test_a_checking_bill_savings_paid_is_counted_whole(seed_user, seed_periods, plan, savings):
+def test_a_checking_bill_savings_paid_is_counted_whole(seed_user, monthly_periods, plan, savings):
     """A $920.00 checking bill Savings paid is $920.00, and the page names Savings (ruling#7096).
 
     So is what Savings paid of a checking envelope: $20.00 from checking and $35.00 from
     Savings is 20 + 35 = $55.00 of Groceries, and 920 + 55 = $975.00 in all.
     """
-    period = seed_periods[0]
+    period = monthly_periods[0]
     day = period.start_date
     paid(plan(period, "Taxes", "920.00", is_envelope=False), on=day, account=savings)
     groceries = plan(period, "Groceries", "100.00")
     bought(groceries, Decimal("20.00"), day)
     bought(groceries, Decimal("35.00"), day, account=savings)
 
-    report = _report(seed_user, _pp_window(period))
+    report = _report(seed_user, _month_of(period))
 
     assert report.hero.spent_total == Decimal("975.00")
     assert _listed(report) == [("Taxes", Decimal("920.00")), ("Groceries", Decimal("55.00"))]
@@ -390,14 +390,14 @@ def test_a_checking_bill_savings_paid_is_counted_whole(seed_user, seed_periods, 
 
 
 def test_an_archived_cards_months_keep_what_was_bought_on_it(
-    seed_user, seed_periods, plan, savings_envelope,
+    seed_user, monthly_periods, plan, savings_envelope,
 ):
     """$15.00 in a checking envelope, $40.00 in a Savings one and $30.00 on the card: $85.00.
 
     The same $85.00 once the card is archived, which names it on that paycheck alone: the
     next has $9.00 of checking's and nothing on the card.
     """
-    period, following = seed_periods[0], seed_periods[1]
+    period, following = monthly_periods[0], monthly_periods[1]
     day = period.start_date
     card = add_card(seed_user)
     phone = generate_row_of(
@@ -410,11 +410,11 @@ def test_an_archived_cards_months_keep_what_was_bought_on_it(
     bought(savings_envelope(period, "Vacation"), Decimal("40.00"), day, account=card)
     bought(phone, Decimal("30.00"), day)
     bought(plan(following, "Dining", "50.00"), Decimal("9.00"), following.start_date)
-    before = _report(seed_user, _pp_window(period))
+    before = _report(seed_user, _month_of(period))
 
     card.is_active = False
-    after = _report(seed_user, _pp_window(period))
-    later = _report(seed_user, _pp_window(following))
+    after = _report(seed_user, _month_of(period))
+    later = _report(seed_user, _month_of(following))
 
     for report in (before, after):
         assert report.hero.spent_total == Decimal("85.00")
@@ -429,7 +429,7 @@ def test_an_archived_cards_months_keep_what_was_bought_on_it(
     assert later.scope.card_names == EMPTY_TUPLE
 
 
-def test_bills_on_time_counts_what_holds_a_payment(seed_user, seed_periods, plan):
+def test_bills_on_time_counts_what_holds_a_payment(seed_user, monthly_periods, plan):
     """Nine items, all due January 10 but one, and the five that hold a payment.
 
     =================================  ===========  ==========
@@ -451,7 +451,7 @@ def test_bills_on_time_counts_what_holds_a_payment(seed_user, seed_periods, plan
     (decided on step#1253).  Five of five on time, (3 + 0 + 0 + 1 + 4) / 5 = 1.60 days early.
     Timed by the day it was closed, Groceries would make it 5 of 6 and (8 - 4) / 6 = 0.67.
     """
-    period, due = seed_periods[0], date(2026, 1, 10)
+    period, due = monthly_periods[0], date(2026, 1, 10)
     for name, day in (("Rent", 7), ("Power", 12), ("Water", 10)):
         paid(
             plan(period, name, "60.00", is_envelope=False, due_date=due),
@@ -480,7 +480,7 @@ def test_bills_on_time_counts_what_holds_a_payment(seed_user, seed_periods, plan
     ):
         transferred(moved, on=date(2026, 1, 6))
 
-    report = _report(seed_user, _pp_window(period))
+    report = _report(seed_user, _month_of(period))
 
     assert report.hero.payment_timing == {
         "total_bills_paid": 5, "paid_on_time": 5, "paid_late": 0,
@@ -488,9 +488,9 @@ def test_bills_on_time_counts_what_holds_a_payment(seed_user, seed_periods, plan
     }
 
 
-def test_the_report_asks_no_more_for_eight_plans_than_for_two(seed_user, seed_periods, plan):
+def test_the_report_asks_no_more_for_eight_plans_than_for_two(seed_user, monthly_periods, plan):
     """What was recorded for each plan is read for the whole page at once, never plan by plan."""
-    period = seed_periods[0]
+    period = monthly_periods[0]
 
     def listed_and_asked(*names):
         """How many plans the report lists once *names* join them, and in how many statements."""
@@ -498,7 +498,7 @@ def test_the_report_asks_no_more_for_eight_plans_than_for_two(seed_user, seed_pe
             bought(plan(period, name, "100.00"), Decimal("10.00"), period.start_date)
         db.session.commit()
         report, statements = capture_sql_statements(
-            lambda: _report(seed_user, _pp_window(period)),
+            lambda: _report(seed_user, _month_of(period)),
         )
         return len(_listed(report)), len(statements)
 

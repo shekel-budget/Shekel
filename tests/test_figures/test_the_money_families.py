@@ -15,7 +15,7 @@ from app.models.account import Account
 from app.models.transaction import Transaction
 from app.services import balance_at
 from app.utils.dates import days_in_range, display_today
-from tests._test_helpers import create_settled_cash_transaction
+from tests._test_helpers import create_settled_cash_transaction, freeze_today
 from tests.figures.families import FAMILIES, read_figures
 from tests.figures.names import NothingMeasured
 from tests.test_figures._world import family
@@ -335,9 +335,14 @@ class TestBankAgreement:
 class TestSpending:
     """``spending/<window>/<part>/...``."""
 
+    @pytest.fixture(autouse=True)
+    def _late_march(self, monkeypatch):
+        """March 23, 2026: the first paycheck opens January 26 and the second February 9."""
+        freeze_today(monkeypatch, date(2026, 3, 23))
+
     @pytest.fixture(name="spent")
     def _spent(self, read, world, seed_user, periods):
-        """The second paycheck's report, once 60.00 is paid in it on a plan of 50.00.
+        """February's report, once 60.00 is paid in its paycheck on a plan of 50.00.
 
         Paid on its payday, when it was due.  The 40.00 was due that day too and paid two days
         late.  The new one's group holds the separator.
@@ -349,10 +354,12 @@ class TestSpending:
             name="Repair", category=category, settled_on=world.paydays[1],
         )
         db.session.commit()
-        return _under(read("spending"), f"paycheck-{world.paydays[1]}"), repair.id
+        return _under(read("spending"), "month-2026-02"), repair.id
 
-    def test_the_hero_and_the_windows_before_it(self, spent, world):
-        """100.00, against a first paycheck that spent nothing, so no percent can be said.
+    def test_the_hero_and_the_windows_before_it(self, spent):
+        """100.00, against a January that spent nothing, so no percent can be said.
+
+        No month before January has a paycheck.
 
         One bill on time and one two days late: an average of a day late.
         """
@@ -367,9 +374,9 @@ class TestSpending:
         }
         assert _under(report, "series") == {
             "0-back": "100.00", "1-back": "0.00",
-            "0-back/window": f"paycheck-{world.paydays[1]}",
-            "1-back/window": f"paycheck-{world.paydays[0]}",
-            **{f"{back}-back{of}": "None" for back in range(2, 12) for of in ("", "/window")},
+            "0-back/window": "month-2026-02", "1-back/window": "month-2026-01",
+            **{f"{back}-back": "None" for back in range(2, 12)},
+            **{f"{back}-back/window": f"month-2025-{14 - back:02d}" for back in range(2, 12)},
         }
 
     @pytest.mark.usefixtures("world")
@@ -387,7 +394,7 @@ class TestSpending:
             ] == bars
 
     def test_where_it_went(self, spent, seed_user):
-        """60.00 and 40.00 of 100.00, each new since the paycheck before."""
+        """60.00 and 40.00 of 100.00, each new since the month before."""
         report, repair = spent
         rent, groceries = (seed_user["categories"][name].id for name in ("Rent", "Groceries"))
         assert _under(report, "breakdown") == {
@@ -419,13 +426,18 @@ class TestSpending:
         }
 
     def test_what_the_report_says_it_is_of(self, spent, world):
-        """The account the grid opens on and the paycheck's days, of what is paid alone."""
+        """The account the grid opens on and the month, of what is paid alone."""
         report, _ = spent
         assert _under(report, "scope") == {
             "account_id": str(world.checking), "account_name": "Checking",
             "beside_names": "none", "card_names": "none",
-            "window_label": _paycheck_called(world.paydays[1]),
+            "window_label": "February 2026",
         }
+
+    def test_no_paycheck_has_a_report(self, spent, read):
+        """Each window read is a month or a year."""
+        assert spent
+        assert {window.partition("-")[0] for window in read("spending")} == {"month", "year"}
 
     def test_an_owner_with_no_account_for_it_has_no_report(self, read, world):
         """Every account the grid can show is archived, so the family finds nothing, and ends."""

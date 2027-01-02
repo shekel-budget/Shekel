@@ -3,8 +3,8 @@ Shekel Budget App -- Unified Spending Report Service (S-P1, rebuilt for D7)
 
 The producer behind the analytics Spending surface (the S14 "months lead"
 cockpit renders it).  It answers "where did the money actually go" for one
-chosen window (pay-period / month / year) on a window-over-window change
-basis (D7 ruling 2026-07-10: month-over-month for the exposed month picker):
+chosen window (a month or a year) on a window-over-window change basis (D7
+ruling 2026-07-10: month-over-month for the exposed month picker):
 
 * **Trailing series** -- the chosen window plus its eleven predecessors of
   the same type, each with what was spent in it (``None`` for a window
@@ -34,15 +34,12 @@ chips, top movers) retired with D7: the per-period trend basis misled on a
 month-anchored page, so the surface's only change basis is now
 window-over-window.
 
-**The producer answers THREE window types and the surface exposes ONE**, which
-is the S-P1 gate ruling deferring the pay-period and year pickers rather than
-cancelling them -- so `/analytics/spending` builds only month windows and
-:func:`app.routes.analytics_view.serialize_spending_chart` has only a month
-branch.  A pay-period report is therefore computable and not renderable today.
-The arm is maintained rather than deleted because plan step **C4-c** dropped the
-``period_index`` column every "which paycheck precedes this one" answer used to
-read, and an arm that reads it owes that conversion whichever surface reaches it
-(developer ruling 2026-08-19, at plan step C2-f3d).
+**The producer answers TWO window types and the surface exposes ONE**:
+`/analytics/spending` builds only month windows, the year picker being deferred
+by the S-P1 gate ruling and not cancelled.  A paycheck was a third, which no page
+offered, until step#6537 deleted it (a recorded Decision, against a developer
+ruling of 2026-08-19 that kept it).  The report counts each plan whole, and a plan
+can be paid in two paychecks.
 
 **It asks two questions of a window, and they are not about the same plans**
 (step#6232).  Where the money went is asked of every plan money is recorded for,
@@ -263,7 +260,7 @@ def compute_spending_report(
             stored one is bounded to the range the derivation enforces.*
     """
     spending_analysis.validate_window(
-        window.window_type, window.period_id, window.month, window.year,
+        window.window_type, None, window.month, window.year,
     )
 
     cash_flow = resolve_cash_flow_set(ctx.user_id, user_settings)
@@ -279,21 +276,16 @@ def compute_spending_report(
     resolved = _resolve_window(ids, window)
     txns = _window_expenses(ids, resolved, PlanBand.HOLDS_MONEY)
 
-    # The chart's twelve windows are DERIVED once, off the calendar the
-    # scope already carries (plan step C2-f3d): the prior window is the
-    # second-to-last slot rather than a separate backwards step, so the
-    # figure the hero compares against and the bar beside it are one answer.
-    windows = _series_windows(ids, window)
-    prior_window = windows[-2]
+    # The chart's twelve windows are DERIVED once (plan step C2-f3d): the
+    # prior window is the second-to-last slot rather than a separate backwards
+    # step, so the figure the hero compares against and the bar beside it are
+    # one answer.
+    windows = _series_windows(window)
 
     # The prior window loads once: its transactions feed the per-category
     # deltas AND its total feeds both the series' step-1 point and the
     # hero's vs-prior baseline (one load, three consumers that must agree).
-    if prior_window is None:
-        prior_txns: list[PlanItem] = []
-        prior_total = None
-    else:
-        prior_txns, prior_total = _load_window(ids, prior_window)
+    prior_txns, prior_total = _load_window(ids, windows[-2])
 
     series = _build_series(
         ids, windows,

@@ -19,7 +19,7 @@ from tests._test_helpers import (
     create_spent_envelope,
 )
 
-from ._helpers import _txn, _pp_window, _group
+from ._helpers import _txn, _month_of, _group
 
 
 # ── Breakdown ────────────────────────────────────────────────────────
@@ -28,20 +28,20 @@ from ._helpers import _txn, _pp_window, _group
 class TestBreakdown:
     """Category breakdown: amounts, shares, ordering, window filtering."""
 
-    def test_shares_sum_to_one(self, app, seed_user, seed_periods):
+    def test_shares_sum_to_one(self, app, seed_user, monthly_periods):
         """Group/item shares are amount/total and sum to 1.0000.
 
         Window = period[0] with Rent 1200 (Home), Groceries 500 (Family),
         Car Payment 300 (Auto): total 2000.  Shares 0.60 / 0.25 / 0.15.
         """
         with app.app_context():
-            _txn(seed_user, seed_periods[0], "Rent", "Rent", "1200.00")
-            _txn(seed_user, seed_periods[0], "Food", "Groceries", "500.00")
-            _txn(seed_user, seed_periods[0], "Car", "Car Payment", "300.00")
+            _txn(seed_user, monthly_periods[0], "Rent", "Rent", "1200.00")
+            _txn(seed_user, monthly_periods[0], "Food", "Groceries", "500.00")
+            _txn(seed_user, monthly_periods[0], "Car", "Car Payment", "300.00")
             db.session.commit()
 
             report = compute_spending_report(
-                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[0]),
+                BalanceContext.build(seed_user["user"].id), _month_of(monthly_periods[0]),
                 user_settings=None,
             )
             assert report.hero.spent_total == Decimal("2000.00")
@@ -61,7 +61,7 @@ class TestBreakdown:
             assert home.items[0].item_name == "Rent"
             assert home.items[0].share == Decimal("0.6")
 
-    def test_multi_item_group_ordered(self, app, seed_user, seed_periods):
+    def test_multi_item_group_ordered(self, app, seed_user, monthly_periods):
         """A group's items are amount-descending; the group sums them.
 
         Auto = Car Payment 300 + Gas 100 = 400; items ordered Car, Gas.
@@ -74,12 +74,12 @@ class TestBreakdown:
             db.session.flush()
             seed_user["categories"]["Gas"] = gas
 
-            _txn(seed_user, seed_periods[0], "Car", "Car Payment", "300.00")
-            _txn(seed_user, seed_periods[0], "Fuel", "Gas", "100.00")
+            _txn(seed_user, monthly_periods[0], "Car", "Car Payment", "300.00")
+            _txn(seed_user, monthly_periods[0], "Fuel", "Gas", "100.00")
             db.session.commit()
 
             report = compute_spending_report(
-                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[0]),
+                BalanceContext.build(seed_user["user"].id), _month_of(monthly_periods[0]),
                 user_settings=None,
             )
             auto = _group(report, "Auto")
@@ -89,7 +89,7 @@ class TestBreakdown:
             assert auto.items[1].amount == Decimal("100.00")
 
     def test_tied_items_in_one_group_order_by_name_not_by_insertion(
-        self, app, seed_user, seed_periods,
+        self, app, seed_user, monthly_periods,
     ):
         """Two categories that spent the SAME are ordered by the data (**P74**).
 
@@ -114,12 +114,12 @@ class TestBreakdown:
                 db.session.flush()
                 seed_user["categories"][name] = cat
                 _txn(
-                    seed_user, seed_periods[0], f"T{name}", name, "75.00",
+                    seed_user, monthly_periods[0], f"T{name}", name, "75.00",
                 )
             db.session.commit()
 
             report = compute_spending_report(
-                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[0]),
+                BalanceContext.build(seed_user["user"].id), _month_of(monthly_periods[0]),
                 user_settings=None,
             )
             home = _group(report, "Home")
@@ -132,7 +132,7 @@ class TestBreakdown:
                 "the order the rows happened to be inserted in"
             )
 
-    def test_window_filters_non_measured_rows(self, app, seed_user, seed_periods):
+    def test_window_filters_non_measured_rows(self, app, seed_user, monthly_periods):
         """Only expenses in the window that hold money count.
 
         Seeds one paid expense (included) plus a projected, a cancelled, a
@@ -145,21 +145,21 @@ class TestBreakdown:
         payment (R-CC92).
         """
         with app.app_context():
-            _txn(seed_user, seed_periods[0], "Kept", "Rent", "500.00")
-            _txn(seed_user, seed_periods[0], "Proj", "Rent", "999.00",
+            _txn(seed_user, monthly_periods[0], "Kept", "Rent", "500.00")
+            _txn(seed_user, monthly_periods[0], "Proj", "Rent", "999.00",
                  status_enum=StatusEnum.PROJECTED)
-            _txn(seed_user, seed_periods[0], "Cxl", "Rent", "999.00",
+            _txn(seed_user, monthly_periods[0], "Cxl", "Rent", "999.00",
                  status_enum=StatusEnum.CANCELLED)
-            _txn(seed_user, seed_periods[0], "Inc", "Salary", "999.00",
+            _txn(seed_user, monthly_periods[0], "Inc", "Salary", "999.00",
                  actual="999.00", is_income=True, status_enum=StatusEnum.RECEIVED)
-            deleted = _txn(seed_user, seed_periods[0], "Del", "Rent",
+            deleted = _txn(seed_user, monthly_periods[0], "Del", "Rent",
                            "999.00", actual="0.00")
             deleted.is_deleted = True
-            _txn(seed_user, seed_periods[1], "Other", "Rent", "999.00")
+            _txn(seed_user, monthly_periods[1], "Other", "Rent", "999.00")
             db.session.commit()
 
             report = compute_spending_report(
-                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[0]),
+                BalanceContext.build(seed_user["user"].id), _month_of(monthly_periods[0]),
                 user_settings=None,
             )
             assert report.hero.spent_total == Decimal("500.00")

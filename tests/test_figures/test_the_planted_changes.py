@@ -687,12 +687,12 @@ class TestAPaidPlan:
     def test_planned_a_dollar_further_from_its_cost(
         self, plant_and_read, read_near, repair, periods,
     ):
-        """49.00 planned, so 11.00 over, in its paycheck, its month and its year."""
+        """49.00 planned, so 11.00 over, in its month and its year."""
         day = periods[1].start_date
         read_near(day)
         assert (planted := plant_and_read("paid_estimate", "spending")).moves == {
             f"spending/{window}/surprises/{figure}": moved
-            for window in (f"paycheck-{day}", f"month-{day:%Y-%m}", f"year-{day:%Y}")
+            for window in (f"month-{day:%Y-%m}", f"year-{day:%Y}")
             for figure, moved in {
                 f"row-{repair}/estimated": ("50.00", "49.00"),
                 f"row-{repair}/delta": ("10.00", "11.00"), "net": ("10.00", "11.00"),

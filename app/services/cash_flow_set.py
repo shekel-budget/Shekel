@@ -536,9 +536,8 @@ class PlanBand(Enum):
 class Paychecks:
     """A window of pay periods: the items FILED under any of them.
 
-    The grid's, the dashboard's, the calendar's and the Spending report's
-    pay-period window: selected by period membership, ``pay_period_id IN
-    (...)``, on either parent table.
+    The grid's window and the dashboard's bills': selected by period
+    membership, ``pay_period_id IN (...)``, on either parent table.
 
     Attributes:
         period_ids: The ``budget.pay_periods.id`` values the window holds.

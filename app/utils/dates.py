@@ -808,10 +808,10 @@ def pay_period_range_label(start_date: date, end_date: date) -> str:
     """Return a pay period's WIDE label (``"Feb 21 - Mar 06, 2026"``).
 
     The second register, for the surfaces with room for month names: the
-    Income Statement's window selector and heading, and the Spending report's
-    window heading.  :func:`pay_period_label` above is the narrow one
-    (``"02/21 - 03/06"``), for a grid column head and a ``<select>`` that has
-    to fit beside other controls.  **Two registers is the deliberate part;
+    Income Statement's window selector and heading.
+    :func:`pay_period_label` above is the narrow one (``"02/21 - 03/06"``),
+    for a grid column head and a ``<select>`` that has to fit beside other
+    controls.  **Two registers is the deliberate part;
     three COPIES of one register was not**, and collapsing that is what this
     function is (plan step C2-f3a, ledger row **P47**'s duplicate half).
 

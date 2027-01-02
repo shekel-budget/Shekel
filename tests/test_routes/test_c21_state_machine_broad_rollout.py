@@ -26,13 +26,14 @@ from app.models.ref import AccountType, TransactionType
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services import account_service, status_seam, transfer_service
-from app.models.amount_ownership import AmountOwnership
 from app.models.category import Category
 from app.routes.transfers.mutations import _execute_transfer_update
 from tests._events import events_of, paid
 from tests._test_helpers import (
+    create_transfer,
     one_off_row_of,
     open_books_before_the_first_assertion,
+    transfer_amount,
     unheld_status_id,
 )
 
@@ -261,18 +262,9 @@ class TestAnIllegalMoveFromATransfersLegIsA400:
             )
         db_session.commit()
 
-        projected_id = ref_cache.status_id(StatusEnum.PROJECTED)
-        xfer = transfer_service.create_transfer(
-            transfer_service.TransferSpec(
-                user_id=seed_user["user"].id,
-                from_account_id=seed_user["account"].id,
-                to_account_id=savings.id,
-                pay_period_id=seed_periods_today[0].id,
-                scenario_id=seed_user["scenario"].id,
-                amount_ownership=AmountOwnership.own(Decimal("100.00")),
-                status_id=projected_id,
-                category_id=seed_user["categories"]["Rent"].id,
-            ),
+        xfer = create_transfer(
+            seed_user, seed_user["account"], savings, seed_periods_today[0],
+            amount=Decimal("100.00"),
         )
         db_session.commit()
         return xfer
@@ -386,9 +378,10 @@ class TestAnIllegalMoveFromATransfersLegIsA400:
         discards the session either way) and assert the session is clean
         after the 400.
 
-        **Measured 2026-09-20 on the transfer executor**: with BOTH the
+        **Measured 2026-09-20 on the transfer executor, and on 2027-01-01 with the
+        figure on a one-time transfer's item**: with BOTH the
         ``rollback()`` and the ``expire_all()`` deleted from
-        ``_error_transfer_response`` the commit below wrote ``999.00``; with
+        ``_transfer_as_stored`` the commit below wrote ``999.00``; with
         the rollback alone deleted it still passed, because ``expire_all()``
         on its own discards a pending, unflushed change -- so a mutation of
         this control must remove both lines to prove anything.
@@ -459,7 +452,7 @@ class TestAnIllegalMoveFromATransfersLegIsA400:
             db.session.commit()
             db.session.expire_all()
             reread_xfer = db.session.get(Transfer, xfer.id)
-            assert reread_xfer.amount == Decimal("100.00"), (
+            assert transfer_amount(reread_xfer) == Decimal("100.00"), (
                 "a commit after the refused PATCH wrote the transfer's amount"
             )
             assert reread_xfer.status_id == ref_cache.status_id(

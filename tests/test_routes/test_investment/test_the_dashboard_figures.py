@@ -14,8 +14,12 @@ from app.models.ref import FilingStatus
 from app.models.salary_profile import SalaryProfile
 from app.services import balance_at, growth_engine, transfer_service
 from app.services.balance_at import BalanceContext
-from app.models.amount_ownership import AmountOwnership
-from tests._test_helpers import current_pay_period, last_covered_day, start_test_pay_list
+from tests._test_helpers import (
+    current_pay_period,
+    last_covered_day,
+    start_test_pay_list,
+    create_transfer,
+)
 
 from ._helpers import (
     _create_investment_account,
@@ -256,19 +260,9 @@ class TestEmployerMatchCapped:
         which lays Received over a Projected transfer holding none.
         """
         received_id = ref_cache.status_id(StatusEnum.RECEIVED)
-        cat = seed_user["categories"]["Groceries"]
-        xfer = transfer_service.create_transfer(
-            transfer_service.TransferSpec(
-                user_id=seed_user["user"].id,
-                from_account_id=seed_user["account"].id,
-                to_account_id=to_account.id,
-                pay_period_id=period.id,
-                scenario_id=seed_user["scenario"].id,
-                amount_ownership=AmountOwnership.own(amount),
-                status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-                category_id=cat.id,
-                name="YTD seed",
-            ),
+        xfer = create_transfer(
+            seed_user, seed_user["account"], to_account, period,
+            amount=amount, name="YTD seed",
         )
         transfer_service.settle_transfer(xfer.id, seed_user["user"].id)
         xfer.status_id = received_id

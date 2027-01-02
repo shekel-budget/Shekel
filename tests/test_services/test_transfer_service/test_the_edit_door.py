@@ -20,9 +20,11 @@ from app.models.amount_ownership import AmountOwnership
 from tests._events import event_of, events_of, side_on
 from tests._test_helpers import (
     an_entered_day,
+    create_transfer,
     on_both_sides,
     record_paydays_across_a_hole,
     rhythm_of,
+    transfer_amount,
 )
 
 from ._helpers import _create_basic_transfer, _reread
@@ -170,7 +172,7 @@ class TestUpdateTransfer:
             )
 
             row = _reread(xfer_id)
-            assert (row.notes, row.amount) == ("Updated notes", Decimal("250.00"))
+            assert (row.notes, transfer_amount(row)) == ("Updated notes", Decimal("250.00"))
 
     def test_a_figure_on_an_unsettled_transfer_is_refused(self, app, transfer_data):
         """A figure records a settle, so an unsettled pair cannot be handed one.
@@ -270,15 +272,22 @@ class TestUpdateTransfer:
                     amount_ownership=AmountOwnership.own(Decimal("500.00")),
                 )
 
-    def test_validates_positive_amount(self, app, transfer_data):
-        """Update with zero amount raises ValidationError."""
+    @pytest.mark.parametrize("amount, said", [
+        (Decimal("0"), "Transfer amount must be positive."),
+        (Decimal("-100"), "Transfer amount must be positive."),
+        ("not-a-number", "Invalid amount: 'not-a-number'.  Must be a positive number."),
+    ])
+    def test_validates_positive_amount(self, app, transfer_data, amount, said):
+        """An amount that is zero, negative or no number is refused."""
         with app.app_context():
             td = transfer_data
             xfer = _create_basic_transfer(td)
 
-            with pytest.raises(ValidationError, match="positive"):
+            with pytest.raises(ValidationError) as refused:
                 transfer_service.update_transfer(
-                    xfer.id, td["user"].id, amount_ownership=AmountOwnership.own(Decimal("0")), )
+                    xfer.id, td["user"].id, amount_ownership=AmountOwnership.own(amount),
+                )
+            assert str(refused.value) == said
 
     def test_validates_period_ownership(self, app, transfer_data, second_user):
         """Update with period belonging to another user raises NotFoundError."""
@@ -318,20 +327,16 @@ class TestUpdateTransfer:
         """
         with app.app_context():
             td = transfer_data
-            rent_cat = td["categories"]["Rent"]
 
-            xfer = transfer_service.create_transfer(
-                transfer_service.TransferSpec(
-                    user_id=td["user"].id,
-                    from_account_id=td["account"].id,
-                    to_account_id=td["savings_account"].id,
-                    pay_period_id=td["periods"][0].id,
-                    scenario_id=td["scenario"].id,
-                    amount_ownership=AmountOwnership.own(Decimal("100")),
-                    status_id=td["projected_status"].id,
-                    category_id=rent_cat.id,
-                ),
+            xfer = create_transfer(
+                td, td["account"], td["savings_account"], td["periods"][0],
+                amount=Decimal("100"),
             )
+            transfer_service.update_transfer(
+                xfer.id, td["user"].id, category_id=td["categories"]["Rent"].id,
+            )
+            # A guard on the INPUT, not a read: the clear must have a category to clear.
+            assert _reread(xfer.id).category_id == td["categories"]["Rent"].id
 
             transfer_service.update_transfer(
                 xfer.id, td["user"].id, category_id=None,

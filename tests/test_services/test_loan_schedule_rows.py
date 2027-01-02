@@ -28,11 +28,8 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
-from app.enums import StatusEnum
 from app.extensions import db
-from app.models.amount_ownership import AmountOwnership
-from app.services import balance_at, transfer_service
+from app.services import balance_at
 from app.services.balance_at import BalanceContext
 from tests._test_helpers import (
     add_escrow_line,
@@ -43,6 +40,7 @@ from tests._test_helpers import (
     loan_params_for,
     LoanSpec,
     make_loan_payment_template,
+    create_transfer,
 )
 
 _PRINCIPAL = Decimal("200000.00")
@@ -77,19 +75,9 @@ def _settled(seed_user, loan, period, due, cash):
 
 def _projected(seed_user, loan, period, due, cash):
     """Leave a payment of *cash* PROJECTED on *due*."""
-    transfer_service.create_transfer(
-        transfer_service.TransferSpec(
-            user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=loan.id,
-            pay_period_id=period.id,
-            scenario_id=seed_user["scenario"].id,
-            amount_ownership=AmountOwnership.own(cash),
-            status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-            category_id=None,
-            name="Loan Payment",
-            due_date=due,
-        ),
+    create_transfer(
+        seed_user, seed_user["account"], loan, period,
+        amount=cash, due_date=due,
     )
 
 

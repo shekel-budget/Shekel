@@ -24,6 +24,7 @@ from tests._test_helpers import (
     create_loan_account,
     create_settled_transfer,
     insert_tracking_start_event,
+    installment_day,
     loan_params_for,
     LoanSpec,
 )
@@ -103,6 +104,7 @@ class TestLoanDashboard:
             seed_user, checking, acct, seed_periods[0],
             amount=Decimal("10000.00"),
             settled_on=seed_periods[0].start_date,
+            due_date=installment_day(acct, seed_periods[0]),
         )
         db.session.commit()
 

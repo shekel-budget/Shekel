@@ -64,7 +64,7 @@ def is_unique_violation(exc: IntegrityError, constraint_name: str) -> bool:
             underlying driver exception is read from ``exc.orig``;
             if absent, the helper conservatively returns ``False``.
         constraint_name: The expected constraint or index name (e.g.
-            ``"uq_transfers_adhoc_dedupe"``).  Compared
+            ``"uq_pension_profiles_user_name"``).  Compared
             for exact equality.
 
     Returns:

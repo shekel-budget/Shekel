@@ -8,12 +8,11 @@ import pytest
 
 from app.extensions import db
 from app.models.category import Category
-from app.models.ref import AccountType, Status, TransactionType
+from app.models.ref import AccountType, TransactionType
 from app.services import account_service
-from app.models.amount_ownership import AmountOwnership
-from app.models.transfer import Transfer
 from tests._grid_reads import table_read
 from tests._test_helpers import (
+    create_transfer,
     current_pay_period,
     derived_span,
     generate_row_of,
@@ -125,7 +124,6 @@ class TestTransactionNameRows:
         (re-expressed under ruling **R-BAL167** class 1).
         """
         with app.app_context():
-            projected = db.session.query(Status).filter_by(name="Projected").one()
             current = self._get_current_period(seed_user)
 
             # Create a savings account for the transfer destination.
@@ -141,29 +139,10 @@ class TestTransactionNameRows:
             db.session.add(savings_acct)
             db.session.flush()
 
-            # Create the outgoing category.
-            out_cat = Category(
-                user_id=seed_user["user"].id,
-                group_name="Transfers",
-                item_name="Outgoing",
+            create_transfer(
+                seed_user, seed_user["account"], savings_acct, current,
+                amount=Decimal("500.00"), name="To Savings",
             )
-            db.session.add(out_cat)
-            db.session.flush()
-
-            # Create the transfer from checking, filed under the outgoing
-            # category its twin carried.
-            transfer = Transfer(
-                user_id=seed_user["user"].id,
-                scenario_id=seed_user["scenario"].id,
-                pay_period_id=current.id,
-                status_id=projected.id,
-                name="To Savings",
-                amount_ownership=AmountOwnership.own(Decimal("500.00")),
-                from_account_id=seed_user["account"].id,
-                to_account_id=savings_acct.id,
-                category_id=out_cat.id,
-            )
-            db.session.add(transfer)
             db.session.commit()
 
             resp = auth_client.get("/grid?periods=3")

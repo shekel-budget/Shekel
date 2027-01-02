@@ -48,7 +48,7 @@ from tests._card_terms import a_visa
 from tests._empty import EMPTY_DICT, EMPTY_LIST
 from tests._events import bought
 from tests._statement_rows import seed_import
-from tests._test_helpers import add_txn
+from tests._test_helpers import add_txn, today_is
 from tests._typed_balances import true_up_card
 from tests.test_services.test_card_payment_dates import _bought_and_refunded
 from tests.test_services.test_card_payment_follows_what_is_owed import _on_the_card
@@ -267,22 +267,21 @@ class TestWhatKeepsTheStandingRule:
         assert fold.plan.on_their_dates == EMPTY_DICT
 
     def _undated_transfer_into_the_card(self, seed_user, card, period):
-        """$500 from checking into *card*, filed in *period*: an ad-hoc transfer with no date.
+        """$500 from checking into *card*, added with no date on *period*'s first day.
 
-        The one undated item a card can hold: a row always carries a date
-        (``Transaction.due_date`` is NOT NULL), and so must a transfer unless it
-        names no definition (``ck_transfers_template_row_needs_due_date``).  It
-        is the card's only item.
+        So it is due that day: one nobody gave a date is due the day it was added, or its
+        paycheck's first day where that is later (ruling#2965).  It is the card's only item.
         """
-        one_off_payment(seed_user, card, period, "500.00", None)
+        with today_is(period.start_date):
+            one_off_payment(seed_user, card, period, "500.00", None)
 
     def test_an_undated_transfer_into_a_card_lands_tomorrow(
         self, seed_user, seed_periods,
     ):
         """$500 filed in Jan 16's paycheck, read Jan 20: $0.00 Jan 20, $500.00 Jan 21.
 
-        It has no date to count from, so it is dated by its paycheck, Jan 16,
-        and ruling R-G lands that passed day tomorrow.
+        Nobody gave it a date, so it is due the day it was added, Jan 16, and
+        ruling R-G lands that passed day tomorrow.
         """
         card = a_visa(seed_user)
         self._undated_transfer_into_the_card(seed_user, card, seed_periods[1])

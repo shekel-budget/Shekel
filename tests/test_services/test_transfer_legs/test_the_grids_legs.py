@@ -667,8 +667,7 @@ class TestTheSetsTransferHalf:
                 seed_user, checking, savings, seed_periods[4],
                 amount=_AMOUNT,
             )
-            # A second endpoint: ``uq_transfers_adhoc_dedupe`` refuses two
-            # identical ad-hoc transfers in one period.
+            # Into a second savings account, in the same paycheck.
             cancelled = _cancelled_transfer(
                 seed_user, checking, _savings(seed_user, name="Other"),
                 seed_periods[2],

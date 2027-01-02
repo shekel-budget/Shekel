@@ -44,6 +44,7 @@ from app.services.balance_at import BalanceContext
 from tests._test_helpers import (
     create_loan_account,
     create_settled_transfer,
+    installment_day,
     loan_params_for,
     LoanSpec,
 )
@@ -157,6 +158,7 @@ def _settle_one_payment(seed_user, loan_account, period):
     create_settled_transfer(
         seed_user, seed_user["account"], loan_account, period,
         amount=FIXED_PI, settled_on=period.start_date,
+        due_date=installment_day(loan_account, period),
     )
     # COMMITTED before the surfaces are read (plan step balance:X-i3).  The
     # whole point of this test is that the loan CARD -- rendered by a request

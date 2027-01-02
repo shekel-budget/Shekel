@@ -13,17 +13,16 @@ from flask import template_rendered
 from app import ref_cache
 from app.enums import CompoundingFrequencyEnum, EmployerContributionTypeEnum
 from app.extensions import db
-from app.models.amount_ownership import AmountOwnership
-from app.models.category import Category
 from app.models.interest_params import InterestParams
 from app.models.investment_params import InvestmentParams
 from app.models.paycheck_line import PaycheckLine
-from app.models.ref import AccountType, CalcMethod, PaycheckLineKind, FilingStatus, Status
+from app.models.ref import AccountType, CalcMethod, PaycheckLineKind, FilingStatus
 from app.models.salary_profile import SalaryProfile
-from app.services import account_service, transfer_service
+from app.services import account_service
 
 from tests._test_helpers import (
     create_hysa_account,
+    create_transfer,
     record_paydays_across_a_hole,
     rhythm_of,
     start_test_pay_list,
@@ -402,31 +401,10 @@ class TestSavingsDashboardCountsTransferDeposits:
                 apy=Decimal("0.04500"), name="High Yield Savings",
             )
 
-            # Add transfer categories required by transfer_service.
-            incoming = Category(
-                user_id=seed_user["user"].id,
-                group_name="Transfers", item_name="Incoming",
-            )
-            outgoing = Category(
-                user_id=seed_user["user"].id,
-                group_name="Transfers", item_name="Outgoing",
-            )
-            db.session.add_all([incoming, outgoing])
-            db.session.flush()
-
             # Create a $500 transfer from checking to HYSA.
-            projected = db.session.query(Status).filter_by(name="Projected").one()
-            transfer_service.create_transfer(
-                transfer_service.TransferSpec(
-                    user_id=seed_user["user"].id,
-                    from_account_id=seed_user["account"].id,
-                    to_account_id=hysa.id,
-                    pay_period_id=seed_periods[0].id,
-                    scenario_id=seed_user["scenario"].id,
-                    amount_ownership=AmountOwnership.own(Decimal("500.00")),
-                    status_id=projected.id,
-                    category_id=outgoing.id,
-                ),
+            create_transfer(
+                seed_user, seed_user["account"], hysa, seed_periods[0],
+                amount=Decimal("500.00"),
             )
             db.session.commit()
 
@@ -473,30 +451,9 @@ class TestSavingsDashboardCountsTransferDeposits:
             )
             db.session.flush()
 
-            # Transfer categories.
-            incoming = Category(
-                user_id=seed_user["user"].id,
-                group_name="Transfers", item_name="Incoming",
-            )
-            outgoing = Category(
-                user_id=seed_user["user"].id,
-                group_name="Transfers", item_name="Outgoing",
-            )
-            db.session.add_all([incoming, outgoing])
-            db.session.flush()
-
-            projected = db.session.query(Status).filter_by(name="Projected").one()
-            transfer_service.create_transfer(
-                transfer_service.TransferSpec(
-                    user_id=seed_user["user"].id,
-                    from_account_id=seed_user["account"].id,
-                    to_account_id=savings.id,
-                    pay_period_id=seed_periods[0].id,
-                    scenario_id=seed_user["scenario"].id,
-                    amount_ownership=AmountOwnership.own(Decimal("1000.00")),
-                    status_id=projected.id,
-                    category_id=outgoing.id,
-                ),
+            create_transfer(
+                seed_user, seed_user["account"], savings, seed_periods[0],
+                amount=Decimal("1000.00"),
             )
             db.session.commit()
 

@@ -221,8 +221,7 @@ def create_inline():
     Returns the new transaction cell wrapped in a div with a unique ID
     for HTMX targeting.
 
-    Double-submit handling (F-102 / C-22): unlike the ad-hoc
-    transfer create path (F-050), no database-level uniqueness
+    Double-submit handling (F-102 / C-22): no database-level uniqueness
     constraint is enforced here.  Two transactions with identical
     (account_id, category_id, amount, pay_period_id) are a
     legitimate use case -- two $4 coffees on the same day, two

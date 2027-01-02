@@ -12,16 +12,21 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import AcctTypeEnum, AmountSourceEnum, StatusEnum
+from app.enums import AcctTypeEnum, AmountSourceEnum
 from app.exceptions import PayPeriodDiscardRequired
 from app.extensions import db
-from app.models.amount_ownership import AmountOwnership
 from app.models.paycheck_line import PaycheckLine
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.services import carry_forward_service, pay_period_admin, transfer_service
+from app.services import carry_forward_service, pay_period_admin
 from app.services.balance_at import BalanceContext
-from tests._test_helpers import create_loan_account, freeze_today, LoanSpec, transfer_amount
+from tests._test_helpers import (
+    create_loan_account,
+    freeze_today,
+    LoanSpec,
+    transfer_amount,
+    stored_transfer_of_no_item,
+)
 from tests.test_routes._row_cards import one_time_transfer, submit_transfer_card
 
 from ._helpers import _savings, _recurring, _future
@@ -51,14 +56,7 @@ class TestTheAccessors:
         """A transfer with no definition does not recur and is not placed."""
         with app.app_context():
             savings = _savings(seed_user)
-            xfer = Transfer(
-                user_id=seed_user["user"].id,
-                from_account_id=seed_user["account"].id,
-                to_account_id=savings.id,
-                pay_period_id=seed_periods_today[0].id,
-                scenario_id=seed_user["scenario"].id,
-                status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-            )
+            xfer = stored_transfer_of_no_item(seed_user, savings, seed_periods_today[0])
             assert (xfer.recurs, xfer.is_placed) == (False, False)
 
     def test_a_paycheck_line_answers_by_its_rule(self, app):
@@ -223,18 +221,8 @@ class TestTheDoorsKeepTheAdHocShape:
         """Its ``$75.00`` retyped as ``$80.00`` is its own figure, with no source and no mark."""
         with app.app_context():
             savings = _savings(seed_user)
-            xfer = transfer_service.create_transfer(
-                transfer_service.TransferSpec(
-                    user_id=seed_user["user"].id,
-                    from_account_id=seed_user["account"].id,
-                    to_account_id=savings.id,
-                    pay_period_id=_future(seed_periods_today)[0].id,
-                    scenario_id=seed_user["scenario"].id,
-                    amount_ownership=AmountOwnership.own(Decimal("75.00")),
-                    status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-                    category_id=seed_user["categories"]["Rent"].id,
-                    name="Ad hoc",
-                ),
+            xfer = stored_transfer_of_no_item(
+                seed_user, savings, _future(seed_periods_today)[0], Decimal("75.00"),
             )
             db.session.commit()
             resp = submit_transfer_card(auth_client, xfer, amount="80.00")

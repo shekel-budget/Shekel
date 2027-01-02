@@ -34,6 +34,7 @@ from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
     outstanding_set_of,
+    transfer_amount,
 )
 from tests._two_factor_sign_in import sign_in_seed_companion
 from tests.figures.page import parsed
@@ -432,7 +433,7 @@ class TestOneItemDrawnAlone:
             )
             assert answer.status_code == 200
             cell = answer.get_data(as_text=True)
-            assert f"${moved.amount:.0f}" in cell
+            assert f"${transfer_amount(moved):.0f}" in cell
             return f" -- due {due.month}/{due.day}\"" in cell
 
         assert not says_a_day(first)

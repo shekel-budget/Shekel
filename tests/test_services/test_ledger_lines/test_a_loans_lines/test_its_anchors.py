@@ -28,6 +28,7 @@ from tests._test_helpers import (
     create_settled_transfer,
     freeze_today,
     insert_tracking_start_event,
+    installment_day,
     last_covered_day,
     LoanSpec,
     read_pass,
@@ -101,6 +102,7 @@ class TestTrackingStartOpening:
                 seed_user, seed_user["account"], loan,
                 seed_periods[_P1], amount=Decimal("1000.00"),
                 settled_on=date(2026, 2, 1),
+                due_date=installment_day(loan, seed_periods[_P1]),
             )
             db.session.commit()
 

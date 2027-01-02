@@ -39,6 +39,7 @@ from app.services.loan_ledger import LoanCalendars
 from tests._test_helpers import (
     create_transfer,
     insert_origination_rate,
+    installment_day,
     open_books_before_the_first_assertion,
 )
 
@@ -214,6 +215,7 @@ class TestALoansPriceDoesNotReadItsOwnPayments:
                 create_transfer(
                     seed_user, seed_user["account"], loan, period,
                     Decimal("1500.00"),
+                    due_date=installment_day(loan, period),
                 )
             db.session.commit()
 
@@ -270,6 +272,7 @@ class TestALoansPriceDoesNotReadItsOwnPayments:
                 create_transfer(
                     seed_user, seed_user["account"], loan, period,
                     Decimal("1500.00"),
+                    due_date=installment_day(loan, period),
                 )
             db.session.commit()
             db.session.expire_all()

@@ -279,10 +279,11 @@ class Transfer(DueDatedMixin, OptimisticLockMixin, db.Model):
         ),
         db.Index("ix_transfers_from_goal_split_id", "from_goal_split_id"),
         db.Index("ix_transfers_to_goal_split_id", "to_goal_split_id"),
-        # Ad-hoc duplicate prevention (F-050 / C-22).  Without this index
-        # a double-submit of the ad-hoc transfer form -- network retry,
-        # double-click, browser back-and-resubmit -- creates two parent
-        # transfers in the same period.  Each duplicate transfer is a
+        # Ad-hoc duplicate prevention (F-050 / C-22).  The door it was made
+        # for is deleted (step#1188), and it stands until ``X-ci-3`` drops it
+        # with the shape.  Without it a double-submit of that door's form --
+        # network retry, double-click, browser back-and-resubmit -- created two
+        # parent transfers in the same period.  Each duplicate transfer is a
         # second debit and a second credit (with two more shadow
         # transactions, until plan step ``balance:X-bi-6-4d-2`` deleted
         # the shadows), so a single accidental double-click silently
@@ -625,9 +626,8 @@ class Transfer(DueDatedMixin, OptimisticLockMixin, db.Model):
         with a rule GENERATES them, and an ad-hoc transfer names no
         definition at all.  Three doors fork on exactly this until ``X-ci-3``
         deletes the ad-hoc shape: the PATCH's due-date gate lets such a
-        transfer's date MOVE but not CLEAR (an ad-hoc one may still clear it,
-        the developer-ratified behaviour the ad-hoc door keeps until it
-        goes), the same PATCH restates its definition's price on a typed
+        transfer's date MOVE but not CLEAR (an ad-hoc one may still clear it),
+        the same PATCH restates its definition's price on a typed
         figure (**R-BAL92**) where an ad-hoc transfer takes the figure as its
         own, and the full-edit form renders its date input ``required``.
         The service door says what a period move leaves its date

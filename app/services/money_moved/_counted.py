@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterable
 
-from sqlalchemy import Select, or_, select
+from sqlalchemy import Select, and_, func, or_, select
 from sqlalchemy.sql.expression import ColumnElement
 
 from app.extensions import db
@@ -68,9 +68,9 @@ def may_count_in(
     step#6533), so a page asks the rule of each plan loaded.
 
     The day money was paid or bought is worked out from the days recorded for it, and no column
-    holds it.  **It is always one of those**, so a plan is selected where ANY of them is a day
-    of the paychecks (:func:`_has_a_day_in`).  One is selected where it was planned for them too:
-    pay counts there, and so a plan closed at ``$0.00`` is drawn, which holds no money.
+    holds it, so a plan is selected by those.  One is selected where it was planned for the
+    paychecks too: pay counts there, and so a plan closed at ``$0.00`` is drawn, which holds no
+    money.
 
     Args:
         plan: The table asked, a plan row's or a transfer's.
@@ -85,55 +85,65 @@ def may_count_in(
     if days is None:
         return planned_there
     return or_(planned_there, plan.id.in_(
-        _rows_with_a_day_in(days, calendar.user_id) if plan is Transaction
-        else _transfers_with_a_day_in(days, calendar.user_id)
+        _rows_paid_in(days, calendar.user_id) if plan is Transaction
+        else _transfers_paid_in(days, calendar.user_id)
     ))
 
 
-def _rows_with_a_day_in(days: FiledDays, owner_id: int) -> Select:
-    """Return the query of the plan rows holding money recorded with a day in *days*."""
+def _rows_paid_in(days: FiledDays, owner_id: int) -> Select:
+    """Return the query of the plan rows whose money could have been paid or bought in *days*.
+
+    **The day a bill was paid or a thing bought is always one of those recorded for it**
+    (:mod:`._days`, :mod:`._given`): the day somebody said, the day its bank line says the money
+    was spent, the day he typed for its account, or that of the balance he ticked it in.  So
+    any of them in *days* selects it.
+    """
+    _posted_on, spent_on = EventSide.days_of_its_line()
     return (
         select(EventShare.transaction_id)
         .join(EventShare.event).join(FinancialEvent.sides)
         .where(
             FinancialEvent.owner_id == owner_id,
             EventShare.transaction_id.isnot(None),
-            _has_a_day_in(days),
+            or_(
+                FinancialEvent.occurred_on.between(*days),
+                spent_on.between(*days),
+                EventSide.stated_bank_day.between(*days),
+                EventSide.in_balance_id.in_(
+                    select(AccountAnchorHistory.id)
+                    .where(AccountAnchorHistory.observed_on.between(*days))
+                ),
+            ),
         )
     )
 
 
-def _transfers_with_a_day_in(days: FiledDays, owner_id: int) -> Select:
-    """Return the query of the transfers holding money recorded with a day in *days*.
+def _transfers_paid_in(days: FiledDays, owner_id: int) -> Select:
+    """Return the query of the transfers whose money could have been paid in *days*.
 
-    A payment a card company takes by itself was taken on its due date (ruling#2889), so that is
-    one of its days.  **One ticked in a typed balance is always among them**: its tick can date
-    it by the day an account's books opened (:mod:`._worked_out`), which is no day of its own.
+    **The day a transfer was paid can be one nobody recorded for it** (:mod:`._worked_out`): that
+    of a balance he said it was not in, which it cannot come before.  But it is never outside
+    those recorded, its due date among them, since a card company can take a payment on that
+    (ruling#2889).  So one is selected where its recorded days begin by the end of *days* and do
+    not end before they start.
+
+    **One ticked in a typed balance is always selected**: the day an account's books opened can
+    date that one before them all.
     """
+    recorded = (
+        FinancialEvent.occurred_on, *EventSide.days_of_its_line(), EventSide.stated_bank_day,
+        Transfer.due_date,
+    )
     return (
         select(FinancialEvent.transfer_id)
         .join(FinancialEvent.sides).join(FinancialEvent.transfer)
-        .where(FinancialEvent.owner_id == owner_id, or_(
-            _has_a_day_in(days),
-            Transfer.due_date.between(*days),
-            EventSide.in_balance_id.isnot(None),
+        .where(FinancialEvent.owner_id == owner_id)
+        .group_by(FinancialEvent.transfer_id)
+        .having(or_(
+            and_(
+                func.min(func.least(*recorded)) <= days.last,
+                func.max(func.greatest(*recorded)) >= days.first,
+            ),
+            func.bool_or(EventSide.in_balance_id.isnot(None)),
         ))
-    )
-
-
-def _has_a_day_in(days: FiledDays) -> ColumnElement[bool]:
-    """Return the clause of an event and one of its sides, either recorded with a day in *days*.
-
-    The day somebody said it happened, either day its bank line says, the day he typed for its
-    account, and the day of the balance he ticked it in: all that :mod:`._days` and
-    :mod:`._given` read a day from.
-    """
-    return or_(
-        FinancialEvent.occurred_on.between(*days),
-        *(said.between(*days) for said in EventSide.days_of_its_line()),
-        EventSide.stated_bank_day.between(*days),
-        EventSide.in_balance_id.in_(
-            select(AccountAnchorHistory.id)
-            .where(AccountAnchorHistory.observed_on.between(*days))
-        ),
     )

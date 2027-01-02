@@ -22,16 +22,19 @@ from app.enums import TxnTypeEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.services import transaction_service
+from app.services import transaction_service, transfer_service
 from app.services.money_moved import may_count_in, recorded_for_each, recorded_on
 from app.services.pay_calendar import calendar_for
 from app.services.transfer_legs import transfer_sides
+from tests._card_payments import PAYMENT, due_date_transfer, generate_payments, payment_due
+from tests._card_terms import a_visa
 from tests._cards import add_card
 from tests._empty import EMPTY_LIST
 from tests._events import bought, in_balance, matched, paid, paid_in_part, transferred
 from tests._ledger_rows import an_assertion
 from tests._plans import savings_of
 from tests._salary_profiles import day_job_profile
+from tests._settle_days import an_entered_day
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     capture_sql_statements,
@@ -46,8 +49,9 @@ from tests._test_helpers import (
 #: The paycheck every plan is planned in, 2026-03-13 to 03-26.
 _PLANNED = 5
 
-#: One with nothing planned or recorded in it, 2026-04-24 to 05-07.
-_EMPTY = 8
+#: Two with nothing planned or recorded in them, 2026-01-16 to 01-29 and 2026-04-24 to 05-07:
+#: one before every day recorded here but the first paycheck's, and one after all but the last's.
+_EMPTY = (1, 8)
 
 _FORTY = Decimal("40.00")
 
@@ -210,6 +214,16 @@ def _a_transfer_sent_on_a_day_he_gave(owner):
     return Made(transfer, 2)
 
 
+def _a_transfer_savings_had_sooner(owner):
+    """He said he sent it in the fifth paycheck, then that savings had it in the fourth."""
+    transfer = owner.transfer()
+    transferred(transfer, on=owner.day(4))
+    transfer_service.update_transfer(transfer.id, transfer.user_id, side_days=(
+        transfer_service.SideDay(transfer.to_account_id, an_entered_day(owner.day(3))),
+    ))
+    return Made(transfer, 3)
+
+
 def _a_transfer_its_bank_line_paid(owner):
     """Checking spent it on the third paycheck's last day, and posted it on the fourth's first."""
     transfer = owner.transfer()
@@ -222,6 +236,44 @@ def _a_transfer_only_savings_shows(owner):
     transfer = owner.transfer()
     matched(owner.line(_FORTY, owner.day(3), account=transfer.to_account), transfer)
     return Made(transfer, 3)
+
+
+def _a_transfer_savings_shows_with_two_days(owner):
+    """Spent on the seventh paycheck's last day, posted on the eighth's first: there by then."""
+    transfer = owner.transfer()
+    matched(
+        owner.line(_FORTY, owner.day(7), owner.day(6, 13), account=transfer.to_account), transfer,
+    )
+    return Made(transfer, 7)
+
+
+def _a_transfer_not_out_of_a_balance(owner):
+    """Savings had it in the second paycheck, and he says he sent it in the fifth.
+
+    It was not out of what checking held in the third, so it left then or later, and no day
+    recorded for it is in the third.
+    """
+    transfer = owner.transfer()
+    transfer.paying_after_balance_id = an_assertion(
+        owner.seed_user, observed_on=owner.day(2),
+    ).id
+    transferred(transfer, on=owner.day(4))
+    matched(owner.line(_FORTY, owner.day(1), account=transfer.to_account), transfer)
+    return Made(transfer, 2)
+
+
+def _a_payment_the_card_took_by_itself(owner):
+    """On its due date, the seventh paycheck's first day; the card posted it in the ninth.
+
+    Its plan is put in the sixth here, where the app leaves it in its due date's.
+    """
+    card = a_visa(owner.seed_user)
+    repeating = due_date_transfer(owner.seed_user, card)
+    generate_payments(owner.seed_user, repeating)
+    payment = payment_due(repeating, owner.day(6))
+    payment.pay_period_id = owner.periods[_PLANNED].id
+    matched(owner.line(PAYMENT, owner.day(8), account=card), payment)
+    return Made(payment, 6)
 
 
 def _a_transfer_ticked_in_a_balance(owner):
@@ -263,8 +315,12 @@ _OF_A_ROW: tuple[_Case, ...] = (
 )
 _OF_A_TRANSFER: tuple[_Case, ...] = (
     _a_transfer_sent_on_a_day_he_gave,
+    _a_transfer_savings_had_sooner,
     _a_transfer_its_bank_line_paid,
     _a_transfer_only_savings_shows,
+    _a_transfer_savings_shows_with_two_days,
+    _a_transfer_not_out_of_a_balance,
+    _a_payment_the_card_took_by_itself,
     _a_transfer_ticked_in_a_balance,
     _a_card_payment_ticked_on_the_card,
 )
@@ -308,9 +364,9 @@ def test_it_counts_where_it_was_paid_and_a_page_finds_it_there(owner, case):
     assert _found(owner, plan, counts_in) == [plan.id]
 
 
-@pytest.mark.parametrize("case", _OF_A_ROW + _OF_A_TRANSFER[:3], ids=_named)
+@pytest.mark.parametrize("case", _OF_A_ROW + _OF_A_TRANSFER[:4], ids=_named)
 def test_a_page_of_another_paycheck_does_not_load_it(owner, case):
-    """Nothing of it is in the ninth, so a page of that one has no reason to read it.
+    """Nothing of it is in the second or the ninth, so a page of either need not read it.
 
     A transfer ticked in a balance is read on every page: what its tick says needs the whole of
     both accounts' balances.
@@ -318,7 +374,7 @@ def test_a_page_of_another_paycheck_does_not_load_it(owner, case):
     plan, _counts_in = case(owner)
     db.session.commit()
 
-    assert _found(owner, plan, _EMPTY) == EMPTY_LIST
+    assert [_found(owner, plan, place) for place in _EMPTY] == [EMPTY_LIST, EMPTY_LIST]
 
 
 def test_a_bill_paid_in_two_paychecks_counts_in_both(owner):

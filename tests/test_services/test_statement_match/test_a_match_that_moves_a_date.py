@@ -253,7 +253,7 @@ class TestThePageAndTheDoorAgree:
                     statement_match.as_reviewed(row) for row in rows
                 ),
             ),
-            a_scope(seed_user),
+            a_scope(seed_user), filed_at_import=False,
         )
 
     @pytest.mark.parametrize(

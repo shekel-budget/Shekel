@@ -162,7 +162,7 @@ class TestMadeFromABankLine:
 
         statement_match.accept_match(a_submission(
             scope, line=line, transactions=bills, residual="-7.96",
-        ), scope)
+        ), scope, filed_at_import=False)
 
         db.session.flush()
         (extra,) = db.session.query(Transaction).filter(

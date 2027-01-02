@@ -14,6 +14,7 @@ Flask import, no query, no clock read.
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -153,10 +154,16 @@ def _purchase(line: "BankLine", row: "CandidateRow", share: "Share") -> "Words":
     return (plain("the "), strong(share.name), plain(" you put in "), *put_in)
 
 
+def _is_received(row: "CandidateRow") -> bool:
+    """Return whether *row* is marked *received* and not *paid*.
+
+    Money coming in is, and a transfer is paid whichever way it goes.
+    """
+    return row.kind is RowKind.TRANSACTION and row.cash_amount > 0
+
+
 def _not_paid_yet(rows: "tuple[CandidateRow, ...]") -> "Words":
     """Return the words saying which of *rows* a Yes marks paid, or none.
-
-    Money coming in is *received*, and a transfer is paid whichever way it goes.
 
     Args:
         rows: The items the line is matched to.
@@ -164,14 +171,34 @@ def _not_paid_yet(rows: "tuple[CandidateRow, ...]") -> "Words":
     waiting = [row for row in rows if not row.records_money_moved]
     if not waiting:
         return ()
-    paid = "received" if all(
-        row.kind is RowKind.TRANSACTION and row.cash_amount > 0 for row in waiting
-    ) else "paid"
+    paid = "received" if all(_is_received(row) for row in waiting) else "paid"
     if len(rows) == 1:
         return (plain(f", not marked {paid} yet"),)
     if len(waiting) == len(rows):
         return (plain(f", none marked {paid} yet"),)
     return (plain(f", {len(waiting)} not marked {paid} yet"),)
+
+
+def marked_paid(rows: "tuple[CandidateRow, ...]") -> str:
+    """Return the names of what an import's matches marked paid or received.
+
+    Args:
+        rows: The bills, deposits and transfers, each planned and not paid until then.
+
+    Returns:
+        *Van Payment and Electric paid, and Salary received*.  Every one is named, however
+        many: nobody pressed for any of them.  A name several of them have is given once with
+        how many, *Savings (2)*.  Empty for no rows.
+    """
+    said = []
+    for paid, is_received in (("paid", False), ("received", True)):
+        counts = Counter(row.name for row in rows if _is_received(row) is is_received)
+        if counts:
+            names = [
+                name if count == 1 else f"{name} ({count})" for name, count in counts.items()
+            ]
+            said.append(f"{listed(names)} {paid}")
+    return ", and ".join(said)
 
 
 def would_change(

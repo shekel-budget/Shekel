@@ -30,7 +30,8 @@ The public surface, and what each piece is for:
   **It MOVES MONEY.**  It applies every act the press states, each in its own
   SAVEPOINT so a refused item leaves nothing behind and the rest still land,
   and reports what each one did (:class:`BatchOutcome`).  Nothing is applied
-  that was not pressed (**R-FP**).
+  that was not pressed (**R-FP**), but for what an import does by itself
+  (:func:`file_new_swipes`), which goes through the same door.
 * :func:`accept_match` -- one correspondence between things that already exist.
   Every member row reads the bank's posted day while they are matched.  A
   still-Projected row is settled on it; one recorded already keeps what the
@@ -77,14 +78,16 @@ The public surface, and what each piece is for:
   of card payments the app already held as ``CC Payback`` rows.
 * :func:`file_new_swipes` -- the door an IMPORT opens, and the only one in the
   app that MOVES MONEY without a press (ruling **R-GH**, plan step
-  ``bank_import:X-ge``).  Consent splits by ACT CLASS: a standing merchant rule
-  is the owner saying once where that merchant's money goes, so a NEW swipe
-  line the rule answers for becomes a purchase at import; every act that
-  MODIFIES a row they made by hand keeps its tick, which is
-  :func:`accept_match`'s door.  It files a SUBSET of what :func:`review_set`
+  ``bank_import:X-ge``).  It makes the matches it is sure of (step#7760,
+  ruling#7756): a NEW line whose item is written down already, where a Yes
+  would change nothing of the owner's and nothing else fits.  Then a standing
+  merchant rule, which is the owner saying once where that merchant's money
+  goes, turns a NEW line it answers for into a purchase.  Every match that
+  would move an amount or a day they typed waits for its Yes.  The rules file a
+  SUBSET of what :func:`review_set`
   offers a create control for and can never widen it, and
   :func:`import_filed_acts` is the statements page's list of what imports
-  filed, a :class:`FiledAct` each -- derived from what was stored
+  did, a :class:`FiledAct` each -- derived from what was stored
   (``filed_at_import``, **R-GT**) rather than flashed, so every filed line
   still carries :func:`release_match`'s undo after a reload.
 * :func:`destinations_for` -- the budget lines that door may write into, which
@@ -165,8 +168,10 @@ The public surface, and what each piece is for:
    evidence that money moved.  11 rows inside the developer's own statement
    span had never been marked as having happened.
 
-**Every proposal is a question** (**R-FP**): nothing here applies a match the
-owner has not accepted, and :mod:`._propose` cannot write at all.
+**Every proposal is a question** (**R-FP**) **but one that has a single answer**
+(ruling#7756): an import makes the matches :mod:`._certain` says need nobody, each
+with its Undo, and every other waits for the owner to accept it.
+:mod:`._propose` cannot write at all.
 """
 
 from ._accept import AcceptedMatch, accept_match

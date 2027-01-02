@@ -546,7 +546,7 @@ def submitted_batch(submitted) -> ReviewedBatch:
     **The consent is a LITERAL and never a wire value** (ruling
     **bank_import:R-GH**): a person read a page and pressed.  It is a
     fact about the DOOR rather than about the payload, and the only other
-    consent belongs to an import filing under a standing rule.
+    consent belongs to an import, for what it matches and files with no press.
 
     Args:
         submitted: What

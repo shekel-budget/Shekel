@@ -11,8 +11,10 @@ import pytest
 
 from app.enums import StatementSourceEnum
 from app.extensions import db
+from app.models.transaction import Transaction
 from app.services.statement_match import (
     IncomeCreation,
+    NewEnvelope,
     PurchaseCreation,
     file_new_swipes,
     skip_line,
@@ -20,7 +22,7 @@ from app.services.statement_match import (
 from app.services.statement_match._done import Listed, done_lines, done_on
 from tests._card_items import CASH_BACK_ITEM_NAME
 from tests._empty import EMPTY_TUPLE
-from tests._events import matched
+from tests._events import Plan, made_by, match_on, matched, unmatched
 from tests._filed_lines import add_income, add_purchase, an_envelope
 from tests._ledger_rows import a_purchase
 from tests._made_transfers import a_card, a_transfer_line, make_transfer
@@ -146,6 +148,18 @@ class TestWhoAnswered:
 
         assert (done.where, done.unpressed) == ("Groceries", "by your rule")
 
+    def test_an_import_did_of_a_deposit_by_a_rule_of_his(self, seed_user, statement):
+        """Its rule recorded the $3.20 itself: nothing of his was there to match."""
+        salary = seed_user["categories"]["Salary"]
+        a_rule(seed_user, "Interest Paid", income_category_id=salary.id)
+        _line(seed_user, statement, "Interest Paid", "3.20")
+        db.session.commit()
+        file_new_swipes(a_scope(seed_user), statement.id)
+
+        (done,) = _done(seed_user).lines
+
+        assert (done.where, done.unpressed) == (salary.display_name, "by your rule")
+
     def test_an_import_did_since_it_is_a_cards_cash_back(self, seed_user):
         """No rule can be about cash back, so none of his is named (ruling#5726).
 
@@ -168,6 +182,80 @@ class TestWhoAnswered:
             "CASH BACK": (CASH_BACK_ITEM_NAME, "added at import"),
             "Amazon": ("Groceries", "by your rule"),
         }
+
+    def test_an_import_did_by_matching_it(self, seed_user, statement):
+        """Kroger's $50.00 was written down already, and its rule files the other $41.10."""
+        groceries = an_envelope(seed_user)
+        a_rule(seed_user, "Kroger", template_id=groceries.template_id)
+        a_purchase(seed_user, groceries, amount="50.00", description="Kroger")
+        for place, amount in enumerate(("-50.00", "-41.10")):
+            _line(seed_user, statement, "Kroger", amount, sequence_in_group=place)
+        db.session.commit()
+        file_new_swipes(a_scope(seed_user), statement.id)
+
+        done = _done(seed_user)
+
+        assert {one.line.amount: (one.where, one.unpressed) for one in done.lines} == {
+            Decimal("-50.00"): ("Groceries", "matched at import"),
+            Decimal("-41.10"): ("Groceries", "by your rule"),
+        }
+        assert done.themselves_count == 1
+
+    def test_it_still_did_once_that_match_holds_the_transfer(self, seed_user):
+        """He makes a $500.00 transfer from Checking's line, and the card's import matches it.
+
+        Undoing his leaves the transfer with the card's line (ruling#5259), which an import
+        matched and no rule filed.
+        """
+        card = a_card(seed_user)
+        his = a_transfer_line(seed_user)
+        make_transfer(seed_user, his, card)
+        on_the_card = a_transfer_line(seed_user, account=card, amount="500.00")
+        db.session.commit()
+        file_new_swipes(a_scope(seed_user, card), on_the_card.sightings[0].import_id)
+        db.session.commit()
+        assert made_by(on_the_card.id) == EMPTY_TUPLE
+
+        unmatched(match_on(his.id))
+        db.session.commit()
+
+        (kept,) = made_by(on_the_card.id)
+        (done,) = done_lines(seed_user["user"].id, card.id).lines
+        assert kept.what.is_transfer
+        assert done.unpressed == "matched at import"
+
+    def test_it_still_did_once_that_match_holds_the_envelope(
+        self, seed_user, statement,
+    ):
+        """His press puts $30.00 in a new envelope, where he then writes $20.00 down himself.
+
+        The next import matches the $20.00.  Undoing his press leaves the envelope with that
+        line (step#7253), which no rule filed.
+        """
+        his = _line(seed_user, statement, "Lowes", "-30.00")
+        add_purchase(seed_user, PurchaseCreation(
+            line_id=his.id, new_envelope=NewEnvelope(
+                name="Garden", category_id=seed_user["categories"]["Groceries"].id,
+            ),
+        ))
+        (made,) = [one.what for one in made_by(his.id) if isinstance(one.what, Plan)]
+        a_purchase(
+            seed_user, db.session.get(Transaction, made.id), amount="20.00",
+            description="Seeds",
+        )
+        newer = an_import(seed_user)
+        seeds = _line(seed_user, newer, "Seeds", "-20.00", sequence_in_group=1)
+        db.session.commit()
+        file_new_swipes(a_scope(seed_user), newer.id)
+        db.session.commit()
+        assert made_by(seeds.id) == EMPTY_TUPLE
+
+        unmatched(match_on(his.id))
+
+        (kept,) = made_by(seeds.id)
+        (done,) = _done(seed_user).lines
+        assert kept.what == made
+        assert (done.where, done.unpressed) == ("Garden", "matched at import")
 
     def test_he_did_of_a_cards_cash_back(self, seed_user):
         """The same line, added by his press."""

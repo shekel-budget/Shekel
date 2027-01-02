@@ -387,7 +387,7 @@
 {% macro done_line(done) %}
 {% set line = done.line %}
 {% set what = line.merchant_label ~ ' ' ~ (line.amount | bank_figure) %}
-<li class="bank-line" id="line-{{ line.line_id }}" data-list="done">
+<li class="bank-line" id="line-{{ line.line_id }}" data-list="done"{% if done.matched_itself %} data-matched-itself{% endif %}>
   <div class="bank-row bank-row-done">
     {% call facts_of(line) %}{{ line.merchant_label }}
     {%- if done.is_skip %} <span class="bank-where">skipped</span>

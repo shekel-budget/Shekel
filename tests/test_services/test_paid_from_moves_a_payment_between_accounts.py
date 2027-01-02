@@ -262,7 +262,7 @@ def _matched(seed_user, row, account):
     )
     db.session.commit()
     scope = a_scope(seed_user, account)
-    accept_match(a_submission(scope, line=line, transactions=[row]), scope)
+    accept_match(a_submission(scope, line=line, transactions=[row]), scope, filed_at_import=False)
     db.session.commit()
     assert lines_explained_on(account.id) == {line.id}, "precondition: matched"
     return line

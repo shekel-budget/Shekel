@@ -225,7 +225,7 @@ class TestPayThatLandsEarly:
             a_submission(
                 scope, line=line, transactions=[pay], residual="-73.38",
             ),
-            scope,
+            scope, filed_at_import=False,
         )
         db.session.commit()
 

@@ -109,6 +109,7 @@ def test_a_transfer_reading_two_ways_on_two_shared_lines_is_refused(seed_user, d
     [the_transfer] = [row for row in agreed.rows if row.cash_amount == Decimal("-50.00")]
     accept_match(
         replace(agreed, consent=replace(agreed.consent, on_row=the_transfer)), scope,
+        filed_at_import=False,
     )
     assert event_of(transfer).amount == Decimal("51.50")
     gift = a_transaction(
@@ -127,7 +128,7 @@ def test_a_transfer_reading_two_ways_on_two_shared_lines_is_refused(seed_user, d
     with pytest.raises(ValidationError) as refused:
         accept_match(
             a_submission(scope, transfers=[transfer], transactions=[gift], line=line),
-            scope,
+            scope, filed_at_import=False,
         )
     db.session.rollback()
 

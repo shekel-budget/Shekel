@@ -426,7 +426,7 @@ class TestAGroupsDifferenceLandsOnTheMemberTheOwnerNames:
         )
 
         with pytest.raises(ValidationError) as caught:
-            statement_match.accept_match(crafted, scope)
+            statement_match.accept_match(crafted, scope, filed_at_import=False)
 
         assert "does not include" in str(caught.value)
         assert status_seam.recorded_settlement(salary) is None

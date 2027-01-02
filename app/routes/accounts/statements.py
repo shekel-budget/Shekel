@@ -303,7 +303,8 @@ def import_statement(account_id):
     def _file_under_rules(outcome):
         """Return what the import filed with no press, or why it could not.
 
-        What standing rules answer for, and a card's cash back (ruling#5675).
+        The matches that need nobody (ruling#7756), what standing rules answer
+        for, and a card's cash back (ruling#5675).
 
         **Recording what the bank said does not depend on the budget being
         derivable, and this arm is the whole of what makes that true.**
@@ -353,12 +354,12 @@ def import_statement(account_id):
         return file_new_swipes(scope, outcome.import_id)
 
     def _record_and_file():
-        """Record the file, then file what standing rules answer for.
+        """Record the file, then do what its new lines need no answer for.
 
         Both acts, in the ONE unit of work the caller commits.  The scope is
         built HERE rather than by the service beneath it -- only a route builds
         a read pass -- and it is built after :func:`record_statement` has
-        staged its lines, because those lines are what the rules are for.
+        staged its lines, because those lines are what it matches and files.
 
         Returns:
             ``(ImportOutcome, ImportFiling)``.
@@ -376,7 +377,7 @@ def import_statement(account_id):
         """Log both business events and return the flash, AFTER the commit.
 
         An event asserting "a bank statement was recorded" -- or that money was
-        filed under a standing rule -- must not sit in the log when the
+        matched or filed with no press -- must not sit in the log when the
         transaction that would have done it failed, which is why both are here
         rather than in the services.
 
@@ -665,8 +666,9 @@ def release_filed_match(account_id):
     """Ask before one match this page lists is undone, or undo it.
 
     Plan step ``bank_import:X-gf-2``.  The page lists what an
-    import filed with no press (ruling **R-GH**; a card's cash back too,
-    ruling#5675), each act carrying the same undo the Reconcile page's Done
+    import did with no press (what a rule filed, ruling **R-GH**; a card's cash
+    back, ruling#5675; a match, ruling#7756), each act carrying the same undo
+    the Reconcile page's Done
     offers -- and the owner reading twenty of them belongs on this page
     afterwards.
 

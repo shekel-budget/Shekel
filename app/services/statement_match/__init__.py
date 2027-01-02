@@ -164,8 +164,10 @@ The public surface, and what each piece is for:
    evidence that money moved.  11 rows inside the developer's own statement
    span had never been marked as having happened.
 
-**Every proposal is a question** (**R-FP**): nothing here applies a match the
-owner has not accepted, and :mod:`._propose` cannot write at all.
+**Every proposal is a question** (**R-FP**) **but one that has a single answer**
+(ruling#7756): an import makes the matches :mod:`._certain` says need nobody, each
+with its Undo, and every other waits for the owner to accept it.
+:mod:`._propose` cannot write at all.
 """
 
 from ._accept import AcceptedMatch, accept_match

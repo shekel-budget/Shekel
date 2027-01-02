@@ -185,17 +185,18 @@ def marked_paid(rows: "tuple[CandidateRow, ...]") -> str:
         rows: The bills, deposits and transfers, each planned and not paid until then.
 
     Returns:
-        *Van Payment and Electric paid, and Salary received*.  A name several of them have is
-        given once with how many, *Savings (2)*.  Empty for no rows.
+        *Van Payment and Electric paid, and Salary received*.  Every one is named, however
+        many: nobody pressed for any of them.  A name several of them have is given once with
+        how many, *Savings (2)*.  Empty for no rows.
     """
     said = []
     for paid, is_received in (("paid", False), ("received", True)):
         counts = Counter(row.name for row in rows if _is_received(row) is is_received)
         if counts:
-            names = tuple(
+            names = [
                 name if count == 1 else f"{name} ({count})" for name, count in counts.items()
-            )
-            said.append(f"{text_of(named(names))} {paid}")
+            ]
+            said.append(f"{listed(names)} {paid}")
     return ", and ".join(said)
 
 

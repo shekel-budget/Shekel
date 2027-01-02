@@ -452,8 +452,8 @@ def _counted(reasons: "list[str]") -> str:
 def _matches_sentence(filing) -> str:
     """Return what the receipt says of the matches the import made (step#7760, ruling#7756).
 
-    **It names what was marked paid**, which is the one thing of a match that moves a balance,
-    and counts the rest: each is in Done, below it on the page the import lands on.
+    **It names everything that was marked paid**, however many, since nobody pressed for any of
+    it, and counts the rest: every match is in Done, below it on the page the import lands on.
 
     Args:
         filing: The :class:`~app.services.statement_match.ImportFiling`.

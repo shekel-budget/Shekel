@@ -749,8 +749,9 @@ def propose(
     untouched, and what makes this step's diff readable against the 132
     proposals the exact tiers already offered.
 
-    Nothing here writes, and nothing here decides -- every proposal is a
-    question put to the owner (ruling **R-FP**).  A SCORE is not a licence.
+    Nothing here writes, and nothing here decides -- a proposal is a question
+    put to the owner (ruling **R-FP**), but for one an import is sure of
+    (:mod:`._certain`).  A SCORE is not a licence.
 
     Args:
         lines: The account's unmatched bank lines.

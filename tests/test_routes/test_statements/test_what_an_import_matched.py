@@ -214,8 +214,8 @@ def test_a_transfer_coming_in_is_paid_too(auth_client, seed_user):
     ) in said
 
 
-def test_more_than_three_are_counted(auth_client, seed_user):
-    """Five bills: three by name, and two more."""
+def test_every_one_it_marked_paid_is_named(auth_client, seed_user):
+    """Five bills, and nobody pressed for any: all five by name."""
     bills = {"Water": "20.00", "Trash": "21.00", "Power": "22.00", "Gas": "23.00", "TV": "24.00"}
     for name, amount in bills.items():
         a_plan(seed_user, name, amount)
@@ -225,9 +225,8 @@ def test_more_than_three_are_counted(auth_client, seed_user):
         auth_client, seed_user, *((f"-{amount}", "City") for amount in bills.values()),
     )
 
-    (names,) = re.findall(r"  5 of the new lines .*?, which marked (.*?) and 2 more paid\.", said)
-    assert len(names.split(", ")) == 3
-    assert set(names.split(", ")) < set(bills)
+    (names,) = re.findall(r"  5 of the new lines .*?, which marked (.*?) paid\.", said)
+    assert sorted(re.split(", | and ", names)) == sorted(bills)
 
 
 @pytest.fixture(name="refused")

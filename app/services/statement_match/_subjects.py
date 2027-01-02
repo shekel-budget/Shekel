@@ -537,8 +537,9 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
         owner who budgets in coarser blocks has asserted less about when the
         money moves, and inventing a tighter claim on their behalf is the
         substitution ruling **R-FW** rejected one clock over.  What keeps it
-        safe at every cadence is that a proposal is reviewed before it commits
-        (**R-FP**).
+        safe at every cadence is that the owner reviews a proposal before it
+        commits (**R-FP**), and that an import makes one with nobody looking
+        only where nothing else fits (:mod:`._certain`).
 
         **A TRANSACTION answered ``None`` here until plan step X-f6a-3c, and
         that was finding N-312: a bill the app has never marked as paid could

@@ -22,6 +22,7 @@ from app.services import (
     transfer_service,
 )
 from app.services.ledger_lines import linked_key
+from tests._another_paycheck import recorded_money_counts_by_its_day
 from tests._events import bought, paid
 from tests._ledger_reads import (
     filed_period_id,
@@ -92,6 +93,26 @@ class TestWhatAPaycheckMayHold:
                 "(Groceries). Delete or move it first."
             )
             _unchanged(user_id, paydays, eras)
+
+    def test_a_bill_paid_in_a_later_paycheck_says_where_it_shows(
+        self, app, monkeypatch, seed_user, seed_periods,
+    ):
+        """Electric, planned 12-19 and paid 01-05, is on no page of the paycheck that holds it.
+
+        Water, paid in its own paycheck, is there to be seen.
+        """
+        with app.app_context():
+            recorded_money_counts_by_its_day(monkeypatch)
+            user_id, head = self._world(seed_user)
+            for name, day in (("Electric", date(2026, 1, 5)), ("Water", date(2025, 12, 20))):
+                paid(add_txn(db.session, seed_user, head[1], name, "45.00"), on=day)
+            db.session.commit()
+
+            assert _held(user_id, seed_periods[0]) == (
+                "The 2025-12-19 paycheck holds 2 items you entered or changed (Electric, "
+                "Water). Electric is planned in the 2025-12-19 paycheck and shows where it was "
+                "paid, in the 2026-01-02 paycheck. Delete or move them first."
+            )
 
     def test_items_in_two_paychecks_are_each_named(self, app, seed_user, seed_periods):
         """One sentence per paycheck, then one remedy in the plural."""

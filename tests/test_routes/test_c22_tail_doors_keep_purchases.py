@@ -49,13 +49,16 @@ from app.services.pay_period_locks import (
     movements_held_in,
 )
 from app.utils.dates import display_today
-from tests._events import Plan, events_of
+from tests._another_paycheck import recorded_money_counts_by_its_day
+from tests._cards import add_savings
+from tests._events import Plan, events_of, paid, transferred
 from tests._test_helpers import (
     add_txn,
     all_periods,
     cadence_form_values,
     create_account_of_type,
     create_settled_transfer,
+    create_transfer,
     generate_row_of,
     make_expense_template,
     one_off_row_of,
@@ -385,6 +388,34 @@ class TestTheRefusalNamesWhatEachPaycheckHolds:
                 "period(s) are locked (past or settled) and cannot be deleted "
                 "or rebuilt."
             )
+
+    def test_an_item_paid_early_is_named_with_where_it_shows(
+        self, monkeypatch, seed_user, seed_periods_today,
+    ):
+        """Electric and a transfer, planned in a later paycheck and paid today.
+
+        That paycheck's column is empty, so "settled" alone would not say what holds it.
+        """
+        recorded_money_counts_by_its_day(monkeypatch)
+        now, planned = seed_periods_today[_CURRENT], seed_periods_today[_FUTURE]
+        paid(add_txn(db.session, seed_user, planned, "Electric", "100.00"))
+        transferred(create_transfer(
+            seed_user, seed_user["account"], add_savings(seed_user), planned,
+            Decimal("25.00"), name="To savings",
+        ))
+        db.session.commit()
+
+        refusal = _truncate_after(seed_user, seed_periods_today[_FUTURE - 1])
+
+        assert str(refusal) == " ".join((
+            *(
+                f"{name} is planned in the {planned.start_date.isoformat()} paycheck and "
+                f"shows where it was paid, in the {now.start_date.isoformat()} paycheck."
+                for name in ("Electric", "To savings")
+            ),
+            "Operation refused: 1 pay period(s) are locked (past or settled) and cannot be "
+            "deleted or rebuilt.",
+        ))
 
     def test_a_settled_row_in_the_same_paycheck_outranks_the_purchase(
         self, app, auth_client, seed_user, seed_periods_today,

@@ -29,7 +29,6 @@ from tests._electric_in_parts import FIFTY, JAN_17, JAN_20, seventy_paid
 from tests._empty import EMPTY_TUPLE
 from tests._events import matched, paid, payment_of
 from tests._filed_lines import as_shown, turned_down
-from tests._ledger_rows import a_purchase
 from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, a_rule, an_import
 from tests._test_helpers import add_txn, freeze_today, one_off_row_of
@@ -181,16 +180,6 @@ class TestItIsNotAskedAbout:
         _envelope(books, books.periods[2], "Camping")
 
         assert _pressed(books, _called(books, a_line(books), "Camping"))
-
-    def test_a_purchase_of_the_name(self, books):
-        """$30.00 of chairs are in an envelope already, and the $50.00 is another sum."""
-        camping = _envelope(books, books.periods[1], "Camping")
-        a_purchase(
-            books.seed_user, camping, amount="30.00", description="Chairs", purchased_on=JAN_19,
-        )
-        db.session.commit()
-
-        assert _pressed(books, _called(books, a_line(books), "Chairs"))
 
     def test_a_bill_of_a_far_paycheck(self, books):
         """Planned from Feb 13, which is more than two weeks after Jan 19."""

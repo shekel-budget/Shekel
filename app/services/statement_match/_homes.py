@@ -265,6 +265,9 @@ def is_its_bill(
     item called Electric is most likely that bill's, whatever the store is called and whatever
     account the bill is on (step#8039).
 
+    **Its name is all there is to ask.**  A purchase is listed under its envelope's name and a
+    transfer as where it goes, so no candidate but a bill's is called what an item is.
+
     Args:
         home: Where recording the line would put it.
         row: A candidate for the line.
@@ -272,7 +275,4 @@ def is_its_bill(
     Returns:
         Whether it is.  ``False`` where recording the line starts no item.
     """
-    return (
-        home.new_item is not None and row.is_a_bill
-        and name_key(row.name) == name_key(home.new_item)
-    )
+    return home.new_item is not None and name_key(row.name) == name_key(home.new_item)

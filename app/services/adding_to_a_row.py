@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 
 from sqlalchemy.orm import selectinload
@@ -90,6 +91,18 @@ class Adding:
     def is_closed(self) -> bool:
         """Whether the plan that takes it is closed: it joins what was bought, not what is left."""
         return self.bought_from is not None and not is_projected(self.bought_from)
+
+    def day_bought(self, today: date) -> date | None:
+        """Return the day a purchase here was bought where nobody says one, if it can be known.
+
+        Today, but in a paycheck that has ended, where it is ``None`` and has to be said: a
+        purchase shows in the paycheck of its day (ruling#8017), so one dated today would leave
+        the paycheck it was added in.
+
+        Args:
+            today: The owner's day.
+        """
+        return None if self.paycheck.end_date < today else today
 
 
 def what_adding_does(

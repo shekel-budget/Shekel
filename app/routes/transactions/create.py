@@ -56,7 +56,7 @@ from app.services.account_projection import (
     AccountProjectionKind,
     classify_account,
 )
-from app.services.adding_to_a_row import what_adding_does
+from app.services.adding_to_a_row import Adding, what_adding_does
 from app.services.balance_at import BalanceContext
 from app.services.card_today import today_on_a_card
 from app.services.item_of_a_name import item_named
@@ -183,26 +183,34 @@ def _plan_added(
     return txn, None
 
 
-def _purchase_added(envelope: Transaction, data: Mapping[str, Any]) -> None:
-    """Record what the validated form *data* describes as a purchase from *envelope*.
+def _purchase_added(adding: Adding, data: Mapping[str, Any]) -> None:
+    """Record what the validated form *data* describes as a purchase from the plan that takes it.
 
     With no store typed it is called by its row's name, and with no account picked it is on
     the envelope's own (ruling **R-CC34**).
 
     Args:
-        envelope: The plan whose money takes it.
+        adding: What the amount does, a purchase from its ``bought_from``.
         data: The schema-loaded payload.
 
     Raises:
-        ValidationError: Where the envelope takes none, or the purchase itself is refused.
+        ValidationError: Where the envelope takes none, the purchase itself is refused, or its
+            day has to be said and was not.
         NotFoundError: Where the account named is not the owner's.
     """
+    envelope = adding.bought_from
+    bought_on = data.get("purchased_on", adding.day_bought(display_today()))
+    if bought_on is None:
+        raise ValidationError(
+            f"That paycheck has ended, so say which day you bought it. Nothing was added to "
+            f"{envelope.name}."
+        )
     buy_by_hand(envelope, entry_service.EntryDetails(
         figure=entry_service.purchase_amount(
             data["estimated_amount"], records_a_refund=False,
         ),
         description=data.get("description", envelope.name),
-        purchased_on=data.get("purchased_on", display_today()),
+        purchased_on=bought_on,
         account_id=data.get("account_id"),
     ))
 
@@ -258,7 +266,7 @@ def _as_adding_does_now(
     if data["takes_from_id"] != (None if takes is None else takes.id):
         return None, turned_to(adding, data, read_pass, IT_CHANGED)
     if takes is not None:
-        _purchase_added(takes, data)
+        _purchase_added(adding, data)
         return takes, None
     return _plan_added(item, period, adding.account, data, scenario_id=read_pass.scenario_id)
 

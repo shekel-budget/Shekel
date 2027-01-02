@@ -6,6 +6,7 @@ for a new row" (ruling#8002).  What each read answers is graded here, what the s
 ``tests/manual/verify_the_add_window.py``.
 """
 
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -53,6 +54,11 @@ def _listed(answer):
 def _does(window):
     """What the window says adding does."""
     return _pieces(window.html)["add-does"].text()
+
+
+def _day(window):
+    """What the window's Day box holds."""
+    return _pieces(window.html)["add_txn_day"].attributes["value"]
 
 
 def _settled(window):
@@ -266,6 +272,30 @@ class TestWhatItAsks:
         assert self._asked(window) == self._OF_A_PURCHASE
         day = _pieces(window.html)["add_txn_day"].attributes
         assert (day["value"], day["max"]) == (display_today().isoformat(),) * 2
+        assert _pieces(window.html)["add-day-help"].text() == (
+            "It shows in the paycheck of this day."
+        )
+
+    def test_its_day_is_his_to_say_in_a_paycheck_that_has_ended(
+        self, window, plan, before, now,
+    ):
+        """Blank there, since today's would show in today's paycheck, and today's again in this.
+
+        A day he typed stays through both, being his.
+        """
+        plan("Groceries", "500.00", period=before, is_envelope=True)
+        window.pick(plan("Groceries", "600.00", is_envelope=True).template)
+        assert _day(window) == display_today().isoformat()
+
+        window.ask(_ROW, pay_period_id=before.id)
+        assert _day(window) == ""
+        window.ask(_ROW, pay_period_id=now.id)
+        assert _day(window) == display_today().isoformat()
+
+        typed = (before.start_date + timedelta(days=2)).isoformat()
+        for paycheck in (before, now, before):
+            window.ask(_ROW, pay_period_id=paycheck.id, purchased_on=typed)
+            assert _day(window) == typed
 
     def test_who_paid_is_asked_where_there_are_several(self, window, groceries, seed_user):
         """A to Z, the row's own account picked; an owner with one is asked nothing."""

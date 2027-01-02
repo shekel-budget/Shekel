@@ -146,6 +146,32 @@ class TestToMoneySetAside:
         assert "HX-Retarget" not in refused.headers
         assert _stands() == before
 
+    def test_in_a_paycheck_that_has_ended_he_says_the_day(
+        self, auth_client, plan, before,
+    ):
+        """$40.00 of it bought on its third day, where it shows; with no day nothing is added."""
+        groceries = plan("Groceries", "600.00", period=before, is_envelope=True)
+        window = AddWindow(auth_client, pay_period_id=before.id).pick(groceries.template)
+        with pytest.raises(BrowserHoldsThePress):
+            window.add(estimated_amount="40.00")
+        stood = _stands()
+
+        said = _said(auth_client.post("/transactions", data={
+            "item_id": groceries.template_id, "pay_period_id": before.id,
+            "takes_from_id": groceries.id, "estimated_amount": "40.00",
+        }, headers={"HX-Target": "add-refusal"}), 400)
+
+        assert "That paycheck has ended, so say which day you bought it." in said
+        assert _stands() == stood
+
+        third_day = before.start_date + timedelta(days=2)
+        assert window.add(
+            estimated_amount="40.00", purchased_on=third_day.isoformat(),
+        ).status_code == 201
+        assert [(one.amount, one.happened_on) for one in purchases_of(groceries)] == [
+            (Decimal("40.00"), third_day),
+        ]
+
 
 class TestToABill:
     """One more of the row's, beside what is there."""

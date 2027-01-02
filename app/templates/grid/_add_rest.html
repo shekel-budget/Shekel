@@ -7,7 +7,8 @@
 
    Context:
      adding -- `services.adding_to_a_row.Adding`, or none for a new row.
-     for a purchase: pay_choices, default_paid_with_id, paid_with_id, bought_on, store, today.
+     for a purchase: pay_choices, default_paid_with_id, paid_with_id, default_bought_on,
+       bought_on (none where its owner has to say the day), store, today.
      for a plan of a row he has: unplanned_answer.
      for a new row: transaction_types, categories, accounts, transaction_type_id, category_id,
        account_id, default_account_id, leftover_answer_id, companion_visible, unplanned_answer.
@@ -38,10 +39,13 @@
   {%- endif -%}
 </p>
 {% if takes %}
+<input type="hidden" name="purchased_on_as_rendered" value="{{ default_bought_on.isoformat() if default_bought_on }}">
 <div class="mb-3">
   <label class="form-label" for="add_txn_day">Day</label>
   <input type="date" id="add_txn_day" name="purchased_on" class="form-control" required
-         value="{{ bought_on.isoformat() }}" max="{{ today.isoformat() }}">
+         value="{{ bought_on.isoformat() if bought_on }}" max="{{ today.isoformat() }}"
+         aria-describedby="add-day-help">
+  <div class="form-text" id="add-day-help">It shows in the paycheck of this day.</div>
 </div>
 {% if pay_choices %}
 <input type="hidden" name="account_id_as_rendered" value="{{ default_paid_with_id }}">

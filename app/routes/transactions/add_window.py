@@ -163,6 +163,8 @@ def _on_a_row(
     bought = purchase_list_of(adding.bought_from, read_pass)
     pays = [*bought.paid_with, *bought.paid_with_another]
     picked_id = take_a_pick(boxes, "account_id")
+    today = display_today()
+    typed_day, day = take_a_pick(boxes, "purchased_on"), adding.day_bought(today)
     return drawn | {
         "pay_choices": pays,
         # The row's own account is the first of them.
@@ -171,9 +173,10 @@ def _on_a_row(
             (choice.account_id for choice in pays if choice.account_id == picked_id),
             pays[0].account_id if pays else None,
         ),
-        "bought_on": boxes.get("purchased_on", display_today()),
+        "default_bought_on": day,
+        "bought_on": day if typed_day is None else typed_day,
         "store": boxes.get("description", ""),
-        "today": display_today(),
+        "today": today,
     }
 
 

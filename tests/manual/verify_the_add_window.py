@@ -299,6 +299,39 @@ def test_a_paycheck_that_changed_is_said_and_adds_nothing(a_page, auth_client, g
     assert adds.errors == EMPTY_LIST
 
 
+@SIZES
+def test_an_ended_paycheck_asks_for_the_day(a_page, auth_client, plan, seed_periods_today, size):
+    """Its Day comes up blank, and Add sends nothing and puts the keyboard there until it is said.
+
+    The $40.00 typed before the paycheck was changed stays.
+    """
+    ended, now = seed_periods_today[3:5]
+    earlier, groceries = (
+        plan(paycheck, "Groceries", amount, is_envelope=True, category_key="Groceries")
+        for paycheck, amount in ((ended, "500.00"), (now, "600.00"))
+    )
+    adds = AddsToIt(a_page(size), auth_client)
+    adds.open()
+    adds.types("groceries")
+    adds.rows.first.click()
+    adds.settle()
+    adds.types("40")
+    day = adds.window.locator("#add_txn_day")
+    assert day.input_value()
+
+    adds.window.locator("#add_txn_period").select_option(str(ended.id))
+    adds.settle()
+    assert "Comes out of the $500.00 set aside for it." in adds.says()
+    assert day.input_value() == ""
+    adds.adds()
+    assert (adds.saves(), adds.keyboard_is_in(), adds.amount()) == (0, "add_txn_day", "40")
+
+    day.fill(ended.start_date.isoformat())
+    adds.adds()
+    assert (_bought(earlier), _bought(groceries)) == ([Decimal("40.00")], EMPTY_LIST)
+    assert adds.errors == EMPTY_LIST
+
+
 @pytest.mark.parametrize("size", [390, 360])
 def test_a_thumb_reaches_each(a_page, auth_client, groceries, size):
     """Every control is 44 pixels or more each way: the list, a row he has, and a new one."""

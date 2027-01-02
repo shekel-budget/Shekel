@@ -24,6 +24,12 @@ def _ahead(seed_periods_today) -> PayPeriod:
     return seed_periods_today[5]
 
 
+@pytest.fixture(name="before")
+def _before(seed_periods_today) -> PayPeriod:
+    """The paycheck before it, which ended the day before its payday."""
+    return seed_periods_today[3]
+
+
 @pytest.fixture(name="plan")
 def _plan(seed_user, now) -> Callable[..., Transaction]:
     """Return what plans an amount of a name in today's paycheck, or in *period*, and saves it.

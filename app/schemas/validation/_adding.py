@@ -40,8 +40,10 @@ class AddWindowSchema(OneTimeAnswerSchema):
     leftover_answer_id = RowId()
     companion_visible = fields.Boolean(load_default=False)
 
-    # What a purchase's say.
+    # What a purchase's say.  The day comes with the one it was drawn with, blank where it was
+    # drawn with none: another paycheck has its own, but for a day somebody typed.
     purchased_on = fields.Date()
+    purchased_on_as_rendered = fields.Date()
     description = fields.String(validate=validate.Length(max=NAME_MAX_LENGTH))
 
     # The account of either, with the one it was drawn with: the row settled next has its own,

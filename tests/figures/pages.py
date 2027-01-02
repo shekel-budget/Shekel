@@ -20,7 +20,6 @@ Each page is asked for as htmx asks: many answer their amounts to nothing else, 
 to it than to a browser (1,306 addresses of a production copy, 2026-12-23).
 """
 
-import re
 from collections.abc import Iterator
 from decimal import Decimal
 from itertools import groupby
@@ -33,6 +32,7 @@ from tests.figures.addresses import addresses
 from tests.figures.names import BETWEEN, NothingMeasured, figures_text
 from tests.figures.owners import Owner, on_its_own
 from tests.figures.page import Element, parsed
+from tests.figures.said import NO_AMOUNT, amounts_in
 from tests.manual.forged_sign_in import signed_in_client
 
 _AS_HTMX = {"HX-Request": "true"}
@@ -49,11 +49,6 @@ _TOKENS = {"csrf-token": "content", "csrf_token": "value"}
 
 #: The attributes, beside every ``data-`` one, whose words can hold an amount.
 _WORDS = frozenset({"value", "aria-label", "title", "placeholder", "hx-confirm"})
-#: A number, with the sign and the dollar sign before it.  What follows is looked at once the
-#: whole number is taken (``(?>``), so ``$9.9M`` is not read as ``$9``.
-_NUMBER = re.compile(
-    r"(?<![\d.])(?P<sign>-?)(?P<dollar>\$?)(?P<digits>(?>\d+(?:,\d{3})*(?:\.\d+)?))(?![%\w])"
-)
 
 
 def read(owner: Owner) -> "Iterator[tuple[tuple, str]]":
@@ -115,15 +110,13 @@ def _said(answer: "Element | str") -> str:
     """Return the figure of one answer: a page's amounts, or the words of what is no page."""
     if isinstance(answer, str):
         return answer
-    return figures_text(amounts_on(answer)) or "no amount"
+    return figures_text(amounts_on(answer)) or NO_AMOUNT
 
 
 def amounts_on(page: Element) -> "Iterator[Decimal]":
     """Yield every amount *page* says, in order, an element's attributes before what it holds."""
     for words in _words_of(page):
-        for number in _NUMBER.finditer(words):
-            if number["dollar"] or "." in number["digits"]:
-                yield Decimal(number["sign"] + number["digits"].replace(",", ""))
+        yield from amounts_in(words)
 
 
 def _words_of(element: Element) -> "Iterator[str]":

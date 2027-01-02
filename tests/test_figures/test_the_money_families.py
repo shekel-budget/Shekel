@@ -15,6 +15,7 @@ from app.models.account import Account
 from app.models.transaction import Transaction
 from app.services import balance_at
 from app.utils.dates import days_in_range, display_today
+from tests._events import paid_in_part
 from tests._test_helpers import create_settled_cash_transaction, freeze_today
 from tests.figures.families import FAMILIES, read_figures
 from tests.figures.names import NothingMeasured
@@ -284,6 +285,20 @@ class TestPlans:
             "budgeted": "140.00", "counts": "140.00", "held": "-90.00",
             f"carried-from-row-{records.closed}": "40.00",
             "spent": "50.00", "spent-on-cards": "0.00", "left": "90.00",
+        }
+
+    def test_a_bill_paid_in_part_in_another_paycheck(self, read, world):
+        """100.00 of the 250.00 rent, paid on the payday of the paycheck before its own.
+
+        The whole plan's are read, so 150.00 is left and held back, though none of the 100.00
+        counts where the rest waits.
+        """
+        rent = db.session.get(Transaction, world.rent)
+        paid_in_part(rent, Decimal("100.00"), on=world.paydays[4])
+        db.session.commit()
+        assert _under(read("plan"), f"row-{world.rent}") == {
+            "budgeted": "250.00", "counts": "250.00", "held": "-150.00",
+            "spent": "100.00", "spent-on-cards": "0.00", "left": "150.00",
         }
 
     def test_a_deleted_plan_is_not_read(self, read, world):

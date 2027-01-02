@@ -5,7 +5,7 @@
    TWO groups, and they share only this file:
 
      * the row renderers (`render_row_cells`, `render_row_card`,
-       `render_box_card`, `render_one_card`, `render_row_static`),
+       `render_box_card`, `render_one_card`, `render_several_card`, `render_row_static`),
        described below, and the pieces of a phone's page that
        `_phone_figures.html` draws again after a change (`row_heading`,
        `section_total`);
@@ -216,6 +216,35 @@ data-shown-in="{{ period_id }}"{% if divided %} data-divided{% endif %} hx-vals=
 {%- if sums.is_finished %}, all {{ 'received' if box.row.is_income else 'paid' }}{% endif %}{% endif -%}
 {%- endmacro %}
 
+{#- One thing in the list of what a box of several holds (ruling#7985): the day, the amount,
+    and under them what tells it from the others.  Drawn in the owner's window
+    (`item_window/_box.html`) and on a companion's page (`render_several_card`).
+
+    line: the thing (`box_lines.BoxLine`).
+    row_name: what its row is called, said of a thing only where that was called otherwise.
+    is_income: whether the row is money in. -#}
+{% macro line_words(line, row_name, is_income) -%}
+{% set item = line.part.item %}
+<span>
+  {%- if line.is_cancelled %}{{ drawn_status(item).name }}
+  {%- elif line.is_refund %}Refund{% if line.day %}, {{ line.day.strftime('%b %-d') }}{% endif %}
+  {%- elif line.is_finished %}{{ 'Closed' if line.is_closed else ('Received' if is_income else 'Paid') }}{% if line.day %} {{ line.day.strftime('%b %-d') }}{% endif %}
+  {%- elif item.tracks_purchases %}Still open
+  {%- else %}Not {{ 'received' if is_income else 'paid' }} yet
+  {%- endif -%}
+</span>
+<span class="box-line__amount">{% if not line.is_cancelled %}{{ money(line.amount) }}{% endif %}</span>
+<small>
+  {%- if item.name != row_name %}{{ item.name }} &middot; {% endif -%}
+  {{ line.accounts | join(', ') }}
+  {%- if line.store %} &middot; {{ line.store }}{% endif %}
+  {%- if not line.is_finished and not line.is_cancelled and line.part.recorded %} &middot; {{ money(line.part.spent) }} {{ 'spent' if item.tracks_purchases else ('received' if is_income else 'paid') }}, {{ money(line.left) }} left{% endif %}
+  {%- if line.mark %} &middot; {{ bill_detail(line.mark) }}
+  {%- elif line.can_be_paid and due_caption(line.part) %} &middot; due {{ due_caption(line.part).strftime('%-m/%-d') }}
+  {%- endif -%}
+</small>
+{%- endmacro %}
+
 {% macro render_row_cells(rk, periods, boxes, entry_sums, planned_here, credit_opens_popover, figure_notes, bill_marks, box_sums, takes_one, account, today, current_period_id=none, band=none) -%}
 {#- Desktop grid row.  Emits one <tr> containing the sticky row
     label (<th scope="row">) followed by one <td class="text-end
@@ -303,10 +332,10 @@ data-shown-in="{{ period_id }}"{% if divided %} data-divided{% endif %} hx-vals=
 </tr>
 {%- endmacro %}
 
-{% macro render_row_card(rk, period, boxes, entry_sums, planned_here, figure_notes, bill_marks, box_sums, can_edit=True, id_prefix='', entry_lists=none, today=none, reopen_refusals=none) -%}
-{#- A phone's rows for one (rk, period) cell: one for each box on the owner's grid
-    (`render_box_card`), one for each plan on a companion's page (`render_one_card`).
-    Nothing where the cell holds nothing.
+{% macro render_row_card(rk, period, boxes, entry_sums, planned_here, figure_notes, bill_marks, box_sums, can_edit=True, id_prefix='', entry_lists=none, today=none, reopen_refusals=none, box_lines=none) -%}
+{#- A phone's rows for one (rk, period) cell, one for each box: on the owner's grid
+    `render_box_card`'s, and on a companion's page `render_several_card`'s where it has a
+    total (ruling#8074), else `render_one_card`'s.  Nothing where the cell holds nothing.
 
     Group-header rows (the
     `<li class="... mobile-group-header">` that appears once per
@@ -316,16 +345,16 @@ data-shown-in="{{ period_id }}"{% if divided %} data-divided{% endif %} hx-vals=
     file header for why it cannot be context.
 
     `period` is read ONLY to key the cell lookup below.  Every other
-    parameter is forwarded verbatim; see the two macros for `id_prefix` /
-    `entry_lists` / `today` semantics.
+    parameter is forwarded verbatim; see the three macros for `id_prefix` /
+    `entry_lists` / `today` / `box_lines` semantics.
 -#}
 {% for box in boxes.get((rk.row, period.period_id), []) %}
 {% if can_edit %}
 {{ render_box_card(rk, box, box.paycheck.period_id, entry_sums, planned_here, figure_notes, bill_marks, box_sums, id_prefix) }}
+{% elif box.has_a_total %}
+{{ render_several_card(rk, box, box.paycheck.period_id, entry_sums, figure_notes, box_sums, id_prefix, entry_lists, today, reopen_refusals, box_lines) }}
 {% else %}
-{% for part in box.parts %}
-{{ render_one_card(rk, part, part.paycheck.period_id, entry_sums, planned_here, figure_notes, bill_marks, id_prefix, entry_lists, today, reopen_refusals=reopen_refusals) }}
-{% endfor %}
+{{ render_one_card(rk, box.lead, box.paycheck.period_id, entry_sums, planned_here, figure_notes, bill_marks, id_prefix, entry_lists, today, reopen_refusals=reopen_refusals) }}
 {% endif %}
 {% endfor %}
 {%- endmacro %}
@@ -622,17 +651,49 @@ data-shown-in="{{ period_id }}"{% if divided %} data-divided{% endif %} hx-vals=
   </div>
 {%- endmacro %}
 
+{% macro opens_onto(part, opened_by, entry_sums, figure_notes, id_prefix='', entry_lists=none, today=none, reopen_refusals=none, is_open=False) -%}
+{#- What a tap opens in place for one plan on a companion's page, under its row
+    (`render_one_card`) or under its line in a row of several (`render_several_card`): how
+    much is spent, the purchases with the form that adds one, and what they may do with it.
+
+    opened_by: the id of the element it is under, which its own is made from.
+    The other parameters are `render_one_card`'s own. -#}
+  {% set txn = part.item %}
+    <div class="collapse mobile-card-expansion{% if is_open %} show{% endif %}" id="{{ opened_by | replace("card-", "card-expansion-", 1) }}">
+      {#- What each mark on their row says; the owner's window says it under the amount. -#}
+      {% for note in figure_notes[cell_key(txn)] if part.is_own and txn.status_id != STATUS_CANCELLED %}
+      <p class="px-3 pt-2 mb-2 small text-muted">{{ note.sentence }}</p>
+      {% endfor %}
+      {{ spent_bar(part, entry_sums) }}
+      {% if txn.tracks_purchases and entry_lists and txn.status_id != STATUS_CANCELLED %}
+        {# The WHOLE list as one value (step#6232), so no part of it can be
+           left out here. #}
+        {% set purchase_list = entry_lists.get(txn.id) %}
+        {% if purchase_list is not none %}
+          {% set editing_id = none %}
+          {# Said once, over the card: the list below would say it again. #}
+          {% set error = none %}
+          {# Its requests say the prefix (`?host=`), and `routes/entries.py` answers with the
+             element of that id. #}
+          {% set entry_list_host = id_prefix %}
+          {% set entry_list_host_id = "entry-list-" ~ (id_prefix ~ "-" if id_prefix else "") ~ txn.id %}
+          {% include "grid/_transaction_entries.html" %}
+        {% endif %}
+      {% endif %}
+      {% include "grid/_mobile_card_actions.html" with context %}
+    </div>
+{%- endmacro %}
+
 {% macro render_one_card(rk, part, shown_in, entry_sums, planned_here, figure_notes, bill_marks, id_prefix='', entry_lists=none, today=none, error=none, reopen_refusals=none, is_open=False) -%}
-{#- One card of a companion's page: `part`, what one plan has in one paycheck.
+{#- One card of a companion's page: `part`, the one thing its row holds in one paycheck.
 
     Their page has no window, so a card holds what a tap opens in
     place under the row: how much is spent, the purchases with the form that adds one, and a
     bill's Mark Paid or an envelope's close (ruling#7349).
 
-    A macro of its own, called by `render_row_card` once for each plan, so that one
+    A macro of its own, so that one
     card can be drawn again alone: a press on it is answered with it
-    (`grid/_mobile_card_single.html`), swapped over the wrapper by its id,
-    `card_dom_id(txn, id_prefix)`.
+    (`grid/_mobile_card_single.html`), swapped over the wrapper.
 
     shown_in: as `render_box_card`'s.
 
@@ -670,28 +731,54 @@ data-shown-in="{{ period_id }}"{% if divided %} data-divided{% endif %} hx-vals=
     {{ refusal_banner(error) }}
     {% endif %}
     {{ card_heading(rk, part, entry_sums, planned_here, figure_notes, bill_marks, id_prefix, is_open=is_open, can_edit=false) }}
+    {{ opens_onto(part, _card_id, entry_sums, figure_notes, id_prefix, entry_lists, today, reopen_refusals, is_open) }}
+  </div>
+{%- endmacro %}
+
+{% macro render_several_card(rk, box, shown_in, entry_sums, figure_notes, box_sums, id_prefix='', entry_lists=none, today=none, reopen_refusals=none, box_lines=none, error=none, opened=none) -%}
+{#- A companion's row of several purchases in one paycheck (ruling#8074): their total and how
+    many they are, as the owner's phone says them (`box_line`).  A tap opens it in place onto
+    a line for each, and a line onto what one alone opens onto (`opens_onto`).
+
+    A press on any of it is answered with all of it, so the total is never older than the
+    press under it (`routes/_mobile_card.THE_CARD_PRESSED`).  Each line has the id a card of
+    its own would have, `card_dom_id`: what is said of a purchase that is gone is said there.
+
+    box_lines: `{box.key: its lines}` (`routes/_mobile_card.companions_lines`).
+    opened (default none): the id of the plan pressed, which is drawn open.  The answer to a
+    press; a page draws every row shut.
+    The other parameters are `render_one_card`'s own. -#}
+  {% set _card_id = box_card_dom_id(box.lead.item, id_prefix or "") %}
+  {% set sums = box_sums[box.key] %}
+  {% set is_open = opened is not none %}
+  <div class="mobile-card-wrapper" id="{{ _card_id }}" {{ says_its_paycheck(shown_in, box.is_divided) }}>
+    {% if error %}
+    {{ refusal_banner(error) }}
+    {% endif %}
+    <li id="{{ _card_id | replace("card-", "card-heading-", 1) }}"
+        class="list-group-item d-flex justify-content-between align-items-center py-2 px-3 mobile-txn-card"
+        role="button" tabindex="0" data-keyboard-activate data-mobile-txn-id="{{ box.lead.item.id }}"
+        aria-expanded="{{ 'true' if is_open else 'false' }}"
+        aria-controls="{{ _card_id | replace("card-", "card-expansion-", 1) }}"
+        aria-label="{{ rk.label }}: {{ money(sums.total) }} -- {{ box_words(box, sums) }}">
+      {{ box_line(rk, sums) }}
+    </li>
     <div class="collapse mobile-card-expansion{% if is_open %} show{% endif %}" id="{{ _card_id | replace("card-", "card-expansion-", 1) }}">
-      {#- What each mark on their row says; the owner's window says it under the amount. -#}
-      {% for note in figure_notes[cell_key(txn)] if part.is_own and txn.status_id != STATUS_CANCELLED %}
-      <p class="px-3 pt-2 mb-2 small text-muted">{{ note.sentence }}</p>
-      {% endfor %}
-      {{ spent_bar(part, entry_sums) }}
-      {% if txn.tracks_purchases and entry_lists and txn.status_id != STATUS_CANCELLED %}
-        {# The WHOLE list as one value (step#6232), so no part of it can be
-           left out here. #}
-        {% set purchase_list = entry_lists.get(txn.id) %}
-        {% if purchase_list is not none %}
-          {% set editing_id = none %}
-          {# Said once, over the card: the list below would say it again. #}
-          {% set error = none %}
-          {# Its requests say the prefix (`?host=`), and `routes/entries.py` answers with the
-             element of that id. #}
-          {% set entry_list_host = id_prefix %}
-          {% set entry_list_host_id = "entry-list-" ~ (id_prefix ~ "-" if id_prefix else "") ~ txn.id %}
-          {% include "grid/_transaction_entries.html" %}
-        {% endif %}
-      {% endif %}
-      {% include "grid/_mobile_card_actions.html" with context %}
+      <ul class="box-list box-list--in-place">
+        {% for line in box_lines[box.key] %}
+        {% set _line_id = card_dom_id(line.part.item, id_prefix or "") %}
+        {% set _is_pressed = opened == line.part.item.id %}
+        <li id="{{ _line_id }}">
+          <button type="button" class="box-line" data-mobile-txn-id="{{ line.part.item.id }}"
+                  aria-expanded="{{ 'true' if _is_pressed else 'false' }}"
+                  aria-controls="{{ _line_id | replace("card-", "card-expansion-", 1) }}">
+            {{ line_words(line, rk.label, box.row.is_income) }}
+            <i class="bi bi-chevron-down" aria-hidden="true"></i>
+          </button>
+          {{ opens_onto(line.part, _line_id, entry_sums, figure_notes, id_prefix, entry_lists, today, reopen_refusals, _is_pressed) }}
+        </li>
+        {% endfor %}
+      </ul>
     </div>
   </div>
 {%- endmacro %}

@@ -39,5 +39,7 @@ def render_box(fragment: Fragment) -> str:
         box=box,
         shown_in=shown_in,
         sums=sums_of(box, money, marks),
-        lines=lines_of(box, money, marks, owner_accounts(read_pass.user_id)),
+        lines=lines_of(
+            box, money, marks, owner_accounts(read_pass.user_id), shows_the_bank=True,
+        ),
     )

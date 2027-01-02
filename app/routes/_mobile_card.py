@@ -16,6 +16,7 @@ fields off the form; ``_render_helpers.render_transfer_leg_card`` repeated
 the categories query, the row key, the error card and the amounts).
 """
 
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from flask import render_template, request
@@ -25,9 +26,14 @@ from flask_login import current_user
 from app.extensions import db
 from app.models.category import Category
 from app.models.transaction import Transaction
-from app.routes._grid_cells import box_drawn, plan_alone, render_transaction_cell
+from app.routes._grid_cells import (
+    box_drawn,
+    box_shown_to_a_companion,
+    render_transaction_cell,
+)
 from app.routes._render_helpers import Fragment, fragment_of
 from app.services import grid_view_service, transaction_service
+from app.services.box_lines import BoxLine, lines_of
 from app.services.cash_ledger import money_by_key
 from app.services.entry_service import (
     ListViewer,
@@ -35,12 +41,18 @@ from app.services.entry_service import (
     build_entry_sums_dict,
 )
 from app.services.figure_notes import figure_notes_by_key
-from app.services.grid_box import sums_by_box
+from app.services.grid_box import BoxKey, GridBox, sums_by_box
 from app.services.hand_paid_bills import marks_by_part
-from app.services.movement_account import owner_accounts
+from app.services.movement_account import OwnerAccounts, owner_accounts
 from app.services.plan_parts import planned_by_part
+from app.services.planned_and_spent import PlannedAndSpent
 from app.services.transfer_legs import PlanItem
 from app.utils.dates import display_today
+from app.utils.error_fragments import RETARGET_HEADER
+
+#: The card a press was made in, whether the page drew its row as one thing or as several:
+#: an answer draws the whole row, and a press is made on one thing in it.
+THE_CARD_PRESSED = "closest .mobile-card-wrapper"
 
 
 @dataclass(frozen=True)
@@ -86,9 +98,10 @@ class RenderTarget:
 
 
 def answer_a_companion(txn: Transaction, card_prefix: str) -> ResponseReturnValue:
-    """Answer a press a companion made on *txn*'s card with that card, drawn again.
+    """Answer a press a companion made on *txn* with the card it is in, drawn again.
 
-    Their page shows one paycheck and no total, so the card is all a press changes on it.
+    Their page shows one paycheck and no total but a row's own, so the card is all a press
+    changes on it, and the answer says it goes there (:data:`THE_CARD_PRESSED`).
     **Where nothing of the item is left in that paycheck the page is read again**
     (step#6537): an envelope closed here whose purchases were all made in the paycheck
     before shows there, and a card that stayed would show that one's money in this one.
@@ -102,9 +115,10 @@ def answer_a_companion(txn: Transaction, card_prefix: str) -> ResponseReturnValu
     """
     fragment = fragment_of(txn)
     card = render_mobile_card(txn, card_prefix=card_prefix, fragment=fragment)
-    if fragment.standing.gone_to is None:
-        return card, 200, {}
-    return card, 200, {"HX-Trigger": "gridRefresh"}
+    headers = {RETARGET_HEADER: THE_CARD_PRESSED}
+    if fragment.standing.gone_to is not None:
+        headers["HX-Trigger"] = "gridRefresh"
+    return card, 200, headers
 
 
 def render_mobile_card(
@@ -113,16 +127,18 @@ def render_mobile_card(
 ) -> str:
     """Render a single mobile card -- a row's or a transfer side's -- for an HTMX swap.
 
-    What was pressed targets the card wrapper
-    (``hx-target="#card-<prefix-><id>"``, ``hx-swap="outerHTML"``), so
+    What was pressed replaces the card wrapper (``hx-swap="outerHTML"``), so
     this returns exactly that one card re-rendered in its post-action
     state -- the settled badge shows and the button that paid it drops --
     and the page is not loaded again.
 
-    **Whose row it is decides which card it is** (step#7758): the owner's is one
-    row for all its row holds in the paycheck (:func:`~app.routes._grid_cells.box_drawn`),
-    whose tap opens the plan's window or lists them, and a companion's is *item*'s own and
-    opens in place, onto
+    **The card is all its row holds in the paycheck**, the owner's
+    (:func:`~app.routes._grid_cells.box_drawn`) and a companion's
+    (:func:`~app.routes._grid_cells.box_shown_to_a_companion`, ruling#8074), so a total is
+    never older than the press under it.
+
+    **Whose row it is decides which card it is** (step#7758): the owner's opens the plan's
+    window or lists them, and a companion's opens in place, onto
     the purchases and what they may do.  Never a posted field: the browser said
     which until then.
 
@@ -211,7 +227,7 @@ def render_mobile_card(
     owns_it = owner_id == current_user.id
     fragment = fragment_of(item) if fragment is None else fragment
     read_pass = fragment.read_pass
-    drawn = (box_drawn if owns_it else plan_alone)(fragment)
+    drawn = (box_drawn if owns_it else box_shown_to_a_companion)(fragment)
     parts = drawn.box.parts
     items = [part.item for part in parts]
     money = money_by_key(items, read_pass.amounts())
@@ -239,7 +255,7 @@ def render_mobile_card(
     # **A companion's card alone** (step#7082, ruling#7345), and whose row it is decides.
     reopen_refusals = (
         None if owns_it
-        else transaction_service.companion_reopen_refusals([item], money)
+        else transaction_service.companion_reopen_refusals(items, money)
     )
     # The owner's own bills to pay (step#7066): a companion is shown none.
     marks = (
@@ -259,9 +275,13 @@ def render_mobile_card(
         entry_lists=(
             {} if reopen_refusals is None
             else build_entry_lists_dict(
-                [item], money, read_pass.calendar(), accounts,
+                items, money, read_pass.calendar(), accounts,
                 ListViewer(current_user.id, reopen_refusals),
             )
+        ),
+        # What a companion's row of several opens onto; the owner's list is its window's.
+        box_lines=(
+            {} if owns_it else companions_lines([drawn.box], money, accounts)
         ),
         can_edit=owns_it,
         id_prefix=card_prefix,
@@ -277,7 +297,27 @@ def render_mobile_card(
         today=display_today(),
         error=error,
         reopen_refusals=reopen_refusals,
-        # A companion's card is answered OPEN: an envelope closed by mistake shows its Undo
-        # at once, and a reopened one its form.
-        is_open=not owns_it,
+        # A companion's card is answered OPEN, at the thing pressed: an envelope closed by
+        # mistake shows its Undo at once, and a reopened one its form.
+        opened=None if owns_it else item.id,
     )
+
+
+def companions_lines(
+    boxes: Iterable[GridBox],
+    money: Mapping[int | tuple[int, int], PlannedAndSpent],
+    accounts: OwnerAccounts,
+) -> dict[BoxKey, list[BoxLine]]:
+    """Return what a companion's rows of several open onto: a line for each thing in one.
+
+    Args:
+        boxes: What some of their rows hold in a paycheck.
+        money: What each plan in them was to cost and what was used of it
+            (:func:`~app.services.cash_ledger.money_by_key`).
+        accounts: The linked owner's (:func:`~app.services.movement_account.owner_accounts`).
+    """
+    return {
+        # The bills the OWNER has to pay are the owner's to see to (step#7066).
+        box.key: lines_of(box, money, {}, accounts, shows_the_bank=False)
+        for box in boxes if box.has_a_total
+    }

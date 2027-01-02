@@ -44,12 +44,14 @@ def _plan(seed_user, seed_periods_today):
     return made
 
 
-def _lines(*plans, marks=None):
+def _lines(*plans, marks=None, shows_the_bank=True):
     """What the list of the one box of *plans* draws, its amounts held to the box's total."""
     (box,) = grid_boxes(parts_of(*plans))
     user_id = plans[0].user_id
     money = money_by_key(plans, BalanceContext.build(user_id).amounts())
-    lines = lines_of(box, money, marks or {}, owner_accounts(user_id))
+    lines = lines_of(
+        box, money, marks or {}, owner_accounts(user_id), shows_the_bank=shows_the_bank,
+    )
     assert sum(line.amount for line in lines) == sums_of(box, money, marks or {}).total
     return lines
 
@@ -123,7 +125,8 @@ class TestWhatEachSays:
         """The bank's own word where its line is matched, else what its owner typed.
 
         One with two purchases is two stores, so its line names neither; its window lists them.
-        A bill paid by hand has no store at all.
+        A bill paid by hand has no store at all.  A companion is shown no bank line of the
+        owner's (rulings R-CC130, R-CC132), so theirs says what was typed there too.
         """
         by_the_bank, by_its_owner, of_two = (
             plan("Camping Gear", amount, is_envelope=True) for amount in ("40.00", "12.35", "9.00")
@@ -137,11 +140,18 @@ class TestWhatEachSays:
         for amount in ("4.00", "5.00"):
             bought(of_two, Decimal(amount), payday, description=f"Rope {amount}")
 
-        said = {
-            line.part.item.id: line.store for line in _lines(by_the_bank, by_its_owner, of_two)
-        }
+        said = [
+            {
+                line.part.item.id: line.store for line in _lines(
+                    by_the_bank, by_its_owner, of_two, shows_the_bank=to_its_owner,
+                )
+            } for to_its_owner in (True, False)
+        ]
 
-        assert said == {by_the_bank.id: "Trail Shop", by_its_owner.id: "Stove", of_two.id: None}
+        assert said == [
+            {by_the_bank.id: called, by_its_owner.id: "Stove", of_two.id: None}
+            for called in ("Trail Shop", "Tent")
+        ]
 
     def test_a_bill_paid_by_hand_names_no_store(self, plan):
         """What was recorded for it is the bill itself."""
@@ -173,7 +183,9 @@ class TestWhatWasPaidInAnotherPaycheck:
             money = money_by_key([row], BalanceContext.build(row.user_id).amounts())
             said = {}
             for box in grid_boxes(parts_of(row)):
-                (line,) = lines_of(box, money, {}, owner_accounts(row.user_id))
+                (line,) = lines_of(
+                    box, money, {}, owner_accounts(row.user_id), shows_the_bank=True,
+                )
                 said[box.paycheck.period_id] = (
                     line.amount, line.day, line.is_finished, line.is_closed, line.can_be_paid,
                 )

@@ -1,4 +1,4 @@
-{# One paycheck of a companion's page: a card for each thing they may see in it.
+{# One paycheck of a companion's page: a card for each row that holds a thing they may see.
 
    Each is the owner's phone row (`render_row_card`), which here opens in place, onto the
    purchases and what a companion may do.  What is around them is this page's own: no
@@ -15,7 +15,7 @@
   {% endif %}
   <ul class="list-group list-group-flush">
     {% for rk in row_keys %}
-    {{ render_row_card(rk, period, boxes, entry_sums, planned_here, figure_notes, bill_marks, {}, false, "tp", entry_lists, today, reopen_refusals) }}
+    {{ render_row_card(rk, period, boxes, entry_sums, planned_here, figure_notes, bill_marks, box_sums, false, "tp", entry_lists, today, reopen_refusals, box_lines) }}
     {% endfor %}
   </ul>
 </section>

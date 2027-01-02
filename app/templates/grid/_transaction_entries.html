@@ -385,7 +385,10 @@
     <i class="bi bi-lock" aria-hidden="true"></i> A lock means the bank has it, so only the account owner can delete it.
   </div>
   {% endif %}
-  {% else %}
-  <div class="text-muted small py-2 text-center">{{ "No " ~ card_item.entries ~ " recorded" if card_item else "No purchases recorded yet" }}</div>
+  {% elif card_item %}
+  <div class="text-muted small py-2 text-center">No {{ card_item.entries }} recorded</div>
+  {% elif purchase_list.money.used == 0 %}
+  {#- Money paid with no purchase under it is said by the row above. -#}
+  <div class="text-muted small py-2 text-center">No purchases recorded yet</div>
   {% endif %}
 </div>

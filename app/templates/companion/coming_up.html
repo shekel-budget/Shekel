@@ -1,10 +1,11 @@
 {% extends "base.html" %}
 {% from "_money_macros.html" import money %}
-{% from "grid/_grid_row_macros.html" import what_is_left %}
+{% from "grid/_grid_row_macros.html" import box_count, box_words, what_is_left %}
 {% block title %}Coming up -- Shekel{% endblock title %}
 
 {# Everything still to come for a companion, by paycheck (ruling#7349, 1B).  A row
-   leads to its card on its paycheck's page, which draws the same figure.
+   leads to its card on its paycheck's page, which draws the same figure: a row of several
+   is one here too, with their total and how many they are (ruling#8074).
 
    soon      -- the `PaycheckAhead`s shown at once, or none where no paycheck holds today
    later     -- the rest of the year, behind one tap
@@ -12,13 +13,24 @@
    entry_sums -- what is left of an envelope, by `part.key`: said once some of it is used, as
                  the money set aside for one-time expenses is by each planned out of it.  What is
                  bought or paid early shows in its own paycheck, and the rest is all of it here
+   box_sums -- what a row of several comes to, by `box.key`
 #}
 {% macro paycheck(ahead) %}
 <h2 class="card-header d-flex justify-content-between align-items-baseline py-2 mb-0 small fw-bold">
   {{ ahead.period.start_date.strftime("%a, %b %-d") }} <span class="txn-card-meta fw-normal">paycheck</span>
 </h2>
 <div class="list-group list-group-flush">
-  {% for part in ahead.parts %}
+  {% for box in ahead.boxes %}
+  {% if box.has_a_total %}
+  {% set sums = box_sums[box.key] %}
+  <a class="list-group-item list-group-item-action d-flex justify-content-between align-items-center btn-touch-44 py-2 px-3"
+     href="{{ url_for('companion.period_view', period_id=ahead.period.period_id, _anchor=box_card_dom_id(box.lead.item, 'tp')) }}"
+     aria-label="{{ box.lead.item.template.name }}: {{ money(sums.total) }} -- {{ box_words(box, sums) }}">
+    <span class="text-break me-2">{{ box.lead.item.template.name }} {{ box_count(sums) }}</span>
+    <span class="font-mono fw-semibold text-nowrap">{{ money(sums.total, cents=false) }}</span>
+  </a>
+  {% else %}
+  {% set part = box.lead %}
   {% set txn = part.item %}
   {% set es = entry_sums.get(part.key) %}
   <a class="list-group-item list-group-item-action d-flex justify-content-between align-items-center btn-touch-44 py-2 px-3"
@@ -35,6 +47,7 @@
     <span class="font-mono fw-semibold text-nowrap">{{ money(planned_here[part.key], cents=false) }}</span>
     {% endif %}
   </a>
+  {% endif %}
   {% endfor %}
 </div>
 {% endmacro %}

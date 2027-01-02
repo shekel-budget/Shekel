@@ -357,7 +357,7 @@ class TestTheList:
         assert auth_client.get("/transactions/999999999/box").status_code == 404
 
     def test_a_companion_has_none(self, companion_client, boots):
-        """Their page draws no box, and the address is the owner's alone."""
+        """Their page has no window (ruling#8074), and the address is the owner's alone."""
         boots[0].template.companion_visible = True
         db.session.commit()
 
@@ -412,7 +412,7 @@ class TestPaidInTheList:
         assert payment_of(db.session.get(Transaction, row.id)) is None
 
     def test_a_companion_that_asks_for_the_list_is_not_given_it(self, companion_client, boots):
-        """It is their own press on their own card: answered as it ever was, and with no list."""
+        """It is their own press on their own card: answered with that, and with no window."""
         boots[0].template.companion_visible = True
         db.session.commit()
 

@@ -21,6 +21,8 @@ Rendering pipeline (mobile-first v3 plan Commit 13):
   * ``grid_view_service.build_row_keys`` collapses those into
     one row an item, for income and for expenses, and
     ``grid_box.boxes_by_cell`` says what each holds in the paycheck.
+  * ``grid_box.sums_by_box`` says what a row of several comes to, and
+    ``_mobile_card.companions_lines`` what it opens onto (ruling#8074).
   * ``entry_service.build_entry_sums_dict`` produces the unified
     entry aggregate (credit, total, count, left, over,
     over_budget, pct) consumed by the mobile progress bar.
@@ -44,6 +46,7 @@ from app import ref_cache
 from app.enums import RoleEnum
 from app.extensions import db
 from app.models.category import Category
+from app.routes._mobile_card import companions_lines
 from app.services import companion_service, grid_view_service, transaction_service
 from app.services.balance_at import BalanceContext
 from app.services.movement_account import owner_accounts
@@ -54,7 +57,7 @@ from app.services.entry_service import (
     build_entry_sums_dict,
 )
 from app.services.figure_notes import figure_notes_by_key
-from app.services.grid_box import boxes_by_cell, grid_boxes
+from app.services.grid_box import boxes_by_cell, grid_boxes, sums_by_box
 from app.services.plan_parts import planned_by_part
 from app.utils.dates import display_today
 from app.exceptions import NotFoundError
@@ -124,7 +127,7 @@ def _build_partial_context(
     expense_row_keys = grid_view_service.build_row_keys(
         transactions, all_categories, is_income_section=False,
     )
-    boxes = boxes_by_cell(grid_boxes(view.parts), {view.period.period_id})
+    boxes = grid_boxes(view.parts)
     # The LINKED OWNER's own pricing, off the pass that listed the rows: the
     # salary profiles and loans that price them are the owner's (plan step
     # X-au-c2b).  Both builders below read the same map, so a card's amount and
@@ -152,7 +155,9 @@ def _build_partial_context(
     return {
         "income_row_keys": income_row_keys,
         "expense_row_keys": expense_row_keys,
-        "boxes": boxes,
+        "boxes": boxes_by_cell(boxes, {view.period.period_id}),
+        "box_sums": sums_by_box(boxes, money, {}),
+        "box_lines": companions_lines(boxes, money, accounts),
         "planned_here": planned_by_part(view.parts, money),
         "figure_notes": figure_notes_by_key(transactions, ctx),
         # The bills the OWNER has to pay are the owner's to see to (step#7066).
@@ -261,12 +266,14 @@ def coming_up():
         # No current period or misconfigured companion, as on the landing page.
         return render_template("companion/coming_up.html", soon=None, later=None)
 
-    parts = [part for paycheck in ahead for part in paycheck.parts]
+    boxes = [box for paycheck in ahead for box in paycheck.boxes]
+    parts = [part for box in boxes for part in box.parts]
     money = money_by_key([part.item for part in parts], ctx.amounts())
     return render_template(
         "companion/coming_up.html",
         soon=ahead[:_PAYCHECKS_SHOWN],
         later=ahead[_PAYCHECKS_SHOWN:],
         planned_here=planned_by_part(parts, money),
+        box_sums=sums_by_box(boxes, money, {}),
         entry_sums=build_entry_sums_dict(parts, money, owner_accounts(ctx.user_id)),
     )

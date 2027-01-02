@@ -1,5 +1,5 @@
 {% from "_money_macros.html" import money %}
-{% from "grid/_grid_row_macros.html" import bill_detail, says_its_paycheck %}
+{% from "grid/_grid_row_macros.html" import line_words, says_its_paycheck %}
 {#- **What a box of several holds** (ruling#7985, step#6532): its total, how much of that is
     paid, and a line for each thing in it, drawn by `routes.transactions._box_window`.
 
@@ -51,24 +51,7 @@
       <button type="button" class="box-line" id="box-line-{{ item.id }}"
               hx-get="{{ url_for('transactions.get_full_edit', txn_id=item.id) }}"
               hx-target="#box-window" hx-swap="outerHTML">
-        <span>
-          {%- if line.is_cancelled %}{{ drawn_status(item).name }}
-          {%- elif line.is_refund %}Refund{% if line.day %}, {{ line.day.strftime('%b %-d') }}{% endif %}
-          {%- elif line.is_finished %}{{ 'Closed' if line.is_closed else ('Received' if is_income else 'Paid') }}{% if line.day %} {{ line.day.strftime('%b %-d') }}{% endif %}
-          {%- elif item.tracks_purchases %}Still open
-          {%- else %}Not {{ 'received' if is_income else 'paid' }} yet
-          {%- endif -%}
-        </span>
-        <span class="box-line__amount">{% if not line.is_cancelled %}{{ money(line.amount) }}{% endif %}</span>
-        <small>
-          {%- if item.name != name %}{{ item.name }} &middot; {% endif -%}
-          {{ line.accounts | join(', ') }}
-          {%- if line.store %} &middot; {{ line.store }}{% endif %}
-          {%- if not line.is_finished and not line.is_cancelled and line.part.recorded %} &middot; {{ money(line.part.spent) }} {{ 'spent' if item.tracks_purchases else ('received' if is_income else 'paid') }}, {{ money(line.left) }} left{% endif %}
-          {%- if line.mark %} &middot; {{ bill_detail(line.mark) }}
-          {%- elif line.can_be_paid and due_caption(line.part) %} &middot; due {{ due_caption(line.part).strftime('%-m/%-d') }}
-          {%- endif -%}
-        </small>
+        {{ line_words(line, name, is_income) }}
         <i class="bi bi-chevron-right" aria-hidden="true"></i>
       </button>
       {% if line.can_be_paid %}

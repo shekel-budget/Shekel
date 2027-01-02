@@ -9,6 +9,7 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
+from app.routes._mobile_card import THE_CARD_PRESSED
 from app.utils.dates import display_today
 
 from tests._cards import add_card
@@ -387,7 +388,7 @@ class TestEntryMutationSurfaces:
             },
         )
         assert resp.status_code == 200
-        assert resp.headers["HX-Retarget"] == f"#card-tp-{txn.id}"
+        assert resp.headers["HX-Retarget"] == THE_CARD_PRESSED
         html = resp.data.decode()
         assert f'id="card-tp-{txn.id}"' in html
         assert f'id="entry-list-tp-{txn.id}"' in html

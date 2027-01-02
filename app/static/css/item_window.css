@@ -679,7 +679,25 @@
 .box-line .bi {
   color: var(--shekel-text-muted);
   font-size: 0.75rem;
-  text-align: end;
+  justify-self: end;
+}
+
+/* On a companion's page, which has no window, each line opens in place, under itself. */
+.box-list--in-place {
+  margin: 0;
+  padding: 0 16px;
+}
+
+.box-list--in-place > li {
+  display: block;
+}
+
+.box-list--in-place .box-line {
+  width: 100%;
+}
+
+.box-line[aria-expanded="true"] .bi {
+  transform: rotate(180deg);
 }
 
 .box-back {
@@ -784,7 +802,7 @@
     padding: 12px 2px;
   }
 
-  .box-list .btn,
+  .box-list > li > .btn,
   .box-back {
     min-width: 46px;
     min-height: 46px;

@@ -28,6 +28,7 @@ from app.routes._render_helpers import (
 from app.services.balance_at import BalanceContext
 from app.services.cash_flow_set import CashFlowSet
 from app.services.cash_ledger import money_by_key
+from app.services.companion_service import parts_shown_in
 from app.services.entry_service import build_entry_sums_dict
 from app.services.figure_notes import figure_notes_by_key
 from app.services.grid_box import BoxKey, GridBox, grid_boxes, sums_by_box
@@ -70,16 +71,23 @@ def box_drawn(fragment: Fragment) -> DrawnBox:
     return DrawnBox(_box_around(part, shown_in, fragment.read_pass), shown_in)
 
 
-def plan_alone(fragment: Fragment) -> DrawnBox:
-    """Return a plan as a box of its own, and the cell or card it is drawn in.
+def box_shown_to_a_companion(fragment: Fragment) -> DrawnBox:
+    """Return the box a companion's press on a plan is answered with, and the card it is in.
 
-    What a companion's page draws, whose cards are one a plan.
+    What their page of that paycheck shows of the plan's row (ruling#8074), and where it
+    shows none of it, what the plan itself has: as :func:`box_drawn`, from the rows a
+    companion may see.
 
     Args:
         fragment: As :func:`box_drawn`'s.
     """
     part, shown_in = what_is_drawn(fragment.standing)
-    return DrawnBox(_alone(part), shown_in)
+    row = row_of(part.item)
+    held = grid_boxes(
+        one for one in parts_shown_in(fragment.read_pass, shown_in)
+        if row_of(one.item) == row
+    )
+    return DrawnBox(held[0] if held else _alone(part), shown_in)
 
 
 def _alone(part: PlanPart) -> GridBox:

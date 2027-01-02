@@ -3,7 +3,8 @@ Shekel Budget App -- What the list of a box says of each thing in it.
 
 A press on a box of several lists what it holds (ruling#7985): each purchase's day, its
 amount, the account it was on and what the bank calls it, which is how three purchases under
-one name are told apart.
+one name are told apart.  A companion's page lists the same (ruling#8074), but for the bank's
+words: they are shown no bank line of the owner's (rulings **R-CC130**, **R-CC132**).
 
 **A line's amount is the very figure the box's total adds up** (:func:`~app.services.grid_box
 .left_of`), so the lines of a list always come to the total above them.
@@ -46,8 +47,8 @@ class BoxLine:
         accounts: What its owner calls each account its money moved through, or the one it is
             planned on while none has.
         store: What the bank calls the one thing recorded for it, or what its owner called a
-            purchase no bank line is matched to; ``None`` for nothing recorded, and for
-            several.
+            purchase no bank line is matched to, or any purchase on a companion's page;
+            ``None`` for nothing recorded, and for several.
         mark: How it stands, where it is a bill its owner pays by hand.
     """
 
@@ -111,6 +112,7 @@ def lines_of(
     money: Mapping[int | tuple[int, int], PlannedAndSpent],
     marks: Mapping[PartKey, HandPaidMark],
     owner: OwnerAccounts,
+    *, shows_the_bank: bool,
 ) -> list[BoxLine]:
     """Return what the list of *box* draws, the earliest paid first.
 
@@ -124,8 +126,10 @@ def lines_of(
             (:func:`~app.services.hand_paid_bills.marks_by_part`).
         owner: The accounts of the plans' owner
             (:func:`~app.services.movement_account.owner_accounts`).
+        shows_the_bank: Whether whoever reads it is shown what the bank calls a thing: the
+            owner is, and a companion is not.
     """
-    stores = _stores_of(box.parts)
+    stores = _stores_of(box.parts, shows_the_bank=shows_the_bank)
     lines = [
         BoxLine(
             part=part,
@@ -151,14 +155,19 @@ def _accounts_of(part: PlanPart, owner: OwnerAccounts) -> tuple[str, ...]:
     return tuple(owner.by_id[account_id].name for account_id in dict.fromkeys(ids))
 
 
-def _stores_of(parts: Collection[PlanPart]) -> dict[PartKey, str]:
+def _stores_of(
+    parts: Collection[PlanPart], *, shows_the_bank: bool,
+) -> dict[PartKey, str]:
     """Return what to call the one thing recorded for each of *parts*, where one was.
 
     Args:
         parts: What some plans have in one paycheck.
+        shows_the_bank: As :func:`lines_of`'s.
     """
     alone = {part.key: part.recorded[0] for part in parts if len(part.recorded) == 1}
-    matches = matches_of([share.side.id for share in alone.values()])
+    matches = (
+        matches_of([share.side.id for share in alone.values()]) if shows_the_bank else {}
+    )
     said = {
         line.id: merchant_label(line.merchant_name, line.description)
         for line in db.session.scalars(

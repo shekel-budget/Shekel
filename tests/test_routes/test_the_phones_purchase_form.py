@@ -26,6 +26,7 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
+from app.routes._mobile_card import THE_CARD_PRESSED
 from app.utils.dates import display_today
 from tests._cards import add_card, add_savings
 from tests._events import bought, purchases_of
@@ -179,10 +180,12 @@ class TestTheCompanionsCardStaysOpen:
     def _is_their_open_card(answer, row, figures):
         """*answer* replaces *row*'s card, open, reading *figures*, and asks for no reload."""
         assert answer.status_code == 200
-        assert answer.headers["HX-Retarget"] == f"#card-tp-{row.id}"
+        assert answer.headers["HX-Retarget"] == THE_CARD_PRESSED
         assert "HX-Trigger" not in answer.headers
         body = answer.get_data(as_text=True)
-        assert body.lstrip().startswith("<div class=\"mobile-card-wrapper\"")
+        assert body.lstrip().startswith(
+            f'<div class="mobile-card-wrapper" id="card-tp-{row.id}"',
+        )
         assert 'class="collapse mobile-card-expansion show"' in body
         assert f'aria-label="Gas: {figures}' in body, re.findall(r'aria-label="Gas[^"]*"', body)
 

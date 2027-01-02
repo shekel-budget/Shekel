@@ -39,7 +39,6 @@ from app.services import entry_service
 from app.services.balance_at import BalanceContext
 from app.services.card_cash_back import short_after_the_press
 from app.services.card_item import item_kind_of_row
-from app.services.grid_view_service import card_dom_id
 from app.services.money_moved import Share, recorded_for
 from app.exceptions import MatchedToABankLine, NotFoundError, ValidationError
 from app.utils.auth_helpers import (
@@ -339,8 +338,9 @@ def _entry_mutation_response(txn: Transaction, host: str) -> ResponseReturnValue
 
     **A companion's card is answered whole and open**, in place of the list alone
     (step#7082's Decision): its figure, its progress, its close and its Undo each
-    follow what was bought, and ``HX-Retarget`` puts it where the card was, whichever
-    of the list's controls asked.  Their page loaded itself again until then, which
+    follow what was bought, and the answer goes where the card was, whichever
+    of the list's controls asked (:func:`~app.routes._mobile_card.answer_a_companion`).
+    Their page loaded itself again until then, which
     folded the card and lost their place.
 
     The owner is answered with the window drawn again
@@ -369,8 +369,7 @@ def _entry_mutation_response(txn: Transaction, host: str) -> ResponseReturnValue
         Flask response tuple ``(html, 200, headers)``.
     """
     if not _owner_asks(txn):
-        card, status, headers = answer_a_companion(txn, host)
-        return card, status, {**headers, "HX-Retarget": f"#{card_dom_id(txn, host)}"}
+        return answer_a_companion(txn, host)
     # One pass for all of it, opened after the save: nothing below writes.
     fragment = fragment_of(txn)
     window = render_window(

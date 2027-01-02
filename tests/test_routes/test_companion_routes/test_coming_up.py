@@ -204,6 +204,28 @@ class TestTheList:
         assert card == f"card-tp-{gas.id}"
         assert f'id="{card}"' in _page(companion_client, address)
 
+    def test_several_of_one_row_are_one_line_that_opens_their_row(
+        self, companion_client, seed_user, paychecks,
+    ):
+        """$60.00 and $45.00 of Shoes are $105 and a small 2, as the row it opens says.
+
+        Neither's day is said: each has its own, which the row lists (ruling#8074).
+        """
+        soon = paychecks[NOW + 1]
+        for amount, days in (("60.00", 3), ("45.00", 8)):
+            _one_off(
+                seed_user, soon, "Shoes", amount, due_date=soon.start_date + timedelta(days=days),
+            )
+        generate_row_of(_envelope(seed_user), soon)
+
+        page = _page(companion_client)
+
+        assert _read(page) == [(_day(soon.start_date), ["Shoes 2 $105", "Gas $80"])]
+        address, card = re.search(r'href="(/companion/period/[^"]+)"', page)[1].split("#")
+        opened = _page(companion_client, address)
+        assert f'id="{card}"' in opened
+        assert 'aria-label="Shoes: $105.00 -- 2 purchases"' in opened
+
     def test_three_paychecks_show_and_the_rest_are_one_tap_away(
         self, companion_client, seed_user, paychecks,
     ):

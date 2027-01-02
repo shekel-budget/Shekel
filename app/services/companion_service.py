@@ -42,6 +42,7 @@ from app.models.transaction import Transaction
 from app.models.user import User
 from app.services.balance_at import BalanceContext, unpaid
 from app.services.calendar_infrequency import is_infrequent
+from app.services.grid_box import GridBox, grid_boxes
 from app.services.money_moved import may_count_in, recorded_load
 from app.services.pay_calendar import DerivedPeriod
 from app.services.plan_parts import PlanPart, plan_parts
@@ -87,12 +88,12 @@ class PaycheckAhead(NamedTuple):
 
     Attributes:
         period: The paycheck, saved, so its ``period_id`` is never ``None``.
-        parts: What is still to come in it, never empty, in the order it is read
-            (:func:`get_coming_up`).
+        boxes: What each row holds of what is still to come in it, never empty, in the
+            order it is read (:func:`get_coming_up`): a row of several where its first is.
     """
 
     period: DerivedPeriod
-    parts: list[PlanPart]
+    boxes: list[GridBox]
 
 
 def owner_shown_to(companion_user_id: int) -> int:
@@ -189,6 +190,23 @@ def _visible_rows(
     ]
 
 
+def parts_shown_in(ctx: BalanceContext, period_id: int) -> list[PlanPart]:
+    """Return what each row a companion may see has in one paycheck, by name.
+
+    What their page of it draws, and what a press on that page is answered from.
+
+    Args:
+        ctx: The linked owner's read pass (:func:`owner_shown_to`).
+        period_id: A saved paycheck of the owner's.
+    """
+    # The rows' query may find one whose money counts in another paycheck
+    # (``may_count_in``), so what each has HERE is what the page draws.
+    return [
+        part for part in plan_parts(_visible_rows(ctx, [period_id], money_too=True), ctx)
+        if part.paycheck.period_id == period_id
+    ]
+
+
 def get_visible_transactions(
     ctx: BalanceContext,
     period_id: int | None = None,
@@ -277,15 +295,6 @@ def get_visible_transactions(
         if period is None:
             raise NotFoundError("Period not found.")
 
-    # The rows' query may find one whose money counts in another paycheck
-    # (``may_count_in``), so what each has HERE is what the page draws.
-    parts = [
-        part for part in plan_parts(
-            _visible_rows(ctx, [period.period_id], money_too=True), ctx,
-        )
-        if part.paycheck.period_id == period.period_id
-    ]
-
     # The two navigation searches, resolved HERE beside the period they flank
     # rather than left for the route to search.
     # They were their own ``period_index +/- 1`` queries until plan step C2-f1
@@ -293,7 +302,7 @@ def get_visible_transactions(
     # ``get_previous_period``, one rule written twice on the stored ordinal --
     # so stepping forward and back again was two answers nothing held equal.
     return CompanionPageRead(
-        parts=parts,
+        parts=parts_shown_in(ctx, period.period_id),
         period=period,
         previous=calendar.period_starting_before(period.start_date),
         next_period=calendar.period_starting_after(period.start_date),
@@ -339,12 +348,12 @@ def get_coming_up(ctx: BalanceContext) -> list[PaycheckAhead]:
         if part.unpaid_here:
             coming_in.setdefault(part.paycheck.period_id, []).append(part)
     return [
-        PaycheckAhead(period, sorted(
+        PaycheckAhead(period, grid_boxes(sorted(
             coming_in[period.period_id],
             # False sorts first, and the sort keeps the query's order by name.
             key=lambda part: (
                 part.item.recurs and not is_infrequent(part.item, calendar.cadence)
             ),
-        ))
+        )))
         for period in ahead if period.period_id in coming_in
     ]

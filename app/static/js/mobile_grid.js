@@ -41,18 +41,18 @@
         activateTabFromHash();
     }
 
-    // A tap on a companion's row opens it or shuts it, one open at a time.  Asked of the
-    // document, so a row an answer draws again is heard too.  A press inside what is open is
-    // its own, and so is one on a heading, which carries no `data-mobile-txn-id`.
+    // A tap on a companion's row opens it or shuts it, one open at a time, and so does one
+    // on a line of a row of several, which opens inside its row.  Asked of the
+    // document, so a row an answer draws again is heard too.  A press on anything else
+    // inside what is open is its own, and so is one on a heading: neither is in an element
+    // that carries `data-mobile-txn-id`.
     document.addEventListener('click', function(e) {
-        if (e.target.closest('.mobile-card-expansion')) return;
-
-        var card = e.target.closest('.mobile-txn-card[data-mobile-txn-id]');
+        var card = e.target.closest('[data-mobile-txn-id]');
         if (!card) return;
         var expansion = document.getElementById(card.getAttribute('aria-controls'));
 
         document.querySelectorAll('.mobile-card-expansion.show').forEach(function(other) {
-            if (other !== expansion) {
+            if (other !== expansion && !other.contains(card)) {
                 bootstrap.Collapse.getOrCreateInstance(other).hide();
             }
         });
@@ -62,7 +62,7 @@
 
     // Sync the card's `aria-expanded` with its expansion's
     // open/closed state.  The card emits
-    // `aria-controls="<expansion id>"` (set by `render_row_card`);
+    // `aria-controls="<expansion id>"` (set in `grid/_grid_row_macros.html`);
     // we resolve it back via that attribute rather than DOM
     // proximity so any future trigger pointing at the same expansion
     // would also get its aria-expanded maintained.  Bootstrap fires

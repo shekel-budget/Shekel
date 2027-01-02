@@ -25,6 +25,7 @@ from app.models.ref import Status
 from app.routes._act_said import say_what_was_done
 from app.routes._grid_cells import render_changed_cells, render_transaction_cell
 from app.routes._mobile_card import (
+    THE_CARD_PRESSED,
     RenderTarget,
     answer_a_companion,
     render_mobile_card,
@@ -59,6 +60,7 @@ from app.utils.auth_helpers import (
 )
 from app.utils.error_fragments import (
     INVALID_REFERENCE_MSG,
+    RETARGET_HEADER,
     ROW_NO_LONGER_EXISTS_MSG,
     designed_error,
     refusal_for_a_gone_row,
@@ -213,8 +215,8 @@ def _stale_transaction_response(txn_id, target=None):
     The mobile/companion Mark Paid path passes a :class:`RenderTarget`
     with ``render_mode == "mobile_card"`` so the 409 body is the
     re-rendered mobile card (latest state) rather than the desktop cell;
-    the card's ``hx-target`` is the card wrapper, so a desktop-cell body
-    would not swap.  That path re-fetches through
+    it lands on the card wrapper, where a desktop-cell body
+    does not belong.  That path re-fetches through
     :func:`get_accessible_transaction` so a companion's
     conflict resolves against the linked owner's row (the desktop path
     uses :func:`_get_owned_transaction`, which is owner-only).
@@ -230,7 +232,8 @@ def _stale_transaction_response(txn_id, target=None):
             card, and ``card_prefix`` drives its wrapper id.
 
     Returns:
-        Flask response tuple ``(html, 409)``; for a press in no cell, the reason said
+        Flask response tuple ``(html, 409)``, a card's with the header that says it
+        replaces the card pressed; for a press in no cell, the reason said
         where it was pressed (:func:`~app.routes._refused_press
         .said_where_it_was_pressed`), as each refusal here is.
 
@@ -243,7 +246,10 @@ def _stale_transaction_response(txn_id, target=None):
         txn = get_accessible_transaction(txn_id)
         if txn is None:
             raise _RowGone()
-        return render_mobile_card(txn, card_prefix=target.card_prefix), 409
+        return (
+            render_mobile_card(txn, card_prefix=target.card_prefix), 409,
+            {RETARGET_HEADER: THE_CARD_PRESSED},
+        )
     txn = _get_owned_transaction(txn_id)
     if txn is None:
         raise _RowGone()
@@ -298,7 +304,7 @@ def _error_transaction_response(txn_id, message, target=None, status=400):
             raise _RowGone()
         return designed_error(
             render_mobile_card(txn, card_prefix=target.card_prefix, error=message),
-            status,
+            status, retarget=THE_CARD_PRESSED,
         )
     txn = _get_owned_transaction(txn_id)
     if txn is None:

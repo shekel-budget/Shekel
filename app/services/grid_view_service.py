@@ -202,7 +202,8 @@ def edit_form_id(txn: Transaction) -> str:
 
 
 def box_card_dom_id(item: GridItem, prefix: str = "") -> str:
-    """Return the DOM id of the owner's phone row *item* is drawn in.
+    """Return the DOM id of the phone row *item* is drawn in: the owner's, or a companion's of
+    several (ruling#8074).
 
     ``card-<prefix->-<its row>`` for a row, named as the table's cell is
     (:func:`cell_dom_id`), and :func:`card_dom_id` for a leg.  A phone shows one paycheck,
@@ -218,7 +219,8 @@ def box_card_dom_id(item: GridItem, prefix: str = "") -> str:
 
 
 def card_dom_id(item: GridItem, prefix: str = "") -> str:
-    """Return the DOM id of *item*'s own card: a transfer side's, or one on a companion's page.
+    """Return the DOM id of *item*'s own card: a transfer side's, or one on a companion's page,
+    where it is one line of a row of several.
 
     ``card-<prefix->-<id>`` for a row and ``card-<prefix->xfer-<transfer
     id>-<account id>`` for a leg, where an empty *prefix* omits its segment

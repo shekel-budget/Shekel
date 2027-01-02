@@ -240,8 +240,8 @@ def test_an_item_on_another_account_is_asked_about_and_never_listed(seed_user, p
 
     said = page().says(line)
 
-    assert "Could it be this one?" in said and "Food Lion club" in said
-    assert "It's this one" not in said
+    assert "Is this for Food Lion club?" in said
+    assert "It is " not in said
 
 
 class TestWhatIsTicked:

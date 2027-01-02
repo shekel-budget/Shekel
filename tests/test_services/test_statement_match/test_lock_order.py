@@ -1,7 +1,8 @@
 """Every row lock first, in one order -- plan step ``bank_import:X-gi-5``.
 
-Finding **N-471**.  A reviewed pass runs five arms -- matches, creations,
-incomes, transfers, skips -- and each door locks the bank line it writes as it reads it.
+Finding **N-471**.  A reviewed pass runs six arms -- matches, creations,
+incomes, charges of a bill, transfers, skips -- and each door locks the bank line it writes as it
+reads it.
 Each of those reads is ordered, but a door per ITEM took a pass's locks in the
 order the SUBMISSION listed them, so two concurrent presses naming the same
 lines in different arms took them in opposite orders and PostgreSQL aborted
@@ -21,11 +22,11 @@ statement ORDER and a presence check cannot see order
 (:func:`tests._test_helpers.capture_sql_statements`'s own argument):
 
 1. **The first lock names every line and is ordered.**  A pass carrying all
-   five arms, submitted in the REVERSE of lock order, emits one locking read
+   six arms, submitted in the REVERSE of lock order, emits one locking read
    before anything else, naming exactly :attr:`ReviewedBatch.line_ids` with
    the ``ORDER BY`` that orders the locks; every later locking read names a
    subset.  Firing control: without ``lock_lines`` the first lock is the match
-   arm's, naming two of the six lines.
+   arm's, naming two of the seven lines.
 2. **It really blocks, and blocks BEFORE the first item.**  A second
    connection holding the FIRST line in lock order -- the one the pass names
    only in its LAST arm -- stops the pass at that first read with nothing
@@ -48,7 +49,6 @@ statement ORDER and a presence check cannot see order
 from __future__ import annotations
 
 import re
-from dataclasses import fields
 from datetime import timedelta
 from decimal import Decimal
 
@@ -58,9 +58,9 @@ from sqlalchemy.exc import OperationalError
 
 from app.enums import StatusEnum
 from app.extensions import db
-from app.models.statement_import import BankStatementLine
 from app.services import statement_match
 from app.services.statement_match import (
+    BillCharge,
     Consent,
     IncomeCreation,
     NewEnvelope,
@@ -116,7 +116,7 @@ def _line_ids_bound(parameters):
 
 
 def _every_arm(seed_user):
-    """Stage one item per arm, six lines, submitted in REVERSE lock order.
+    """Stage one item per arm, seven lines, submitted in REVERSE lock order.
 
     Lock order is ascending ``id``.  The SKIP -- the last arm -- names the
     FIRST line and the MATCH -- the first arm -- names the two LAST, so a
@@ -128,7 +128,7 @@ def _every_arm(seed_user):
     UPDATEs.
 
     Returns:
-        ``(batch, lines)`` -- the :class:`ReviewedBatch` and the six staged
+        ``(batch, lines)`` -- the :class:`ReviewedBatch` and the seven staged
         lines in lock order.
     """
     statement = an_import(seed_user)
@@ -137,7 +137,7 @@ def _every_arm(seed_user):
         seed_user, statement, amount="-9.99", posted_on=day + timedelta(days=4),
         description="SKIP ME",
     )
-    # The TRANSFER arm runs between the income and the skip, so its line is
+    # The TRANSFER arm runs between the bill's charge and the skip, so its line is
     # staged between theirs: submission order stays the reverse of id order.
     to_transfer = a_bank_line(
         seed_user, statement, amount="-250.00",
@@ -147,6 +147,12 @@ def _every_arm(seed_user):
     savings = create_account_of_type(
         seed_user, db.session, "Savings", "Rainy Day",
         anchor_balance=Decimal("1000.00"),
+    )
+    # A second charge of Electricity, whose first the match arm gives its line.
+    to_add = a_bank_line(
+        seed_user, statement, amount="-15.00",
+        posted_on=day + timedelta(days=3), description="DUKE ENERGY",
+        sequence_in_group=6,
     )
     deposit = a_bank_line(
         seed_user, statement, amount="0.15", posted_on=day + timedelta(days=3),
@@ -195,21 +201,24 @@ def _every_arm(seed_user):
             new_envelope=NewEnvelope(name="Home Improvement", category_id=category.id),
         )),
         incomes=answered(a_scope(seed_user), IncomeCreation(line_id=deposit.id)),
+        bill_charges=answered(a_scope(seed_user), BillCharge(
+            line_id=to_add.id, transaction_id=rows[0].id,
+        )),
         skips=(SkipRequest(line_id=to_skip.id),),
     )
-    return batch, [to_skip, to_transfer, deposit, to_record, *matched]
+    return batch, [to_skip, to_transfer, to_add, deposit, to_record, *matched]
 
 
 def _every_arm_is_carried(batch):
     """Refuse a fixture that leaves an act class empty.
 
     The coverage claim below is only as wide as the batch it measures, so a
-    fifth act class added to :class:`ReviewedBatch` fails HERE, where the
+    new act class added to :class:`ReviewedBatch` fails HERE, where the
     author sees it, rather than passing vacuously with its lines unlocked.
     """
     empty = [
-        field.name for field in fields(ReviewedBatch)
-        if field.name != "consent" and not getattr(batch, field.name)
+        carried for carried, items in vars(batch).items()
+        if carried != "consent" and not items
     ]
     assert not empty, f"the fixture carries no item for {empty}"
 
@@ -223,11 +232,11 @@ class TestTheFirstLockNamesEveryLineInOneOrder:
     """Property 1: one ordered read, before every arm, covering every line."""
 
     def test_one_ordered_read_precedes_every_arm(self, app, seed_user):
-        """The first lock is the pass's own, names all six, and is ordered.
+        """The first lock is the pass's own, names all seven, and is ordered.
 
         FIRING CONTROL: delete the ``lock_lines`` call from ``apply_reviewed``
         and the first locking statement is the match arm's ``load_line``,
-        naming one line, not six.
+        naming one line, not seven.
         """
         with app.app_context():
             batch, lines = _every_arm(seed_user)
@@ -238,7 +247,7 @@ class TestTheFirstLockNamesEveryLineInOneOrder:
                 lambda: _pass(seed_user, batch),
             )
 
-            assert outcome.applied_count == 6, outcome.refused
+            assert outcome.applied_count == 7, outcome.refused
             locking = [
                 (index, statement, parameters)
                 for index, (statement, parameters) in enumerate(statements)
@@ -273,11 +282,11 @@ class TestTheFirstLockNamesEveryLineInOneOrder:
     def test_the_mode_is_for_no_key_update_at_every_site(self, app, seed_user):
         """Ruling **bank_import:R-BI5**, graded off the emitted text.
 
-        Six locking reads -- the pass's own, four doors through
+        Seven locking reads -- the pass's own, five doors through
         ``load_lines`` and the skip door through ``_line_on`` -- and every
         one says ``FOR NO KEY UPDATE``.  FIRING CONTROL: ``key_share=False``
         in ``locked_for_write`` renders ``FOR UPDATE OF`` and this fails on
-        all six.
+        all seven.
         """
         with app.app_context():
             batch, _ = _every_arm(seed_user)
@@ -384,182 +393,173 @@ class TestTheReadReallyBlocksBeforeTheFirstItem:
 
             outcome = statement_match.apply_reviewed(batch, scope)
 
-            assert outcome.applied_count == 6, outcome.refused
+            assert outcome.applied_count == 7, outcome.refused
             assert outcome.refused_count == 0
             db.session.rollback()
 
 
-class TestTheLockOutlivesARefusedItemsSavepoint:
-    """Property 3: the pre-read's lock is the TRANSACTION's, not the item's.
+def test_a_refused_items_line_is_still_held_by_the_pass(app, seed_user):
+    """A second connection cannot take the refused item's line.
 
-    A door re-takes the lock INSIDE its item's savepoint, and PostgreSQL
+    Property 3: the pre-read's lock is the TRANSACTION's, not the item's.  A
+    door re-takes the lock INSIDE its item's savepoint, and PostgreSQL
     releases what a rolled-back subtransaction acquired -- so a pass that
     held its lines only through the doors handed a REFUSED item's line back
     mid-pass, and a crafted body naming that line again in a later arm
     re-took it in submission order: finding **N-471**'s window, one item
     wide.  The pre-read is taken outside every savepoint, and the parent's
     lock survives the child's abort.
+
+    The pass carries ONE item, a skip of a line a committed match already
+    answers, so the door refuses it (ruling **R-HP**) and its savepoint
+    rolls back.  ``NOWAIT`` on that line from another connection is still
+    refused while the pass's transaction is open, and succeeds once it
+    has ended.  FIRING CONTROL: delete the ``lock_lines`` call and the
+    only lock on the line was the door's, gone with the savepoint, so the
+    probe takes it and this fails.
     """
+    with app.app_context():
+        envelope = an_envelope(seed_user)
+        line = an_unexplained_outflow(
+            seed_user, merchant="Walmart", amount="-12.34",
+        )
+        db.session.commit()
+        filed_by(seed_user, line, envelope, by_rule=False)
+        db.session.commit()
+        batch = ReviewedBatch(
+            transfers=(),
+            consent=Consent.TICKED, matches=(), creations=(), incomes=(),
+            skips=(SkipRequest(line_id=line.id),),
+        )
 
-    def test_a_refused_items_line_is_still_held_by_the_pass(self, app, seed_user):
-        """A second connection cannot take the refused item's line.
+        outcome = _pass(seed_user, batch)
+        assert outcome.refused_count == 1, outcome.applied
+        assert "already explained by a match" in outcome.refused[0].reason
 
-        The pass carries ONE item, a skip of a line a committed match already
-        answers, so the door refuses it (ruling **R-HP**) and its savepoint
-        rolls back.  ``NOWAIT`` on that line from another connection is still
-        refused while the pass's transaction is open, and succeeds once it
-        has ended.  FIRING CONTROL: delete the ``lock_lines`` call and the
-        only lock on the line was the door's, gone with the savepoint, so the
-        probe takes it and this fails.
-        """
-        with app.app_context():
-            envelope = an_envelope(seed_user)
-            line = an_unexplained_outflow(
-                seed_user, merchant="Walmart", amount="-12.34",
-            )
-            db.session.commit()
-            filed_by(seed_user, line, envelope, by_rule=False)
-            db.session.commit()
-            batch = ReviewedBatch(
-                transfers=(),
-                consent=Consent.TICKED, matches=(), creations=(), incomes=(),
-                skips=(SkipRequest(line_id=line.id),),
-            )
-
-            outcome = _pass(seed_user, batch)
-            assert outcome.refused_count == 1, outcome.applied
-            assert "already explained by a match" in outcome.refused[0].reason
-
-            probe = db.engine.connect()
-            try:
-                with pytest.raises(OperationalError) as excinfo:
-                    probe.execute(_NOWAIT, {"id": line.id})
-                assert "could not obtain lock" in str(excinfo.value)
-                probe.rollback()
-                # The non-vacuity control: with the pass's transaction gone,
-                # the same probe takes the line at once.
-                db.session.rollback()
+        probe = db.engine.connect()
+        try:
+            with pytest.raises(OperationalError) as excinfo:
                 probe.execute(_NOWAIT, {"id": line.id})
-            finally:
-                probe.rollback()
-                probe.close()
-                db.session.rollback()
-
-
-class TestALineThePassMayNotTouchLocksNothing:
-    """Property 4: the account filter, graded on the lock and the receipt."""
-
-    def test_a_foreign_line_costs_one_item_and_holds_no_lock(
-        self, app, seed_user, seed_second_user,
-    ):
-        """Another owner's line: its item refused, the rest landing, no lock.
-
-        The pre-read filters on the pass's account, so the foreign id locks
-        nothing -- a second connection takes that line at once while the
-        pass's transaction is still open -- and the door's own refusal names
-        the item, with the good item beside it landing.
-        """
-        with app.app_context():
-            theirs = a_bank_line(
-                seed_second_user, an_import(seed_second_user), amount="-5.00",
-                description="NOT OURS",
-            )
-            mine = a_bank_line(
-                seed_user, an_import(seed_user), amount="-9.99",
-                description="OURS",
-            )
-            db.session.commit()
-            batch = ReviewedBatch(
-                transfers=(),
-                consent=Consent.TICKED, matches=(), creations=(), incomes=(),
-                skips=(SkipRequest(line_id=theirs.id), SkipRequest(line_id=mine.id)),
-            )
-
-            outcome, statements = capture_sql_statements(
-                lambda: _pass(seed_user, batch),
-            )
-
-            assert outcome.applied_count == 1 and outcome.refused_count == 1
-            assert outcome.refused[0].line_ids == (theirs.id,)
-            assert outcome.applied[0].line_ids == (mine.id,)
-            first = next(
-                (statement, parameters) for statement, parameters in statements
-                if _locks_a_line(statement)
-            )
-            assert _line_ids_bound(first[1]) == {theirs.id, mine.id}, (
-                "the pre-read names every id the batch carries; the account "
-                "FILTER is what keeps the foreign one from locking"
-            )
-            probe = db.engine.connect()
-            try:
-                probe.execute(_NOWAIT, {"id": theirs.id})
-                with pytest.raises(OperationalError):
-                    probe.execute(_NOWAIT, {"id": mine.id})
-            finally:
-                probe.rollback()
-                probe.close()
-                db.session.rollback()
-
-
-class TestPostgreSQLOrdersTheLocksByTheOrderBy:
-    """Property 6: the one claim the statement text cannot carry."""
-
-    def test_the_plan_locks_above_the_ordering_node(self, app, seed_user):
-        """``LockRows`` sits above the node that yields ascending ``id``.
-
-        PostgreSQL applies ``ORDER BY`` first and takes each row's lock as
-        the ordered rows come out, which is why two transactions running this
-        read over overlapping sets wait on the first row they share rather
-        than crossing.  Asserted off ``EXPLAIN`` because the property lives in
-        the planner, not in our SQL: a statement with the right ``ORDER BY``
-        whose plan locked in scan order would pass every text assertion above
-        and order nothing.  The order is yielded either by a ``Sort`` on
-        ``id`` or by a forward scan of the primary key; a plan showing
-        neither is the failure this exists to catch.
-        """
-        with app.app_context():
-            _, lines = _every_arm(seed_user)
-            db.session.commit()
-            # Pylint: protected-access -- the query builder is the package's
-            # own; the plan under test is its plan.
-            query = _resolve.locked_for_write(
-                _resolve._lines_on(  # pylint: disable=protected-access
-                    seed_user["account"].id,
-                    frozenset(line.id for line in lines),
-                ).with_entities(BankStatementLine.id)
-            )
-            compiled = str(query.statement.compile(
-                dialect=db.engine.dialect, compile_kwargs={"literal_binds": True},
-            ))
-            assert _LOCK in compiled and _ORDER in compiled, compiled
-
-            plan = [
-                row[0] for row in
-                db.session.execute(text("EXPLAIN " + compiled)).fetchall()
-            ]
-
-            assert plan[0].startswith("LockRows"), plan
-            ordered_by_a_sort = any("Sort Key: id" in node for node in plan)
-            # A forward scan of an index LED by ``id`` yields the order with
-            # no sort node; which index the planner picks is its business,
-            # so the leading column is read from the catalog, not guessed.
-            forward_scans = [
-                match.group(1) for node in plan
-                for match in [re.search(r"Index (?:Only )?Scan using (\S+)", node)]
-                if match is not None and "Backward" not in node
-            ]
-            led_by_id = [
-                name for name in forward_scans
-                if db.session.execute(
-                    text(
-                        "SELECT a.attname FROM pg_index i "
-                        "JOIN pg_class c ON c.oid = i.indexrelid "
-                        "JOIN pg_attribute a "
-                        "ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0] "
-                        "WHERE c.relname = :name"
-                    ),
-                    {"name": name},
-                ).scalar() == "id"
-            ]
-            assert ordered_by_a_sort or led_by_id, plan
+            assert "could not obtain lock" in str(excinfo.value)
+            probe.rollback()
+            # The non-vacuity control: with the pass's transaction gone,
+            # the same probe takes the line at once.
             db.session.rollback()
+            probe.execute(_NOWAIT, {"id": line.id})
+        finally:
+            probe.rollback()
+            probe.close()
+            db.session.rollback()
+
+
+def test_a_foreign_line_costs_one_item_and_holds_no_lock(
+    app, seed_user, seed_second_user,
+):
+    """Another owner's line: its item refused, the rest landing, no lock.
+
+    Property 4: the account filter, graded on the lock and the receipt.
+    The pre-read filters on the pass's account, so the foreign id locks
+    nothing -- a second connection takes that line at once while the
+    pass's transaction is still open -- and the door's own refusal names
+    the item, with the good item beside it landing.
+    """
+    with app.app_context():
+        theirs = a_bank_line(
+            seed_second_user, an_import(seed_second_user), amount="-5.00",
+            description="NOT OURS",
+        )
+        mine = a_bank_line(
+            seed_user, an_import(seed_user), amount="-9.99",
+            description="OURS",
+        )
+        db.session.commit()
+        batch = ReviewedBatch(
+            transfers=(),
+            consent=Consent.TICKED, matches=(), creations=(), incomes=(),
+            skips=(SkipRequest(line_id=theirs.id), SkipRequest(line_id=mine.id)),
+        )
+
+        outcome, statements = capture_sql_statements(
+            lambda: _pass(seed_user, batch),
+        )
+
+        assert outcome.applied_count == 1 and outcome.refused_count == 1
+        assert outcome.refused[0].line_ids == (theirs.id,)
+        assert outcome.applied[0].line_ids == (mine.id,)
+        first = next(
+            (statement, parameters) for statement, parameters in statements
+            if _locks_a_line(statement)
+        )
+        assert _line_ids_bound(first[1]) == {theirs.id, mine.id}, (
+            "the pre-read names every id the batch carries; the account "
+            "FILTER is what keeps the foreign one from locking"
+        )
+        probe = db.engine.connect()
+        try:
+            probe.execute(_NOWAIT, {"id": theirs.id})
+            with pytest.raises(OperationalError):
+                probe.execute(_NOWAIT, {"id": mine.id})
+        finally:
+            probe.rollback()
+            probe.close()
+            db.session.rollback()
+
+
+def test_the_plan_locks_above_the_ordering_node(app, seed_user):
+    """``LockRows`` sits above the node that yields ascending ``id``.
+
+    Property 6: the one claim the statement text cannot carry.
+    PostgreSQL applies ``ORDER BY`` first and takes each row's lock as
+    the ordered rows come out, which is why two transactions running this
+    read over overlapping sets wait on the first row they share rather
+    than crossing.  Asserted off ``EXPLAIN`` because the property lives in
+    the planner, not in our SQL: a statement with the right ``ORDER BY``
+    whose plan locked in scan order would pass every text assertion above
+    and order nothing.  The order is yielded either by a ``Sort`` on
+    ``id`` or by a forward scan of the primary key; a plan showing
+    neither is the failure this exists to catch.
+    """
+    with app.app_context():
+        _, lines = _every_arm(seed_user)
+        db.session.commit()
+        account_id = seed_user["account"].id
+        line_ids = frozenset(line.id for line in lines)
+        _, statements = capture_sql_statements(
+            lambda: _resolve.lock_lines(account_id, line_ids),
+        )
+        ((emitted, parameters),) = [
+            (statement, bound) for statement, bound in statements
+            if _locks_a_line(statement)
+        ]
+        assert _LOCK in emitted and _ORDER in emitted, emitted
+
+        plan = [
+            row[0] for row in
+            db.session.connection().exec_driver_sql("EXPLAIN " + emitted, parameters)
+        ]
+
+        assert plan[0].startswith("LockRows"), plan
+        ordered_by_a_sort = any("Sort Key: id" in node for node in plan)
+        # A forward scan of an index LED by ``id`` yields the order with
+        # no sort node; which index the planner picks is its business,
+        # so the leading column is read from the catalog, not guessed.
+        forward_scans = [
+            match.group(1) for node in plan
+            for match in [re.search(r"Index (?:Only )?Scan using (\S+)", node)]
+            if match is not None and "Backward" not in node
+        ]
+        led_by_id = [
+            name for name in forward_scans
+            if db.session.execute(
+                text(
+                    "SELECT a.attname FROM pg_index i "
+                    "JOIN pg_class c ON c.oid = i.indexrelid "
+                    "JOIN pg_attribute a "
+                    "ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0] "
+                    "WHERE c.relname = :name"
+                ),
+                {"name": name},
+            ).scalar() == "id"
+        ]
+        assert ordered_by_a_sort or led_by_id, plan
+        db.session.rollback()

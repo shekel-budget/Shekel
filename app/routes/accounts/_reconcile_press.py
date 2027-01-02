@@ -164,7 +164,7 @@ def nothing_saved(press: Press, view: ReconcileView, sentence: str) -> Answer:
     return Answer(
         line_ids=press.line_ids,
         echo=FormEcho(
-            refused_adds=() if batch is None else batch.creations + batch.incomes,
+            refused_adds=() if batch is None else batch.adds,
             refused_transfers=() if batch is None else batch.transfers,
             **_matches(() if batch is None else batch.matches, view),
             reasons=dict.fromkeys(press.line_ids, sentence),

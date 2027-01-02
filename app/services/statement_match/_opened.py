@@ -412,7 +412,8 @@ def opened_match(
     Returns:
         The :class:`OpenedMatch`.
     """
-    candidates = MatchCandidates.of(scope, review, ask.subject.line)
+    named = named_rows(scope, review, ask.subject.line, ask.picks)
+    candidates = MatchCandidates.of(scope, review, ask.subject.line, named)
     # *A ``_still_ticked`` normalisation stood here until plan step
     # ``bank_import:X-gp``*, dropping a consent whose member the owner had just
     # unticked before the preview priced the body.  The preview reads no
@@ -420,15 +421,14 @@ def opened_match(
     # named -- and drops the field itself, so the fence is gone rather than
     # kept.
     submitted = ask.submitted
-    named = frozenset()
+    shown = frozenset()
     if ask.query.strip():
         offered = candidates.matching(ask.query)
     elif ask.reach is MatchReach.EVERY_ROW:
         offered = candidates.every
     else:
-        offered = candidates.in_period
-        named = named_rows(scope, review, ask.subject.line, ask.picks)
-    shown = named | {(row.kind, row.row_id) for row in offered}
+        offered, shown = candidates.in_period, named
+    shown = shown.union((row.kind, row.row_id) for row in offered)
     return OpenedMatch(
         subject=ask.subject,
         # **The offer UNION the owner's own ticks**, walked over ``every`` so

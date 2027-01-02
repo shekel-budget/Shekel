@@ -9,7 +9,9 @@ card's cash back goes under its Cash back item (:class:`RedemptionHome`), and a
 TRANSFER makes one more transfer between two accounts (:class:`TransferHome`).
 
 They share no base class: they are four values with the same attributes, and
-the one reader takes their union.  *They stood in :mod:`._already_held` until
+the one reader takes their union.  One of those is
+:attr:`~EnvelopeHome.new_item`, which a home that starts no item holds as
+``None`` (:func:`is_its_bill`).  *They stood in :mod:`._already_held` until
 task#6256*, which took that module to the 1,000-line ceiling.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in,
@@ -20,6 +22,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar
+
+from app.utils.names import name_key
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from ._cash_back_lines import CashBackLines
@@ -41,9 +45,15 @@ class EnvelopeHome:
             definition and not one period's row, because the day on a purchase
             logged by hand is a guess that crosses paydays.  Empty where no
             rule names an envelope and the owner has picked none.
+        new_item: What the item recording the charge would start is called, or ``None``
+            where it would start none (:func:`~._same_name.new_items_name`).  A bill of
+            that name could be what the charge is for (:func:`is_its_bill`).  **No
+            default**: ``None`` says nothing is started, and left unsaid it is the
+            question nobody asked (step#8039).
     """
 
     envelopes: "dict[int, str]"
+    new_item: "str | None"
 
     #: What the owner must not do where the line is money they have already
     #: written down on another account, after "If this line is that money".
@@ -106,6 +116,9 @@ class IncomeHome:
     #: See :attr:`EnvelopeHome.cash_back`.
     cash_back: ClassVar[None] = None
 
+    #: See :attr:`EnvelopeHome.new_item`: no deposit starts one.
+    new_item: ClassVar[None] = None
+
     def holds(self, row: "CandidateRow", line: "BankLine") -> bool:
         """Return whether *row* could be this deposit already written down.
 
@@ -154,6 +167,9 @@ class RedemptionHome:
 
     #: See :attr:`EnvelopeHome.exact_amount_counts_elsewhere`.
     exact_amount_counts_elsewhere: ClassVar[bool] = True
+
+    #: See :attr:`EnvelopeHome.new_item`: cash back goes under an item the card has.
+    new_item: ClassVar[None] = None
 
     def holds(self, row: "CandidateRow", line: "BankLine") -> bool:
         """Return whether *row* could be this cash back already written down.
@@ -207,6 +223,9 @@ class TransferHome:
     #: See :attr:`EnvelopeHome.cash_back`.
     cash_back: ClassVar[None] = None
 
+    #: See :attr:`EnvelopeHome.new_item`: a transfer is no item.
+    new_item: ClassVar[None] = None
+
     @property
     def where(self) -> str:
         """Return where a row this home holds was found, for a sentence.
@@ -235,3 +254,25 @@ class TransferHome:
             row.transfer_id is not None
             and row.other_account_id == self.other_account_id
         )
+
+
+def is_its_bill(
+    home: "EnvelopeHome | IncomeHome | RedemptionHome | TransferHome", row: "CandidateRow",
+) -> bool:
+    """Return whether *row* is a bill of the name a new item recording the line would have.
+
+    Electric is planned at $120.00 and the bank takes $70.00 and $50.00.  The $50.00 put in a new
+    item called Electric is most likely that bill's, whatever the store is called and whatever
+    account the bill is on (step#8039).
+
+    **Its name is all there is to ask.**  A purchase is listed under its envelope's name and a
+    transfer as where it goes, so no candidate but a bill's is called what an item is.
+
+    Args:
+        home: Where recording the line would put it.
+        row: A candidate for the line.
+
+    Returns:
+        Whether it is.  ``False`` where recording the line starts no item.
+    """
+    return home.new_item is not None and name_key(row.name) == name_key(home.new_item)

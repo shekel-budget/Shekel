@@ -46,6 +46,17 @@ class KeptBy(Enum):
     WHAT_IT_HOLDS = "what it holds"
 
 
+class UndoneKind(Enum):
+    """What a thing the ending matches name or made is, which says what its undo takes away."""
+
+    #: A bill, a deposit or a transfer, with its payment; or an envelope.
+    PLAN = "plan"
+    #: A purchase in an envelope.
+    PURCHASE = "purchase"
+    #: Another of the bank's charges, which a match added to a bill already Paid (step#8039).
+    ADDED_CHARGE = "added charge"
+
+
 @dataclass(frozen=True)
 class Reading:
     """What the pages say of one thing recorded: how much, and when.
@@ -119,8 +130,7 @@ class UndoneItem:
         amount: What the matches' account records of it while they stand, positive into the
             account.  ``0.00`` for an envelope, whose purchases are things of their own.
         plan: What the money was for, which the undo acts on.
-        purchase_id: The purchase (``money_moved.Side.id``), or ``None`` where the thing is a
-            plan with its payment, or an envelope.
+        kind: What it is.
         matched: How it is shown while its match stands, ``None`` for an envelope.
         kept_by: What keeps it, where it stays.
     """
@@ -129,9 +139,14 @@ class UndoneItem:
     name: str
     amount: Decimal
     plan: PlanItem = field(compare=False, repr=False)
-    purchase_id: int | None = None
+    kind: UndoneKind = UndoneKind.PLAN
     matched: Matched | None = field(default=None, compare=False)
     kept_by: KeptBy | None = field(default=None, compare=False)
+
+    @property
+    def purchase_id(self) -> int | None:
+        """Return the purchase (``money_moved.Side.id``), ``None`` where it is another kind."""
+        return self.matched.side_id if self.kind is UndoneKind.PURCHASE else None
 
 
 @dataclass(frozen=True)

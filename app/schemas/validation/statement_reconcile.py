@@ -34,7 +34,12 @@ from app.schemas.validation.statements import (
     ENVELOPE_NAME_PREFIX,
     LEAVE_ALONE,
 )
-from app.services.statement_match import RECORD_AS_INCOME, Verb, row_tokens
+from app.services.statement_match import (
+    BILL_PREFIX,
+    RECORD_AS_INCOME,
+    Verb,
+    row_tokens,
+)
 
 
 #: What a press does with one line, keyed by its BANK LINE: the value of the button pressed,
@@ -96,6 +101,11 @@ _CONSENT_PREFIX = "consent-"
 #: rather than a bare yes, because a yes says nothing about a row that has
 #: changed or arrived since the page was drawn.
 _SEPARATE_PREFIX = "separate-"
+
+#: What a line's ADD submits for each paid bill the owner says the charge is no part of, keyed
+#: by its BANK LINE: one bill's row id a field (step#8039).  Sent by *Something extra*, and by
+#: every answer but the Yes of a line suggested as the rest of a bill.
+_EXTRA_PREFIX = "extra-"
 
 #: What a line's TRANSFER names the account at the other end with, keyed
 #: by its BANK LINE (step#5047, task#5274).  **Its own names beside ADD's**,
@@ -271,16 +281,42 @@ def reconcile_creation_payload(form, key: str) -> "dict | None":
 
     Returns:
         The item, as raw strings the schema reads, or ``None`` where the owner
-        has picked nowhere to put the line.
+        has picked nowhere to put the line, or a bill it is another charge of, which is no
+        purchase (:func:`_bill_charge_payload`).
     """
     destination = form.get(f"{DESTINATION_PREFIX}{key}", LEAVE_ALONE)
-    if destination == LEAVE_ALONE:
+    if destination == LEAVE_ALONE or destination.startswith(BILL_PREFIX):
         return None
-    return {
+    item = {
         "line_id": key,
         "destination": destination,
         "envelope_name": form.get(f"{ENVELOPE_NAME_PREFIX}{key}", ""),
         "category_id": form.get(f"{CATEGORY_PREFIX}{key}", ""),
+        **_what_add_was_shown(form, key),
+    }
+    extra_to = form.getlist(f"{_EXTRA_PREFIX}{key}")
+    if extra_to:
+        item["no_part_of"] = extra_to
+    return item
+
+
+def _bill_charge_payload(form, key: str) -> "dict | None":
+    """Return one line's ADD to a paid bill as :class:`StatementBillChargeSchema` loads it.
+
+    Args:
+        form: The request's ``MultiDict``.
+        key: The bank line's id, as submitted.
+
+    Returns:
+        The item, as raw strings the schema reads, or ``None`` where the line's form names no
+        bill (step#8039).
+    """
+    destination = form.get(f"{DESTINATION_PREFIX}{key}", LEAVE_ALONE)
+    if not destination.startswith(BILL_PREFIX):
+        return None
+    return {
+        "line_id": key,
+        "transaction_id": destination.removeprefix(BILL_PREFIX),
         **_what_add_was_shown(form, key),
     }
 
@@ -384,7 +420,7 @@ def reconcile_payload(form) -> "tuple[dict, tuple[str, ...]]":
     Returns:
         ``(payload, unacted)``.  The payload is
         ``{"matches": [...], "creations": [...], "incomes": [...],
-        "skips": [...], "transfers": [...]}``, in
+        "bill_charges": [...], "skips": [...], "transfers": [...]}``, in
         ascending bank-line order through the same
         :func:`~app.schemas.validation._helpers.order_token_key` every other
         reader here uses.  ``unacted`` is every line whose act named nowhere to
@@ -395,6 +431,7 @@ def reconcile_payload(form) -> "tuple[dict, tuple[str, ...]]":
     matches: list = []
     creations: list = []
     incomes: list = []
+    bill_charges: list = []
     skips: list = []
     transfers: list = []
     unacted: list = []
@@ -415,6 +452,12 @@ def reconcile_payload(form) -> "tuple[dict, tuple[str, ...]]":
             else:
                 transfers.append(transfer)
             continue
+        bill_charge = (
+            _bill_charge_payload(form, key) if verb == Verb.ADD.value else None
+        )
+        if bill_charge is not None:
+            bill_charges.append(bill_charge)
+            continue
         creation = (
             reconcile_creation_payload(form, key)
             if verb == Verb.ADD.value else None
@@ -434,7 +477,7 @@ def reconcile_payload(form) -> "tuple[dict, tuple[str, ...]]":
     return (
         {
             "matches": matches, "creations": creations, "incomes": incomes,
-            "skips": skips, "transfers": transfers,
+            "bill_charges": bill_charges, "skips": skips, "transfers": transfers,
         },
         tuple(unacted),
     )

@@ -1,10 +1,11 @@
 """What imports recorded with no press, as the statements page lists it.
 
 Ruling **R-GH** asks for it: an import matches a line to the item it is where nothing is left
-to ask (step#7760, ruling#7756), files one where a standing rule answers for it, and a card's
-cash back where no rule does (step#1038, ruling#5675), so each of those acts is listed with an
-Undo.  **It is a READ and not a message carried from the import**: what an import did is stored
-(``filed_at_import``, ruling **R-GT**), so the list says the same thing tomorrow.
+to ask (step#7760, ruling#7756), adds one to the paid bill it is exactly the rest of (step#8039,
+ruling#8048), files one where a standing rule answers for it, and a card's cash back where no rule
+does (step#1038, ruling#5675), so each of those acts is listed with an Undo.  **It is a READ and
+not a message carried from the import**: what an import did is stored (``filed_at_import``, ruling
+**R-GT**), so the list says the same thing tomorrow.
 
 Everything answered, by an import or by a press, is in the Reconcile page's Done
 (:mod:`._done`).

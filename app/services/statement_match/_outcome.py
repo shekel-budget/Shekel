@@ -64,6 +64,8 @@ class AppliedItem:
         charge_item: For an act that recorded a card's own charge, or that charge given back,
             the name of the item it is under, the card's Interest or its Fees (step#1247,
             ruling#6720); ``None`` for every other act.
+        charged_bill: For an act that added the line to a bill already Paid, the bill's name
+            (step#8039); ``None`` for every other act.
     """
 
     line_ids: "tuple[int, ...]"
@@ -71,6 +73,7 @@ class AppliedItem:
     merchant: "FiledMerchant | None" = None
     cash_back_item: "str | None" = None
     charge_item: "str | None" = None
+    charged_bill: "str | None" = None
 
 
 @dataclass(frozen=True)
@@ -268,6 +271,22 @@ class BatchOutcome:  # pylint: disable=too-many-instance-attributes
         one given back.
         """
         return sum(count for _, count in self.charged_under)
+
+    @property
+    def bill_charges(self) -> "tuple[AppliedItem, ...]":
+        """Return the acts that added a charge to a bill already Paid, in applied order.
+
+        Step#8039.  Read off the applied items, for :attr:`redemptions`' reason.
+        """
+        return tuple(item for item in self.applied if item.charged_bill is not None)
+
+    @property
+    def bill_charge_count(self) -> int:
+        """Return how many bank lines became another charge of a bill already Paid.
+
+        In no other count: it is no purchase, and the bill was Paid before.
+        """
+        return len(self.bill_charges)
 
 
 @dataclass

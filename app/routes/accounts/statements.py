@@ -415,12 +415,13 @@ def import_statement(account_id):
             # ``filed_count`` and ``filed_total`` are everything the pass
             # filed, and the redemptions among them are no rule's
             # (ruling#5675), so the event says how many and how much were the
-            # card's cash back.
+            # card's cash back, and the same of a paid bill's charges
+            # (step#8039).
             log_event(
                 _logger, logging.INFO, EVT_STATEMENT_RULES_FILED, BUSINESS,
                 "An import matched or filed new lines with no press: to items "
-                "already there, under standing rules, and as a card's cash "
-                "back.",
+                "already there, as the rest of a bill already paid, under "
+                "standing rules, and as a card's cash back.",
                 user_id=current_user.id,
                 account_id=account.id,
                 import_id=outcome.import_id,
@@ -432,6 +433,8 @@ def import_statement(account_id):
                 filed_total=str(filing.filed_total),
                 redeemed_count=filing.outcome.redeemed_count,
                 redeemed_total=str(filing.redeemed_total),
+                bill_charge_count=filing.outcome.bill_charge_count,
+                bill_charges_total=str(filing.bill_charges_total),
                 envelopes_created=filing.outcome.envelopes_created,
                 refused_count=filing.outcome.refused_count,
                 withheld_count=len(filing.withheld),

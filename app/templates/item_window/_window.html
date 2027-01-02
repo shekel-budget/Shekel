@@ -25,6 +25,7 @@
                      asked, or none.
       undo_question -- what an Undo asks first, or none where the item is not paid.
       match_accounts -- `{account id: name}` of a transfer, or none.
+      signed_lines -- whether a bank line is said by the bank's own sign, as a purchase's is.
       says_where  -- the attribute that says which paycheck's cell opened it.
       acts, card_id, refusal_says, refusal_is_an_answer, paid_waits -- the route's.
     The child draws: `when`, `said` (what its last press is answered with), `face` (outside
@@ -76,7 +77,7 @@
 
   {% set take_back = acts.find('undo') %}
   {% if take_back and take_back.why_not %}
-  {% call fold(undo_id) %}{{ why_it_waits(take_back.why_not, match_accounts) }}{% endcall %}
+  {% call fold(undo_id) %}{{ why_it_waits(take_back.why_not, match_accounts, signed_lines) }}{% endcall %}
   {% endif %}
 
   {% if acts.menu %}
@@ -84,7 +85,7 @@
   {% for act in acts.menu %}
   {%- if act.why_not %}
   {% call fold_button(card_id ~ '-why-' ~ act.key, "item-window__item" ~ (' item-window__item--danger' if act.key == 'delete' else '')) %}{{ act_words(act) }}{% endcall %}
-  {% call fold(card_id ~ '-why-' ~ act.key, "item-window__why") %}{{ why_it_waits(act.why_not, match_accounts) }}{% endcall %}
+  {% call fold(card_id ~ '-why-' ~ act.key, "item-window__why") %}{{ why_it_waits(act.why_not, match_accounts, signed_lines) }}{% endcall %}
   {%- elif act.key == 'skip' %}
   {#- It asks nothing first: "Put it back" undoes it whole (ruling#6685). -#}
   <button type="button" class="item-window__item"

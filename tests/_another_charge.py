@@ -1,0 +1,113 @@
+"""A bill the bank took in two charges, which the second one's tests read (step#8039).
+
+Electric is planned at $120.00 and the bank takes $70.00 on Jan 17 and $50.00 on Jan 19, read on
+Jan 20 (``tests/_electric_in_parts.py``).  A case freezes the clock there itself.
+"""
+
+from datetime import date
+from types import SimpleNamespace
+
+from app.extensions import db
+from app.services.balance_at import BalanceContext
+from app.services.statement_match import AddPass, BillCharge, add_charge_to_bill
+from app.services.unplanned_paycheck import unplanned_paycheck
+from tests._card_charges import press_credit
+from tests._cards import add_card
+from tests._electric_in_parts import JAN_17, SEVENTY, electric_planned
+from tests._events import matched, paid, payment_of, payments_of
+from tests._filed_lines import answered
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
+from tests._test_helpers import generate_row_of, make_expense_template
+from tests._unplanned import set_aside
+
+JAN_19 = date(2026, 1, 19)
+
+
+def repeating_and_paid_in_full(seed_user, period, *, on_a_card=False):
+    """Electric, which repeats, Paid at its $120.00; $350.00 in Unplanned; the bank's two lines.
+
+    Args:
+        seed_user: The seeded user bundle.
+        period: The paycheck they are all in.
+        on_a_card: Whether it was paid on a card, whose statement the lines are then on.
+
+    Returns:
+        ``seed_user``, ``bill``, ``unplanned``, ``account``, ``first`` and ``second``, the
+        lines.  Committed, with neither line answered.
+    """
+    _item, (unplanned,) = set_aside(seed_user, period)
+    bill = generate_row_of(
+        make_expense_template(
+            db.session, seed_user, amount="120.00", name="Electric", category_key="Groceries",
+        ),
+        period,
+    )
+    account = seed_user["account"]
+    if on_a_card:
+        account = add_card(seed_user)
+        press_credit(bill, card_account_id=account.id)
+    else:
+        paid(bill, on=JAN_17)
+    statement = an_import(seed_user, account=account)
+    first, second = (
+        a_bank_line(seed_user, statement, amount=amount, posted_on=day, description="POWER CO")
+        for amount, day in (("-70.00", JAN_17), ("-50.00", JAN_19))
+    )
+    db.session.commit()
+    return SimpleNamespace(
+        seed_user=seed_user, bill=bill, unplanned=unplanned, account=account,
+        first=first, second=second,
+    )
+
+
+def electric_and_a_statement(seed_user, seed_periods):
+    """Electric, $120.00 and nothing paid, and an import of checking's to hold lines.
+
+    Returns:
+        ``seed_user``, ``periods``, ``account``, ``bill`` and ``statement``.
+    """
+    return SimpleNamespace(
+        seed_user=seed_user, periods=seed_periods, account=seed_user["account"],
+        bill=electric_planned(seed_user, seed_periods), statement=an_import(seed_user),
+    )
+
+
+def a_line(books, amount="-50.00", on=JAN_19, **said):
+    """A line of the bank's on *books*' statement, committed."""
+    line = a_bank_line(
+        books.seed_user, books.statement, amount=amount, posted_on=on,
+        description="POWER CO", **said,
+    )
+    db.session.commit()
+    return line
+
+
+def taken_short(books):
+    """Mark Electric Paid at the $70.00 of a line of Jan 17, matched to it; Electric."""
+    paid(books.bill, on=JAN_17, amount=SEVENTY)
+    matched(a_line(books, "-70.00", JAN_17), payment_of(books.bill))
+    db.session.commit()
+    return books.bill
+
+
+def add_charge(seed_user, line, bill, account=None, *, at_import=False):
+    """Add *line* to *bill* by its door, answered for as its page would; what it did."""
+    scope = a_scope(seed_user, account)
+    (sent,) = answered(scope, BillCharge(line_id=line.id, transaction_id=bill.id))
+    return add_charge_to_bill(
+        sent, AddPass.after_the_matches(scope, filed_at_import=at_import),
+    )
+
+
+def bank_took(bill):
+    """What the bank took for *bill*, as ``[(day, amount)]`` in the order it was recorded."""
+    return [(one.side.bank_day.day, abs(one.amount)) for one in payments_of(bill)]
+
+
+def left_in_unplanned(books):
+    """What its paycheck still holds for what nobody planned."""
+    db.session.expire_all()
+    return unplanned_paycheck(
+        books.unplanned, BalanceContext.build(books.seed_user["user"].id),
+    ).money.left

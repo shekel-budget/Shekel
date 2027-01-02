@@ -186,6 +186,7 @@ from ._undone import (
     Matched,
     Reading,
     UndoneItem,
+    UndoneKind,
     UndoPlan,
 )
 from ._batch import Consent, ReviewedBatch, apply_reviewed
@@ -323,6 +324,7 @@ __all__ = [
     "Reading",
     "ShownBy",
     "UndoneItem",
+    "UndoneKind",
     "UndoPlan",
     "NEW_ENVELOPE",
     "RECEIPT_LIMIT",

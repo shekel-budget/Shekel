@@ -15,6 +15,7 @@ from app.models.transaction import Transaction
 from app.services.entry_service import update_entry
 from app.services.money_writer import HandEdit
 from app.services.statement_match import IncomeCreation
+from tests._another_charge import add_charge
 from tests._by_hand import saved_by_hand
 from tests._events import bought, match_on, purchases_of, shown
 from tests._filed_lines import add_income, an_envelope, an_unexplained_outflow, filed_by
@@ -30,7 +31,14 @@ from tests._shared_lines import bills_on_one_line
 from tests._statement_rows import a_bank_line, a_rule, an_import
 from tests._test_helpers import create_transfer
 from tests._undo_outcomes import an_envelope_filled_from
-from tests.test_routes._undo_a_match import REMOVED, STAYS, UNPAID, ask_to_undo, said_day
+from tests.test_routes._undo_a_match import (
+    REMOVED,
+    STAYS,
+    UNPAID,
+    ask_to_undo,
+    said_day,
+    told_by,
+)
 
 _HIS_NOW = "This match made it, but you changed it, so it's yours now."
 
@@ -150,6 +158,27 @@ class TestRemoved:
         ]
         [(_, amount, why)] = asked.groups[REMOVED]
         assert (amount, why) == ("$5.00", "This match made it.")
+
+    def test_a_charge_added_to_a_paid_bill(self, auth_client, seed_user):
+        """$70.00 paid Electric and $50.00 was added: the bill is not what goes."""
+        bill = a_plan(seed_user, "Electric", "120.00")
+        shown(bill, Decimal("-70.00"), day_of(seed_user, 1), difference=Decimal("50.00"))
+        line = a_bank_line(
+            seed_user, an_import(seed_user), amount="-50.00", posted_on=day_of(seed_user, 3),
+        )
+        db.session.commit()
+        add_charge(seed_user, line, bill)
+
+        asked = ask_to_undo(auth_client, match_on(line.id))
+
+        assert asked.groups == {REMOVED: [(
+            "Electric, one charge", "$50.00",
+            "This match added it to the bill, and nothing else in the bill changes.",
+        )]}
+        assert told_by(auth_client, asked)[1] == (
+            f"Match undone.  One charge of Electric ($50.00) is removed.  The bank's "
+            f"{said_day(seed_user, 3)} line needs you again."
+        )
 
     def test_a_transfer_the_button_made(self, auth_client, seed_user):
         """$500.00 to Rainy Day, which only checking's line shows."""

@@ -26,7 +26,7 @@ from app.services.statement_match import (
 from tests._another_charge import JAN_19, a_line, electric_and_a_statement
 from tests._cards import add_card, give_it_its_payment
 from tests._electric_in_parts import FIFTY, JAN_17, JAN_20, seventy_paid
-from tests._empty import EMPTY_TUPLE
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import matched, paid, payment_of
 from tests._filed_lines import as_shown, turned_down
 from tests._review_pass import a_scope
@@ -125,6 +125,7 @@ class TestItIsAskedAbout:
         assert [(one.row.name, one.suggested_for.amount) for one in held.others_here] == [
             ("Electric", Decimal("-120.00")),
         ]
+        assert "no bank line, called Electric, so" in held.why_it_could_double_count
         with pytest.raises(ValidationError, match=_ASKED):
             _pressed(books, add)
 
@@ -198,11 +199,14 @@ class TestItIsNotAskedAbout:
         ))
 
     def test_the_bill_suggested_for_this_line_once_he_has_said_no(self, books):
-        """$120.00 is not Electric, he says; then an Electric he makes is something else."""
-        line = a_line(books, "-120.00")
-        add = turned_down(a_scope(books.seed_user), _called(books, line))
+        """$120.00 is not Electric, he says; then an Electric he makes is something else.
 
-        assert _pressed(books, add)
+        His No to the suggestion is the answer, and the same bill is not asked about again.
+        """
+        add = _called(books, a_line(books, "-120.00"))
+
+        assert _asked_about(books, add) == EMPTY_LIST
+        assert _pressed(books, turned_down(a_scope(books.seed_user), add))
 
 
 def test_a_rule_that_would_start_an_electric_waits(books):

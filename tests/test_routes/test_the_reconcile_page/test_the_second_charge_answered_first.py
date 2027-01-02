@@ -62,6 +62,17 @@ def _typed(books, line):
     }
 
 
+def _an_envelope(books, period, name, amount):
+    """A one-time envelope of *period* under Groceries, holding *amount* and no purchase."""
+    return one_off_row_of(
+        period, name=name, amount=amount, is_envelope=True,
+        user_id=books.seed_user["user"].id, account_id=books.account.id,
+        scenario_id=books.seed_user["scenario"].id,
+        transaction_type_id=books.bill.transaction_type_id,
+        category_id=books.seed_user["categories"]["Groceries"].id,
+    )
+
+
 def _asked(client, books, *, script=True):
     """The $50.00 after *Make it* was pressed, which recorded nothing and asks about the bill."""
     before = held(books.bill)
@@ -184,6 +195,31 @@ class TestSeveralItems:
         assert "Electric $95.00, planned in the 01/30 - 02/12 paycheck" in said
         assert "It's one of these None of these" in said
 
+    def test_an_envelope_of_the_name_is_not_what_is_asked_about(
+        self, auth_client, planned, seed_periods,
+    ):
+        """This paycheck has an Electric to spend from too, and the typed name could be either."""
+        _an_envelope(planned, seed_periods[1], "Electric", "80.00")
+        db.session.commit()
+
+        said = BankPage.opened(auth_client, planned.account).press(
+            "Make it", planned.second.id, typed=_typed(planned, planned.second),
+        ).says(planned.second.id)
+
+        assert "Is this for Electric? Electric $120.00" in said
+
+    def test_bills_of_two_names_are_not_one_bill(self, auth_client, planned, seed_periods):
+        """A $95.00 bill called what the store is stands beside Electric, and neither is named."""
+        add_txn(db.session, planned.seed_user, seed_periods[1], "Power Co", "95.00")
+        line = a_line(planned, "-45.00", merchant="Power Co")
+
+        said = BankPage.opened(auth_client, planned.account).press(
+            "Make it", line.id, typed=_typed(planned, line),
+        ).says(line.id)
+
+        assert "Could it be one of these, or part of one?" in said
+        assert "Is this for" not in said
+
     @pytest.mark.parametrize("amount, asks", [
         ("-45.00", "Could it be one of these, or part of one?"),
         ("-130.00", "Could it be one of these?"),
@@ -195,12 +231,7 @@ class TestSeveralItems:
 
         $45.00 could be part of the bill, and $130.00 is more than all of it.
         """
-        groceries = one_off_row_of(
-            seed_periods[1], name="Groceries", amount="300.00", is_envelope=True,
-            user_id=planned.seed_user["user"].id, account_id=planned.account.id,
-            scenario_id=planned.seed_user["scenario"].id,
-            transaction_type_id=planned.bill.transaction_type_id,
-        )
+        groceries = _an_envelope(planned, seed_periods[1], "Groceries", "300.00")
         a_purchase(
             planned.seed_user, groceries, amount="48.00", description="Power Co",
             purchased_on=JAN_19,

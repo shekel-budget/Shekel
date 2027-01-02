@@ -419,34 +419,42 @@ out of a bank line, asks nothing yet (step#6813).
 Each change to a screen goes through an audit and mockups before it is built. This is what the
 design settles.
 
-- **One grid row is one definition**, if the owner agrees: ruling#503 keeps a repeating item and a
-  one-time item apart, and question#6553 asks them. step#6532 waits for the answer. A name is used
-  once for each owner, direction, account and category, compared without case or outer spaces, and a
-  unique index holds it. The same names are merged first, never across accounts. The account is the
-  one the item is on now. A definition with no category stays outside the index. Today a repeating
-  item is one row by its definition and a one-off is another by its name
-  (`app/services/grid_view_service.py`, `build_row_keys`). Some of the sets to merge hold a bill and
-  an envelope: the merged item's dated setting says which it was in each paycheck. So the setting is
-  built before the merge.
-- **Two one-time items of one name on one day are one plan with two payments.** The database keeps
-  one per date (ruling#6442), and a second charge for one thing is a second payment, so the merge
-  waits until a bill takes two (step#6239). Adding one offers to add to the one already there. On
-  different days of one paycheck they are two plans. With no day, an item has one plan a paycheck.
+- **One name is one item, and one item is one row** (step#6532, ruling#6571, which replaces
+  ruling#503). A repeating item and a one-time item of one name share a row, and everything bought
+  under the name is in it (ruling#7985). One name is one owner, direction, account and category,
+  capitals and extra spaces aside (`app/utils/names.py`), and the database holds it, for an item
+  with no category too (`ex_transaction_templates_one_item_of_a_name`). The account is the one the
+  item is on now, so a name used on two accounts is two rows. A row is an item under a category
+  (`GridRow` in `app/services/grid_view_service.py`), and a plan already paid stays under the one it
+  was paid in. Giving a row, or a new repeating item, a name in use asks first and then joins the
+  two (ruling#8003). Migration `f4b81c6d2e97` joined the names that were doubled before. Where one
+  was a bill and the other an envelope, the joined item's dated setting says which it was in each
+  paycheck.
+- **What a row holds in one paycheck is one box** (ruling#7985, ruling#8002;
+  `app/services/grid_box.py`). One thing is drawn as itself. Several are their total and a small
+  count, and a press lists them (`app/services/box_lines.py`): each with its amount, its day and its
+  account, and with Paid beside a bill or deposit still to be paid. A press on a line opens that
+  one's own window. Each is a plan of its own with its own bank match, whether two purchases of one
+  day or two of one bill. Only a bill the bank took in two is one plan with two payments
+  (ruling#8048). A cancelled one is listed and not counted.
+- **Add Transaction adds to a row, or makes one** (ruling#7985, ruling#8002;
+  `app/services/adding_to_a_row.py`). The rows of the name come up as it is typed. Where the row has
+  money set aside in the paycheck, the amount is a purchase out of it. Where it has none there, or
+  is a bill, the amount is a plan of its own. A press on an empty cell adds to that cell's row.
 - **An item is drawn in a paycheck** when it has a plan there, money waiting there, or money counted
   there. A cancelled plan counts for nothing and is drawn as the grey word "Cancelled" (ruling#6683,
   ruling#6684), which opens its card to undo the cancel.
 - **A plan can be drawn in two paychecks**: what was paid in one, what waits in the next. So a cell
-  is named by plan and paycheck (`cell_dom_id` in `app/services/grid_view_service.py`, step#6533).
-  Each cell, phone card and popup tells the app which paycheck it is in with every press, and is
-  drawn again for that one. A price stays the plan's (`cell_key` in
+  is named by its row and its paycheck (`cell_dom_id` in `app/services/grid_view_service.py`), and
+  its box counts each plan's share there. An amount added in one paycheck never comes out of money
+  set aside in another. Each cell, phone card and popup tells the app which paycheck it is in with
+  every press, and is drawn again for that one. A price stays the plan's (`cell_key` in
   `app/services/transfer_legs/_leg.py`), and each cell shows its share of it (step#6537, below).
 - **The part that was paid is drawn as anything paid is**, green with the check, and the part that
   waits as anything planned is. Paid and the credit card are offered on the second alone
   (step#6537).
 - **The item's own page is the whole item's from either cell**: everything bought on it, and what is
   left of its whole plan (step#6537).
-- **Two of one bill in one paycheck are two lines in one cell**, each with its amount, its due date
-  and Paid. The cell shows no sum. The paycheck's subtotal adds both.
 - **The setting is easy to reach** where the expense is edited, and the choice on that paycheck's
   envelope, before or after payday. The owner asked for both in ruling#6458.
 

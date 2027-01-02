@@ -55,5 +55,5 @@ def _submit(
             scope, line=line, transactions=transactions, entries=entries,
             residual=residual, transfers=transfers,
         ),
-        scope,
+        scope, filed_at_import=False,
     )

@@ -17,17 +17,20 @@ CREATED a row from one of those lines: such a row goes with its line, and the
 receipt says how many and how much.  What the owner had put down shows again,
 and a row only the match said was paid is unpaid again (step#7253).
 
-**It RECORDS, and since plan step ``bank_import:X-ge`` it also FILES what the
-owner has already decided** (ruling **R-GH**).  Recording still moves no
+**It RECORDS, and it also does what needs nobody with the lines it recorded.**
+Recording still moves no
 figure: :func:`~app.services.statement_import.record_statement` writes
 ``budget.bank_statement_lines`` and stops.  What moves one is the second act in
-the same request -- :func:`~app.services.statement_match.file_new_swipes` turns
+the same request, :func:`~app.services.statement_match.file_new_swipes`.  It
+matches each NEW line to the item it is, where that would change nothing the
+owner gave and nothing else fits, and marks a bill or transfer paid by it
+(step#7760, ruling#7756).  Then it turns
 each NEW swipe line whose merchant carries a standing rule into a purchase in
-the destination that rule names, dated by the bank, receipted on this page with
-the one-click undo ruling **R-GG** built.  **Consent for that was given when
-the rule was stated**, which is R-GH's whole sentence; every act that would
-MODIFY a row the owner made by hand -- re-date, re-price, settle, group-match
--- is still a suggestion on the Reconcile page needing its press.
+the destination that rule names, dated by the bank (ruling **R-GH**, plan step
+``bank_import:X-ge``: consent was given when the rule was stated).  Each has the
+one-click undo ruling **R-GG** built.  A match that would move an amount or a
+day the owner typed is still a suggestion on the Reconcile page needing its
+press.
 
 **The page says which of the two it is doing**, and that is part of the design
 rather than a caveat: it said "This records what your bank said. It changes no
@@ -226,7 +229,7 @@ def statements(account_id):
 )
 @require_owner
 def import_statement(account_id):
-    """Record an uploaded statement, and file what standing rules answer for.
+    """Record an uploaded statement, and do what needs nobody with its new lines.
 
     Every refusal the service can raise is a :class:`StatementImportError`
     subclass carrying a sentence written for the person who uploaded the file,
@@ -242,22 +245,18 @@ def import_statement(account_id):
     whose typed day goes by a file that shows it whole
     (:func:`~app.services.balance_at.set_by_the_bank`, step#7917); what else
     moves one is :func:`~app.services.statement_match.file_new_swipes`, which
+    makes the matches it is sure of (step#7760, ruling#7756), and then
     turns the NEW swipe lines the owner has already stated a rule for into
-    purchases in the destinations those rules name.  Consent was given when the
-    rule was stated, every application is receipted with the one-click undo
-    ruling **R-GG** built, and every act that would MODIFY a row the owner made
-    by hand is still a suggestion on the Reconcile page needing its press.
+    purchases in the destinations those rules name.  Each has the one-click undo
+    ruling **R-GG** built, and a match that would move an amount or a day the
+    owner typed is still a suggestion on the Reconcile page needing its press.
 
     **TWO acts, ONE unit of work, in this order.**  The scope is derived AFTER
     the import has staged its lines -- a pass built before them cannot see the
-    swipes the rules are for -- and the whole request commits once, so a
-    failure outside a designed refusal leaves neither the lines nor the
-    purchases.  ``ReviewScope.build``'s own two failures are deliberately not
-    caught: they mean the pay calendar cannot be resolved or no scenario can
-    price a row, states in which every money surface is already unreachable,
-    and recording a statement is IDEMPOTENT -- so the owner repairs the setup
-    and imports the same file again at no cost, which is a better trade than a
-    silently half-run import.
+    lines the second act is for -- and the whole request commits once, so a
+    failure outside a designed refusal leaves neither the lines nor what was
+    done with them.  ``ReviewScope.build``'s own two failures are caught, and
+    the lines are recorded all the same (:func:`_file_under_rules` says why).
 
     **The success events are emitted AFTER the commit**, not by the services: a
     business event asserting "a bank statement was recorded" -- or that money
@@ -279,7 +278,7 @@ def import_statement(account_id):
         A redirect to the Reconcile page once the file is recorded, back to
         the statements page for a refusal, or to the page of the recorded
         line's day for a refusal a recorded line stands behind; each with a
-        flash saying what happened.  The lines a rule filed are in
+        flash saying what happened.  The lines it matched or filed are in
         Reconcile's Done, each with its Undo, rather than in the flash: a
         flash cannot carry a form, and it is gone on the next load.
     """
@@ -308,7 +307,8 @@ def import_statement(account_id):
     def _file_under_rules(outcome):
         """Return what the import filed with no press, or why it could not.
 
-        What standing rules answer for, and a card's cash back (ruling#5675).
+        The matches that need nobody (ruling#7756), what standing rules answer
+        for, and a card's cash back (ruling#5675).
 
         **Recording what the bank said does not depend on the budget being
         derivable, and this arm is the whole of what makes that true.**
@@ -347,24 +347,23 @@ def import_statement(account_id):
                 "filed at import: the pass could not be derived",
                 current_user.id, account_id, exc_info=True,
             )
-            # **"Filing", not "a rule"** (step#1038): a card's cash back is
-            # filed with no rule, into the same budget, so the reason is true
-            # of a card holding none.
+            # **It sends nobody to import the file again** (step#7760): the
+            # lines are new to THIS import alone, so a second one would match
+            # and file none of them (R-GI, ruling#7981).
             return ImportFiling.could_not_run(
                 "your pay calendar or your baseline scenario could not be "
-                "worked out, and filing a line needs a budget the app can "
-                "derive. Your bank's lines are recorded either way -- fix "
-                "that and import the same file again, which is safe"
+                "worked out. Your bank's lines are recorded either way, and "
+                "wait for you on Reconcile once you have fixed that"
             )
         return file_new_swipes(scope, outcome.import_id)
 
     def _record_and_file():
-        """Record the file, then file what standing rules answer for.
+        """Record the file, then do what its new lines need no answer for.
 
         Both acts, in the ONE unit of work the caller commits.  The scope is
         built HERE rather than by the service beneath it -- only a route builds
         a read pass -- and it is built after :func:`record_statement` has
-        staged its lines, because those lines are what the rules are for.
+        staged its lines, because those lines are what it matches and files.
 
         Returns:
             ``(ImportOutcome, ImportFiling)``.
@@ -382,7 +381,7 @@ def import_statement(account_id):
         """Log both business events and return the flash, AFTER the commit.
 
         An event asserting "a bank statement was recorded" -- or that money was
-        filed under a standing rule -- must not sit in the log when the
+        matched or filed with no press -- must not sit in the log when the
         transaction that would have done it failed, which is why both are here
         rather than in the services.
 
@@ -407,21 +406,28 @@ def import_statement(account_id):
         )
         # **Only when it did something**, which is what keeps the log honest
         # about the act rather than about the door: a re-import of an
-        # overlapping span records no fresh line, so no rule can fire on it,
-        # and an event saying a pass filed nothing on every such import would
-        # be the noise that makes the ones that DID file unfindable.
+        # overlapping span records no fresh line, so nothing is matched or
+        # filed, and an event saying a pass did nothing on every such import
+        # would be the noise that makes the ones that DID something unfindable.
         if not filing.says_nothing:
-            # **The cash back named apart** (step#1038): ``filed_count`` and
-            # ``filed_total`` are everything the pass filed, and the
-            # redemptions among them are no rule's (ruling#5675), so the
-            # event says how many and how much were the card's cash back.
+            # **The matches named apart** (step#7760), in no count or figure
+            # of what was filed, and **the cash back too** (step#1038):
+            # ``filed_count`` and ``filed_total`` are everything the pass
+            # filed, and the redemptions among them are no rule's
+            # (ruling#5675), so the event says how many and how much were the
+            # card's cash back.
             log_event(
                 _logger, logging.INFO, EVT_STATEMENT_RULES_FILED, BUSINESS,
-                "An import filed new lines with no press: under standing "
-                "rules, and as a card's cash back.",
+                "An import matched or filed new lines with no press: to items "
+                "already there, under standing rules, and as a card's cash "
+                "back.",
                 user_id=current_user.id,
                 account_id=account.id,
                 import_id=outcome.import_id,
+                matched_count=filing.matched.applied_count,
+                matched_total=str(filing.matched_total),
+                newly_paid_count=len(filing.newly_paid),
+                match_refused_count=filing.matched.refused_count,
                 filed_count=filing.filed_count,
                 filed_total=str(filing.filed_total),
                 redeemed_count=filing.outcome.redeemed_count,
@@ -664,8 +670,9 @@ def release_filed_match(account_id):
     """Ask before one match this page lists is undone, or undo it.
 
     Plan step ``bank_import:X-gf-2``.  The page lists what an
-    import filed with no press (ruling **R-GH**; a card's cash back too,
-    ruling#5675), each act carrying the same undo the Reconcile page's Done
+    import did with no press (what a rule filed, ruling **R-GH**; a card's cash
+    back, ruling#5675; a match, ruling#7756), each act carrying the same undo
+    the Reconcile page's Done
     offers -- and the owner reading twenty of them belongs on this page
     afterwards.
 

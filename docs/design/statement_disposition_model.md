@@ -175,8 +175,9 @@ policing which combinations are legal -- two homes and a maintained contract, an
 class adds a sentence to the contract.
 
 Two values instead: a TICKED pass carrying all four act lists, and a RULE pass carrying only the act
-classes ruling **R-GH** consents to. A rule pass cannot name an act it may not perform because the
-field is not there, and `__post_init__` deletes whole.
+classes ruling **R-GH** consents to, and since step#7760 the matches ruling#7756 does. A rule pass
+cannot name an act it may not perform because the field is not there, and `__post_init__` deletes
+whole.
 
 Under 2.1 this also stops being a policy question. A disposition row records WHO, so a rule-filed
 skip is representable, labelled, visible on the receipt and undoable in one click. The product does

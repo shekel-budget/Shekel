@@ -97,7 +97,7 @@ def _match(seed_user, line, transfer, *, account=None, residual=None):
         a_submission(
             scope, line=line, transfers=[transfer], residual=residual,
         ),
-        scope,
+        scope, filed_at_import=False,
     )
     db.session.commit()
     db.session.expire_all()
@@ -165,7 +165,7 @@ class TestYesIsAMatchAtTheBanksAmount:
         )
 
         with pytest.raises(ValidationError) as caught:
-            statement_match.accept_match(submission, scope)
+            statement_match.accept_match(submission, scope, filed_at_import=False)
         db.session.rollback()
         db.session.expire_all()
 

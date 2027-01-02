@@ -501,6 +501,7 @@ class TestNoReaderLoadsOneTransfersMoney:
                 scope = a_scope(seed_user)
                 statement_match.accept_match(
                     a_submission(scope, line=line, transfers=[planned]), scope,
+                    filed_at_import=False,
                 )
                 db.session.commit()
             db.session.expire_all()

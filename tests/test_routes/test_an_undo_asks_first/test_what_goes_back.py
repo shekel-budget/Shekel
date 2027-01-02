@@ -157,7 +157,7 @@ def test_its_share_of_a_line_two_bills_are_on(auth_client, seed_user):
     accept_match(a_submission(
         scope, line=line, transactions=bills, residual=Decimal("-5.00"),
         attributed=(RowKind.SETTLEMENT, water),
-    ), scope)
+    ), scope, filed_at_import=False)
 
     asked = ask_to_undo(auth_client, match_on(line.id))
 

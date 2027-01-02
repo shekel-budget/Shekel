@@ -78,7 +78,9 @@ def _reopened_lump(seed_user, home, tender):
     )
     db.session.commit()
     scope = a_scope(seed_user, tender)
-    accept_match(a_submission(scope, line=lump_line, transactions=[envelope]), scope)
+    accept_match(
+        a_submission(scope, line=lump_line, transactions=[envelope]), scope, filed_at_import=False,
+    )
     db.session.commit()
     assert payment_of(envelope).side.account_id == tender.id, (
         "precondition: the lump left *tender*"

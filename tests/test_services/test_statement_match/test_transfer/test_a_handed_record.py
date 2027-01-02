@@ -47,7 +47,7 @@ def _matched(seed_user, account, line):
     (transfer,) = transfers_of(seed_user)
     scope = a_scope(seed_user, account)
     accepted = statement_match.accept_match(
-        a_submission(scope, line=line, transfers=[transfer]), scope,
+        a_submission(scope, line=line, transfers=[transfer]), scope, filed_at_import=False,
     )
     db.session.commit()
     return accepted

@@ -638,9 +638,9 @@ def record_match(
             records is who consented, and a door added later that simply did
             not think about consent would, under a default of ``False``, record
             that the owner had given it.  The one value this app cannot afford
-            to infer is the one it would infer.  :func:`accept_match` states
-            ``False``, and the two ADD doors pass their pass's own
-            (:attr:`~._adding.AddPass.filed_at_import`).
+            to infer is the one it would infer.  :func:`accept_match` and the
+            two ADD doors each pass their batch's own
+            (:attr:`~._batch.Consent.filed_at_import`).
 
     Returns:
         The :class:`AcceptedMatch`.
@@ -799,14 +799,16 @@ def record_match(
 
 
 def accept_match(
-    submission: MatchSubmission, scope: ReviewScope,
+    submission: MatchSubmission, scope: ReviewScope, *, filed_at_import: bool,
 ) -> AcceptedMatch:
     """Record that the SUBMITTED bank line IS the SUBMITTED app rows.
 
     The form door: it turns ids into scoped, priced subjects and hands them to
     :func:`record_match`.  Nothing a request posts can reach a row the review
     screen could not have shown, because both sides are read under the same
-    *scope* the screen was rendered from.
+    *scope* the screen was rendered from.  An import comes through it too, with the submission
+    a Yes to the same suggestion would have sent (step#7760,
+    :func:`~._filing.file_new_swipes`), so the two are refused and recorded alike.
 
     Does NOT commit -- the caller owns the session boundary.
 
@@ -821,6 +823,8 @@ def accept_match(
             the ONE statement of whose account this is** -- the submission
             names only WHAT, never WHOSE, so no id here can be scoped by one
             account and written against another.
+        filed_at_import: Whether an import does this with no press
+            (:func:`record_match`, which says why it has no default).
 
     Returns:
         The :class:`AcceptedMatch`.
@@ -856,8 +860,5 @@ def accept_match(
             answers=submission.answers,
             openings=submission.openings,
         ),
-        # A TICK, always: this door exists because a person reviewed a proposal
-        # and pressed Yes (ruling **R-FP**, amended by **R-GH** for the
-        # CREATE class only).  No import reaches it.
-        filed_at_import=False,
+        filed_at_import=filed_at_import,
     )

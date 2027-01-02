@@ -69,7 +69,7 @@ def _matched_on_savings(seed_user, savings, *, offset=7):
     )
     scope = a_scope(seed_user, savings)
     accepted = statement_match.accept_match(
-        a_submission(scope, line=theirs, transfers=[transfer]), scope,
+        a_submission(scope, line=theirs, transfers=[transfer]), scope, filed_at_import=False,
     )
     db.session.commit()
     return accepted, statement
@@ -336,7 +336,7 @@ class TestOneMatchOverTwoMadeTransfers:
         )
         scope = a_scope(seed_user, savings)
         accepted = statement_match.accept_match(
-            a_submission(scope, line=theirs, transfers=transfers), scope,
+            a_submission(scope, line=theirs, transfers=transfers), scope, filed_at_import=False,
         )
         db.session.commit()
         db.session.expire_all()

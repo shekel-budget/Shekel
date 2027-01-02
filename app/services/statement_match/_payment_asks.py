@@ -30,8 +30,8 @@ unpaid payment into a card: the matches of one press are applied one after anoth
 that says a purchase posted can be what leaves the card's balance lower than its records
 (step#7183).
 
-**No import reaches this.**  An import records new purchases and never matches a line to a
-payment (:func:`~._accept.accept_match` is always a person's tick).
+**An import makes no match that asks him anything** (step#7760, :mod:`._certain`): there is
+nobody to answer, so such a line waits for his Yes.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in, frozen dataclasses
 out, no Flask import.  It READS and never writes.

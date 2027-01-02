@@ -89,6 +89,7 @@ def transaction_candidate(
         name=txn.name,
         cash_amount=amount,
         bank_day=None,
+        definition_id=txn.template_id,
         category_id=txn.category_id,
         is_envelope=txn.tracks_purchases,
         period=period,
@@ -187,6 +188,7 @@ def _recorded(
             version_id=share.version,
             is_envelope=False,
             parent_id=plan.id,
+            definition_id=None,
             envelope_definition_id=plan.template_id,
             # A purchase's budget clock is ONE day, so both ends of its window
             # are that day (ruling **R-FW**).

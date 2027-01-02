@@ -52,9 +52,10 @@ class StatementMatch(db.Model):
     """One bank line explained: this line IS this money.
 
     Ruling **R-FP**: *a match is a PROPOSAL, never a silent apply*.  A row here
-    exists only because a human reviewed a proposal and accepted it, which is
-    why the act is a table at all -- a derived correspondence would need no
-    record of who agreed to it.
+    exists because somebody agreed to it: the owner on the page, or their own
+    earlier word to an import (:attr:`filed_at_import`).  That is why the act is
+    a table at all -- a derived correspondence would need no record of who
+    agreed to it.
 
     Columns:
         account_id -- the account both sides belong to
@@ -91,13 +92,15 @@ class StatementMatch(db.Model):
     **...and it stores WHO CONSENTED, because that one is not derivable**
     (ruling **R-GT**).  An import files a line with no press on consent given
     before it: a standing rule is the owner's, given once (ruling **R-GH**),
-    and a card's cash back is recorded on ruling#5675, with no rule at all.
+    a card's cash back is recorded on ruling#5675, with no rule at all, and a
+    match that changes nothing of theirs is made on ruling#7756 (step#7760).
     Such an act is still consented to -- but it is a different fact from a
     tick, and the receipt an application owes (ruling **R-GI**) has to be able
     to say which.
 
     **WHAT filed it is deliberately NOT stored**, and that is the same argument
-    the two absences above make.  A redemption is an entry under its card's
+    the two absences above make.  A match of something already written down
+    created nothing.  A redemption is an entry under its card's
     Cash back item, which what the act created already says.  Any other act
     filed at an import is a rule's, and WHICH rule the matched line says: it
     carries the account and the merchant, which is exactly

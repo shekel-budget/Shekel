@@ -59,6 +59,7 @@ LEFT_OUT: "Mapping[str, str]" = {
     "/mfa/setup": "it starts a two-factor setup",
     "/pay-periods/<int:period_id>/day": "it is the days a payday can go to, and holds no amount",
     "/reauth": "it asks for a password",
+    "/templates/<int:template_id>/rename": "it is the name of a row, and holds no amount",
     "/templates/budgets-line": "it is how many budgets there are to look at, and holds no amount",
     "/templates/preview-recurrence": "it answers a repeat rule being typed, in days",
     "/transactions/empty-cell": "it is a blank form for a plan not made yet",

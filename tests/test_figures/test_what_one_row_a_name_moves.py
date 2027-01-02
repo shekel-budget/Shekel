@@ -1,13 +1,17 @@
-"""What step#6532's module says a one-time item's edit page says.
+"""What step#6532's module says an item's page and a purchase's cell say, and which pages go.
 
 Graded as the runner asks it (:mod:`tests.figures.expect`), on made-up items, and then against the
-page itself: what the module makes of the page as it was is what it says now.
+pages themselves: what the module makes of a page as it was is what it says now.
 """
 
 import json
 from datetime import date
 
+import pytest
+from sqlalchemy import text
+
 from app.extensions import db
+from app.models.transaction_template import TransactionTemplate
 from app.services.one_off import place_row_of
 from tests._recurring_items import monthly_bill
 from tests._test_helpers import (
@@ -17,6 +21,8 @@ from tests._test_helpers import (
     row_to_place,
     run_migration_callable,
 )
+from tests.figures import grid_cells
+from tests.figures.families import read_figures
 from tests.figures.names import figures_text
 from tests.figures.page import parsed
 from tests.figures.pages import amounts_on
@@ -24,9 +30,10 @@ from tests.figures.said import NO_AMOUNT
 from tests.test_figures._expecting import MODULES, expect
 
 _ONE_ROW = MODULES / "a_name_has_one_row.py"
-_MIGRATION = load_migration_module(
+_AMOUNTS = load_migration_module(
     "8c3f5a7e19d4_a_plan_no_schedule_wrote_keeps_its_own_amount.py",
 )
+_ONE_ITEM = load_migration_module("f4b81c6d2e97_one_name_has_one_item.py")
 #: Each one-time item: what its purchases are planned at, the oldest first, which of them are
 #: deleted, and what its page says.
 _ITEMS = {
@@ -36,6 +43,28 @@ _ITEMS = {
     "Books, its newest deleted": (("16.00", "6.35"), (1,), "16.00"),
     "Gifts, both deleted": (("16.00", "6.35"), (0, 1), "6.35"),
 }
+
+
+#: The one name whose older item stays, by that item's id.
+_OLDER_STAYS = 57
+
+
+@pytest.fixture(name="says")
+def _says(auth_client):
+    """Answers what the edit page of the item of an id says, or how it is answered with none."""
+    def says(item_id):
+        page = auth_client.get(f"/templates/{item_id}/edit")
+        if page.status_code != 200:
+            return f"answered {page.status_code}"
+        return figures_text(amounts_on(parsed(page.get_data(as_text=True)))) or NO_AMOUNT
+    return says
+
+
+def _becomes(tmp_path, figures):
+    """What the module makes of *figures* on the database as it stands."""
+    done, written = expect(tmp_path, _ONE_ROW.read_text(encoding="utf-8"), figures)
+    assert done.returncode == 0, done.stderr
+    return json.loads(written.read_text(encoding="utf-8"))
 
 
 def _placed(seed_user, period, name):
@@ -54,7 +83,7 @@ def _placed(seed_user, period, name):
 
 
 def test_a_one_time_items_page_says_what_its_newest_purchase_was_planned_at(
-    auth_client, seed_user, seed_periods, tmp_path,
+    says, seed_user, seed_periods, tmp_path,
 ):
     """Each page said the item's price twice, and says one amount of a purchase, or none.
 
@@ -73,20 +102,137 @@ def test_a_one_time_items_page_says_what_its_newest_purchase_was_planned_at(
         f"page/templates/{elsewhere}/edit": "answered 302",
         f"page/templates/{streaming}/edit": "50.00, 50.00", "balance/1/x": "500.00",
     }
-    now = {
-        page: figures_text(amounts_on(parsed(
-            auth_client.get(f"/templates/{items[name]}/edit").get_data(as_text=True)
-        ))) or NO_AMOUNT
-        for name, page in pages.items()
-    }
-    run_migration_callable(_MIGRATION.downgrade, db.session)
+    now = {page: says(items[name]) for name, page in pages.items()}
+    run_migration_callable(_AMOUNTS.downgrade, db.session)
 
-    done, written = expect(
-        tmp_path, _ONE_ROW.read_text(encoding="utf-8"),
-        {**kept, **dict.fromkeys(pages.values(), "99.00, 99.00")},
-    )
+    becomes = _becomes(tmp_path, {**kept, **dict.fromkeys(pages.values(), "99.00, 99.00")})
 
-    assert done.returncode == 0, done.stderr
-    becomes = json.loads(written.read_text(encoding="utf-8"))
-    assert becomes == {**kept, **{pages[name]: says for name, (*_, says) in _ITEMS.items()}}
+    assert becomes == {**kept, **{pages[name]: said for name, (*_, said) in _ITEMS.items()}}
     assert now == {page: becomes[page] for page in pages.values()}
+
+
+def _the_pages(*ids):
+    """Every page of the items *ids*, as the version before says it: nothing of the module's."""
+    return {
+        f"page/templates/{item_id}/{page}": was for item_id in ids
+        for page, was in (("edit", "99.00, 99.00"), ("coming-dates", NO_AMOUNT))
+    }
+
+
+class TestTheItemsOfOneName:
+    """One page is left of each name's, and says what the module says it does."""
+
+    @pytest.fixture(name="item")
+    def _item(self, seed_user, seed_periods_today):
+        """Makes an item of one purchase under a name another may have, and returns the item."""
+        run_migration_callable(_ONE_ITEM.downgrade, db.session)
+
+        def item(name, amount):
+            made = add_txn(
+                db.session, seed_user, seed_periods_today[1], f"Item at {amount}", amount,
+            )
+            made.template.name = made.name = name
+            db.session.commit()
+            return made.template
+        return item
+
+    @pytest.fixture(name="join")
+    def _join(self, monkeypatch):
+        """Joins the items of some ids."""
+        def join(*ids):
+            monkeypatch.setattr(_ONE_ITEM, "SHOWN", frozenset(ids))
+            run_migration_callable(_ONE_ITEM.upgrade, db.session)
+            db.session.expire_all()
+        return join
+
+    @pytest.fixture(name="joined")
+    def _joined(self, join, says, tmp_path):
+        """Asks the module of the pages of some items, joins them, and returns both answers."""
+        def joined(*items):
+            ids = [item.id for item in items]
+            run_migration_callable(_AMOUNTS.downgrade, db.session)
+            becomes = _becomes(tmp_path, _the_pages(*ids))
+            run_migration_callable(_AMOUNTS.upgrade, db.session)
+            join(*ids)
+            kept = [item_id for item_id in ids if f"page/templates/{item_id}/edit" in becomes]
+            assert set(becomes) == set(_the_pages(*kept))
+            return (
+                {item_id: becomes.get(f"page/templates/{item_id}/edit") for item_id in ids},
+                {item_id: says(item_id) for item_id in ids if db.session.get(
+                    TransactionTemplate, item_id,
+                )},
+            )
+        return joined
+
+    def test_the_newest_items_page_says_the_newest_purchase_of_either(
+        self, item, joined, seed_periods_today,
+    ):
+        """$16.00 and then $7.50 under KOBO, and $25.00 between them under " kobo".
+
+        The second item stays, and the newest purchase of the name is the first one's $7.50.
+        """
+        older, newer = item("KOBO", "16.00"), item(" kobo", "25.00")
+        place_row_of(older, derived_span(seed_periods_today[1]), row_to_place("7.50"),
+                     scenario_id=older.transactions[0].scenario_id)
+        db.session.commit()
+        gone, stays = older.id, newer.id
+
+        assert joined(older, newer) == ({gone: None, stays: "7.50"}, {stays: "7.50"})
+
+    def test_the_one_that_repeats_keeps_its_page(self, seed_user, item, joined):
+        """Streaming repeats at $50.00, and a newer one of its name was $7.50, once."""
+        repeats = monthly_bill(seed_user, seed_user["account"], date(2026, 1, 20), "50.00")
+        once = item("Streaming", "7.50")
+        once.category_id = once.transactions[0].category_id = repeats.category_id
+        db.session.commit()
+        gone, stays = once.id, repeats.id
+
+        said, now = joined(repeats, once)
+
+        assert said == {gone: None, stays: "99.00, 99.00"}
+        assert list(now) == [stays]
+
+    def test_one_name_in_two_categories_is_two_items(self, seed_user, item, joined):
+        """Each keeps its page, and says its own purchase."""
+        first, second = item("Kobo", "16.00"), item("Kobo", "25.00")
+        other = next(category for category in seed_user["categories"].values()
+                     if category.id != first.category_id)
+        first.category_id = first.transactions[0].category_id = other.id
+        db.session.commit()
+        each = {first.id: "16.00", second.id: "25.00"}
+
+        assert joined(first, second) == (each, each)
+
+    def test_the_one_name_whose_older_item_stays(self, item, joined):
+        """$16.00 and then $25.00: the newer item goes, and the page says its $25.00."""
+        db.session.execute(text(
+            "SELECT setval('budget.transaction_templates_id_seq', :before)"
+        ), {"before": _OLDER_STAYS - 1})
+        older, newer = item("Filters", "16.00"), item("Filters", "25.00")
+        gone = newer.id
+        assert older.id == _OLDER_STAYS
+
+        assert joined(older, newer) == (
+            {gone: None, _OLDER_STAYS: "25.00"}, {_OLDER_STAYS: "25.00"},
+        )
+
+    def test_a_purchase_is_called_what_the_item_that_stays_is(self, app, item, join, tmp_path):
+        """$16.00 under "KOBO " and then $25.00 under "Kobo", both unpaid in one paycheck.
+
+        The second stays, so the first one's cell says "Kobo: $16.00", and is filed under it.
+        """
+        older, newer = item("KOBO ", "16.00"), item("Kobo", "25.00")
+        ids, cell = (older.id, newer.id), f"row-{older.transactions[0].id}"
+        before = read_figures(app, {"cell": grid_cells.read})
+
+        becomes = _becomes(tmp_path, before | _the_pages(*ids))
+        join(*ids)
+
+        now = read_figures(app, {"cell": grid_cells.read})
+        assert becomes == now | _the_pages(newer.id) | {
+            f"page/templates/{newer.id}/edit": "25.00",
+        }
+        said = {name.split("/", 3)[3]: says for name, says in now.items() if f"/{cell}/" in name}
+        assert said[f"{cell}/says"] == "Kobo: $16.00 -- Projected"
+        assert said[f"{cell}/filed"].endswith(" / Kobo")
+        assert now != before

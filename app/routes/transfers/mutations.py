@@ -833,15 +833,18 @@ def _execute_transfer_update(xfer, data, *, amount_authored, undoes):
     # Taken out of the bag the service reads as keywords: it says where the press
     # came from, and nothing of the transfer.
     from_popup = data.pop("from_popup", False)
+    # Read before the write: a failed flush expires the row, and the session
+    # answers no read until it is rolled back (finding#1532).
+    xfer_id = xfer.id
     try:
         with HandEdit.before(xfer):
             if undoes:
-                transfer_service.undo_transfer(xfer.id, current_user.id)
-            transfer_service.update_transfer(xfer.id, current_user.id, **data)
+                transfer_service.undo_transfer(xfer_id, current_user.id)
+            transfer_service.update_transfer(xfer_id, current_user.id, **data)
         db.session.commit()
     except StaleDataError:
-        logger.info("Stale-data conflict on update_transfer id=%d", xfer.id)
-        return _stale_transfer_response(xfer.id)
+        logger.info("Stale-data conflict on update_transfer id=%d", xfer_id)
+        return _stale_transfer_response(xfer_id)
     except NotFoundError:
         return not_found(PICK_NO_LONGER_EXISTS_MSG)
     except ShekelValidationError as exc:
@@ -849,10 +852,10 @@ def _execute_transfer_update(xfer, data, *, amount_authored, undoes):
         # transition from the grid transfer card) render as designed
         # fragments so the reason is visible (grid audit D2); a popover out
         # of date is redrawn (ruling **R-CC128**).
-        return _refused(xfer.id, exc, from_popup=from_popup)
+        return _refused(xfer_id, exc, from_popup=from_popup)
     except IntegrityError:
-        return _error_transfer_response(xfer.id, INVALID_REFERENCE_MSG)
-    logger.info("user_id=%d updated transfer %d", current_user.id, xfer.id)
+        return _error_transfer_response(xfer_id, INVALID_REFERENCE_MSG)
+    logger.info("user_id=%d updated transfer %d", current_user.id, xfer_id)
     return None
 
 

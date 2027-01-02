@@ -28,6 +28,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services.card_item import not_a_card_item
 from app.services.definition_accounts import MoneyAccounts, accounts_of, moves_money_in
+from app.utils.balance_predicates import balance_contributing_clause
 from app.utils.by_day import ByDay
 from app.utils.dates import display_today
 from app.utils.leftover import LeftoverSetting
@@ -53,7 +54,7 @@ class Placeable:
         leftover: What it says happens to money left over, which says in which
             paychecks a row of it takes purchases (step#6530).
         accounts: Which account it is on, by the day (step#5218).
-        held_in: The paychecks that already hold a LIVE row of it, any status,
+        held_in: The paychecks that already hold a row of it that counts, paid or not,
             offerable or not.
     """
 
@@ -72,11 +73,12 @@ class Placeable:
     def takes_a_new_row_in(self, period: DerivedPeriod) -> bool:
         """Return whether a row of it that takes a purchase may be placed in *period*.
 
-        It is an envelope there, and the paycheck holds no row of it
+        It is an envelope there, and the paycheck holds no row of it that counts
         (:func:`holds_a_row_in` is the same fact asked at the door).  **One that can take
         no purchase may hold this one already** (a Decision on step#6532): closed at a typed
         $69.27, it is as likely as not what the bank's $69.27 line was, and a second row
-        would count the money twice.  So the line waits for its owner.
+        would count the money twice.  So the line waits for its owner.  One cancelled holds
+        no money, so nothing is counted twice beside it.
         """
         return (
             self.leftover.is_envelope_on(period.start_date)
@@ -106,8 +108,7 @@ def placeable_among(
     for template_id, period_id in (
         db.session.query(Transaction.template_id, Transaction.pay_period_id)
         .filter(
-            Transaction.template_id.in_(rule_less),
-            Transaction.is_deleted.is_(False),
+            Transaction.template_id.in_(rule_less), balance_contributing_clause(),
         )
         .distinct()
     ):
@@ -124,7 +125,7 @@ def placeable_among(
 
 
 def holds_a_row_in(definition_id: int, scenario_id: int, period_id: int) -> bool:
-    """Whether a live row of *definition_id* sits in *period_id*, whatever its state.
+    """Whether a row of *definition_id* that counts sits in *period_id*, paid or not.
 
     :attr:`Placeable.held_in` asked once more as a row is placed, for a page drawn before
     the row was there.
@@ -138,7 +139,7 @@ def holds_a_row_in(definition_id: int, scenario_id: int, period_id: int) -> bool
         Transaction.template_id == definition_id,
         Transaction.scenario_id == scenario_id,
         Transaction.pay_period_id == period_id,
-        Transaction.is_deleted.is_(False),
+        balance_contributing_clause(),
     ).first() is not None
 
 

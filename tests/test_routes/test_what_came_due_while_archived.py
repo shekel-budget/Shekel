@@ -25,6 +25,7 @@ import time_machine
 from app import ref_cache
 from app.enums import RecurrenceUnitEnum, TxnTypeEnum
 from app.extensions import db
+from app.models.pay_period import PayPeriod
 from app.models.transaction_template import TransactionTemplate
 from app.services import recurrence_engine
 from app.services.pay_calendar import calendar_for
@@ -34,7 +35,9 @@ from tests._definition_edits import delete_by_its_popover, save_edit
 from tests._held_clock import signed_in_on
 from tests._recurring_items import (
     dates_by_place,
+    empty_savings,
     every_row_of,
+    price_read_at,
     recurring_item,
     row_answering,
     schedule_of,
@@ -51,7 +54,9 @@ from tests._test_helpers import (
     state_template_price,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
+from tests.test_routes._add_window import AddWindow
 from tests.test_routes._coming_dates_list import listed_by
+from tests.test_routes._row_cards import one_time_transfer, placed_one_off
 from tests.test_routes.test_a_change_of_rhythm import _repeats
 from tests.test_routes.test_a_date_typed_after_a_new_rhythm import _each, _on, _to_pay
 from tests.test_routes.test_a_line_re_dated import _pay
@@ -563,23 +568,49 @@ class TestOneThatDoesNotRepeat:
 
         assert bill.is_active is True
 
-    def test_a_repeat_given_to_it_meanwhile(self, auth_client, seed_user, kind):
-        """Made monthly from Jun 10 on May 1: it repeats now, so April's is not owed either."""
-        once = _one_time(seed_user, kind)
+    def test_one_added_to_a_repeating_row(self, auth_client, seed_user):
+        """A $15.00 class in Mar 27's paycheck is owed, and no bill of the gym's (step#6532).
+
+        March's $50.00 and August's to December's are, as they are with nothing added, and
+        April's to July's are not.
+        """
+        rebuild_calendar(seed_user["user"].id, date(2026, 1, 2), 26, 14)
+        gym = recurring_item(seed_user, "bill", MONTHLY, _JAN_10, "50.00")
         with signed_in_on(auth_client, _MAR_15):
-            _press(auth_client, once, "archive")
-        with signed_in_on(auth_client, date(2026, 5, 1)):
-            save_edit(
-                auth_client, once, starts_on="2026-06-10",
-                **_repeats(RecurrenceUnitEnum.MONTH), recurrence_end_mode="never",
-            )
+            for month in (1, 2):
+                _pay(auth_client, row_answering(gym, date(2026, month, 10)))
+            mar_27 = calendar_for(seed_user["user"].id).period_containing(date(2026, 3, 27))
+            assert AddWindow(
+                auth_client, item_id=gym.id, pay_period_id=mar_27.period_id,
+            ).add(estimated_amount="15.00").status_code == 201
 
-        with signed_in_on(auth_client, _JUL_20):
-            _press(auth_client, once, "unarchive")
+        page = _away(auth_client, gym)
 
-        assert [
-            row.due_date for row in every_row_of(once).values() if not row.is_deleted
-        ] == _on(10, 8, 9, 10, 11, 12)
+        assert sorted(
+            (row.due_date, price_read_at(row, _JUL_20)) for row in every_row_of(gym).values()
+            if not row.is_deleted and not row.status.is_settled
+        ) == sorted([*_THREE_HUNDRED, (date(2026, 3, 27), Decimal("15.00"))])
+        assert _NOT_OWED.format("2026-03-16", "2026-07-19") in page
+
+    def test_a_repeat_given_to_it_meanwhile(self, auth_client, seed_user, kind):
+        """Made monthly from Jun 10 on May 1: the $300.00 typed for Apr 10 is owed still.
+
+        It is no day of the schedule's, whose June and July came due while it was archived, so
+        Aug 10's is the next of those (a Decision on step#6532).
+        """
+        once = _typed_once(auth_client, seed_user, kind)
+
+        _given_a_repeat_while_archived(auth_client, once)
+
+        assert _live_days(once) == _on(10, 4, 8, 9, 10, 11, 12)
+
+    def test_one_a_stopped_repeat_wrote_is_that_repeats(self, auth_client, seed_user):
+        """A transfer a schedule wrote for Apr 10 is a schedule's still: not owed either."""
+        once = _one_time(seed_user, "transfer")
+
+        _given_a_repeat_while_archived(auth_client, once)
+
+        assert _live_days(once) == _on(10, 8, 9, 10, 11, 12)
 
 
 class TestALoansPayment:
@@ -666,6 +697,39 @@ def _groceries(seed_user, starts_on):
     )
     db.session.commit()
     return groceries
+
+
+def _typed_once(client, seed_user, kind):
+    """$300.00 typed for Apr 10's paycheck, which starts that day, and never again."""
+    rebuild_calendar(seed_user["user"].id, date(2026, 1, 2), 26, 14)
+    apr_10 = db.session.query(PayPeriod).filter_by(
+        user_id=seed_user["user"].id, start_date=date(2026, 4, 10),
+    ).one()
+    if kind == "bill":
+        return placed_one_off(seed_user, apr_10, amount="300.00").template
+    return one_time_transfer(
+        client, seed_user, empty_savings(seed_user), apr_10, amount="300.00",
+    ).template
+
+
+def _given_a_repeat_while_archived(client, once):
+    """Archive *once* Mar 15, make it monthly from Jun 10 on May 1, and bring it back Jul 20."""
+    with signed_in_on(client, _MAR_15):
+        _press(client, once, "archive")
+    with signed_in_on(client, date(2026, 5, 1)):
+        save_edit(
+            client, once, starts_on="2026-06-10",
+            **_repeats(RecurrenceUnitEnum.MONTH), recurrence_end_mode="never",
+        )
+    with signed_in_on(client, _JUL_20):
+        _press(client, once, "unarchive")
+
+
+def _live_days(definition):
+    """The day each live row of *definition* is due, in order."""
+    return sorted(
+        row.due_date for row in every_row_of(definition).values() if not row.is_deleted
+    )
 
 
 def _one_time(seed_user, kind):

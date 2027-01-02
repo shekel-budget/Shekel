@@ -22,6 +22,7 @@ from app.services import transaction_service
 from app.services.one_off import PlacedDates, place_row_of, state_dates
 from app.utils.dates import display_today
 from tests._carried_envelopes import press_carry_forward, spend_on_payday
+from tests._definition_edits import save_edit
 from tests._events import event_of
 from tests._every_balance import every_balance
 from tests._recurring_items import moved_to
@@ -272,6 +273,40 @@ class TestANameARowHasAlready:
             Decimal("60.00"), Decimal("16.00"),
         ]
         assert here.is_override is False
+
+    def test_a_paid_one_filed_apart_from_its_repeating_row_takes_that_rows_category(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """Water went from Groceries to Rent after the $16.00 was paid: Rent typed on it holds.
+
+        A paid one keeps the category it was paid under when its row is filed elsewhere, so
+        its own is the only thing the save changes.
+        """
+        groceries, rent = (
+            seed_user["categories"][name].id for name in ("Groceries", "Rent")
+        )
+        water = make_expense_template(
+            db.session, seed_user, name="Water", amount="60.00", category_key="Groceries",
+        )
+        bill = generate_row_of(water, seed_periods_today[_NEXT])
+        added = place_row_of(
+            water, derived_span(seed_periods_today[_NEXT]), row_to_place("16.00"),
+            scenario_id=seed_user["scenario"].id,
+        )
+        transaction_service.settle_transaction(added)
+        db.session.commit()
+        save_edit(auth_client, water, category_id=str(rent))
+        db.session.expire_all()
+        assert (water.category_id, bill.category_id, added.category_id) == (
+            rent, rent, groceries,
+        )
+        balances = every_balance(seed_user, seed_periods_today)
+
+        _saved(auth_client, added, category_id=str(rent))
+
+        assert (added.category_id, added.template_id) == (rent, water.id)
+        assert (water.category_id, bill.category_id) == (rent, rent)
+        assert every_balance(seed_user, seed_periods_today) == balances
 
     def test_letter_case_alone_writes_the_whole_row_so(
         self, auth_client, seed_user, seed_periods_today,

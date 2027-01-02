@@ -500,11 +500,11 @@ def _placed_or_held(
     NAME was asked for -- so what arrives here is a definition
     with no offerable row in this paycheck.
 
-    **Placed only where the paycheck holds NO row of the definition**
+    **Placed only where the paycheck holds NO row of the definition that counts**
     (:func:`~._offerable.holds_a_row_in`, asked at the door as the placement asks it at
-    the screen): a cancelled, match-claimed or fixed-figure-closed one takes no purchase,
-    and may be this very money.  A stale page is the
-    reachable case; the refusal is a designed 400 and costs one item.
+    the screen): one a match claims, or closed at a fixed figure, takes no purchase and may be
+    this very money.  A cancelled one holds none.  The refusal is a designed 400 and costs one
+    item.
 
     Args:
         definition: The rule-less definition a rule or a control named, or the item of a

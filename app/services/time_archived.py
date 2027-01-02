@@ -136,11 +136,15 @@ class TimeArchived:
     def _gives_up(self, row: Transaction | Transfer) -> bool:
         """Whether *row* is a hidden unpaid one of this time.
 
+        **Not one no schedule wrote** (Decisions on step#6532), a purchase added to the item's
+        row or what it was before it repeated, which is owed whenever it was due: no schedule
+        writes it again.
+
         **It is asked about the day it will have once it is back**: one that goes with its place
         to a date still to come (:meth:`~app.services._line_dates.LineDates.comes_due_later`)
         is that date's bill.  Any other keeps its own, one with no place in the line among them.
         """
-        if not row.is_deleted or row.status.is_immutable:
+        if not row.is_deleted or row.status.is_immutable or row.first_due_on is None:
             return False
         day = row.due_date if row.occurs_on is None else day_due(row)
         paycheck = self.dates.calendar.require_period(FiledRow.for_row(row))

@@ -20,6 +20,7 @@ from app.services.statement_match._came_back import FormEcho
 from app.services.statement_match._choices import EnvelopeChoice
 from app.services.statement_match._creations import NewEnvelope
 from tests._empty import EMPTY_TUPLE
+from tests._events import paid
 from tests._filed_lines import a_one_off_envelope, add_purchase, an_envelope
 from tests._ledger_rows import a_purchase, a_transaction
 from tests._made_transfers import a_card
@@ -142,15 +143,25 @@ class TestAnotherEnvelope:
         assert [(one.name, one.is_new) for one in adding.envelopes] == [("Kobo", False)]
         assert adding.elsewhere == EMPTY_TUPLE
 
-    def test_leaves_out_one_the_paycheck_has_cancelled(self, seed_user):
-        """An envelope is in a paycheck once, and this one's Kobo takes nothing more."""
+    def test_leaves_out_one_the_paycheck_has_closed_at_a_typed_amount(self, seed_user):
+        """This one's Kobo takes nothing more, and the $31.34 may be in it already."""
+        paid(a_one_off_envelope(seed_user, name="Kobo"), amount=Decimal("31.34"))
+        _line(seed_user)
+
+        adding = _adding(seed_user)
+
+        assert (adding.envelopes, adding.elsewhere) == (EMPTY_TUPLE, EMPTY_TUPLE)
+
+    def test_has_one_the_paycheck_has_only_cancelled(self, seed_user):
+        """A cancelled Kobo holds no money, so a line may go beside it (step#6532)."""
         kobo = a_one_off_envelope(seed_user, name="Kobo")
         transaction_service.apply_requested_status(kobo, ref_cache.status_id(StatusEnum.CANCELLED))
         _line(seed_user)
 
         adding = _adding(seed_user)
 
-        assert (adding.envelopes, adding.elsewhere) == (EMPTY_TUPLE, EMPTY_TUPLE)
+        assert adding.envelopes == EMPTY_TUPLE
+        assert [one.value for one in adding.elsewhere] == [place_token(kobo.template_id)]
 
     @pytest.mark.parametrize("names_it", [True, False])
     def test_leaves_out_one_like_the_stores_rules(self, seed_user, next_paycheck, names_it):

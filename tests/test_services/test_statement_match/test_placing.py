@@ -50,8 +50,8 @@ from app.services.statement_match import (
 from app.services.statement_match._placement import placements_for
 from app.services.statement_match._words import by_your_rule, text_of
 from app.utils.dates import display_today
-from tests._empty import EMPTY_LIST
-from tests._events import events_of
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
+from tests._events import events_of, paid, purchases_of
 from tests._filed_lines import a_one_off_envelope, add_purchase, an_envelope
 from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, a_rule, an_import, the_merchant_id
@@ -414,20 +414,18 @@ class TestThePlaceArmAtTheCreateDoor:
     def test_a_paycheck_whose_row_of_it_takes_no_purchase_refuses_a_second(self, app, seed_user):
         """The crafted request behind the definition's ``held_in`` read.
 
-        The screen never offers PLACE where the paycheck holds a row of the
-        definition, cancelled here; a submission naming it anyway meets the
-        door's own refusal (``_offerable.holds_a_row_in``): the cancelled one may be
+        The screen never offers PLACE where the paycheck holds a row of the definition,
+        closed here at a typed $31.56; a submission naming it anyway meets the
+        door's own refusal (``_offerable.holds_a_row_in``): that $31.56 may be
         this very purchase.  One that takes a purchase is given it
         (``test_an_envelope_put_in_the_paycheck_is_found_there_by_the_next_line``).
         """
         with app.app_context():
             existing = a_one_off_envelope(seed_user, name="Amazon")
-            status_seam.apply_status_change(
-                existing, ref_cache.status_id(StatusEnum.CANCELLED),
-            )
-            statement = an_import(seed_user)
+            paid(existing, amount=Decimal("31.56"))
             line = _swipe(
-                seed_user, statement, day=seed_user["bootstrap_period"].start_date,
+                seed_user, an_import(seed_user),
+                day=seed_user["bootstrap_period"].start_date,
             )
             db.session.flush()
 
@@ -441,6 +439,32 @@ class TestThePlaceArmAtTheCreateDoor:
                         line_id=line.id, template_id=existing.template_id,
                     ),
                 )
+
+    def test_a_cancelled_one_holds_no_money_so_the_line_goes_beside_it(self, app, seed_user):
+        """$31.56 in a row of the item's own, the cancelled one as it was (step#6532)."""
+        with app.app_context():
+            existing = a_one_off_envelope(seed_user, name="Amazon")
+            status_seam.apply_status_change(
+                existing, ref_cache.status_id(StatusEnum.CANCELLED),
+            )
+            line = _swipe(
+                seed_user, an_import(seed_user),
+                day=seed_user["bootstrap_period"].start_date,
+            )
+            db.session.flush()
+
+            recorded = add_purchase(
+                seed_user,
+                PurchaseCreation(line_id=line.id, template_id=existing.template_id),
+            )
+            db.session.flush()
+
+            cancelled, placed = _rows_of(existing.template_id)
+            assert (cancelled.id, placed.id) == (existing.id, recorded.transaction_id)
+            assert cancelled.status_id == ref_cache.status_id(StatusEnum.CANCELLED)
+            assert placed.pay_period_id == existing.pay_period_id
+            assert [one.amount for one in purchases_of(placed)] == [Decimal("31.56")]
+            assert purchases_of(cancelled) == EMPTY_TUPLE
 
     @pytest.mark.parametrize(
         "shape", ["recurring", "foreign", "plain", "archived", "unknown"],
@@ -566,33 +590,43 @@ class TestTheTemplatePlacement:
             assert "may not have been generated here" in placement.unresolved_reason
 
 
-    def test_a_paycheck_holding_a_cancelled_row_of_it_is_not_placed_again(self, app, seed_user):
-        """No row AT ALL, not no offerable row (found by 7b-3's adversarial reviews).
+    @pytest.mark.parametrize("cancelled", [False, True])
+    def test_a_paycheck_holding_one_that_takes_no_purchase_is_placed_in_only_if_cancelled(
+        self, app, seed_user, cancelled,
+    ):
+        """No row that COUNTS, not no offerable row (found by 7b-3's adversarial reviews).
 
-        A cancelled row takes no purchase, so it is not offered -- but it
-        may be this very purchase.  The definition's ``held_in`` is what the arm reads.
+        One closed at a typed $31.56 takes no purchase, so it is not offered, but it
+        may be this very purchase.  A cancelled one holds no money and can be nothing of the
+        sort (a Decision on step#6532).  The definition's ``held_in`` is what the arm reads.
         """
         with app.app_context():
             existing = a_one_off_envelope(seed_user, name="Amazon")
             a_rule(seed_user, "Amazon", template_id=existing.template_id)
-            status_seam.apply_status_change(
-                existing, ref_cache.status_id(StatusEnum.CANCELLED),
-            )
+            if cancelled:
+                status_seam.apply_status_change(
+                    existing, ref_cache.status_id(StatusEnum.CANCELLED),
+                )
+            else:
+                paid(existing, amount=Decimal("31.56"))
             db.session.commit()
-            merchant_id = the_merchant_id(seed_user, "Amazon")
             view = RuleView.build(the_accounts(seed_user))
             assert view.placeable[existing.template_id].held_in == frozenset(
-                {existing.pay_period_id},
+                set() if cancelled else {existing.pay_period_id},
             )
 
             placement = placements_for(
-                merchant_id, view, [],
+                the_merchant_id(seed_user, "Amazon"), view, [],
                 period=_paycheck(seed_user, existing.pay_period_id),
                 accounts=the_accounts(seed_user),
             )
 
-            assert placement.kind is PlacementKind.UNRESOLVED
-            assert "closed at a fixed figure" in placement.unresolved_reason
+            if cancelled:
+                assert placement.kind is PlacementKind.PLACE
+                assert placement.definition_id == existing.template_id
+            else:
+                assert placement.kind is PlacementKind.UNRESOLVED
+                assert "closed at a fixed figure" in placement.unresolved_reason
 
     def test_a_paycheck_where_its_item_is_a_bill_is_not_placed_in(self, app, seed_user):
         """Unpaid until paid in the later paycheck alone (step#6530): no purchase there.

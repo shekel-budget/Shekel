@@ -328,15 +328,15 @@ def _template_placement(
 
     * exactly one offerable row -- the placement;
     * none offerable, the definition is RULE-LESS and the paycheck holds NO
-      row of it at all -- a row of it is PLACED here
+      row of it that counts -- a row of it is PLACED here
       (:attr:`PlacementKind.PLACE`, ruling **R-BAL24**): such a definition
       generates nothing, so where a paycheck holds none of its rows the
       answer is to place one, which is what a bank-born envelope's identity
       across paychecks means.  **Only where it is an envelope** in that
-      paycheck (step#6530), and **no row at all, not no offerable row**
+      paycheck (step#6530), and **no row that counts, not no offerable row**
       (:meth:`~._offerable.Placeable.takes_a_new_row_in`; found by 7b-3's
-      adversarial reviews): a cancelled, match-claimed or fixed-figure-closed
-      row may be this very purchase.  A definition
+      adversarial reviews): a match-claimed or fixed-figure-closed
+      row may be this very purchase, and a cancelled one cannot.  A definition
       with a rule takes the next
       arm instead: its rows are the ENGINE's, and placing one beside them
       would be a second writer of what its cadence says;

@@ -13,11 +13,12 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import LeftoverAnswerEnum, TxnTypeEnum
+from app.enums import LeftoverAnswerEnum, StatusEnum, TxnTypeEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
+from app.services import status_seam
 from app.services.definition_accounts import NO_GOALS, accounts_of, write_accounts
 from app.services.one_off import OneOffToPlace, place_one_off, place_row_of
 from app.services.statement_match import NewEnvelope
@@ -143,6 +144,26 @@ class TestAOneTimeItem:
 
         assert row.template_id == item.id
         assert (item.is_active, row.is_deleted) == (False, False)
+
+    def test_one_only_cancelled_in_the_paycheck_has_it_beside_it(self, seed_user, charge):
+        """The cancelled $100.00 holds no money, so the $31.41 cannot be in it already."""
+        cancelled = _one_time(seed_user, seed_user["bootstrap_period"], amount="100.00")
+        status_seam.apply_status_change(
+            cancelled, ref_cache.status_id(StatusEnum.CANCELLED),
+        )
+        db.session.flush()
+        before = _items()
+
+        act, row = _filed(seed_user, charge)
+
+        assert act.envelope_created is True
+        assert (row.template_id, row.pay_period_id) == (
+            cancelled.template_id, cancelled.pay_period_id,
+        )
+        assert row.id != cancelled.id
+        assert [bought.amount for bought in purchases_of(row)] == [Decimal("31.41")]
+        assert purchases_of(cancelled) == EMPTY_TUPLE
+        assert _items() == before
 
     @pytest.mark.parametrize("asked", ["LOWE'S", "  lowe's "])
     def test_letter_case_and_outer_spaces_are_no_other_name(self, seed_user, charge, asked):

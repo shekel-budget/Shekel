@@ -609,6 +609,10 @@ def _edit_its_item(txn: Transaction, ends: _WhereItEnds) -> None:
     Act 3 of :func:`_apply_field_updates`, for a row that stays in its item.  One act for a
     name, a category and a flag, so the item's counter advances once.
 
+    **A category typed is the row's own whatever its item's rows take.**  A paid purchase of a
+    repeating item keeps the one it was paid under when the item is filed under another, and
+    typing the item's there changes nothing of the item.
+
     Args:
         txn: The row being edited.
         ends: Where the save leaves it.
@@ -620,6 +624,7 @@ def _edit_its_item(txn: Transaction, ends: _WhereItEnds) -> None:
     definition_edit.propagate_to_unruled_rows(
         txn.template, refiled="category_id" in fields,
     )
+    txn.category_id = fields.get("category_id", txn.category_id)
 
 
 def _apply_field_updates(

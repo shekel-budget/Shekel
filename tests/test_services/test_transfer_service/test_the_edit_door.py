@@ -272,15 +272,22 @@ class TestUpdateTransfer:
                     amount_ownership=AmountOwnership.own(Decimal("500.00")),
                 )
 
-    def test_validates_positive_amount(self, app, transfer_data):
-        """Update with zero amount raises ValidationError."""
+    @pytest.mark.parametrize("amount, said", [
+        (Decimal("0"), "Transfer amount must be positive."),
+        (Decimal("-100"), "Transfer amount must be positive."),
+        ("not-a-number", "Invalid amount: 'not-a-number'.  Must be a positive number."),
+    ])
+    def test_validates_positive_amount(self, app, transfer_data, amount, said):
+        """An amount that is zero, negative or no number is refused."""
         with app.app_context():
             td = transfer_data
             xfer = _create_basic_transfer(td)
 
-            with pytest.raises(ValidationError, match="positive"):
+            with pytest.raises(ValidationError) as refused:
                 transfer_service.update_transfer(
-                    xfer.id, td["user"].id, amount_ownership=AmountOwnership.own(Decimal("0")), )
+                    xfer.id, td["user"].id, amount_ownership=AmountOwnership.own(amount),
+                )
+            assert str(refused.value) == said
 
     def test_validates_period_ownership(self, app, transfer_data, second_user):
         """Update with period belonging to another user raises NotFoundError."""

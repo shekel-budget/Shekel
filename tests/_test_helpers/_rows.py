@@ -351,8 +351,8 @@ def generate_transfer_of(template, period):
     recurring definition has exactly one constructor in the application:
     ``transfer_recurrence._create_from_definition``, reached from the generate
     pass's ``_new_row`` and from the maintain pass's create arm alike, which
-    splats ``DerivedTransferFields`` (the two accounts, name, category, amount
-    OWNERSHIP and due date the definition derives) into a
+    states ``DerivedTransferFields`` (the two accounts, name, category and
+    due date the definition derives among them) in a
     ``transfer_service.TransferSpec`` and so gets the transfer from the one
     door that writes ``budget.transfers`` (with its two shadow legs, until
     plan step ``balance:X-bi-6-4d-2`` deleted the shadows).  This

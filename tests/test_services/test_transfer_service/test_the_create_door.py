@@ -1,7 +1,7 @@
 """The create door, transfer_service.create_transfer: the one transfer it writes with its fields,
-category, template, name and default name, and the inputs it refuses (a zero, negative or
-unparseable amount, the same account twice, a transfer out of a loan, another user's account,
-period or category, a missing account, and a settled status).
+category, template and name, and what it refuses (a request naming no item, the same account
+twice, a transfer out of a loan, another user's account, period, category, scenario or item, a
+missing account or item, and a settled status).
 """
 
 from datetime import date
@@ -17,12 +17,13 @@ from app.models.transfer import Transfer
 from app.services import transfer_service
 from app.exceptions import NotFoundError, ValidationError
 from app.extensions import db
-from app.models.amount_ownership import AmountOwnership
 from tests._events import events_of
 from tests._test_helpers import (
+    create_account_of_type,
     create_loan_account,
     generate_transfer_of,
     LoanSpec,
+    make_transfer_template,
     record_paydays_across_a_hole,
     rhythm_of,
     transfer_amount,
@@ -156,47 +157,12 @@ class TestCreateTransfer:
             assert isinstance(xfer, Transfer)
             assert xfer.id is not None
 
-    def test_default_name_generated(self, app, transfer_data):
-        """Without a name, transfer gets 'from_account to to_account'.
-
-        Read off the row re-read from the database since plan step
-        ``balance:X-bi-6-4d-2``'s checkpoint 2e-2b-1b-2, where it read the
-        object the door returned (ruling R-BAL290 part 1), and asked that
-        each account's name was IN it: a default naming the two accounts
-        the other way round passed (measured there), so it asks the whole
-        name now.
-        """
-        with app.app_context():
-            td = transfer_data
-            name = _reread(transfer_service.create_transfer(_spec(td, name=None)).id).name
-            assert name == (
-                f"{td['account'].name} to {td['savings_account'].name}"
-            )
-
 
 # ── Validation Tests ───────────────────────────────────────────────
 
 
 class TestCreateTransferValidation:
     """Tests for create_transfer input validation."""
-
-    def test_zero_amount_rejected(self, app, transfer_data):
-        """Zero amount raises ValidationError."""
-        with app.app_context():
-            td = transfer_data
-            with pytest.raises(ValidationError, match="positive"):
-                transfer_service.create_transfer(_spec(
-                    td, amount_ownership=AmountOwnership.own(Decimal("0")),
-                ))
-
-    def test_negative_amount_rejected(self, app, transfer_data):
-        """Negative amount raises ValidationError."""
-        with app.app_context():
-            td = transfer_data
-            with pytest.raises(ValidationError, match="positive"):
-                transfer_service.create_transfer(_spec(
-                    td, amount_ownership=AmountOwnership.own(Decimal("-100")),
-                ))
 
     def test_same_account_rejected(self, app, transfer_data):
         """Same from and to account raises ValidationError."""
@@ -275,10 +241,57 @@ class TestCreateTransferValidation:
             with pytest.raises(NotFoundError):
                 transfer_service.create_transfer(_spec(td, category_id=other_cat.id))
 
-    @pytest.mark.parametrize("priced_by", ["its_own_figure", "its_template"])
+    def test_wrong_user_scenario_rejected(self, app, transfer_data, second_user):
+        """Scenario belonging to another user raises NotFoundError."""
+        with app.app_context():
+            td = transfer_data
+            with pytest.raises(NotFoundError, match="Scenario"):
+                transfer_service.create_transfer(
+                    _spec(td, scenario_id=second_user["scenario"].id),
+                )
+
+    @pytest.mark.parametrize("left_out", ["transfer_template_id", "series_number", "name"])
+    def test_a_request_that_leaves_out_its_item_cannot_be_written(
+        self, app, transfer_data, left_out,
+    ):
+        """The item, which of its prices it reads and the name have no default to fall back on.
+
+        So a transfer of no item, which the create made until step#1188, cannot be asked for by
+        saying nothing.
+        """
+        with app.app_context():
+            asked = vars(_spec(transfer_data))
+            with pytest.raises(TypeError, match=left_out):
+                transfer_service.TransferSpec(
+                    **{field: value for field, value in asked.items() if field != left_out},
+                )
+
+    @pytest.mark.filterwarnings("ignore:fully NULL primary key")
+    def test_another_owners_item_an_absent_one_and_none_are_refused_alike(
+        self, app, transfer_data, second_user,
+    ):
+        """An item that is not the owner's answers as one that does not exist does.
+
+        The other owner's is $75.00 between two accounts of their own.  Everything else the
+        request names is the asking owner's, so nothing but the item is refused.
+        """
+        with app.app_context():
+            td = transfer_data
+            theirs = make_transfer_template(
+                db.session, second_user,
+                create_account_of_type(second_user, db.session, "Savings", "Theirs"),
+                amount="75.00",
+            ).id
+            for item_id in (theirs, theirs + 1000, None):
+                with pytest.raises(
+                    NotFoundError, match=f"^Transfer template {item_id} not found.$",
+                ):
+                    transfer_service.create_transfer(_spec(td, transfer_template_id=item_id))
+            assert db.session.query(Transfer).count() == 0
+
     @pytest.mark.parametrize("settled", [StatusEnum.DONE, StatusEnum.RECEIVED])
     def test_a_settled_status_is_refused_before_any_row_exists(
-        self, app, transfer_data, settled, priced_by,
+        self, app, transfer_data, settled,
     ):
         """A transfer is created unsettled: a settled status writes no row.
 
@@ -289,13 +302,8 @@ class TestCreateTransferValidation:
         row exists: the owner's transfer count is unchanged after the refusal.
         It created such a transfer, with its sides' records, until then.
 
-        **Asked of both ways a transfer is priced**: one owning
-        its figure, and one priced by its template, which states no figure.
-        The second is the state the deleted figure-less refusal stood guard
-        over: a refusal asked only of a spec owning a figure lets it through
-        to commit Paid with neither side holding a record, the ``$0.00`` close
-        ruling **R-BAL82** names, and every other case in this package passes
-        (measured by 4d-4a's review, its mutant D).  Each spec
+        Let through, it would commit Paid with neither side holding a record,
+        the ``$0.00`` close ruling **R-BAL82** names.  The spec
         carries the template link, due date and occurrence the engine's own
         spec does (``transfer_recurrence``), so nothing but the status stands
         between it and a row.
@@ -303,10 +311,6 @@ class TestCreateTransferValidation:
         with app.app_context():
             td = transfer_data
             start = td["periods"][0].start_date
-            pricing = (
-                {"amount_ownership": AmountOwnership.own(Decimal("100"))}
-                if priced_by == "its_own_figure" else {}
-            )
             owned = db.session.query(Transfer).filter_by(user_id=td["user"].id)
             before = owned.count()
             with pytest.raises(
@@ -314,7 +318,7 @@ class TestCreateTransferValidation:
             ):
                 transfer_service.create_transfer(_spec(
                     td, status_id=ref_cache.status_id(settled),
-                    due_date=start, occurs_on=start, **pricing,
+                    due_date=start, occurs_on=start,
                 ))
             assert owned.count() == before
 
@@ -335,12 +339,3 @@ class TestCreateTransferValidation:
             with pytest.raises(IntegrityError):
                 transfer_service.create_transfer(_spec(td, status_id=unknown))
             db.session.rollback()
-
-    def test_invalid_amount_string_rejected(self, app, transfer_data):
-        """Non-numeric amount raises ValidationError."""
-        with app.app_context():
-            td = transfer_data
-            with pytest.raises(ValidationError, match="Invalid amount"):
-                transfer_service.create_transfer(_spec(
-                    td, amount_ownership=AmountOwnership.own("not-a-number"),
-                ))

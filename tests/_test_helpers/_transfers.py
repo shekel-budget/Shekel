@@ -5,7 +5,7 @@ transfer, a settled cash transaction, and the default grid account.
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import AmountSourceEnum, StatusEnum, TxnTypeEnum
+from app.enums import StatusEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.amount_ownership import AmountOwnership
@@ -13,7 +13,6 @@ from app.models.scenario import Scenario
 from app.models.transfer import Transfer
 from app.models.user import UserSettings
 from app.services import balance_at, template_amount_service, transfer_service
-from app.services.amount_ownership import derived_ownership
 # Pylint: ``shekel-private-module-import`` -- the seam publishes the contract line's projections
 # over a stored loan alone (``balance_at.loan_contract_installments``), so the line replayed with
 # an extra is replayed by the seam module's own what-if, as the contract line's own tests do.
@@ -308,7 +307,6 @@ def create_spec_of(definition, period, scenario, **stated):
         "to_account_id": definition.newest_to_account_id,
         "pay_period_id": period.id,
         "scenario_id": scenario.id,
-        "amount_ownership": derived_ownership(AmountSourceEnum.TEMPLATE),
         "status_id": ref_cache.status_id(StatusEnum.PROJECTED),
         "category_id": definition.category_id,
         "name": definition.name,

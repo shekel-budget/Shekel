@@ -76,12 +76,15 @@ def bare_tax_return_item(owner, kind, txn_type=TxnTypeEnum.INCOME, **columns):
     return item
 
 
-def tax_return_item(owner, kind, first, txn_type=TxnTypeEnum.INCOME, **rule):
+def tax_return_item(owner, kind, first, txn_type=TxnTypeEnum.INCOME, *, called=None, **rule):
     """The same item once a year from *first*, its rows generated and committed.
 
-    *rule* is anything else the schedule states (``make_cadence_rule``).
+    *called* is its name, where an archived one of the return has the usual one.  *rule* is
+    anything else the schedule states (``make_cadence_rule``).
     """
-    item = bare_tax_return_item(owner, kind, txn_type)
+    item = bare_tax_return_item(
+        owner, kind, txn_type, **({} if called is None else {"name": called}),
+    )
     make_cadence_rule(item, ANNUAL, starts_on=first, **rule)
     db.session.flush()
     recurrence_engine.generate_for_template(

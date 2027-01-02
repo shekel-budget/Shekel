@@ -108,18 +108,20 @@ def monthly_item(seed_user, kind, first, before=False):
 def recurring_item(seed_user, kind, cadence, starts_on, price, **rule):
     """A *kind* repeating at *cadence* from *starts_on* at *price*, its rows generated.
 
-    *rule* is anything else the rule states (``make_cadence_rule``).
+    *rule* is anything else the rule states (``make_cadence_rule``), and ``name`` what it is
+    called, Rent unless it says.
     """
+    name = rule.pop("name", "Rent")
     if kind == "transfer":
         definition = TransferTemplate(
-            user_id=seed_user["user"].id, name="Rent",
+            user_id=seed_user["user"].id, name=name,
             newest_from_account_id=seed_user["account"].id,
             newest_to_account_id=empty_savings(seed_user).id,
         )
         engine = transfer_recurrence
     else:
         definition = TransactionTemplate(
-            user_id=seed_user["user"].id, name="Rent",
+            user_id=seed_user["user"].id, name=name,
             newest_account_id=seed_user["account"].id,
             category_id=seed_user["categories"]["Rent"].id,
             transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),

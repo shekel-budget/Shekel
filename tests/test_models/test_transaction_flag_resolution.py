@@ -39,11 +39,11 @@ from tests._test_helpers import (
 )
 
 
-def _placed(seed_user, period, *, is_envelope, companion_visible):
+def _placed(seed_user, period, name, *, is_envelope, companion_visible):
     """Place and commit a ONE-OFF's row whose definition carries the flags."""
     txn = one_off_row_of(
         period,
-        name="One-off",
+        name=name,
         amount=Decimal("100.00"),
         user_id=period.user_id,
         account_id=seed_user["account"].id,
@@ -75,11 +75,11 @@ class TestTracksPurchasesResolution:
         """A one-off's row tracks purchases exactly when its definition does."""
         with app.app_context():
             tracking = _placed(
-                seed_user, seed_periods_today[0],
+                seed_user, seed_periods_today[0], "Groceries",
                 is_envelope=True, companion_visible=False,
             )
             plain = _placed(
-                seed_user, seed_periods_today[1],
+                seed_user, seed_periods_today[1], "Oil change",
                 is_envelope=False, companion_visible=False,
             )
             assert tracking.tracks_purchases is True
@@ -107,11 +107,11 @@ class TestVisibleToCompanionResolution:
         """A one-off's row is visible exactly when its definition says so."""
         with app.app_context():
             visible = _placed(
-                seed_user, seed_periods_today[0],
+                seed_user, seed_periods_today[0], "Groceries",
                 is_envelope=False, companion_visible=True,
             )
             private = _placed(
-                seed_user, seed_periods_today[1],
+                seed_user, seed_periods_today[1], "Oil change",
                 is_envelope=False, companion_visible=False,
             )
             assert visible.visible_to_companion is True
@@ -207,7 +207,7 @@ class TestTheRowCarriesNoFlag:
         """
         with app.app_context():
             txn = _placed(
-                seed_user, seed_periods_today[0],
+                seed_user, seed_periods_today[0], "Groceries",
                 is_envelope=False, companion_visible=False,
             )
             with pytest.raises(AttributeError):

@@ -3,7 +3,7 @@ Shekel Budget App -- Idempotency / Double-Submit Tests
 
 Tests that every POST endpoint handles double-submission safely:
   - Login double-submit refreshes session
-  - Templates allow duplicates (no unique constraint)
+  - A second template of one name is asked about and not made (step#6532)
   - Raises reject duplicates (F-051 / C-23 -- composite unique)
   - Deductions reject duplicates (F-052 / C-23 -- composite unique)
 
@@ -125,10 +125,10 @@ class TestLoginDoubleSubmit:
 
 
 class TestTemplateDoubleSubmit:
-    """Templates have no unique constraint -- duplicates are created."""
+    """One name is one item (ruling#8003): a second is asked about, and not made."""
 
-    def test_duplicate_template_creates_second(self, app, auth_client, seed_user):
-        """POST /templates twice with same name creates two templates."""
+    def test_a_second_template_of_one_name_is_not_made(self, app, auth_client, seed_user):
+        """POST /templates twice with the same name makes one, and says it is there."""
         with app.app_context():
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
 
@@ -149,16 +149,17 @@ class TestTemplateDoubleSubmit:
             resp1 = auth_client.post("/templates", data=data, follow_redirects=True)
             assert resp1.status_code == 200
 
-            # Second submit with same data -- no unique constraint, so it succeeds.
+            # Second submit with same data: both would repeat, so they cannot be joined.
             resp2 = auth_client.post("/templates", data=data, follow_redirects=True)
             assert resp2.status_code == 200
+            assert b"You already have a Monthly Rent row" in resp2.data
 
-            # Verify two templates exist with the same name.
+            # The first one alone is there.
             count = db.session.query(TransactionTemplate).filter_by(
                 user_id=seed_user["user"].id,
                 name="Monthly Rent",
             ).count()
-            assert count == 2
+            assert count == 1
 
 
 class TestRaiseDoubleSubmit:

@@ -33,6 +33,8 @@ from tests._test_helpers import freeze_today
 
 _FIRST = date(2027, 3, 15)
 _CAME = Decimal("125.00")
+#: What the return's refund is called where an archived item has its usual name.
+_AGAIN = "Federal refund, counted again"
 _NOTHING = Decimal("0.00")
 
 
@@ -85,7 +87,7 @@ def test_the_first_one_brought_back_after_the_second_came(browser, before, seed_
     """Archived, counted again and received; then that one archived and the first brought back."""
     first = tax_return_item(seed_user, FEDERAL, _FIRST)
     _press(browser, first, "archive")
-    second = tax_return_item(seed_user, FEDERAL, _FIRST)
+    second = tax_return_item(seed_user, FEDERAL, _FIRST, called=_AGAIN)
     record(_row_in_2027(second), "125.00", date(2027, 2, 24))
     assert _checking(seed_user) - before == _CAME
     _press(browser, second, "archive")
@@ -101,7 +103,7 @@ def test_the_second_one_moved_into_the_year_the_first_came_for(browser, before, 
     first = tax_return_item(seed_user, FEDERAL, _FIRST)
     record(_row_in_2027(first), "125.00", date(2027, 2, 24))
     _press(browser, first, "archive")
-    second = tax_return_item(seed_user, FEDERAL, date(2028, 3, 15))
+    second = tax_return_item(seed_user, FEDERAL, date(2028, 3, 15), called=_AGAIN)
 
     assert post_edit(browser, second, starts_on="2027-06-01").status_code == 200
 
@@ -123,7 +125,7 @@ def test_one_that_came_in_two_parts_is_the_years(browser, before, seed_user):
     paid(received, amount=_NOTHING)
     db.session.commit()
     _press(browser, first, "archive")
-    second = tax_return_item(seed_user, FEDERAL, _FIRST)
+    second = tax_return_item(seed_user, FEDERAL, _FIRST, called=_AGAIN)
 
     assert _worth(second) == _NOTHING
     assert _checking(seed_user) - before == _CAME
@@ -136,7 +138,7 @@ def test_undone_the_one_in_the_plan_is_worth_its_year_again(browser, before, see
     """
     first = tax_return_item(seed_user, FEDERAL, _FIRST)
     _press(browser, first, "archive")
-    second = tax_return_item(seed_user, FEDERAL, _FIRST)
+    second = tax_return_item(seed_user, FEDERAL, _FIRST, called=_AGAIN)
     received = _row_in_2027(second)
     record(received, "125.00", date(2027, 2, 24))
     _press(browser, second, "archive")

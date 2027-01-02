@@ -33,6 +33,7 @@ def save_edit(client, template, **typed):
     page = response.data.decode()
     assert "cannot be saved" not in page, page[page.find("cannot be saved") - 60:][:400]
     assert "conflict_apply" not in page, "the save stopped on the chooser"
+    assert "Nothing has been saved yet." not in page, "the save asked about its name"
     db.session.expire_all()
     return page
 

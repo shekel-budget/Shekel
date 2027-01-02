@@ -38,7 +38,8 @@ def test_each_deleted_month_is_on_its_items_page(auth_client, seed_user, kind, t
     """
     rebuild_calendar(seed_user["user"].id, date(2026, 1, 2), 26, 14)
     rent, water = (
-        recurring_item(seed_user, of, MONTHLY, date(2026, 1, 10), "50.00") for of in (kind, "bill")
+        recurring_item(seed_user, of, MONTHLY, date(2026, 1, 10), "50.00", name=name)
+        for of, name in ((kind, "Rent"), ("bill", "Water"))
     )
 
     def said(item):

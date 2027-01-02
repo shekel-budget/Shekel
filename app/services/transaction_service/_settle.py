@@ -59,7 +59,12 @@ from app.services.status_seam import (
 from app.services.transaction_service._envelope_close import settle_from_entries
 from app.services.transaction_service._status_rules import settled_status_id
 from app.services.transfer_legs import PlanItem, PlanParent, cell_key, parent_of
-from app.utils.balance_predicates import is_identity_move, is_projected, settled_status_ids
+from app.utils.balance_predicates import (
+    is_done,
+    is_identity_move,
+    is_projected,
+    settled_status_ids,
+)
 from app.utils.money import money_text
 
 from ._card_day import settle_day_on_a_card
@@ -678,10 +683,7 @@ def pay_in_part(
             f"{txn.name} is not waiting to be {done}, so no payment can be added to it. "
             "Open it to see what it is now."
         )
-    if txn.tracks_purchases:
-        raise ValidationError(
-            f"{txn.name} takes purchases, so what was spent on it is added as one."
-        )
+    _reject_one_that_takes_purchases(txn)
     if not amount:
         raise ValidationError(f"Type how much of {txn.name} was {done}.")
     tender = (
@@ -693,6 +695,64 @@ def pay_in_part(
         settle_day=settle_day or settle_day_on_a_card(txn, tender),
         settlement=Settlement(amount, stated=True, account_id=tender),
     )
+
+
+def pay_further(
+    bill: Transaction, *, amount: Decimal, settle_day: SettleDay, account_id: int,
+) -> Recorded:
+    """Record *amount* as one more payment of a bill already Paid, which stays Paid (step#8039).
+
+    What the bank makes of one bill in two charges: Software, `$200.00`, is Paid by a charge of
+    `$110.00`, and a second of `$90.00` comes.  The bill cost both, so it holds both and reads
+    `$200.00`.  :func:`pay_in_part` is the act for a bill still to be paid.
+
+    **Nothing of the plan is asked**: two charges can come to more than was planned, as one can.
+
+    Args:
+        bill: The bill, Paid.
+        amount: What the bank took, above zero.
+        settle_day: The day it took it, and how that is known.
+        account_id: The account it took it from, one the bill was already paid from: a card's
+            second charge is on the card the first one is on.
+
+    Returns:
+        The payment.
+
+    Raises:
+        ValidationError: Where *bill* is deleted, is no expense that is Paid, takes purchases, or
+            was not paid from *account_id*; and as the status code refuses the day.
+    """
+    reject_unsettleable(bill)
+    if not is_done(bill):
+        raise ValidationError(
+            f"{bill.name} is not a paid bill, so no other charge can be added to it. "
+            "Open it to see what it is now."
+        )
+    _reject_one_that_takes_purchases(bill)
+    if all(one.side.account_id != account_id for one in payments_of(bill)):
+        raise ValidationError(
+            f"{bill.name} was not paid from this account, so no charge on it can be added to "
+            "that bill."
+        )
+    return apply_status_change(
+        bill, bill.status_id, settle_day=settle_day,
+        settlement=Settlement(amount, stated=True, account_id=account_id, further=True),
+    )
+
+
+def _reject_one_that_takes_purchases(txn: Transaction) -> None:
+    """Refuse a payment of an envelope: what was spent on it is a purchase, and is added as one.
+
+    Args:
+        txn: The row a payment would be added to.
+
+    Raises:
+        ValidationError: Where it takes purchases.
+    """
+    if txn.tracks_purchases:
+        raise ValidationError(
+            f"{txn.name} takes purchases, so what was spent on it is added as one."
+        )
 
 
 def settle_onto_card(

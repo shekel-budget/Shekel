@@ -571,6 +571,10 @@ def apply_status_change(
             (:func:`_pays_an_open_row`, step#6239): a new one, or the one *payment_id* names,
             and the rest is still to come.
 
+            **Beside the status of a row that is paid and stays so, it corrects a payment of
+            it**, unless it says it is a further one (:attr:`Settlement.further`, step#8039),
+            which is recorded beside them.
+
             ``None`` on a row staying in the band leaves what it records
             untouched, which is what an identity re-submit and a settle-day
             correction mean.  A row LEAVING the band says no day it was closed, and the
@@ -703,9 +707,11 @@ def apply_status_change(
     )
     # WHICH payment this act corrects or takes back (step#6239), read before anything is
     # written: reading what moved saves what the session holds, and a row half written then
-    # would be saved twice.  A row settling now records a new one and is about none it holds.
+    # would be saved twice.  A row settling now records a new one and is about none it holds,
+    # and so does a further payment of a paid one (step#8039).
     payment = None
-    if isinstance(row, Transaction) and not (entering or says_nothing):
+    adds_one = entering or (settlement is not None and settlement.further)
+    if isinstance(row, Transaction) and not (adds_one or says_nothing):
         payment = _payment_of_the_act(row, settlement, payment_id)
         # A $0.00 record books no payment, and the one it would take away may be all
         # that says the row is on a card, or which typed balance had the money.  One

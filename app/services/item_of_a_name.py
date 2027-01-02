@@ -72,21 +72,17 @@ def item_named(
         besides: One that is not asked about, being the one that takes the name.
 
     Returns:
-        The item.  Of several, which only items made before step#6532 can be, the one that
-        repeats, else the newest: the one that stays when they are joined.
+        The item: no two share a name once a save has ended
+        (``ex_transaction_templates_one_item_of_a_name``).
     """
-    return max(
-        db.session.query(TransactionTemplate).filter(
-            TransactionTemplate.user_id == wanted.user_id,
-            TransactionTemplate.newest_account_id == wanted.account_id,
-            TransactionTemplate.transaction_type_id == wanted.transaction_type_id,
-            TransactionTemplate.category_id.is_not_distinct_from(wanted.category_id),
-            _as_compared(TransactionTemplate.name) == _as_compared(wanted.name),
-            TransactionTemplate.id.is_distinct_from(None if besides is None else besides.id),
-        ),
-        key=lambda item: (item.recurs, item.id),
-        default=None,
-    )
+    return db.session.query(TransactionTemplate).filter(
+        TransactionTemplate.user_id == wanted.user_id,
+        TransactionTemplate.newest_account_id == wanted.account_id,
+        TransactionTemplate.transaction_type_id == wanted.transaction_type_id,
+        TransactionTemplate.category_id.is_not_distinct_from(wanted.category_id),
+        _as_compared(TransactionTemplate.name) == _as_compared(wanted.name),
+        TransactionTemplate.id.is_distinct_from(None if besides is None else besides.id),
+    ).one_or_none()
 
 
 def name_in_use(

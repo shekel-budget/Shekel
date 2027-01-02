@@ -120,8 +120,8 @@ class TestTheNextPayment:
         1,000 - 600 - 220 - 100 = $80.00.
         """
         swipe_card(
-            seed_user, groceries_envelope(seed_user, seed_periods[2], "100.00"), card, "100.00",
-            _FEB_5,
+            seed_user, groceries_envelope(seed_user, seed_periods[2], "100.00", name="Snacks"),
+            card, "100.00", _FEB_5,
         )
         bought = max(event.ref for event in all_events() if event.ref is not None)
         ticked = _ticked(bought)
@@ -210,8 +210,8 @@ def _both_sent(seed_user, seed_periods, card, bought):
     """
     true_up_card(card, "220.00", _JAN_28)
     swipe_card(
-        seed_user, groceries_envelope(seed_user, seed_periods[2], "300.00"), card, "300.00",
-        _FEB_5,
+        seed_user, groceries_envelope(seed_user, seed_periods[2], "300.00", name="Snacks"),
+        card, "300.00", _FEB_5,
     )
     true_up_card(card, "300.00", _FEB_10)
     since = max(event.ref for event in all_events() if event.ref is not None)

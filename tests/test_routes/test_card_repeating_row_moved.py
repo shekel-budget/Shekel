@@ -333,6 +333,7 @@ class TestCarriedOffItsDate:
         card = a_visa(seed_user)
         payday_payoff(seed_user, card)
         bought = row_answering(monthly_bill(seed_user, card, _JAN_16), _JAN_16)
+        bought.template.name = "Music"
         ahead = row_answering(monthly_bill(seed_user, card, _FEB_5), _FEB_5)
         _move(auth_client, ahead, seed_periods[1])
         assert _save(auth_client, ahead, due_date="2026-02-10").status_code == 200

@@ -9,6 +9,7 @@ recurrence engine uses templates to auto-generate Transaction rows into
 future pay periods.
 """
 
+from sqlalchemy.dialects.postgresql import ExcludeConstraint
 from sqlalchemy.orm import Mapped
 
 from app import ref_cache
@@ -68,6 +69,20 @@ class TransactionTemplate(ArchivedOnMixin, OptimisticLockMixin, db.Model):
             "id", "transaction_type_id", name="uq_transaction_templates_id_type",
         ),
         db.Index("idx_templates_user_type", "user_id", "transaction_type_id"),
+        # **One name is one item** (ruling#6571, ruling#8004): of one owner, account,
+        # direction, category and name, letter case and outer spaces aside, as
+        # ``app/services/item_of_a_name.py`` asks before any door makes or renames one.  With
+        # two, one thing has two rows on the grid and its leftover money is split.
+        # **Asked as a transaction ends**: joining two is the last part of the save that
+        # gives one the other's name (``app/services/item_join.py``).  An EXCLUDE, since a
+        # UNIQUE takes no expression.
+        ExcludeConstraint(
+            ("user_id", "="), ("account_id", "="), ("transaction_type_id", "="),
+            (db.text("coalesce(category_id, 0)"), "="),
+            (db.text("lower(btrim(name))"), "="),
+            name="ex_transaction_templates_one_item_of_a_name",
+            using="btree", deferrable=True, initially="DEFERRED",
+        ),
         # The type and the answer are ONE key onto the pairs the catalogue
         # allows, so income that carries over is a row the database refuses
         # (step#6530's Decision).  The forms and services refuse it first.

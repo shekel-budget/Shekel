@@ -101,15 +101,15 @@ class TestEachKindOfLine:
         """Each says what it comes to, what is planned and its chart, by its effect in a year.
 
         Unplanned: (0 + 102 + 0 + 0) / 4 = 25.50, 24.50 under.  Food: (150 + 90 + 130) / 3 =
-        123.33, 23.33 over, and 12.00 more of its name.  Gift: 60.00, 20.00 over, which the
-        100.00 did alone.  Water: 42.00 the only time, 12.00 over.  Phone: 90.00 twice on
-        80.00, so 90.00 to use.
+        123.33, 23.33 over, and 12.00 more of its name, filed elsewhere.  Gift: 60.00, 20.00
+        over, which the 100.00 did alone.  Water: 42.00 the only time, 12.00 over.  Phone: 90.00
+        twice on 80.00, so 90.00 to use.
         """
         money, _ = set_aside(
             seed_user, left_over=LeftoverAnswerEnum.BACK_TO_CHECKING, amount="50.00",
         )
         bought_once(seed_user, seed_periods_today[1], "Tire", "90.00")
-        bought_once(seed_user, seed_periods_today[1], "Food", "12.00")
+        bought_once(seed_user, seed_periods_today[1], "Food", "12.00", category="Rent")
         bought_once(
             seed_user, seed_periods_today[2], "Roof", "700.00", answer=OneTimeAnswerEnum.LEFT_OUT,
         )

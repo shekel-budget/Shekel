@@ -116,7 +116,7 @@ class TestBuildEntrySumsDict:
 
             txn2, _ = _create_tracked_txn(
                 seed_user, seed_periods_today, period_index=1,
-                estimated=Decimal("300.00"),
+                estimated=Decimal("300.00"), name="Lunch",
             )
             _add_entry(txn2, Decimal("250.00"))
             _add_entry(txn2, Decimal("50.00"), account=add_card(seed_user))
@@ -410,7 +410,7 @@ class TestBuildEntryListsDict:
 
             txn2, _ = _create_tracked_txn(
                 seed_user, seed_periods_today, period_index=1,
-                estimated=Decimal("300.00"),
+                estimated=Decimal("300.00"), name="Lunch",
             )
             _add_entry(txn2, Decimal("250.00"))
             db.session.commit()

@@ -48,7 +48,7 @@ def bought_once(seed_user, period, name, *amounts, **said):
 
     *said* is what else it says: the ``account`` it is filed on, checking by default; its
     ``answer``, "comes out of Unplanned" by default; what it was ``planned`` at, $50.00 by
-    default; and, for a bill, ``is_envelope=False``.
+    default; its ``category``, Groceries by default; and, for a bill, ``is_envelope=False``.
     """
     row = one_off_row_of(
         period, name=name, amount=said.get("planned", "50.00"),
@@ -57,7 +57,7 @@ def bought_once(seed_user, period, name, *amounts, **said):
         account_id=said.get("account", seed_user["account"]).id,
         scenario_id=seed_user["scenario"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-        category_id=seed_user["categories"]["Groceries"].id,
+        category_id=seed_user["categories"][said.get("category", "Groceries")].id,
     )
     state_terms(row, OneTimeTerms(said.get("answer", OneTimeAnswerEnum.COMES_OUT)))
     db.session.commit()

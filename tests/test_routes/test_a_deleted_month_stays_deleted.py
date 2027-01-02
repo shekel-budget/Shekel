@@ -355,7 +355,7 @@ class TestWhatCannotComeBack:
     def test_one_already_back_and_another_items(self, auth_client, seed_user, gym):
         """A second press, and a record of another item's: neither is this item's deletion."""
         record_id = months_offered(gym)[_MAY_10]
-        other = recurring_item(seed_user, "bill", MONTHLY, _JAN_10, "20.00")
+        other = recurring_item(seed_user, "bill", MONTHLY, _JAN_10, "20.00", name="Water")
         delete_by_its_popover(auth_client, row_answering(other, _MAY_10))
         month_brought_back(gym, _MAY_10)
 

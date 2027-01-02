@@ -31,11 +31,11 @@ def _card(seed_user, name="Rewards Card"):
     )
 
 
-def _hotel_bill(seed_user, period, *, account=None, is_envelope=False):
-    """One engine-generated `$120.00` Hotel bill on checking (or *account*)."""
+def _hotel_bill(seed_user, period, *, account=None, is_envelope=False, name="Hotel"):
+    """One engine-generated `$120.00` bill, Hotel unless named, on checking (or *account*)."""
     template = make_expense_template(
         db.session, seed_user, amount=str(_HOTEL),
-        name="Hotel", category_key="Rent", is_envelope=is_envelope,
+        name=name, category_key="Rent", is_envelope=is_envelope,
         account=account,
     )
     row = generate_row_of(template, period)

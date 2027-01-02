@@ -328,10 +328,10 @@ class TestWhatItLists:
         comes back.
         """
         account = seed_user["account"]
-        streaming = monthly_bill(seed_user, account, _jan(31))
         rent = monthly_bill(seed_user, account, _jan(31), before=True)
         for one in (rent, *every_row_of(rent).values()):
             one.name = "Rent"
+        streaming = monthly_bill(seed_user, account, _jan(31))
         add_txn(db.session, seed_user, seed_periods[2], "Shoes", "60.00", due_date=_jan(31))
         add_txn(db.session, seed_user, seed_periods[1], "Hat", "25.00", due_date=_feb(1))
         db.session.commit()

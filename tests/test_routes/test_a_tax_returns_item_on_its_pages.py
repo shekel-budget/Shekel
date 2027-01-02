@@ -271,9 +271,7 @@ class TestOnlyOneIsLive:
         """Refused by naming the one the plan has, and brought back once that is archived."""
         first = tax_return_item(seed_user, STATE, _FIRST)
         auth_client.post(f"/templates/{first.id}/archive")
-        second = tax_return_item(seed_user, STATE, _FIRST)
-        second.name = "NC refund"
-        db.session.commit()
+        second = tax_return_item(seed_user, STATE, _FIRST, called="NC refund")
 
         response = auth_client.post(
             f"/templates/{first.id}/unarchive", follow_redirects=True,

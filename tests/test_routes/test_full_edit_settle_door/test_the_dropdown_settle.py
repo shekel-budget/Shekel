@@ -100,7 +100,7 @@ class TestTheDropdownBooksWhatTheRowCost:
         """
         with app.app_context():
             via_dropdown = _gas_envelope(seed_user, seed_periods_today[3])
-            via_button = _gas_envelope(seed_user, seed_periods_today[4])
+            via_button = _gas_envelope(seed_user, seed_periods_today[4], name="Her gas")
             dropdown_id, button_id = via_dropdown.id, via_button.id
 
             assert _full_edit_save(

@@ -30,7 +30,7 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.models.unexplained_drop_answer import UnexplainedDropAnswer
 from app.utils.balance_predicates import is_projected
-from tests._card_charges import groceries_envelope, swipe_card
+from tests._card_charges import buy_each, groceries_envelope, swipe_card
 from tests._card_payments import payday_payoff
 from tests._cards import tick_the_purchases
 from tests._events import all_events, event_of, events_of, side_on
@@ -337,8 +337,8 @@ class TestThePopup:
         """
         popup = _popup(client, payment)
         swipe_card(
-            seed_user, groceries_envelope(seed_user, seed_periods[1], "50.00"), card, "50.00",
-            _JAN_22,
+            seed_user, groceries_envelope(seed_user, seed_periods[1], "50.00", name="Snacks"),
+            card, "50.00", _JAN_22,
         )
         tick_the_purchases(card)
 
@@ -373,12 +373,7 @@ class TestTwoPaymentsItCouldBe:
     def _both(self, seed_user, seed_periods, card):
         """The two payments, the purchases they pay ticked after the balance."""
         payoff = payday_payoff(seed_user, card)
-        for period, amount, day in ((0, "500.00", _JAN_5), (1, "800.00", _JAN_20)):
-            swipe_card(
-                seed_user, groceries_envelope(seed_user, seed_periods[period], amount), card,
-                amount,
-                day,
-            )
+        buy_each(seed_user, seed_periods, card, (0, "500.00", _JAN_5), (1, "800.00", _JAN_20))
         true_up_card(card, "0.00", _JAN_28)
         tick_the_purchases(card)
         return row_answering(payoff, _JAN_16), row_answering(payoff, _JAN_30)

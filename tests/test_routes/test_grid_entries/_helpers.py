@@ -85,7 +85,7 @@ def _lists(rows):
 
 
 def _create_tracked_txn(seed_user, seed_periods_today, period_index=0,
-                         estimated=Decimal("500.00")):
+                         estimated=Decimal("500.00"), name="Groceries"):
     """Create a tracked expense transaction backed by a tracking-enabled template.
 
     The definition is priced at *estimated* and its row is the engine's
@@ -96,7 +96,7 @@ def _create_tracked_txn(seed_user, seed_periods_today, period_index=0,
         tuple of (Transaction, TransactionTemplate).
     """
     template = make_expense_template(
-        db.session, seed_user, amount=estimated, name="Groceries",
+        db.session, seed_user, amount=estimated, name=name,
         category_key="Groceries", is_envelope=True,
     )
     txn = generate_row_of(template, seed_periods_today[period_index])

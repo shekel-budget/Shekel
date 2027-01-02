@@ -235,7 +235,7 @@ class TestTheTenderGate:
             ]
             db.session.commit()
             for account in outsiders:
-                txn = _hotel_bill(seed_user, seed_periods[0])
+                txn = _hotel_bill(seed_user, seed_periods[0], name=f"Hotel {account.name}")
                 assert account.is_active and account.user_id == txn.user_id
                 with pytest.raises(
                     ValidationError,
@@ -268,7 +268,7 @@ class TestTheTenderGate:
             ]
             db.session.commit()
             for account in cash:
-                txn = _hotel_bill(seed_user, seed_periods[0])
+                txn = _hotel_bill(seed_user, seed_periods[0], name=f"Hotel {account.name}")
                 settle_transaction(txn, tender_account_id=account.id)
                 db.session.commit()
                 assert txn.status_id == ref_cache.status_id(StatusEnum.DONE)

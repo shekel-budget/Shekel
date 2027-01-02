@@ -37,8 +37,8 @@ def _cancelled(seed_user, period, name, amount, **more):
 def _grid(seed_user, seed_periods_today):
     """A grid of two paychecks, this one and the next, by the name of each item on it.
 
-    Every item but Food, a repeating Rent and one Gas is cancelled.  Another Rent, no part of the
-    repeating one, is a row of its own; the two Gases share a cell; Dues is in the first paycheck
+    Every item but Food, a repeating Rent and one Gas is cancelled.  Late rent, of the repeating
+    one's category, is a row of its own; the two Gases share a cell; Dues is in the first paycheck
     of the ten, which only the whole schedule draws.
     """
     first, now, later = (seed_periods_today[at] for at in (0, 4, 5))
@@ -49,7 +49,7 @@ def _grid(seed_user, seed_periods_today):
     items = {
         "bonus": _cancelled(
             seed_user, now, "Bonus", "200.00", is_income=True, category_key="Salary"),
-        "one rent": _cancelled(seed_user, now, "Rent", "90.00", category_key="Rent"),
+        "one rent": _cancelled(seed_user, now, "Late rent", "90.00", category_key="Rent"),
         "no gas": _cancelled(seed_user, later, "Gas", "25.00", category_key="Car Payment"),
         "dues": _cancelled(seed_user, first, "Dues ", "12.50"),
         "gas": add_txn(
@@ -152,11 +152,11 @@ def test_a_cancelled_item_gets_a_cell_and_its_place_on_the_page(
 
     **The table**, by category, then name.  Bonus is the one row of the income, before its
     totals.  In Auto the 30.00 Gas that counts comes before the cancelled one, planned at 25.00
-    with 10.00 carried in, so 35.00.  The cancelled Rent, whose note says 5.00, was made before
-    the repeating one, so its row is above.  The transfer, in no category, is last.
+    with 10.00 carried in, so 35.00.  Late rent, whose note says 5.00, comes before Rent, so its
+    row is above.  The transfer, in no category, is last.
 
     **The phone** lists this paycheck: Bonus after the income's total, then Food with its
-    purchase, and the 90.00 Rent, whose label leaves out the note, before the 250.00.
+    purchase, and the 90.00 Late rent, whose label leaves out the note, before the 250.00.
 
     Dues is in the first paycheck, so it has a cell and is not on this page.  Its name was typed
     with a space after it, which its row's label does not show.
@@ -177,8 +177,8 @@ def test_a_cancelled_item_gets_a_cell_and_its_place_on_the_page(
         **_on_the_grid(checking, now, f"row-{grid['bonus'].id}", "Bonus: $200.00 -- Cancelled",
                        "Cancelled", "Income: Salary / Bonus"),
         **_on_the_grid(checking, now, f"row-{grid['one rent'].id}",
-                       "Rent: $90.00 -- Cancelled -- Paid $5.00 late", "Cancelled",
-                       "Home: Rent / Rent"),
+                       "Late rent: $90.00 -- Cancelled -- Paid $5.00 late", "Cancelled",
+                       "Home: Rent / Late rent"),
         **_on_the_grid(checking, later, f"row-{grid['no gas'].id}", "Gas: $35.00 -- Cancelled",
                        "Cancelled", "Auto: Car Payment / Gas"),
         **_on_the_grid(checking, first, f"row-{grid['dues'].id}", "Dues : $12.50 -- Cancelled",
@@ -224,7 +224,7 @@ def test_a_cancelled_items_own_pages_say_its_plan_once(
 ):
     """Its cell asked for alone draws no amount; its card has no box and no amount in a question.
 
-    The Rent's note says 5.00.  The Gas was 25.00, with 10.00 carried in and 35.00 in the
+    Late rent's note says 5.00.  The Gas was 25.00, with 10.00 carried in and 35.00 in the
     question.
     """
     own = {name: f"page/transactions/row-{item.id}" for name, item in grid.items()}

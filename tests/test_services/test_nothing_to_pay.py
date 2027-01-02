@@ -60,9 +60,9 @@ _JAN_16 = date(2026, 1, 16)
 _JAN_20 = date(2026, 1, 20)
 
 
-def _envelope(seed_user, period, *purchases):
+def _envelope(seed_user, period, *purchases, name="Father's Day"):
     """Return a yearly ``$100.00`` Father's Day envelope in *period* holding *purchases*."""
-    template = envelope_item(seed_user, name="Father's Day")
+    template = envelope_item(seed_user, name=name)
     row = generate_row_of(template, period)
     repeats_in_no_seeded_paycheck(template)
     for amount in purchases:
@@ -71,9 +71,9 @@ def _envelope(seed_user, period, *purchases):
     return row
 
 
-def _carried(seed_user, seed_periods, *purchases):
+def _carried(seed_user, seed_periods, *purchases, **item):
     """Return ``(spent, target)``: the envelope of the first paycheck carried into the second."""
-    spent = _envelope(seed_user, seed_periods[0], *purchases)
+    spent = _envelope(seed_user, seed_periods[0], *purchases, **item)
     carry_forward_service.carry_forward_unpaid(
         seed_periods[0].id, seed_periods[1].id, seed_user["scenario"].id,
         balance_ctx=BalanceContext.build(seed_user["user"].id),
@@ -291,7 +291,7 @@ class TestTheQuestion:
         (``100 - 30 = $70.00`` rolled in) and ``$100.00`` spent (``$0.00``) leave.
         """
         _, topped_up = _carried(seed_user, seed_periods, "30.00")
-        _, empty = _carried(seed_user, seed_periods, "100.00")
+        _, empty = _carried(seed_user, seed_periods, "100.00", name="Mother's Day")
         second = seed_periods[1]
         moved = leg_of(
             create_transfer(

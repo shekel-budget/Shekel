@@ -34,7 +34,7 @@ from app.services.transfer_service import (
     still_asked,
     went_down,
 )
-from tests._card_charges import groceries_envelope, swipe_card
+from tests._card_charges import buy_each, groceries_envelope, swipe_card
 from tests._card_payments import one_off_payment, payday_payoff
 from tests._card_terms import a_visa
 from tests._cards import tick_the_purchases
@@ -93,11 +93,7 @@ def _lower_by_two(seed_user, seed_periods, card, payoff):
     The records come to $1,300.00.  Jan 16's payment was set to pay the $500.00 owed by then,
     and Jan 30's the 1,300 - 500 = $800.00 bought since.
     """
-    for period, amount, day in ((0, "500.00", _JAN_5), (1, "800.00", _JAN_20)):
-        swipe_card(
-            seed_user, groceries_envelope(seed_user, seed_periods[period], amount), card, amount,
-            day,
-        )
+    buy_each(seed_user, seed_periods, card, (0, "500.00", _JAN_5), (1, "800.00", _JAN_20))
     true_up_card(card, "0.00", _JAN_28)
     tick_the_purchases(card)
     return row_answering(payoff, _JAN_16), row_answering(payoff, _JAN_30)

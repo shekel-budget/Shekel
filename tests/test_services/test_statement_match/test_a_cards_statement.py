@@ -773,7 +773,7 @@ class TestAnArchivedCardsStatementAddsNothing:
     def test_the_door_refuses_it_wherever_it_would_go(self, seed_user, card, line, where):
         """In the page's words, with nothing written, an envelope of the card's own included."""
         destination = {
-            "checking": lambda: {"transaction_id": _groceries(seed_user).id},
+            "checking": lambda: {"transaction_id": db.session.query(Transaction).one().id},
             "the card": lambda: {"transaction_id": _groceries(seed_user, account=card).id},
             "a new envelope": lambda: {"new_envelope": NewEnvelope(
                 name="Corner Market",

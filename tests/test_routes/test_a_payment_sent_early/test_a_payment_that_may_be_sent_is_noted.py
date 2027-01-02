@@ -19,7 +19,7 @@ from app.enums import CardPaymentModeEnum
 from app.extensions import db
 from app.services.balance_at import BalanceContext
 from app.services.transfer_service import MayBeSent, may_be_sent_from
-from tests._card_charges import groceries_envelope, plan_charge, swipe_card
+from tests._card_charges import buy_each, plan_charge
 from tests._card_payments import (
     due_date_payment,
     one_off_payment,
@@ -152,12 +152,7 @@ class TestHowMuch:
         marked Paid from its popup, in the balance, leaves 1,300 - 500 = $800.00.
         """
         payoff = payday_payoff(seed_user, card)
-        for period, amount, day in ((0, "500.00", _JAN_5), (1, "800.00", _JAN_20)):
-            swipe_card(
-                seed_user, groceries_envelope(seed_user, seed_periods[period], amount), card,
-                amount,
-                day,
-            )
+        buy_each(seed_user, seed_periods, card, (0, "500.00", _JAN_5), (1, "800.00", _JAN_20))
         true_up_card(card, "0.00", _JAN_28)
         tick_the_purchases(card)
         assert [words for words, _ in _lines(client)] == [

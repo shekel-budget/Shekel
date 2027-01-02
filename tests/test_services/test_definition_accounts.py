@@ -294,7 +294,10 @@ class TestTheOneWriter:
 def test_the_items_with_a_bill_on_an_account(seed_user):
     """One on it, one that was up to a day, and neither of a third that never was."""
     savings = create_savings_account(seed_user, db.session, "Savings", Decimal("0.00"))
-    on_it, left_it, never = (bare_expense_template(db.session, seed_user) for _ in range(3))
+    on_it, left_it, never = (
+        bare_expense_template(db.session, seed_user, name=name)
+        for name in ("On it", "Left it", "Never")
+    )
     write_accounts(on_it, ByDay(_bill(savings.id)), NO_GOALS)
     write_accounts(
         left_it, moved(ByDay(_bill(savings.id)), accounts_of(left_it).newest, _MAR_1), NO_GOALS,

@@ -57,10 +57,10 @@ def _placed(seed_user, period, name, *, is_envelope, companion_visible):
     return txn
 
 
-def _generated(seed_user, period, *, is_envelope, companion_visible):
+def _generated(seed_user, period, name, *, is_envelope, companion_visible):
     """Create a RECURRING definition with the flags plus the engine's row of it."""
     tpl = make_expense_template(
-        db.session, seed_user, amount="100.00", name="Templated",
+        db.session, seed_user, amount="100.00", name=name,
         is_envelope=is_envelope, companion_visible=companion_visible,
     )
     txn = generate_row_of(tpl, period)
@@ -89,11 +89,11 @@ class TestTracksPurchasesResolution:
         """A recurring definition's row reads the definition's flag."""
         with app.app_context():
             txn_on = _generated(
-                seed_user, seed_periods_today[0],
+                seed_user, seed_periods_today[0], "Groceries",
                 is_envelope=True, companion_visible=False,
             )
             txn_off = _generated(
-                seed_user, seed_periods_today[1],
+                seed_user, seed_periods_today[1], "Oil change",
                 is_envelope=False, companion_visible=False,
             )
             assert txn_on.tracks_purchases is True
@@ -121,11 +121,11 @@ class TestVisibleToCompanionResolution:
         """A recurring definition's row reads the definition's flag."""
         with app.app_context():
             txn_on = _generated(
-                seed_user, seed_periods_today[0],
+                seed_user, seed_periods_today[0], "Groceries",
                 is_envelope=False, companion_visible=True,
             )
             txn_off = _generated(
-                seed_user, seed_periods_today[1],
+                seed_user, seed_periods_today[1], "Oil change",
                 is_envelope=False, companion_visible=False,
             )
             assert txn_on.visible_to_companion is True

@@ -8,7 +8,7 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
-from tests._card_charges import groceries_envelope, swipe_card
+from tests._card_charges import buy_each, groceries_envelope, swipe_card
 from tests._card_payments import checking_and_card, payday_payoff
 from tests._card_terms import a_visa
 from tests._cards import tick_the_purchases
@@ -112,10 +112,6 @@ def _overdue(seed_user, seed_periods, card):
     """
     true_up_card(card, "200.00", _JAN_5)
     payoff = payday_payoff(seed_user, card)
-    for period, amount, day in ((0, "400.00", _JAN_6), (1, "250.00", _JAN_27)):
-        swipe_card(
-            seed_user, groceries_envelope(seed_user, seed_periods[period], amount), card, amount,
-            day,
-        )
+    buy_each(seed_user, seed_periods, card, (0, "400.00", _JAN_6), (1, "250.00", _JAN_27))
     true_up_card(card, "250.00", _JAN_28)
     return row_answering(payoff, _JAN_16)

@@ -68,7 +68,7 @@ class TestTheBooksBoundaryIsTheTendersAccounts:
             db.session.commit()
             assert _payment(on_checking).happened_on == savings_opening
 
-            on_savings = _hotel_bill(seed_user, seed_periods[0])
+            on_savings = _hotel_bill(seed_user, seed_periods[0], name="Inn")
             with pytest.raises(ValidationError, match=r"books open on"):
                 settle_transaction(
                     on_savings, settle_day=that_day, tender_account_id=savings.id,
@@ -138,7 +138,7 @@ class TestTheBooksBoundaryIsTheTendersAccounts:
             assert payment.side.account_id == savings.id
             assert payment.happened_on == the_day_after.day
 
-            other = _hotel_bill(seed_user, seed_periods[0])
+            other = _hotel_bill(seed_user, seed_periods[0], name="Inn")
             settle_transaction(other, settle_day=the_day_after)
             db.session.commit()
             with pytest.raises(ValidationError, match=r"books open on"):

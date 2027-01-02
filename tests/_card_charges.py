@@ -64,10 +64,13 @@ def post_charge(seed_user, card, period, amount, on):
     db.session.commit()
 
 
-def groceries_envelope(seed_user, period, budget, *, on_card=None):
-    """A Projected envelope of *budget* in *period*, on *on_card* or on checking."""
+def groceries_envelope(seed_user, period, budget, *, on_card=None, name="Groceries"):
+    """A Projected envelope of *budget* in *period*, on *on_card* or on checking.
+
+    An item of its own each time, so a case that makes two gives the second a *name*.
+    """
     template = make_expense_template(
-        db.session, seed_user, amount=budget, name="Groceries",
+        db.session, seed_user, amount=budget, name=name,
         category_key="Groceries", is_envelope=True, account=on_card,
     )
     row = generate_row_of(template, period)
@@ -101,6 +104,16 @@ def swipe_charge(seed_user, envelope, card, item, posted_on=None):
 def swipe_card(seed_user, row, card, amount, on):
     """:func:`swipe_charge` of *amount* at Kroger on *on*, the bank not yet seen to take it."""
     swipe_charge(seed_user, row, card, Charge("Kroger", amount, on))
+
+
+def buy_each(seed_user, seed_periods, card, *purchases):
+    """Each of *purchases*, ``(paycheck, amount, day)``, bought on *card* from an envelope of its
+    own in *seed_periods* that holds it exactly."""
+    for paycheck, amount, day in purchases:
+        envelope = groceries_envelope(
+            seed_user, seed_periods[paycheck], amount, name=f"Groceries {day:%b %d}",
+        )
+        swipe_card(seed_user, envelope, card, amount, day)
 
 
 def swiped_from_checking(seed_user, seed_periods, card, on, amount="55.00"):

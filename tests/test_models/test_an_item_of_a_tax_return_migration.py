@@ -86,7 +86,7 @@ class TestOneLiveItemOfEachReturn:
     def test_an_archived_one_is_not_counted(self, seed_user):
         """An owner who stopped counting it can start again."""
         bare_tax_return_item(seed_user, FEDERAL, archived_on=display_today())
-        bare_tax_return_item(seed_user, FEDERAL)
+        bare_tax_return_item(seed_user, FEDERAL, name="Another")
         db.session.commit()
 
         assert db.session.query(TransactionTemplate).filter(

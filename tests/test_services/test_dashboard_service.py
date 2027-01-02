@@ -52,7 +52,7 @@ class TestBillRowSingleBase:
     grouping.
     """
 
-    def _make_entry_tracked_txn(self, seed_user, period, estimated):
+    def _make_entry_tracked_txn(self, seed_user, period, estimated, name="Envelope bill"):
         """Construct an entry-tracked (is_envelope=True) Transaction.
 
         Returns the flushed Transaction: the engine's own row of a priced,
@@ -63,7 +63,7 @@ class TestBillRowSingleBase:
         """
         template = make_expense_template(
             db.session, seed_user, amount=str(estimated),
-            name="Envelope bill", category_key="Groceries", is_envelope=True,
+            name=name, category_key="Groceries", is_envelope=True,
         )
         return generate_row_of(template, period)
 
@@ -123,7 +123,7 @@ class TestBillRowSingleBase:
 
             under = self._make_entry_tracked_txn(
                 seed_user, seed_periods[1],
-                estimated="100.00",
+                estimated="100.00", name="Lunch",
             )
             self._add_entries(under, "40.00")
             db.session.commit()

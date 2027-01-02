@@ -51,10 +51,10 @@ def _carry(seed_user, source_period, target_period):
     db.session.commit()
 
 
-def _envelopes(seed_user, periods, spent="57.96"):
+def _envelopes(seed_user, periods, spent="57.96", name="Groceries"):
     """Return ``(source, target, purchase)``, the source holding one purchase, unpaid."""
     template = make_expense_template(
-        db.session, seed_user, amount="500.00", name="Groceries",
+        db.session, seed_user, amount="500.00", name=name,
         category_key="Groceries", is_envelope=True,
     )
     source = generate_row_of(template, periods[0])
@@ -379,7 +379,7 @@ class TestReopenSaysWhatItUndoes:
             )
             assert "it carried into" not in self._button(auth_client, whole).question
 
-            alone, _next, _bought = _envelopes(seed_user, seed_periods[3:5])
+            alone, _next, _bought = _envelopes(seed_user, seed_periods[3:5], name="Lunch")
             transaction_service.settle_transaction(alone)
             db.session.commit()
             assert "it carried into" not in self._button(auth_client, alone).question

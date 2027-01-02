@@ -55,7 +55,7 @@ def _add_entry(txn, amount, description, purchased_on=date(2026, 1, 5), bank_day
     return entry
 
 
-def _create_visible_tracked_txn(seed_user, seed_periods):
+def _create_visible_tracked_txn(seed_user, seed_periods, name="Weekly Groceries"):
     """Create a tracked, companion-visible definition and its engine-generated row.
 
     ``seed_entry_template`` with ``companion_visible=True`` stated at
@@ -66,13 +66,14 @@ def _create_visible_tracked_txn(seed_user, seed_periods):
     Args:
         seed_user: The seed_user fixture dict.
         seed_periods: List of PayPeriod objects.
+        name: The definition's; that fixture's by default, so a case with both states one.
 
     Returns:
         dict with keys: template, transaction, category.
     """
     category = seed_user["categories"]["Groceries"]
     template = make_expense_template(
-        db.session, seed_user, amount="500.00", name="Weekly Groceries",
+        db.session, seed_user, amount="500.00", name=name,
         category_key="Groceries", is_envelope=True, companion_visible=True,
     )
     txn = generate_row_of(template, seed_periods[0])

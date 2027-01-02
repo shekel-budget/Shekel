@@ -21,7 +21,7 @@ import pytest
 
 from app.extensions import db
 from tests._act_said import Message, said_by, stored, undo
-from tests._card_charges import groceries_envelope, swipe_card
+from tests._card_charges import buy_each
 from tests._card_payments import one_off_payment, payday_payoff
 from tests._cards import tick_the_purchases
 from tests._form_controls import press
@@ -154,11 +154,7 @@ def test_a_yes_that_leaves_something_no_payment_explains(client, seed_user, seed
     to ask, the other $500.00 is kept as explained by no payment.
     """
     payoff = payday_payoff(seed_user, card)
-    for period, amount, day in ((0, "500.00", _JAN_5), (1, "800.00", _JAN_20)):
-        swipe_card(
-            seed_user, groceries_envelope(seed_user, seed_periods[period], amount), card, amount,
-            day,
-        )
+    buy_each(seed_user, seed_periods, card, (0, "500.00", _JAN_5), (1, "800.00", _JAN_20))
     true_up_card(card, "0.00", _JAN_28)
     tick_the_purchases(card)
     first, second = (row_answering(payoff, day) for day in (_JAN_16, _JAN_30))

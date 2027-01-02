@@ -80,7 +80,9 @@ def _on_jan_29():
 
 def _buy(seed_user, period, card, *purchases):
     """Enter *purchases*, each ``(amount, day)``, from one envelope of *period* on the card."""
-    envelope = groceries_envelope(seed_user, period, "1500.00")
+    envelope = groceries_envelope(
+        seed_user, period, "1500.00", name=f"Groceries {period.start_date:%b %d}",
+    )
     for amount, day in purchases:
         swipe_card(seed_user, envelope, card, amount, day)
 

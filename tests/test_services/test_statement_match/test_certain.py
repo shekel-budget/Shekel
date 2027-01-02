@@ -334,9 +334,14 @@ class TestABillOfOneAmountEveryPaycheck:
         assert [row.row_id for row in made.rows] == [this.id]
 
     def test_two_bills_in_two_paychecks_wait(self, seed_user, line):
-        """The next paycheck's is another bill of the same name and amount."""
-        for paycheck in (seed_user["bootstrap_period"], a_later_period(seed_user)):
-            a_transaction(seed_user, name="Gym", amount="150.00", period=paycheck)
+        """The next paycheck's is another bill of the same name and amount, filed elsewhere."""
+        for paycheck, category in (
+            (seed_user["bootstrap_period"], "Groceries"), (a_later_period(seed_user), "Rent"),
+        ):
+            a_transaction(
+                seed_user, name="Gym", amount="150.00", period=paycheck,
+                category=seed_user["categories"][category],
+            )
 
         assert _certain(
             seed_user, [line("Gym", "-150.00", posted_on=day_of(seed_user, 9))],
@@ -689,12 +694,9 @@ class TestAnotherStoresItem:
     @pytest.mark.parametrize("envelope, name", [("Home", "Coffee"), ("Work", "Lunch")])
     def test_another_purchase_says_nothing(self, seed_user, line, envelope, name):
         """One of another name, or of the same name in another envelope."""
-        _bought_before(
-            seed_user, an_envelope(seed_user, name=envelope), name, line("Cafe Uno", "-9.00"),
-        )
-        a_purchase(
-            seed_user, an_envelope(seed_user, name="Home"), amount="12.00", description="Lunch",
-        )
+        envelopes = {one: an_envelope(seed_user, name=one) for one in ("Home", "Work")}
+        _bought_before(seed_user, envelopes[envelope], name, line("Cafe Uno", "-9.00"))
+        a_purchase(seed_user, envelopes["Home"], amount="12.00", description="Lunch")
         one = line("Shell", "-12.00")
 
         assert _certain(seed_user, [one]) == _ids(one)

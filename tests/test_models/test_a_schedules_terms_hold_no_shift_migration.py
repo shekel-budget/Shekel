@@ -60,8 +60,8 @@ def _shifts():
 def test_down_and_up_again(seed_user, seed_periods):
     """Two sets of terms go down at ``none`` and come up with no shift, otherwise untouched."""
     assert seed_periods
-    for cadence in (MONTHLY, EVERY_PERIOD):
-        make_cadence_rule(bare_expense_template(db.session, seed_user), cadence)
+    for name, cadence in (("Rent", MONTHLY), ("Lunch", EVERY_PERIOD)):
+        make_cadence_rule(bare_expense_template(db.session, seed_user, name=name), cadence)
     db.session.commit()
     before = _sets()
     shifts = _shifts()

@@ -1,0 +1,334 @@
+"""one name has one item
+
+Revision ID: f4b81c6d2e97
+Revises: 8c3f5a7e19d4
+Create Date: 2027-01-02
+
+step#6532, task#8012 (ruling#6571, ruling#8003, ruling#8004)::
+
+    transaction_templates     57 items of 21 names become 21, on the 2027-01-01 copy
+    ex_transaction_templates_one_item_of_a_name  NEW
+
+Review: Josh, 2027-01-01 -- APPROVED (ruling#8004, "6 yes"): the 57 items under 21 names
+he was shown become 21, and a rule allows one item to a name.  Approved to be run on a
+copy of production first, and to stop if any balance, paycheck total or amount left moves.
+
+**Why.**  One thing could be two items of one name, so it had two rows on the Budget grid
+and its leftover money was split.  Every door finds the item of a name before it makes one
+(task#8009) and a save that would make a second asks (task#8011), so what is left is the
+doubles already stored, and the rule that no more are.
+
+**One name** is one owner, account, direction, category and name, letter case and outer
+spaces aside (``app/services/item_of_a_name.py``).
+
+What it does
+------------
+
+1. Finds each name more than one item has.  **It stops at one he was not shown**, and at
+   one this cannot join: two items that both repeat; one Shekel runs itself; an unpaid
+   purchase that would change account or turn from a bill into spending money or back;
+   in a paycheck where the joined row is a bill, money carried or a purchase no bank line
+   shows, which has no day a payment could take; an item that goes with a history of its
+   own.  None is on the copy.
+2. Picks the one that stays: the one that repeats, else the newest.  One name keeps its
+   older item, a bill, since the newer was made to hold the bank's second charge of it.
+3. Moves every purchase of the others to it, with the merchants' answers that name them.
+   Each keeps its amount, its account, its day, its payments and its bank match.
+4. **Keeps what an earlier paycheck said about money left over** (a Decision on
+   step#6532, as where he joins two himself, ``app/services/item_join.py``): the one that
+   stays speaks from the first paycheck it has anything in.  One name there gains one
+   dated answer by it.
+5. **Calls a bank charge its row's payment where the joined row is a bill** (a Decision on
+   step#6532), 2 on the copy: each stood in a paycheck beside the bill it was the rest
+   of, in spending money planned at $0.00.  A bill holds payments and no purchases.
+6. Shows the joined row to his companion where any of its items was shown (ruling#8003).
+7. Adds the rule, asked as a transaction ends, since a join he makes himself is the last
+   part of the save that gives the name.
+
+**No figure moves**, which the release's comparison on a copy of production shows.
+
+**The downgrade** drops the rule.  The joined items stay one: nothing on them says which
+item a purchase came from, the older code reads an item of several purchases, and every
+figure is as it was.  ``system.audit_log`` holds each row as it stood before.
+"""
+
+from collections import namedtuple
+
+import sqlalchemy as sa
+from alembic import op
+
+
+# revision identifiers, used by Alembic.
+revision = "f4b81c6d2e97"
+down_revision = "8c3f5a7e19d4"
+branch_labels = None
+depends_on = None
+
+_RULE = "ex_transaction_templates_one_item_of_a_name"
+
+#: Every item under the 21 names he was shown, by its id on production: a name is his to
+#: join where one of these has it, so an item added to one since is joined with the rest.
+SHOWN = frozenset({
+    19, 20, 21, 23, 24, 33, 40, 41, 44, 48, 54, 55, 57, 59, 60, 63, 76, 79, 80, 81, 83, 84,
+    85, 86, 87, 88, 89, 90, 91, 97, 98, 99, 100, 101, 102, 103, 111, 113, 114, 115, 116,
+    117, 118, 125, 127, 131, 132, 137, 138, 141, 142, 143, 145, 148, 149, 150, 151,
+})
+#: The one that stays though a newer one has its name.
+OLDER_STAYS = frozenset({57})
+
+# In SQL: Alembic's own call takes columns alone, and two of these are expressions.
+_ADD_THE_RULE = (
+    f"ALTER TABLE budget.transaction_templates ADD CONSTRAINT {_RULE} "
+    "EXCLUDE USING btree (user_id WITH =, account_id WITH =, transaction_type_id WITH =, "
+    "coalesce(category_id, 0) WITH =, lower(btrim(name)) WITH =) "
+    "DEFERRABLE INITIALLY DEFERRED"
+)
+
+_ONE_NAME = (
+    "item.user_id, item.account_id, item.transaction_type_id, item.category_id, "
+    "lower(btrim(item.name))"
+)
+_DOUBLED = (
+    "SELECT array_agg(item.id ORDER BY item.id DESC) FROM budget.transaction_templates item "
+    f"GROUP BY {_ONE_NAME} HAVING count(*) > 1 ORDER BY min(item.id)"
+)
+_ITEMS = """
+SELECT item.id, item.leftover_answer_id AS answer_id,
+    EXISTS (SELECT 1 FROM budget.recurrence_rules rule
+            WHERE rule.transaction_template_id = item.id) AS repeats,
+    item.takes_one_time_expenses OR item.tax_return_kind_id IS NOT NULL
+        OR EXISTS (SELECT 1 FROM budget.card_items card
+                   WHERE card.transaction_template_id = item.id)
+        OR EXISTS (SELECT 1 FROM salary.salary_profiles job
+                   WHERE job.template_id = item.id) AS runs_itself,
+    EXISTS (SELECT 1 FROM budget.bill_ended_accounts ended
+            WHERE ended.transaction_template_id = item.id)
+        OR EXISTS (SELECT 1 FROM budget.leftover_answer_changes change
+                   WHERE change.transaction_template_id = item.id)
+        OR EXISTS (SELECT 1 FROM budget.paycheck_leftover_choices choice
+                   WHERE choice.transaction_template_id = item.id)
+        OR EXISTS (SELECT 1 FROM budget.deleted_occurrences deleted
+                   WHERE deleted.transaction_template_id = item.id)
+        OR EXISTS (SELECT 1 FROM budget.template_amount_versions price
+                   WHERE price.transaction_template_id = item.id) AS has_a_history
+FROM budget.transaction_templates item WHERE item.id = ANY(:ids)
+"""
+_CHANGES = (
+    "SELECT effective_date, leftover_answer_id FROM budget.leftover_answer_changes "
+    "WHERE transaction_template_id = :id ORDER BY effective_date"
+)
+_PLANS = """
+SELECT plan.id, paycheck.start_date AS payday, plan.is_deleted,
+    NOT (status.is_settled OR status.excludes_from_balance) AS is_unpaid,
+    plan.rolled_into_id IS NOT NULL OR EXISTS (
+        SELECT 1 FROM budget.transactions source WHERE source.rolled_into_id = plan.id
+    ) AS is_carried,
+    EXISTS (SELECT 1 FROM budget.financial_event_shares share
+            WHERE share.transaction_id = plan.id AND share.is_purchase) AS holds_purchases,
+    EXISTS (SELECT 1 FROM budget.financial_event_shares share
+            JOIN budget.financial_event_sides side ON side.event_id = share.event_id
+            WHERE share.transaction_id = plan.id AND share.is_purchase
+            AND side.match_id IS NULL) AS holds_one_no_line_shows
+FROM budget.transactions plan
+JOIN budget.pay_periods paycheck ON paycheck.id = plan.pay_period_id
+JOIN ref.statuses status ON status.id = plan.status_id
+WHERE plan.template_id = :id ORDER BY paycheck.start_date, plan.id
+"""
+_ENDED_ACCOUNTS = (
+    "SELECT count(*) FROM budget.bill_ended_accounts WHERE transaction_template_id = :id"
+)
+
+#: A bill's purchases become its payments: the close an envelope has goes with them.
+_PAYMENTS = (
+    "UPDATE budget.financial_event_shares SET is_purchase = FALSE "
+    "WHERE transaction_id = ANY(:plans) AND is_purchase",
+    "UPDATE budget.transactions SET closed_on = NULL WHERE id = ANY(:plans)",
+)
+_MOVE = (
+    "UPDATE budget.transactions plan SET template_id = stays.id, name = stays.name, "
+    "version_id = plan.version_id + 1 "
+    "FROM budget.transaction_templates stays "
+    "WHERE stays.id = :stays AND plan.template_id = ANY(:go)",
+    "UPDATE budget.merchant_rules SET template_id = :stays WHERE template_id = ANY(:go)",
+    "UPDATE budget.transaction_templates stays SET version_id = stays.version_id + 1, "
+    "companion_visible = (SELECT bool_or(item.companion_visible) "
+    "FROM budget.transaction_templates item "
+    "WHERE item.id = stays.id OR item.id = ANY(:go)) WHERE stays.id = :stays",
+    "DELETE FROM budget.transaction_templates WHERE id = ANY(:go)",
+)
+_ANSWERS = (
+    "DELETE FROM budget.leftover_answer_changes WHERE transaction_template_id = :id",
+    "UPDATE budget.transaction_templates SET leftover_answer_id = :answer WHERE id = :id",
+)
+_CHANGE = (
+    "INSERT INTO budget.leftover_answer_changes "
+    "(transaction_template_id, transaction_type_id, effective_date, leftover_answer_id) "
+    "SELECT id, transaction_type_id, :day, :answer FROM budget.transaction_templates "
+    "WHERE id = :id"
+)
+
+#: What an item says of money left over: its first answer, then each change ``(day, answer)``.
+Said = namedtuple("Said", ("first", "changes"))
+
+
+def _on(said, payday):
+    """Return the answer *said* gives for the paycheck starting *payday*."""
+    answer = said.first
+    for day, changed_to in said.changes:
+        if day <= payday:
+            answer = changed_to
+    return answer
+
+
+def _joined(said, since, was, plans):
+    """Return *said* with what an item that goes *was*, kept before *since*.
+
+    Args:
+        said: What the one that stays says, which speaks from *since* on.
+        since: The first paycheck the one that stays has anything in, or ``None``.
+        was: The one answer of the item that goes.
+        plans: Its plans.
+    """
+    if since is None or all(
+        _on(said, plan.payday) == was for plan in plans if plan.payday < since
+    ):
+        return said
+    then = _on(said, since)
+    later = tuple(change for change in said.changes if change[0] > since)
+    return Said(was, (((since, then),) if then != was else ()) + later)
+
+
+def _stop(ids, why):
+    """Stop the upgrade at the items *ids*, which share a name, saying *why*."""
+    raise RuntimeError(
+        f"items {sorted(ids)} share a name and are not joined: {why}.  Settle them by hand "
+        "(rename one on its page), then run this again."
+    )
+
+
+def _picked(items):
+    """Return the item of one name that stays and those that go, the newest first."""
+    ids = [item.id for item in items]
+    if not SHOWN & set(ids):
+        _stop(ids, "it is none of the names approved on 2027-01-01")
+    repeat = [item for item in items if item.repeats]
+    if len(repeat) > 1:
+        _stop(ids, "more than one of them repeats")
+    if any(item.runs_itself for item in items):
+        _stop(ids, "Shekel runs one of them itself")
+    older = [item for item in items if item.id in OLDER_STAYS]
+    stays = (repeat or older or items)[0]
+    go = [item for item in items if item is not stays]
+    if any(item.has_a_history for item in go):
+        _stop(ids, "one that would go has a history of its own")
+    return stays, go
+
+
+def _said_once_joined(said, stays, go, plans):
+    """Return what the joined row says of money left over, the others joined one by one.
+
+    Args:
+        said: What the one that stays says.
+        stays: That item.
+        go: The others, the newest first.
+        plans: Each item's plans, by its id.
+    """
+    since = min((plan.payday for plan in plans[stays.id]), default=None)
+    for item in go:
+        said = _joined(said, since, item.answer_id, plans[item.id])
+        days = [plan.payday for plan in plans[item.id]] + ([] if since is None else [since])
+        since = min(days, default=None)
+    return said
+
+
+def _becomes_a_payment(plan, is_pooled, would_change):
+    """Return whether what *plan* holds is its row's payment once joined, or why it can't be.
+
+    Args:
+        plan: A plan of an item that goes.
+        is_pooled: Whether the joined row is spending money in its paycheck.
+        would_change: Whether joining turns it, or puts it on another account.
+
+    Returns:
+        ``(whether, why not)``, the second ``None`` where it can be joined.
+    """
+    if plan.is_unpaid and (plan.is_deleted or would_change):
+        return False, f"plan {plan.id} is unpaid and would change by it"
+    if plan.is_carried and not is_pooled:
+        return False, f"plan {plan.id} holds money carried, and would be a bill"
+    if plan.holds_one_no_line_shows and not is_pooled:
+        return False, f"plan {plan.id} would be a bill, and no bank line shows a purchase in it"
+    return plan.holds_purchases and not is_pooled, None
+
+
+def _payments(connection, stays, go, plans, said):
+    """Return the plans whose purchases become payments, having checked that all can move.
+
+    Args:
+        connection: The migration's connection.
+        stays: The item that stays.
+        go: The others.
+        plans: Each item's plans, by its id.
+        said: What the joined row says of money left over.
+    """
+    pooled = set(connection.scalars(sa.text(
+        "SELECT id FROM ref.leftover_answers WHERE is_pooled"
+    )))
+    has_moved = connection.scalar(sa.text(_ENDED_ACCOUNTS), {"id": stays.id}) > 0
+    payments = []
+    for item in go:
+        for plan in plans[item.id]:
+            is_pooled = _on(said, plan.payday) in pooled
+            becomes, why_not = _becomes_a_payment(plan, is_pooled, (
+                has_moved or is_pooled != (item.answer_id in pooled)
+            ))
+            if why_not is not None:
+                _stop([stays.id, *(one.id for one in go)], why_not)
+            if becomes:
+                payments.append(plan.id)
+    return payments
+
+
+def _join(connection, items):
+    """Put every purchase of one name's items in the one that stays, and delete the others.
+
+    Args:
+        connection: The migration's connection.
+        items: The items of the name, the newest first.
+    """
+    stays, go = _picked(items)
+    plans = {
+        item.id: connection.execute(sa.text(_PLANS), {"id": item.id}).all() for item in items
+    }
+    began = Said(stays.answer_id, tuple(
+        tuple(change) for change in connection.execute(sa.text(_CHANGES), {"id": stays.id})
+    ))
+    said = _said_once_joined(began, stays, go, plans)
+    payments = _payments(connection, stays, go, plans, said)
+    for statement in _PAYMENTS:
+        connection.execute(sa.text(statement), {"plans": payments})
+    if said != began:
+        for statement in _ANSWERS:
+            connection.execute(sa.text(statement), {"id": stays.id, "answer": said.first})
+        for day, answer in said.changes:
+            connection.execute(
+                sa.text(_CHANGE), {"id": stays.id, "day": day, "answer": answer},
+            )
+    for statement in _MOVE:
+        connection.execute(
+            sa.text(statement), {"stays": stays.id, "go": [item.id for item in go]},
+        )
+
+
+def upgrade():
+    """Join the items that share a name, and let no two share one from here on."""
+    connection = op.get_bind()
+    for ids in connection.scalars(sa.text(_DOUBLED)).all():
+        items = {item.id: item for item in connection.execute(sa.text(_ITEMS), {"ids": ids})}
+        _join(connection, [items[one] for one in ids])
+    op.execute(_ADD_THE_RULE)
+
+
+def downgrade():
+    """Let two items share a name again.  Those joined stay joined."""
+    op.drop_constraint(_RULE, "transaction_templates", schema="budget")

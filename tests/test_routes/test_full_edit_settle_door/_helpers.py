@@ -23,13 +23,13 @@ def _plan_worth(txn):
     return priced_alone(whole_amounts_by_key, txn, amount_basis_for(txn))
 
 
-def _gas_envelope(seed_user, period):
+def _gas_envelope(seed_user, period, name="Gas"):
     """Build production row 2231's shape: an $80.00 budget, one $48.98 purchase.
 
     Returns the flushed, Projected, envelope-tracked transaction.
     """
     txn = create_envelope_txn(
-        seed_user, db.session, period, "Gas", Decimal("80.00"),
+        seed_user, db.session, period, name, Decimal("80.00"),
     )
     bought(txn, Decimal("48.98"), display_today())
     db.session.commit()

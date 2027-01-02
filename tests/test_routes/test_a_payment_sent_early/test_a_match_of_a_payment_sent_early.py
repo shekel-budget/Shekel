@@ -168,7 +168,8 @@ def test_a_match_beside_it_that_changes_what_is_unexplained(
     1,000 - 600 - 250 = $150.00.
     """
     swipe_card(
-        seed_user, groceries_envelope(seed_user, seed_periods[0], "50.00"), card, "50.00", _JAN_10,
+        seed_user, groceries_envelope(seed_user, seed_periods[0], "50.00", name="Snacks"),
+        card, "50.00", _JAN_10,
     )
     bought = _line(seed_user, "-50.00", on=_JAN_10, account=card, description="GROCER")
     line = _line(

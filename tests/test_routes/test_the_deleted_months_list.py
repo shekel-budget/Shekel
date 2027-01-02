@@ -132,7 +132,7 @@ class TestThePage:
     @pytest.mark.usefixtures("rent")
     def test_nothing_deleted(self, auth_client, seed_user, kind):
         """Another item's page has no list, and neither does the page that makes one."""
-        other = recurring_item(seed_user, "bill", MONTHLY, _JAN_10, "20.00")
+        other = recurring_item(seed_user, "bill", MONTHLY, _JAN_10, "20.00", name="Water")
         door = "/templates/new" if kind == "bill" else "/transfers/new"
 
         assert _listed(auth_client, other) is None
@@ -222,7 +222,7 @@ class TestARefusedPress:
 
     def test_another_items(self, auth_client, seed_user, rent):
         """A bill's deleted month asked of the rent: the same words, and both stay deleted."""
-        other = recurring_item(seed_user, "bill", MONTHLY, _JAN_10, "20.00")
+        other = recurring_item(seed_user, "bill", MONTHLY, _JAN_10, "20.00", name="Water")
         delete_by_its_popover(auth_client, row_answering(other, _MAY_10))
         (theirs,) = months_offered(other).values()
         door = f"{edit_door(rent)}/deleted-months/{theirs}/bring-back"

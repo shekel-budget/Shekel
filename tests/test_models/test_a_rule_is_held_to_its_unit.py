@@ -436,7 +436,9 @@ def _plant(seed_user, unit, starts_on, **values):
         "VALUES (:owner, :unit, :placement, :shift, :starts_on, "
         "        :max_per_month, :nominal_day) RETURNING id"
     ), {
-        "owner": bare_expense_template(db.session, seed_user).id,
+        "owner": bare_expense_template(
+            db.session, seed_user, name=f"{unit.value}, {sorted(values.items())}",
+        ).id,
         "unit": ref_cache.recurrence_unit_id(unit),
         "placement": ref_cache.period_placement_id(
             PeriodPlacementEnum.CONTAINING_DATE,

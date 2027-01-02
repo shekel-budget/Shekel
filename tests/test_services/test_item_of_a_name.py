@@ -2,7 +2,7 @@
 
 An owner's item is found by its account, direction, category and name, letter case and outer
 spaces aside.  The doors that ask have cases of their own; these are what only the lookup itself
-says: which of several stored before step#6532 it is, and what makes an item another one.
+says: what makes an item another one, and the words a taken name is refused in.
 """
 
 from datetime import timedelta
@@ -46,32 +46,6 @@ def _repeating(owner, name="Amazon"):
     item = make_expense_template(db.session, owner, name=name, category_key="Groceries")
     db.session.flush()
     return item
-
-
-class TestOfSeveralOneIsTheItem:
-    """Stored before step#6532, when a second item could take a name in use."""
-
-    @pytest.mark.parametrize("repeats_first", [True, False])
-    def test_the_one_that_repeats(self, seed_user, repeats_first):
-        """Whichever was made first: a schedule's bills cannot move to another item."""
-        made = [_repeating, _one_time] if repeats_first else [_one_time, _repeating]
-        items = {make: make(seed_user) for make in made}
-
-        assert item_named(ItemName.of(items[_one_time])) is items[_repeating]
-
-    def test_else_the_newest(self, seed_user):
-        """Three Amazon purchases, each in an item of its own: the third's."""
-        items = [_one_time(seed_user) for _ in range(3)]
-
-        assert item_named(ItemName.of(items[0])) is items[2]
-
-    def test_an_archived_one_counts_as_any_other(self, seed_user):
-        """The newest, though an older one is not archived: joined, the newest stays."""
-        older, newest = _one_time(seed_user), _one_time(seed_user)
-        newest.archived_on = display_today()
-        db.session.flush()
-
-        assert item_named(ItemName.of(older)) is newest
 
 
 class TestWhatMakesItAnother:

@@ -120,7 +120,7 @@ def test_the_round_trip(seed_user, rule_id):
     A rule paying every paycheck beside the monthly bill, so each reading of a start is
     carried.
     """
-    make_cadence_rule(bare_expense_template(db.session, seed_user), EVERY_PERIOD)
+    make_cadence_rule(bare_expense_template(db.session, seed_user, name="Lunch"), EVERY_PERIOD)
     db.session.commit()
     everything = text(
         "SELECT rule_id, from_place, series_number, interval_n, unit_id, "

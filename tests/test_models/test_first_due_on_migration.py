@@ -73,6 +73,7 @@ class TestTheDayARepeatFirstGaveItsRow:
             ("into the card", card, monthly_transfer, False, _FEB_5),
         ):
             template = make(seed_user, account, _FEB_5)
+            template.name = name
             if on_or_after:
                 fund_from(template, _ON_OR_AFTER)
             where = (

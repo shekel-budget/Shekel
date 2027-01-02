@@ -238,7 +238,7 @@ class TestTheSettledOnEditPath:
             txn = seed_entry_template["transaction"]
             entry = _add_entry(txn, "50.00", "Kroger")
             other_txn = _create_visible_tracked_txn(
-                seed_user, seed_periods,
+                seed_user, seed_periods, name="Lunch",
             )["transaction"]
 
             resp = auth_client.patch(

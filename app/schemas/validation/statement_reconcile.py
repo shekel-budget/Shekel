@@ -102,6 +102,11 @@ _CONSENT_PREFIX = "consent-"
 #: changed or arrived since the page was drawn.
 _SEPARATE_PREFIX = "separate-"
 
+#: What a line's ADD submits for each paid bill the owner says the charge is no part of, keyed
+#: by its BANK LINE: one bill's row id a field (step#8039).  Sent by *Something extra*, and by
+#: every answer but the Yes of a line suggested as the rest of a bill.
+_EXTRA_PREFIX = "extra-"
+
 #: What a line's TRANSFER names the account at the other end with, keyed
 #: by its BANK LINE (step#5047, task#5274).  **Its own names beside ADD's**,
 #: because one card renders both panes and a browser submits every control in
@@ -282,13 +287,17 @@ def reconcile_creation_payload(form, key: str) -> "dict | None":
     destination = form.get(f"{DESTINATION_PREFIX}{key}", LEAVE_ALONE)
     if destination == LEAVE_ALONE or destination.startswith(BILL_PREFIX):
         return None
-    return {
+    item = {
         "line_id": key,
         "destination": destination,
         "envelope_name": form.get(f"{ENVELOPE_NAME_PREFIX}{key}", ""),
         "category_id": form.get(f"{CATEGORY_PREFIX}{key}", ""),
         **_what_add_was_shown(form, key),
     }
+    extra_to = form.getlist(f"{_EXTRA_PREFIX}{key}")
+    if extra_to:
+        item["no_part_of"] = extra_to
+    return item
 
 
 def _bill_charge_payload(form, key: str) -> "dict | None":

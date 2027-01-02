@@ -32,9 +32,9 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
 
     from app.services.money_moved import Share
 
+    from ._bills import TakenBill
     from ._offers import BankLine, MatchProposal
     from ._placement import Placement
-    from ._short_bills import ShortBill
     from ._subjects import CandidateRow
 
 #: How many of several items a line names before it counts the rest.
@@ -236,7 +236,7 @@ def _outside(rows: "tuple[CandidateRow, ...]", day: "date") -> str:
     return ""
 
 
-def rest_of(bill: "ShortBill") -> "Words":
+def rest_of(bill: "TakenBill") -> "Words":
     """Return what a line is that the bank took for exactly what was left of *bill* (step#8039).
 
     Args:
@@ -247,7 +247,7 @@ def rest_of(bill: "ShortBill") -> "Words":
     """
     return (
         plain("the rest of "), strong(bill.name),
-        plain(f", {money_text(bill.rest)} of {money_text(bill.planned)}"),
+        plain(f", {money_text(bill.rest)} of {money_text(bill.money.planned)}"),
     )
 
 

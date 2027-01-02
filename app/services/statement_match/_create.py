@@ -491,7 +491,7 @@ def create_purchase_from_line(
     """
     reject_ambiguous_destination(creation)
     reject_incomplete_new_envelope(creation)
-    creation = adds.aimed(creation)
+    submitted, creation = creation, adds.aimed(creation)
     # The destination refusal re-asks the row itself
     # (``_destinations.current_destinations``).
     scope, answers = adds.scope, adds.review.answers
@@ -527,6 +527,7 @@ def create_purchase_from_line(
     # ``resolve_destination``, which refuses a destination the pass does not
     # offer and otherwise may write the envelope.
     adds.reject_unreviewed(creation, line)
+    adds.reject_a_paid_bills_name(submitted, line)
     envelope, created = resolve_destination(
         creation, period,
         ActReads(

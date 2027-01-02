@@ -11,8 +11,9 @@
 
    A PRESS IS A FORM, and each holds only the fields of its own act (a recorded Decision): Enter
    in a box can then do nothing but what the box is for.  Each form names its act (`act-<line>`),
-   the line as this page shows it (`line-<line>`), and the items it says the line is NOT
-   (`separate-<line>`), which the door holds it to.  `data-press` is what the page's script sends
+   the line as this page shows it (`line-<line>`), the items it says the line is NOT
+   (`separate-<line>`) and the paid bills it says the charge is no part of (`extra-<line>`),
+   which the door holds it to.  `data-press` is what the page's script sends
    itself (statement_reconcile.js), answered with the line; without it the answer is the page.
 
    NO IS A TICK BOX, ticked for yes and drawn as the words beside it.  On a line under the shared
@@ -53,8 +54,9 @@
   {{ csrf() }}
   <input type="hidden" name="act-{{ id }}" value="{{ act }}">
   <input type="hidden" name="line-{{ id }}" value="{{ waiting.line | reviewed_line_token }}">
-  {% if rules_out and waiting.turned_down %}
-  <input type="hidden" name="separate-{{ id }}" value="{{ waiting.turned_down | reviewed_rows_token }}">
+  {% if rules_out %}
+  {% if waiting.turned_down %}<input type="hidden" name="separate-{{ id }}" value="{{ waiting.turned_down | reviewed_rows_token }}">{% endif %}
+  {% for bill_id in waiting.no_part_of %}<input type="hidden" name="extra-{{ id }}" value="{{ bill_id }}">{% endfor %}
   {% endif %}
   {{ caller() }}
 </form>
@@ -87,7 +89,7 @@
   <button type="submit" class="bank-yes" aria-label="Yes, {{ waiting.line.merchant_label }} {{ waiting.line.amount | bank_figure }} is right">Yes</button>
 {% endcall %}
 {% else %}
-{% call act_form(waiting, "add") %}
+{% call act_form(waiting, "add", rules_out=waiting.suggested_add.bill_id is none) %}
   <input type="hidden" name="destination-{{ id }}" value="{{ waiting.suggested_add.destination }}">
   {{ made_envelope(id, waiting.suggested_add) }}
   <button type="submit" class="bank-yes" aria-label="Yes, {{ waiting.line.merchant_label }} {{ waiting.line.amount | bank_figure }} is right">Yes</button>
@@ -182,6 +184,34 @@
 {% if held %}<input type="hidden" name="separate-{{ id }}" value="{{ held.rows | reviewed_rows_token }}">{% endif %}
 {% endmacro %}
 
+{# One paid bill a line could be more of, as a button: its name, and what the bank took of what
+   was planned (step#8039). #}
+{% macro more_of(id, bill, picked=none) -%}
+<button type="submit" class="bank-choice{% if picked == bill.select_value %} bank-picked{% endif %}" name="destination-{{ id }}" value="{{ bill.select_value }}">More of {{ bill.name }}<small>{% if bill.money %}{{ money(bill.money.spent) }} of {{ money(bill.money.planned) }}, {% endif %}{{ bill.last_taken_on | day_with_year_if_not_this }}</small></button>
+{%- endmacro %}
+
+{# A NEW ITEM UNDER A PAID BILL'S NAME is asked about before it is made (step#8039).  Something
+   extra sends the press again as it was, with the bills it is no part of, which a press of one
+   of the bills does not read. #}
+{% macro part_or_extra(waiting, adding, held) %}
+{% set id = waiting.line.line_id %}
+<div role="group" aria-label="Part of a bill, or something extra?">
+  <p class="bank-lead">Is this more of {{ adding.asked[0].name }}?</p>
+  {% call act_form(waiting, "add", "bank-buttons") %}
+    {{ said_separate(id, held) }}
+    {% if adding.tab.opens_on_a_new_envelope %}
+    <input type="hidden" name="envelope_name-{{ id }}" value="{{ adding.tab.new_envelope.name }}">
+    <input type="hidden" name="category_id-{{ id }}" value="{{ adding.tab.new_envelope.category_id or '' }}">
+    {% endif %}
+    {% for bill in adding.asked %}
+    <input type="hidden" name="extra-{{ id }}" value="{{ bill.transaction_id }}">
+    {{ more_of(id, bill) }}
+    {% endfor %}
+    <button type="submit" class="bank-choice" name="destination-{{ id }}" value="{{ adding.tab.chosen }}">Something extra</button>
+  {% endcall %}
+</div>
+{% endmacro %}
+
 {# What a line may be recorded as with one press: more of a bill the bank took for less than was
    planned (step#8039), an envelope of its paycheck, a card's own charge, or money in. #}
 {% macro one_press(waiting, adding, held) %}
@@ -189,9 +219,7 @@
 {% set picked = adding.tab.chosen if adding.tab.records_a_purchase and adding.tab.refused else none %}
 {% call act_form(waiting, "add", "bank-buttons") %}
   {{ said_separate(id, held) }}
-  {% for bill in adding.bills %}
-  <button type="submit" class="bank-choice{% if picked == bill.select_value %} bank-picked{% endif %}" name="destination-{{ id }}" value="{{ bill.select_value }}">More of {{ bill.name }}<small>{{ money(bill.taken) }} of {{ money(bill.planned) }}, {{ bill.last_taken_on | day_with_year_if_not_this }}</small></button>
-  {% endfor %}
+  {% for bill in adding.bills %}{{ more_of(id, bill, picked) }}{% endfor %}
   {% for envelope in adding.envelopes %}
   {{ made_envelope(id, envelope) }}
   <button type="submit" class="bank-choice{% if picked == envelope.value %} bank-picked{% endif %}" name="destination-{{ id }}" value="{{ envelope.value }}">{{ envelope.name }}
@@ -295,7 +323,7 @@
   {% if asks %}{{ items_form(waiting, pane, "bank-asks") }}{% endif %}
   {% if (waiting.suggested or waiting.suggested_add) and not held %}<p class="bank-lead">Not that. It is:</p>{% endif %}
   {% if held %}{{ already_held(waiting, held, none if asks else pane) }}{% endif %}
-  {% if choices.adding %}<div class="bank-adds">{{ one_press(waiting, choices.adding, held) }}</div>{% endif %}
+  {% if choices.adding %}<div class="bank-adds">{% if choices.adding.asked %}{{ part_or_extra(waiting, choices.adding, held) }}{% endif %}{{ one_press(waiting, choices.adding, held) }}</div>{% endif %}
   <div class="bank-others">
     {% if choices.adding and choices.adding.tab.records_a_purchase %}<div class="bank-adds">{{ other_envelopes(waiting, choices.adding, held) }}</div>{% endif %}
     {% if choices.on_the_grid and not asks and not (held and held.has_one_to_match) %}

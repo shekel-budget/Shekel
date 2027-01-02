@@ -698,6 +698,8 @@ class StatementPurchaseSchema(BaseSchema):
     #: default says what that means.
     reviewed_line = ReviewedLineField(required=False)
     separate_from = fields.List(ReviewedRowField(), required=False)
+    #: The paid bills of this item's name the charge is something extra to (step#8039).
+    no_part_of = fields.List(RowId(), required=False)
 
 
 class StatementIncomeSchema(BaseSchema):

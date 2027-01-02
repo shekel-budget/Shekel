@@ -651,7 +651,8 @@ def purchase_creation(item: dict) -> PurchaseCreation:
         The creation.
     """
     nowhere_yet = PurchaseCreation(
-        line_id=item["line_id"], **_what_add_was_shown(item),
+        line_id=item["line_id"], no_part_of=frozenset(item.get("no_part_of", ())),
+        **_what_add_was_shown(item),
     )
     destination = item["destination"]
     if destination == NEW_ENVELOPE:

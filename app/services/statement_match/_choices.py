@@ -44,12 +44,12 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
 
     from ._already_held import AlreadyHeld
     from ._bars import MerchantAnswers
+    from ._bills import TakenBill
     from ._creations import BillCharge, IncomeCreation, NewEnvelope
     from ._item_lines import ItemChoice
     from ._leftovers import RecordableInflow
     from ._reads import ReviewSet
     from ._scope import ReviewScope
-    from ._short_bills import ShortBill
     from ._transfer_ends import CameBackTransfer, TransferTab
 
     #: One line the review explains by no item, as whichever of its lists holds it.
@@ -90,7 +90,9 @@ class Adding:
     Attributes:
         tab: Which act records it, and what its controls open on
             (:class:`~._panel.AddTab`).
-        bills: The paid bills it could be more of (:class:`~._short_bills.ShortBill`).
+        bills: The paid bills it could be more of (:mod:`._short_bills`), less *asked*.
+        asked: The paid bills whose name the new item asked for has, which he is asked about
+            (:mod:`._same_name`); none for a line no press was refused for.
         envelopes: The envelopes of the line's paycheck; none for money that goes in none.
         elsewhere: The ones he has made before that the paycheck has none of.
         items: The card's own Interest and Fees, as places a line of its statement may go,
@@ -100,7 +102,8 @@ class Adding:
     """
 
     tab: AddTab
-    bills: "tuple[ShortBill, ...]"
+    bills: "tuple[TakenBill, ...]"
+    asked: "tuple[TakenBill, ...]"
     envelopes: "tuple[EnvelopeChoice, ...]"
     elsewhere: "tuple[EnvelopeChoice, ...]"
     items: "tuple[ItemChoice, ...]"
@@ -146,10 +149,12 @@ class Refused:
         add: The ADD, or ``None``.
         transfer: The TRANSFER, as it is drawn again (:func:`~._transfer
             .transfers_came_back`), or ``None``.
+        asked: The paid bills *add* is asked about (:func:`~._same_name.asked_again`).
     """
 
     add: "PurchaseCreation | BillCharge | IncomeCreation | None" = None
     transfer: "CameBackTransfer | None" = None
+    asked: "tuple[TakenBill, ...]" = ()
 
 
 def left_in(
@@ -185,7 +190,7 @@ def left_in(
 def choices_for(
     review: "ReviewSet", item: "Leftover",
     left: "Mapping[int, Decimal | None]", refused: Refused = Refused(),
-    bills: "tuple[ShortBill, ...]" = (),
+    bills: "tuple[TakenBill, ...]" = (),
 ) -> Choices:
     """Return what one line may be answered with.
 
@@ -222,7 +227,7 @@ def choices_for(
 def _adding(
     review: "ReviewSet", item: "CreatableLine | RecordableInflow",
     left: "Mapping[int, Decimal | None]", refused: Refused,
-    bills: "tuple[ShortBill, ...]",
+    bills: "tuple[TakenBill, ...]",
 ) -> Adding:
     """Return what one line may be recorded as.
 
@@ -235,13 +240,15 @@ def _adding(
             tab=AddTab.for_money_in(
                 item, on_a_card=review.answers.bars.on_a_card, refused=add,
             ),
-            bills=(), envelopes=(), elsewhere=(), items=(), already_held=item.already_held,
+            bills=(), asked=(), envelopes=(), elsewhere=(), items=(),
+            already_held=item.already_held,
         )
     if isinstance(add, PurchaseCreation):
         add = review.aimed(add)
     return Adding(
         tab=AddTab.for_purchase(item, add),
-        bills=bills,
+        bills=tuple(bill for bill in bills if bill not in refused.asked),
+        asked=refused.asked,
         envelopes=_envelopes(item, left),
         elsewhere=_elsewhere(item, review.answers),
         items=tuple(

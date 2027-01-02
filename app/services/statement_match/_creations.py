@@ -385,8 +385,31 @@ class NewEnvelope:
     category_id: int
 
 
-@dataclass(frozen=True)
-class PurchaseCreation:
+@dataclass(frozen=True, kw_only=True)
+class LineToAdd:
+    """One bank line its owner asked to record, and what the page showed them of it.
+
+    What every ADD says, whatever it makes of the line: a purchase, a deposit or another charge
+    of a paid bill.  Each is held to it by one check
+    (:meth:`~._adding.AddPass.reject_unreviewed`).
+
+    Attributes:
+        line_id: The bank line to record.
+        reviewed_line: The bank line as the card showed it, its made day
+            included, or ``None`` where no card did: a standing rule filed it,
+            or the page did not say, which the door refuses.
+        separate_from: The rows the owner was shown and answered are not this
+            line (:meth:`~._already_held.AlreadyHeld.is_answered_by`).  Empty
+            where they answered nothing.
+    """
+
+    line_id: int
+    reviewed_line: "ReviewedLine | None" = None
+    separate_from: "frozenset[ReviewedRow]" = frozenset()
+
+
+@dataclass(frozen=True, kw_only=True)
+class PurchaseCreation(LineToAdd):
     """What the owner submitted to turn one bank line into a purchase.
 
     **What to write is ids and a name, with no figure and no day**:
@@ -416,7 +439,6 @@ class PurchaseCreation:
     2026-08-19.
 
     Attributes:
-        line_id: The bank line to record.
         transaction_id: An existing envelope to put it in, or ``None``.
         new_envelope: An envelope to create for it, or ``None``.
         template_id: A rule-less definition to PLACE a row of, in the line's
@@ -426,21 +448,15 @@ class PurchaseCreation:
             Fees (:mod:`._item_lines`), or ``None``.  The KIND and not a row
             or a definition: the door finds or places the item's row, as the
             first charge makes the item.
-        reviewed_line: The bank line as the card showed it, its made day
-            included, or ``None`` where no card did: a standing rule filed it,
-            or the page did not say, which the door refuses.
-        separate_from: The rows the owner was shown and answered are not this
-            line (:meth:`~._already_held.AlreadyHeld.is_answered_by`).  Empty
-            where they answered nothing.
+        no_part_of: The paid bills of this item's name the owner said the charge is something
+            extra to, by their rows' ids (:mod:`._same_name`).  Empty where they said nothing.
     """
 
-    line_id: int
     transaction_id: "int | None" = None
     new_envelope: "NewEnvelope | None" = None
     template_id: "int | None" = None
     card_item: "CardItemKindEnum | None" = None
-    reviewed_line: "ReviewedLine | None" = None
-    separate_from: "frozenset[ReviewedRow]" = frozenset()
+    no_part_of: "frozenset[int]" = frozenset()
 
     @property
     def select_value(self) -> str:
@@ -575,8 +591,8 @@ class CreatedPurchase:  # pylint: disable=too-many-instance-attributes
     card_item: CardItemKindEnum | None = None
 
 
-@dataclass(frozen=True)
-class IncomeCreation:
+@dataclass(frozen=True, kw_only=True)
+class IncomeCreation(LineToAdd):
     """What the owner submitted to record one bank line as an income row.
 
     Ruling **bank_import:R-GW**, plan step ``bank_import:X-gf-1``.  **One id,
@@ -612,36 +628,21 @@ class IncomeCreation:
     remember -- next month's deposit from the same signature would ask again,
     which is the ask-the-same-question-many-times shape ruling **R-GA** exists
     to remove.
-
-    Attributes:
-        line_id: The bank line to record.
-        reviewed_line: See :attr:`PurchaseCreation.reviewed_line`.
-        separate_from: See :attr:`PurchaseCreation.separate_from`.
     """
 
-    line_id: int
-    reviewed_line: "ReviewedLine | None" = None
-    separate_from: "frozenset[ReviewedRow]" = frozenset()
 
-
-@dataclass(frozen=True)
-class BillCharge:
+@dataclass(frozen=True, kw_only=True)
+class BillCharge(LineToAdd):
     """What the owner submitted to add one bank line to a bill already Paid (step#8039).
 
     The figure and the day come from the recorded LINE inside the same transaction, as a
     purchase's do (:class:`PurchaseCreation`).
 
     Attributes:
-        line_id: The bank line to record.
         transaction_id: The bill it is another charge of.
-        reviewed_line: See :attr:`PurchaseCreation.reviewed_line`.
-        separate_from: See :attr:`PurchaseCreation.separate_from`.
     """
 
-    line_id: int
     transaction_id: int
-    reviewed_line: "ReviewedLine | None" = None
-    separate_from: "frozenset[ReviewedRow]" = frozenset()
 
     @property
     def select_value(self) -> str:
@@ -835,7 +836,7 @@ class TransferCreation:
             and said it is none of (ruling#5258, ruling#5461,
             :func:`~._held_transfers.reject_unanswered`): each as the page
             showed it, its figure and its revision, so a row edited since is
-            asked about again.  See :attr:`PurchaseCreation.separate_from`.
+            asked about again.  See :attr:`LineToAdd.separate_from`.
             Empty where they answered nothing.
         loan_month: Which month the payment pays, where the money went into
             a loan (ruling#5265, :mod:`._loan_month`), or ``None`` where no

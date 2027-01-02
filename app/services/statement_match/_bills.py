@@ -9,8 +9,8 @@ very money: a bill marked Paid at ``$200.00`` and the bank's ``$110.00`` beside 
 ``$310.00``.  So the charge is matched to the payment, which is what a match is for.
 
 **One reader for the page and the act.**  What a bill is refused for is
-:meth:`PaidBill.refusal`'s alone, so a bill that is offered (:mod:`._short_bills`) is one the act
-takes.
+:meth:`PaidBill.refusal`'s alone, so a bill that is offered (:mod:`._short_bills`) or asked about
+(:mod:`._same_name`) is one the act takes.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in, a frozen dataclass out,
 no Flask import.  It READS and never writes.
@@ -21,6 +21,7 @@ from __future__ import annotations
 from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 
 from sqlalchemy.orm import joinedload
 
@@ -30,8 +31,11 @@ from app.models.statement_import import BankStatementLine
 from app.models.statement_match import StatementMatch
 from app.models.transaction import Transaction
 from app.services import transaction_service
+from app.services.cash_ledger import money_by_key_or_none
 from app.services.money_moved import Share, explained, payments_of_each, recorded_load
+from app.services.planned_and_spent import PlannedAndSpent
 
+from ._creations import bill_token
 from ._pairing import DAY_WINDOW, widened
 from ._scope import ReviewScope
 
@@ -80,6 +84,64 @@ class PaidBill:
                 "is not taken as part of that bill."
             )
         return None
+
+
+@dataclass(frozen=True)
+class TakenBill:
+    """One paid bill as a page names it: what was planned, what it was paid, and when.
+
+    Attributes:
+        transaction_id: The bill.
+        name: What it is called.
+        money: What it was planned at and what it has been paid, or ``None`` where nothing can
+            work its plan out.
+        last_taken_on: The day the bank last took some of it from the statement's account.
+    """
+
+    transaction_id: int
+    name: str
+    money: PlannedAndSpent | None
+    last_taken_on: date
+
+    @property
+    def rest(self) -> Decimal:
+        """Return what was left of it: zero where the bank took it all, or nobody can say."""
+        return Decimal("0") if self.money is None else self.money.left
+
+    @property
+    def select_value(self) -> str:
+        """Return what pressing its button sends, which is what the page's form is read for."""
+        return bill_token(self.transaction_id)
+
+
+def taken_bills(
+    bills: Collection[PaidBill], scope: ReviewScope,
+) -> list[tuple[PaidBill, TakenBill]]:
+    """Return *bills*, each with what a page says of it, as a page lists them.
+
+    Args:
+        bills: Bills paid from the statement's account.
+        scope: The pass, whose amounts they are measured by.
+
+    Returns:
+        Each with its :class:`TakenBill`, by name and then the newest first.
+    """
+    money = money_by_key_or_none([one.bill for one in bills], scope.basis)
+    return sorted(
+        (
+            (one, TakenBill(
+                transaction_id=one.bill.id, name=one.bill.name, money=money[one.bill.id],
+                last_taken_on=max(
+                    payment.happened.day for payment in one.payments
+                    if payment.side.account_id == scope.account_id
+                ),
+            ))
+            for one in bills
+        ),
+        key=lambda pair: (
+            pair[1].name.casefold(), -pair[1].last_taken_on.toordinal(), pair[1].transaction_id,
+        ),
+    )
 
 
 def paid_bills(bill_ids: Collection[int], scope: ReviewScope) -> dict[int, PaidBill]:

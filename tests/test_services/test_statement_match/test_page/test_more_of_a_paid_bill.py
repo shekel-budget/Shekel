@@ -48,7 +48,7 @@ def _books(seed_user, seed_periods, monkeypatch):
 def _offered(line):
     """The bills a waiting line has a button for: ``(name, taken, planned, day)`` of each."""
     return [
-        (bill.name, bill.taken, bill.planned, bill.last_taken_on)
+        (bill.name, bill.money.spent, bill.money.planned, bill.last_taken_on)
         for bill in line.choices.adding.bills
     ]
 

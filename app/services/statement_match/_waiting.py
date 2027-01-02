@@ -35,6 +35,7 @@ from ._creations import (
     PurchaseCreation,
 )
 from ._leftovers import CreatableLine, RecordableInflow
+from ._same_name import asked_again
 from ._short_bills import ShortBills, short_bills
 from ._suggested import SuggestedMatch, suggested_matches
 from ._transfer import transfers_came_back
@@ -44,12 +45,12 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from collections.abc import Collection, Mapping
     from decimal import Decimal
 
+    from ._bills import TakenBill
     from ._choices import Leftover
     from ._creations import NewEnvelope
     from ._offers import BankLine
     from ._reads import ReviewSet
     from ._scope import ReviewScope
-    from ._short_bills import ShortBill
     from ._subjects import CandidateRow
     from ._transfer_ends import CameBackTransfer
 
@@ -72,11 +73,14 @@ class SuggestedAdd:
         destination: What a Yes sends as where it goes, which the page's form is read for.
         makes: The envelope a Yes makes, where his store's rule asks for one the paycheck has
             not; else ``None``.
+        bill_id: The paid bill a Yes adds it to, which any other answer says it is no part
+            of; else ``None``.
     """
 
     says: Words
     destination: str
     makes: "NewEnvelope | None" = None
+    bill_id: "int | None" = None
 
 
 @dataclass(frozen=True)
@@ -118,6 +122,21 @@ class WaitingLine:
     def turned_down(self) -> "tuple[CandidateRow, ...]":
         """Return the items any answer but a Yes says this line is not: its suggested match's."""
         return () if self.suggested is None else self.suggested.proposal.rows
+
+    @property
+    def no_part_of(self) -> "tuple[int, ...]":
+        """Return the paid bills any answer but a Yes says this line is no part of.
+
+        The one it is suggested as the rest of, and on a line that came back the ones its owner
+        had said so of already, so that nothing is asked twice (:mod:`._same_name`).
+        """
+        said = set()
+        if self.suggested_add is not None and self.suggested_add.bill_id is not None:
+            said.add(self.suggested_add.bill_id)
+        adding = self.choices.adding
+        if adding is not None and isinstance(adding.tab.refused, PurchaseCreation):
+            said |= adding.tab.refused.no_part_of
+        return tuple(sorted(said))
 
 
 @dataclass(frozen=True)
@@ -176,6 +195,8 @@ class _ReadOnce:
         transfers: The refused TRANSFERs, each as it is drawn again, by its line's id.
         left: What is left in each open envelope (:func:`~._choices.left_in`).
         bills: The paid bills the lines could be more of.
+        asked: The paid bills each refused ADD is asked about, by its line's id
+            (:func:`~._same_name.asked_again`).
     """
 
     review: "ReviewSet"
@@ -184,6 +205,7 @@ class _ReadOnce:
     transfers: "Mapping[int, CameBackTransfer]"
     left: "Mapping[int, Decimal | None]"
     bills: ShortBills
+    asked: "Mapping[int, tuple[TakenBill, ...]]"
 
 
 def waiting_lines(
@@ -217,6 +239,7 @@ def waiting_lines(
         transfers=transfers_came_back(scope, review, echo.refused_transfers),
         left=left_in(scope, items),
         bills=short_bills(scope, review),
+        asked=asked_again(scope, review, echo.refused_adds),
     )
     lines = [_waiting_line(item, page) for item in items]
     return Waiting(lines=tuple(sorted(lines, key=lambda one: one.order, reverse=True)))
@@ -237,13 +260,19 @@ def _waiting_line(item: "Leftover", page: _ReadOnce) -> WaitingLine:
     rest = _rest_of_a_bill(item, page)
     choices = choices_for(
         page.review, item, page.left,
-        Refused(add=_refused_add(page.echo, item), transfer=page.transfers.get(line_id)),
+        Refused(
+            add=_refused_add(page.echo, item), transfer=page.transfers.get(line_id),
+            # The Yes and No over a bill's rest ask about that bill already.
+            asked=tuple(bill for bill in page.asked.get(line_id, ()) if bill != rest),
+        ),
         # The bill he is asked about is no second choice once he has said No to it.
-        tuple(bill for bill in page.bills.for_line(line_id) if bill is not rest),
+        tuple(bill for bill in page.bills.for_line(line_id) if bill != rest),
     )
     suggested_add = None
     if rest is not None:
-        suggested_add = SuggestedAdd(says=rest_of(rest), destination=rest.select_value)
+        suggested_add = SuggestedAdd(
+            says=rest_of(rest), destination=rest.select_value, bill_id=rest.transaction_id,
+        )
     elif suggested is None:
         suggested_add = _by_rule(item, choices)
     refusal = page.echo.reasons.get(line_id)
@@ -289,7 +318,7 @@ def _refused_add(
     return None
 
 
-def _rest_of_a_bill(item: "Leftover", page: _ReadOnce) -> "ShortBill | None":
+def _rest_of_a_bill(item: "Leftover", page: _ReadOnce) -> "TakenBill | None":
     """Return the paid bill one line is suggested as the rest of, or ``None`` (step#8039).
 
     Args:

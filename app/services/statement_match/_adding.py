@@ -52,6 +52,7 @@ from app.utils.dates import day_with_year_if_not_this
 from ._aiming import reject_two_of_one_name
 from ._offers import merchant_label
 from ._reads import ReviewSet, review_set
+from ._same_name import bills_of_its_name
 from ._scope import ReviewScope
 from ._submission import as_reviewed
 
@@ -59,7 +60,7 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from app.models.statement_import import BankStatementLine
 
     from ._already_held import AlreadyHeld
-    from ._creations import BillCharge, IncomeCreation, PurchaseCreation
+    from ._creations import LineToAdd, PurchaseCreation
     from ._reads import CardSubject
     from ._submission import ReviewedRow
 
@@ -127,7 +128,7 @@ class AddPass:
 
     def reject_unreviewed(
         self,
-        creation: "PurchaseCreation | IncomeCreation | BillCharge",
+        creation: "LineToAdd",
         line: "BankStatementLine",
     ) -> None:
         """Refuse to add a line the owner has not answered for as it now stands.
@@ -159,6 +160,35 @@ class AddPass:
             self.review.held_if_added(creation),
             creation.separate_from, line, ADDING,
         )
+
+
+    def reject_a_paid_bills_name(
+        self, creation: "PurchaseCreation", line: "BankStatementLine",
+    ) -> None:
+        """Refuse a new item under a paid bill's name until its owner says what it is.
+
+        The purchase door calls it last of what it asks the owner, before it writes anything
+        (step#8039, a recorded Decision).
+
+        Args:
+            creation: The ADD, **as submitted** (:func:`~._same_name.bills_of_its_name`).
+            line: The line as it stands now, under the door's lock.
+
+        Raises:
+            ValidationError: When a bill of that name could be what the charge is part of, and
+                the owner has not said it is no part of it.
+        """
+        bills = bills_of_its_name(creation, line, self.scope, self.review.answers.view)
+        if not bills:
+            return
+        name = bills[0].bill.name
+        one = len(bills) == 1
+        raise ValidationError(_refused(
+            line, ADDING,
+            f"{name} is also the name of {'a bill' if one else f'{len(bills)} bills'} your "
+            f"bank took",
+            f"Say first whether this is more of {'that bill' if one else 'one of them'}.",
+        ))
 
 
 @dataclass(frozen=True)
@@ -291,7 +321,7 @@ def _could_be_held(held: "AlreadyHeld") -> str:
 
 
 def _reject_another_day(
-    creation: "PurchaseCreation | IncomeCreation | BillCharge",
+    creation: "LineToAdd",
     line: "BankStatementLine",
 ) -> None:
     """Refuse a line whose day is not the one the page showed (**R-BI14**).

@@ -67,7 +67,7 @@
 {{ amount_box }}
 <div class="item-window__pair">
   {% call field("paid-on-" ~ txn.id, paid_says) %}
-  {{ paid_on_box("paid-on-" ~ txn.id, paid.paid_on, today, settle_day_min) }}
+  {{ paid_on_box("paid-on-" ~ txn.id, paid.paid_on, match.line.spent_on, settle_day_min) }}
   {% endcall %}
   {{ accounts_day_box }}
 </div>

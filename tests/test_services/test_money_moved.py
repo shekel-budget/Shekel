@@ -816,7 +816,8 @@ class TestTheMatchARecordIsIn:
         assert found[kroger].match_id == undone_by(match_on(line.id))
         assert found[kroger].others == 1
         assert found[kroger].line == NamedLine(
-            line_id=line.id, posted_on=line.posted_on, amount=Decimal("-160.25"),
+            line_id=line.id, posted_on=line.posted_on, spent_on=line.posted_on,
+            amount=Decimal("-160.25"),
         )
 
     def test_one_an_import_filed_says_so(self, seed_user):

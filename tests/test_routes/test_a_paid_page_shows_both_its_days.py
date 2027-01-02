@@ -11,14 +11,12 @@ paycheck's first day.
 """
 
 import re
-from datetime import timedelta
 from decimal import Decimal
 
 import pytest
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.utils.dates import display_today
 from tests._events import (
     BankDay,
     HowKnown,
@@ -276,28 +274,27 @@ class TestPuttingItRight:
         committed()
         assert event_of(item) == before
 
-    def test_a_day_after_the_banks_is_refused_in_words(self, auth_client, seed_user, item):
-        """And what was typed beside it is not saved either."""
+    def test_a_day_after_the_bank_says_it_was_spent_is_held_by_the_box(
+        self, auth_client, seed_user, item,
+    ):
+        """The browser says so before anything is sent, day 5 being the one it posted."""
+        with pytest.raises(BrowserHoldsThePress):
+            press(page_of(auth_client, item), "Save", paid_on=_posts(seed_user, 5))
+
+    def test_and_by_the_save_where_the_page_was_older(self, auth_client, seed_user, item):
+        """In words, and what was typed beside it is not saved either."""
         before = event_of(item)
+        sent = press(page_of(auth_client, item), "Save", notes="by phone")
+        sent.posted["paid_on"] = [_posts(seed_user, 5)]
 
         refused(
-            press(
-                page_of(auth_client, item), "Save", paid_on=_posts(seed_user, 5),
-                notes="by phone",
-            ).send(auth_client),
+            sent.send(auth_client),
             f"Nothing was saved. The bank says this was paid on {_says(seed_user, 4)}, "
             f"{day_of(seed_user, 4).year}, so it can't have been paid later than that.",
         )
 
         assert event_of(item) == before
         assert db.session.get(type(item), item.id).notes is None
-
-    def test_a_day_that_has_not_come_is_held_by_the_box(self, auth_client, item):
-        """The browser says so before anything is sent."""
-        tomorrow = display_today() + timedelta(days=1)
-
-        with pytest.raises(BrowserHoldsThePress):
-            press(page_of(auth_client, item), "Save", paid_on=tomorrow.isoformat())
 
     def test_with_the_match_undone_in_another_tab(self, auth_client, seed_user, item):
         """The page is out of date: nothing is saved, and it says so."""

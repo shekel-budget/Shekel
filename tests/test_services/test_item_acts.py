@@ -74,9 +74,12 @@ def _reads(**said):
 
 def _match(day, match_id=7):
     """A match with the bank's line of *day* in December."""
+    day = date(2026, 12, day)
     return NamedMatch(
         match_id=match_id, account_id=1, filed_at_import=False, others=0,
-        line=NamedLine(line_id=match_id, posted_on=date(2026, 12, day), amount=Decimal("-120.00")),
+        line=NamedLine(
+            line_id=match_id, posted_on=day, spent_on=day, amount=Decimal("-120.00"),
+        ),
     )
 
 

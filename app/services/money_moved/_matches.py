@@ -32,12 +32,15 @@ class NamedLine:
     Attributes:
         line_id: The line's id.
         posted_on: The day the bank posted it.
+        spent_on: The day it says the money was spent, the day it posted where it states no
+            other: nothing it explains was paid later (step#6537).
         amount: Its signed figure as the bank states it, negative for money leaving the
             account.
     """
 
     line_id: int
     posted_on: date
+    spent_on: date
     amount: Decimal
 
 
@@ -82,19 +85,21 @@ def matches_of(side_ids: Collection[int]) -> dict[int, NamedMatch]:
         .scalar_subquery()
     )
     return {
-        side_id: NamedMatch(
+        side.id: NamedMatch(
             match_id=match_id,
             account_id=account_id,
             filed_at_import=filed_at_import,
-            line=NamedLine(line_id=line_id, posted_on=posted_on, amount=amount),
+            line=NamedLine(
+                line_id=line_id, posted_on=posted_on, spent_on=side.line_spent_on, amount=amount,
+            ),
             others=sharing,
         )
         for (
-            side_id, match_id, account_id, filed_at_import,
+            side, match_id, account_id, filed_at_import,
             line_id, posted_on, amount, sharing,
         ) in db.session.execute(
             select(
-                EventSide.id,
+                EventSide,
                 StatementMatch.id, StatementMatch.account_id, StatementMatch.filed_at_import,
                 BankStatementLine.id, BankStatementLine.posted_on, BankStatementLine.amount,
                 others,

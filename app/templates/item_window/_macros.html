@@ -97,12 +97,12 @@
 
 {#- **The day he paid it**, beside the bank's own day where a line is matched (step#6537): it says
     the paycheck the money counts in.  Posted on every save, and the day it was drawn with says
-    nothing.  Its first day is never later than the one drawn, for `moved_on_box`'s reason; a day
-    after the bank's is refused in words by the save, which a browser's own bound would not
-    give. -#}
-{% macro paid_on_box(box_id, drawn, today, first_day) %}
+    nothing.  Its first day is never later than the one drawn, for `moved_on_box`'s reason, and its
+    last is the day the bank line says the money was spent: the browser holds a later one, and
+    what else was typed stays in the window. -#}
+{% macro paid_on_box(box_id, drawn, last_day, first_day) %}
 <input type="date" name="paid_on" id="{{ box_id }}" value="{{ drawn.isoformat() }}"
-       min="{{ ([first_day, drawn]|min).isoformat() }}" max="{{ today.isoformat() }}"
+       min="{{ ([first_day, drawn]|min).isoformat() }}" max="{{ last_day.isoformat() }}"
        class="form-control form-control-sm">
 {% endmacro %}
 

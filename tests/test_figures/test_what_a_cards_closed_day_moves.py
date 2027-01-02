@@ -14,7 +14,7 @@ import pytest
 from app.extensions import db
 from tests._card_files import answered, feb, jan, visa_with_files
 from tests._card_payments import (
-    cancel_payment_due, payday_payoff, payment_due, settle_payment,
+    cancel_payment_due, one_off_payment, payday_payoff, payment_due, settle_payment,
 )
 from tests._empty import EMPTY_DICT
 from tests._events import unmatched
@@ -162,9 +162,10 @@ def test_its_payment_asks_what_is_owed_and_checking_has_less(
 
     The card owes nothing from Jan 30 on, as before.  Its paycheck of Jan 16 took in no $30.00 of
     its typed balance now: it began at 0.00, its bills of 75.00 left it at -75.00, and the
-    correction had put it at -45.00.
+    correction had put it at -45.00.  A payment of $50.00 on the 28th is $50.00, as it was.
     """
     visa.types_0_and_30_posts_that_evening()
+    extra = one_off_payment(seed_user, visa.card, visa.periods[1], "50.00", jan(28))
     card, checking = visa.card.id, seed_user["account"].id
     on_checking, on_card = (f"transfer-{payment.id}-on-{one}" for one in (checking, card))
     of, paid = f"paycheck/{card}/{jan(16)}", f"paycheck/{card}/{jan(30)}"
@@ -172,6 +173,7 @@ def test_its_payment_asks_what_is_owed_and_checking_has_less(
 
     assert _said(tmp_path, {
         **read, **_asks(payment, checking, card, "45.00"),
+        **_asks(extra, checking, card, "50.00"),
         f"cell/{checking}/{jan(30)}/{on_checking}/says": "Visa: $45.00 -- Projected",
         f"cell/{card}/{jan(30)}/{on_card}/shows": "$45",
         f"cash/{card}/paycheck-end/{jan(29)}": "-45.00",

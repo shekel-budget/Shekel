@@ -20,8 +20,9 @@ Not stated here, so a run on a dump holding one fails: money a typed balance hol
 took later, or took by then that the balance does not hold; two balances typed for one day; a
 payment still to pay that was due before the last balance typed; one smaller than what it changes
 by, or one of nothing by a card in credit; one that no longer stands where it did among its day's
-items; a card its payment does not pay in full; a balance sheet whose page gains or loses the
-card's line; and a page to the dollar where two amounts that round alike no longer do.
+items; a card whose payments are of its statements, or do not pay it in full; a balance sheet
+whose page gains or loses the card's line; and a page to the dollar where two amounts that round
+alike no longer do.
 """
 
 import calendar
@@ -73,7 +74,8 @@ JOIN ref.account_types k ON k.id = a.account_type_id AND k.has_revolving_credit
 WHERE h.statement_import_id IS NULL
 ORDER BY h.account_id, h.observed_on, h.id
 """
-#: Each payment of a card the app works the amount of out, soonest first, and whether it was paid.
+#: Each payment of everything a card owes, soonest first, and whether it was paid.  One holds no
+#: amount of its own: it is worked out from what is owed the day before it is due.
 _PAYMENTS = """
 SELECT x.to_account_id, x.id, x.transfer_template_id, x.from_account_id,
     coalesce(x.due_date, p.start_date), p.start_date, s.is_settled
@@ -81,6 +83,9 @@ FROM budget.transfers x
 JOIN budget.scenarios c ON c.id = x.scenario_id AND c.is_baseline
 JOIN budget.pay_periods p ON p.id = x.pay_period_id
 JOIN ref.statuses s ON s.id = x.status_id AND s.name <> 'Cancelled'
+JOIN budget.card_payment_settings w
+    ON w.transfer_template_id = x.transfer_template_id AND w.card_account_id = x.to_account_id
+JOIN ref.card_payment_modes m ON m.id = w.mode_id AND m.name = 'card_balance'
 WHERE NOT x.is_deleted AND x.amount IS NULL
 ORDER BY coalesce(x.due_date, p.start_date), x.id
 """

@@ -69,7 +69,7 @@
 {% endif %}
 {% endif %}
 
-{% if txn.is_placed and not cancelled %}{% include "item_window/_row_item_fields.html" %}{% endif %}
+{% if not txn.template.recurs and not cancelled %}{% include "item_window/_row_item_fields.html" %}{% endif %}
 {% if not cancelled %}{% include "item_window/_row_leftover.html" %}{% endif %}
 {% if cancelled %}
 <div class="small text-body-secondary mb-2">

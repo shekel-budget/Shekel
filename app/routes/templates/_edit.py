@@ -353,19 +353,15 @@ def save_the_edit(
     if not isinstance(takes_effect, TakesEffect):
         return takes_effect
 
-    # A definition that neither has nor had a rule does not regenerate at all
+    # The rows no schedule wrote are reached HERE or nowhere (plan step
+    # balance:X-bi-7a, task#8006): a one-time item does not regenerate at all
     # (the gate inside ``regenerate_or_conflict_chooser`` returns before
-    # touching a row -- that is what closes defect D16), so the rows it holds
-    # are reached HERE or nowhere (plan step balance:X-bi-7a; the transfer
-    # twin's ``_regenerate_and_commit_template`` takes the same fork).  On
-    # this door that is a one-off's definition being given a cadence (*make
-    # this repeat*) or edited before one: a cadence can no longer be CLEARED
-    # here (balance:X-bi-7b, R-BAL23), so the "cleared cadence" sweep the
-    # regeneration below performs is reached from the transfer twin alone.
-    if not before.had_recurrence_rule and not template.recurs:
-        propagate_to_non_repeating_rows(
-            template, refiled=template.category_id != before.category_id,
-        )
+    # touching a row -- that is what closes defect D16), and the pass of one
+    # that repeats reads none of what was added to it.  Before the
+    # refusal below, which grades each where this leaves it.
+    propagate_to_non_repeating_rows(
+        template, refiled=template.category_id != before.category_id,
+    )
 
     # Regenerate future transactions, diverting to the conflict chooser when
     # an amount change would overwrite hand-edited upcoming instances (the

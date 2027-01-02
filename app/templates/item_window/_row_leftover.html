@@ -6,7 +6,7 @@
     row that offers none: a bill, a paid one.  A card's own item offers nothing, nothing
     being planned in it (step#1038, step#1247). -#}
 {% from "_leftover_macros.html" import leftover_buttons, leftover_select with context %}
-{% if txn.is_placed and txn.is_expense and not card_item %}
+{% if not txn.template.recurs and txn.is_expense and not card_item %}
 {{ leftover_select('leftover-' ~ txn.id, txn.leftover_answer_id, small=true, class='mb-2') }}
 {% elif paycheck_answer %}
 {{ leftover_buttons(txn.id, paycheck_answer) }}

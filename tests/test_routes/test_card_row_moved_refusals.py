@@ -3,11 +3,11 @@ Shekel Budget App -- a day another row answers refuses a move on the card
 
 Plan step **credit_card:CC-6**, its task#2977 (**ruling#2976**), split from
 ``test_card_row_moved.py``, whose docstring states the rule, the money and the clock.  A
-bill's row moved on the card can take today or a first day, and the occurrence index
-refuses a day a sibling already answers, so each door refuses it in words, and Carry
-Forward's modal says so before the press.  An extra payment has no such index, and two may
+bill's row moved on the card can take today or a first day, and an item's bill is due once a
+day, so each door refuses a day a sibling is due, in words, and Carry
+Forward's modal says so before the press.  Two extra payments may
 fall on one day (ruling#5996): only a second one with no day of its own in one paycheck is
-refused.  Rows that answer one day and are dated another are a cleared cadence's survivors
+refused.  Transfers that answer one day and are dated another are a cleared cadence's survivors
 (ruling R-BAL94's shape), written here by hand because no door can now make one.
 """
 
@@ -31,7 +31,6 @@ from tests.test_routes.test_card_row_moved import (
     _dates,
     _FEB_1,
     _FEB_5,
-    _FEB_13,
     _JAN_16,
     _JAN_18,
     _JAN_20,
@@ -62,7 +61,7 @@ def _on_feb_1():
 
 
 class TestADayAnotherRowAnswers:
-    """The occurrence index still refuses a day a sibling answers, as a sentence."""
+    """A day a sibling is due is refused, as a sentence."""
 
     @pytest.mark.usefixtures("on_jan_22")
     def test_the_popover_refuses_it(self, auth_client, seed_user, seed_periods):
@@ -139,21 +138,16 @@ class TestADayAnotherRowAnswers:
     def test_a_row_keeping_its_date_is_not_asked(
         self, auth_client, seed_user, seed_periods,
     ):
-        """A sibling answers Jan 16, and a row dated Jan 16 and staying is not refused.
+        """Two of one item are due Jan 16, and one of them, carried, is not refused.
 
-        A cleared cadence's survivor can answer one day and be dated another (ruling
-        R-BAL94's shape), so the row's own date can be a day its sibling answers.  It
-        answers what it answered, so nothing collides, and the batch carries it.
+        It is due the day it was due, so the move takes no day from the other.
         """
         card = a_visa(seed_user)
         row = _add_bill(
             auth_client, seed_user, card, seed_periods[1],
             door=_THE_ADD_FORM, typed=_JAN_16,
         )
-        row.occurs_on = date(2026, 1, 10)
-        sibling = _a_second_row_of(row, seed_periods[3], _JAN_16, seed_user)
-        sibling.stated_due_date = _FEB_13
-        db.session.commit()
+        _a_second_row_of(row, seed_periods[3], _JAN_16, seed_user)
 
         modal = _modal(auth_client, seed_periods[1])
         assert "It keeps its date, Jan 16, 2026." in modal
@@ -162,9 +156,8 @@ class TestADayAnotherRowAnswers:
         response = _carry(auth_client, seed_periods[1])
 
         assert response.status_code == 200, response.data[:400]
-        db.session.refresh(row)
-        assert row.due_date == _JAN_16
-        assert row.occurs_on == date(2026, 1, 10)
+        assert _dates(row) == (_JAN_16, _JAN_16)
+        assert row.pay_period_id == seed_periods[2].id
 
     @pytest.mark.usefixtures("on_feb_1")
     def test_the_paycheck_holding_a_row_is_said_first_too(
@@ -263,32 +256,6 @@ class TestADayAnotherRowAnswers:
         assert response.status_code == 200, response.data[:400]
         assert _dates(row) == (_FEB_1, None)
         assert _dates(other) == (_JAN_18, _JAN_18)
-
-    @pytest.mark.usefixtures("on_feb_1")
-    def test_a_kept_row_does_not_take_the_day_from_a_row_re_dated_onto_it(
-        self, auth_client, seed_user, seed_periods,
-    ):
-        """Off a card: A stays Jan 30 answering Jan 10, B takes Jan 30, and the batch carries.
-
-        A answers Jan 10, not the day it is dated, so nothing collides.  A lower id than
-        B, so a kept row counting against the rows after it refused this batch.  B was
-        given no day, so it takes its new paycheck's first.
-        """
-        row = _add_bill(
-            auth_client, seed_user, seed_user["account"], seed_periods[1],
-            door=_THE_ADD_FORM, typed=_JAN_30,
-        )
-        row.occurs_on = date(2026, 1, 10)
-        other = _a_second_row_of(row, seed_periods[1], None, seed_user)
-        assert row.id < other.id
-
-        assert 'aria-disabled="true"' not in _modal(auth_client, seed_periods[1])
-        response = _carry(auth_client, seed_periods[1])
-
-        assert response.status_code == 200, response.data[:400]
-        assert _dates(other) == (_JAN_30, None)
-        db.session.refresh(row)
-        assert (row.due_date, row.occurs_on) == (_JAN_30, date(2026, 1, 10))
 
     @pytest.mark.usefixtures("on_feb_1")
     def test_a_transfer_already_dated_today_keeps_its_occurrence_beside_one_moved_there(

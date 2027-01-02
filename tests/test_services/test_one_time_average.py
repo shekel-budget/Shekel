@@ -29,10 +29,11 @@ from tests._statement_rows import an_import
 from tests._test_helpers import (
     capture_sql_statements,
     generate_row_of,
-    make_every_period_rule,
+    made_to_repeat,
     one_off_row_of,
 )
 from tests._unplanned import bought_once, set_aside
+from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
 
 
 def _average(seed_user, *, account=None, as_of=None):
@@ -209,12 +210,22 @@ class TestWhatItHolds:
         assert _listed(_average(seed_user)) == [("Fine", Decimal("40.00"))]
 
     def test_not_one_made_to_repeat_since(self, seed_user, seed_periods_today):
-        """A gym visit given a schedule is in the plan from then on."""
+        """A gym visit that is now the schedule's own is in the plan from then on."""
         gym = bought_once(seed_user, seed_periods_today[2], "Gym", "60.00")
-        make_every_period_rule(gym.template)
-        db.session.commit()
+        made_to_repeat(gym.template, EVERY_PERIOD)
 
         assert _listed(_average(seed_user)) == [("Fine", Decimal("40.00"))]
+
+    def test_one_its_items_schedule_does_not_name(self, seed_user, seed_periods_today):
+        """A gym visit the day before the schedule begins was bought once, and still is."""
+        gym = bought_once(seed_user, seed_periods_today[2], "Gym", "60.00")
+        made_to_repeat(
+            gym.template, MONTHLY, starts_on=gym.due_date + timedelta(days=1),
+        )
+
+        assert _listed(_average(seed_user)) == [
+            ("Gym", Decimal("60.00")), ("Fine", Decimal("40.00")),
+        ]
 
     def test_not_money_that_came_in(self, seed_user, seed_periods_today):
         """A $60.00 deposit is no expense, and says nothing of the money set aside."""

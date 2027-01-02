@@ -583,7 +583,7 @@ def _one_time_items_named(
     )
     spent: dict[str, list[Decimal]] = defaultdict(list)
     for row in rows:
-        if not row.recurs and not row.is_income and spent_on(row) != ZERO:
+        if not row.template.recurs and not row.is_income and spent_on(row) != ZERO:
             spent[row.template.name].append(spent_on(row))
     return {name: SameName(len(each), sum(each, ZERO)) for name, each in spent.items()}
 

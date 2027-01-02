@@ -59,7 +59,9 @@ def paycheck_answer(row: Transaction) -> PaycheckAnswer | None:
     Returns:
         The answer, or ``None`` where the card offers no choice.
     """
-    if row.is_placed or not is_projected(row) or not row.tracks_purchases:
+    if (
+        not row.template.recurs or not is_projected(row) or not row.tracks_purchases
+    ):
         return None
     return PaycheckAnswer(
         in_force=row.leftover_outcome_id, usual=row.leftover_answer_id,

@@ -331,7 +331,7 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             line = db.session.get(PaycheckLine, definition_id)
             assert line.recurrence_rule.newest.interval_n == 2
             bill = db.session.get(Transaction, bill_id)
-            assert (bill.occurs_on, bill.place_in_line, bill.first_due_on) == (
+            assert (bill.stated_due_date, bill.place_in_line, bill.first_due_on) == (
                 seed_periods[2].start_date, None, None,
             )
 

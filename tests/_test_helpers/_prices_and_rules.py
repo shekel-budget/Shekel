@@ -234,10 +234,8 @@ def bare_expense_template(
     owner's is the one such a row would have had the grid mint it
     (**R-BAL20**), and this is the shared builder of that shape (the audit
     trigger's workloads keep a local one, ``tests._audit_trigger_workloads
-    ._rule_less_definition``); each such row takes its OWN definition,
-    because two undated rows of one definition in one paycheck collide on
-    ``idx_transactions_template_scenario_undated`` and two dated ones on the
-    occurrence index.
+    ._rule_less_definition``); each such row takes its OWN definition, as
+    the grid gives each.
 
     Distinct from :func:`make_expense_template`, which already gives its
     template an every-paycheck rule -- authoring a second onto that one is

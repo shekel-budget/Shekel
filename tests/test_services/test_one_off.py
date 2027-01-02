@@ -12,9 +12,9 @@ it states against the ruling that states it:
   date (**R-BAL21**, step#5313); the row states no figure and resolves through
   amount rule 3 to the stated amount -- and keeps resolving to it on any date,
   because a first price answers every day before the next change;
-* a row nobody gave a DUE DATE states none and answers no occurrence, and is
-  due on the first day of the paycheck it is in (step#6536's first Decision);
-  one given a day keeps it, a payday included, and answers it (**R-BAL25**);
+* a row nobody gave a DUE DATE states none, and is due on the first day of the
+  paycheck it is in (step#6536's first Decision); one given a day keeps it, a
+  payday included, and neither answers a day of a schedule (task#8006);
 * the row is born Projected and unflagged (``is_override`` False,
   **R-BAL28**), priced ``derived(TEMPLATE)``;
 * a definition may carry NO category (**R-BAL24**, migration
@@ -42,7 +42,6 @@ from app.services.one_off import (
     RowToMove,
     another_row_answers,
     dates_after_move,
-    day_answered,
     place_one_off,
     place_row_of,
     restate_price,
@@ -199,7 +198,7 @@ class TestWhatTheProducerMints:
 
             db.session.refresh(row)
             assert row.stated_due_date == period.start_date
-            assert row.occurs_on == period.start_date
+            assert row.occurs_on is None
             assert row.due_date == period.start_date
 
     def test_a_row_added_to_a_card_is_due_the_day_it_was_added(
@@ -234,7 +233,7 @@ class TestWhatTheProducerMints:
             db.session.commit()
 
             assert row.due_date == stated
-            assert row.occurs_on == stated
+            assert row.stated_due_date == stated
             assert amount_versions(row.template)[0].effective_date is None
 
     def test_the_row_is_born_projected_unflagged_and_the_owners(
@@ -541,12 +540,12 @@ class TestAMovedRowOnACard:
 
 
 class TestTheOneWriterOfAPlacedRowsDate:
-    """``state_dates``: the day given and the occurrence it answers, as one act (R-BAL25)."""
+    """``state_dates``: the day it is due and the day it came onto its card, as one act."""
 
-    def test_both_columns_take_the_day_and_both_lose_it(
+    def test_a_row_takes_the_day_and_loses_it(
         self, app, seed_user, seed_periods_today,
     ):
-        """One call, two columns: a day given, then none, and the row shows its payday."""
+        """A day given, then none, and the row shows its payday again."""
         with app.app_context():
             period = _period(seed_user, seed_periods_today, 4)
             row = place_one_off(
@@ -558,44 +557,39 @@ class TestTheOneWriterOfAPlacedRowsDate:
             db.session.commit()
             db.session.refresh(row)
             assert row.stated_due_date == moved_to
-            assert row.occurs_on == moved_to
             assert row.due_date == moved_to
 
             state_dates(row, PlacedDates(None, None))
             db.session.commit()
             db.session.refresh(row)
             assert row.stated_due_date is None
-            assert row.occurs_on is None
             assert row.due_date == period.start_date
 
-    def test_a_day_the_row_already_states_re_keys_nothing(
+    def test_the_day_it_came_onto_its_card_goes_with_it(
         self, app, seed_user, seed_periods_today,
     ):
-        """A cleared cadence's survivor answers another day than it is due, and keeps it."""
+        """One nobody gave a day is due the day it came onto its card."""
         with app.app_context():
             period = _period(seed_user, seed_periods_today, 4)
-            due = period.start_date + timedelta(days=2)
             row = place_one_off(
-                _spec(seed_user), period,
-                row_to_place(due_date=due), scenario_id=seed_user["scenario"].id,
+                _spec(seed_user), period, row_to_place(due_date=period.start_date),
+                scenario_id=seed_user["scenario"].id,
             )
-            row.occurs_on = period.start_date
-            db.session.commit()
-
-            state_dates(row, PlacedDates(due, None))
+            came = period.start_date + timedelta(days=3)
+            state_dates(row, PlacedDates(None, came))
             db.session.commit()
             db.session.refresh(row)
-            assert row.stated_due_date == due
-            assert row.occurs_on == period.start_date
+            assert (row.stated_due_date, row.on_card_from) == (None, came)
+            assert row.due_date == came
 
 
 class TestAnItemIsDueOnceADay:
-    """``another_row_answers`` and ``day_answered``: the sibling refusal's one question."""
+    """``another_row_answers``: the sibling refusal's one question."""
 
     def test_a_row_given_no_day_takes_the_day_it_is_due(
         self, app, seed_user, seed_periods_today,
     ):
-        """No index sees it, so the question does: a repeat added later would."""
+        """The day it is worked out to be due is taken as a day given is."""
         with app.app_context():
             period = _period(seed_user, seed_periods_today, 4)
             scenario_id = seed_user["scenario"].id
@@ -605,7 +599,6 @@ class TestAnItemIsDueOnceADay:
             )
             db.session.commit()
 
-            assert day_answered(row) == period.start_date
             assert another_row_answers(row.template_id, scenario_id, period.start_date)
             assert not another_row_answers(
                 row.template_id, scenario_id, period.start_date, except_row_id=row.id,
@@ -628,30 +621,10 @@ class TestAnItemIsDueOnceADay:
             )
             db.session.commit()
 
-            assert day_answered(row) == given
             assert another_row_answers(row.template_id, scenario_id, given)
             assert not another_row_answers(
                 row.template_id, scenario_id, period.start_date,
             )
-
-    def test_a_dated_row_answering_no_occurrence_takes_no_day(
-        self, app, seed_user, seed_periods_today,
-    ):
-        """The line a carry adds to a repeating item is dated and claims no day."""
-        with app.app_context():
-            period = _period(seed_user, seed_periods_today, 4)
-            scenario_id = seed_user["scenario"].id
-            given = period.start_date + timedelta(days=5)
-            row = place_one_off(
-                _spec(seed_user), period,
-                row_to_place(due_date=given), scenario_id=scenario_id,
-            )
-            row.occurs_on = None
-            db.session.commit()
-
-            assert day_answered(row) is None
-            assert not another_row_answers(row.template_id, scenario_id, given)
-
 
 class TestRestatePrice:
     """``restate_price``: the definition takes the figure, the row reads it (R-BAL29 / R-BAL37)."""

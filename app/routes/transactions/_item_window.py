@@ -184,12 +184,12 @@ def _edit_boxes(txn: Transaction, ctx: BalanceContext) -> dict[str, Any]:
     return {
         # Why its amount is what it is, where Shekel worked it out and has a word to say.
         "figure_notes": figure_notes_by_key([txn], ctx)[cell_key(txn)],
-        # A placed row's item is edited here (ruling **R-BAL23**), so its categories are
+        # A one-time row's item is edited here (ruling **R-BAL23**), so its categories are
         # the item's own form's: the owner's active ones, and the row's own when that is
         # archived, so an untouched save posts the category the row has.
-        "categories": category_service.list_categories_for_edit(
-            current_user.id, txn.category,
-        ) if txn.is_placed else (),
+        "categories": () if txn.template.recurs else (
+            category_service.list_categories_for_edit(current_user.id, txn.category)
+        ),
         # What a one-time expense says of the money set aside for them, in one line of
         # words (ruling#7574), and what this envelope's paycheck does with money left over
         # (step#6530): ``None`` for a row that is asked neither.

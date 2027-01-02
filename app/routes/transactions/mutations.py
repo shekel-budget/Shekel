@@ -343,11 +343,8 @@ def _apply_regular_update(txn, data, *, target_period, asked: Asked):
             # the purchases) and so autoflushes the ``setattr`` loop's staged
             # mutations as the version-pinned UPDATE.  Left above the ``try`` that
             # was the request's FIRST flush sitting outside its own exception net: a
-            # concurrent commit surfaced as a 500 instead of the designed 409, and a
-            # period move whose ``is_override`` had not yet been written tripped
-            # the generation index (then keyed on the paycheck, now
-            # ``idx_transactions_template_scenario_undated`` for an undated row)
-            # as an uncaught ``IntegrityError``.  Found by adversarial review; the comment below
+            # concurrent commit surfaced as a 500 instead of the designed 409.
+            # Found by adversarial review; the comment below
             # claimed the three excepts covered the whole tail, and they covered the
             # tail while the first flush had moved above it.
             #

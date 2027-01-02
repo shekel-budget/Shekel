@@ -26,6 +26,8 @@ it over.
 Pure lookup: no query, no write, no Flask.
 """
 
+from sqlalchemy import or_
+
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
@@ -37,8 +39,15 @@ def row_selector_for(template, scenario_id: int) -> TemplateRowSelector:
     """Return which rows *template*'s occurrences live in, in *scenario_id*.
 
     The table the two recurrence engines' difference is written in: the mapped
-    class a definition's generated rows are, and that class's foreign key back
-    to the definition.  Nothing else about a selector depends on the kind.
+    class a definition's generated rows are, that class's foreign key back
+    to the definition, and which of them a pass keeps in step.
+
+    **A purchase somebody added is no schedule's to keep** (task#8006): read by the pass of
+    the repeating item it is on, it would be deleted as a day the schedule no longer
+    names.  It follows its item through
+    :func:`app.services.definition_edit.propagate_to_unruled_rows` instead.  One changed
+    by hand is read all the same, and held back for its owner to be asked about as any
+    other is (ruling#3230): the line money left over waits on is one.
 
     Args:
         template: A :class:`~app.models.transaction_template.TransactionTemplate`
@@ -57,6 +66,10 @@ def row_selector_for(template, scenario_id: int) -> TemplateRowSelector:
     if isinstance(template, TransactionTemplate):
         return TemplateRowSelector(
             Transaction, Transaction.template_id, template, scenario_id,
+            its_to_keep=(or_(
+                Transaction.first_due_on.is_not(None),
+                Transaction.is_override.is_(True),
+            ),),
         )
     if isinstance(template, TransferTemplate):
         return TemplateRowSelector(

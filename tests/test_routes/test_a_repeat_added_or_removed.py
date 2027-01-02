@@ -2,10 +2,11 @@
 Shekel Budget App -- what a repeat added to an item, or taken off one, does to its days
 
 Plan step **balance step#6536**, its task#6888.  A one-time item nobody gave a day is known
-by its paycheck, and a repeating one by its dates.  So a repeat added to an item gives each
-row it already holds the day it was showing, and a repeat taken off a transfer lets the
-paydays it gave go, so a later move takes them along.  The day a row shows is the same
-before and after either save.
+by its paycheck, and a repeating one by its dates.  So a repeat added to a transfer gives each
+one it already holds the day it was showing, and a repeat taken off it lets the paydays it gave
+go, so a later move takes them along.  A repeat added to a bill takes in the one on each of its
+dates and leaves the rest as they are, purchases of their own (task#8006).  The day a row shows
+is the same before and after any of these saves.
 
 Paydays are Jan 2, Jan 16, Jan 30, Feb 13 and Feb 27; a case's clock is its fixture's.
 Every save posts what its form renders.
@@ -27,7 +28,7 @@ from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import (
-    definition_edit,
+    status_seam,
     template_amount_service,
     transfer_service,
 )
@@ -90,13 +91,28 @@ def _made_monthly(client, template, first):
     )
 
 
+def _made_every_payday(client, template, first):
+    """Save *template* as repeating every payday from *first*."""
+    save_edit(
+        client, template,
+        recurrence_unit=str(ref_cache.recurrence_unit_id(RecurrenceUnitEnum.PERIOD)),
+        interval_n="1", starts_on=first.isoformat(),
+    )
+
+
 def _line(template):
-    """``(date, place)`` of each live row of *template*, by date."""
+    """``(date, place)`` of each live row of *template*, by date.
+
+    The date of a repeat it answers, or the day one that answers none is due.
+    """
     if isinstance(template, TransferTemplate):
         rows = db.session.query(Transfer).filter_by(transfer_template_id=template.id)
     else:
         rows = db.session.query(Transaction).filter_by(template_id=template.id)
-    return sorted((row.occurs_on, row.place_in_line) for row in rows if not row.is_deleted)
+    return sorted(
+        ((row.occurs_on or row.due_date, row.place_in_line) for row in rows if not row.is_deleted),
+        key=lambda held: (held[0], held[1] is None),
+    )
 
 
 def _held(row):
@@ -115,8 +131,9 @@ class TestARepeatAdded:
     ):
         """Paid in Feb 13's paycheck and made to repeat from Feb 26: Feb 26 is planned too.
 
-        The paid row answers Feb 13, the day it showed.  Answering nothing it would hold
-        the whole paycheck, and Feb 26's would never be written.
+        The paid transfer answers Feb 13, the day it showed.  Answering nothing it would hold
+        the whole paycheck, and Feb 26's would never be written.  The paid bill is a purchase
+        of its own, which no repeat wrote, so it holds no paycheck and is left as it was.
         """
         row, save = _added(kind, auth_client, seed_user, seed_periods[3])
         response = save(
@@ -127,7 +144,9 @@ class TestARepeatAdded:
 
         _made_monthly(auth_client, row.template, _FEB_26)
 
-        assert _held(row) == (_FEB_13, _FEB_13, _FEB_13)
+        assert _held(row) == (
+            (None, None, _FEB_13) if kind == "bill" else (_FEB_13, _FEB_13, _FEB_13)
+        )
         planned = db.session.query(type(row)).filter_by(
             pay_period_id=seed_periods[3].id, occurs_on=_FEB_26,
         ).one()
@@ -192,7 +211,9 @@ class TestARepeatTakesItIntoItsLine:
 
         _made_monthly(auth_client, row.template, _FEB_26)
 
-        assert _held(row) == (_FEB_13, _FEB_13, _FEB_13)
+        assert _held(row) == (
+            (None, None, _FEB_13) if kind == "bill" else (_FEB_13, _FEB_13, _FEB_13)
+        )
         assert _line(row.template) == [
             (_FEB_13, None), (_FEB_26, 1), (date(2026, 3, 26), 2), (date(2026, 4, 26), 3),
         ]
@@ -228,35 +249,94 @@ class TestARepeatAddedToABillOnTheCard:
         )
 
 
-@pytest.mark.parametrize("kind", ["bill", "transfer"])
-class TestEveryRowTheRepeatFinds:
-    """Each takes the day it shows, whatever its state, and keeps what it already holds."""
+def _one_in_each(kind, client, seed_user, seed_periods, count):
+    """One item's rows in the first *count* paychecks, none given a day."""
+    first, _save = _added(kind, client, seed_user, seed_periods[0])
+    columns = {
+        column.key: getattr(first, column.key)
+        for column in db.inspect(type(first)).column_attrs
+        if column.key not in ("id", "pay_period_id", "created_at", "updated_at")
+    }
+    rows = [first] + [
+        type(first)(**columns, pay_period_id=period.id) for period in seed_periods[1:count]
+    ]
+    db.session.add_all(rows)
+    db.session.commit()
+    return rows
 
-    @staticmethod
-    def _rows(kind, client, seed_user, seed_periods, count):
-        """One item's rows in the first *count* paychecks, none given a day; and the act."""
-        first, _save = _added(kind, client, seed_user, seed_periods[0])
-        columns = {
-            column.key: getattr(first, column.key)
-            for column in db.inspect(type(first)).column_attrs
-            if column.key not in ("id", "pay_period_id", "created_at", "updated_at")
-        }
-        rows = [first] + [
-            type(first)(**columns, pay_period_id=period.id)
-            for period in seed_periods[1:count]
-        ]
-        db.session.add_all(rows)
-        db.session.commit()
-        act = (
-            definition_edit.date_rows_of_a_new_repeat if kind == "bill"
-            else transfer_service.date_transfers_of_a_new_repeat
-        )
-        return rows, act
+
+class TestEveryBillTheRepeatFinds:
+    """One on a date of the repeat's is that date's row, whatever its state (task#8006)."""
 
     @pytest.mark.usefixtures("on_feb_14")
-    def test_whatever_its_state(self, auth_client, seed_user, seed_periods, kind):
+    def test_whatever_its_state(self, auth_client, seed_user, seed_periods):
+        """Deleted, cancelled, changed by hand and planned, then one due on no payday.
+
+        Made to repeat every payday from Jan 2.  The fifth, in Feb 27's paycheck, was given
+        Mar 3: it stays beside the one the repeat plans for Feb 27.
+        """
+        rows = _one_in_each("bill", auth_client, seed_user, seed_periods, 5)
+        deleted, cancelled, by_hand, _planned, dated = rows
+        deleted.is_deleted = True
+        status_seam.apply_status_change(
+            cancelled, ref_cache.status_id(StatusEnum.CANCELLED),
+        )
+        by_hand.is_override = True
+        dated.stated_due_date = date(2026, 3, 3)
+        db.session.commit()
+
+        _made_every_payday(auth_client, rows[0].template, date(2026, 1, 2))
+
+        paydays = (date(2026, 1, 2), _JAN_16, _JAN_30, _FEB_13)
+        assert [(*_held(row), row.place_in_line) for row in rows] == [
+            *((day, day, day, place) for place, day in enumerate(paydays, start=1)),
+            (date(2026, 3, 3), None, date(2026, 3, 3), None),
+        ]
+        assert deleted.is_deleted and by_hand.is_override
+        assert cancelled.status_id == ref_cache.status_id(StatusEnum.CANCELLED)
+        assert (_FEB_27, 5) in _line(rows[0].template)
+
+    @pytest.mark.usefixtures("on_feb_14")
+    def test_two_due_on_one_of_its_dates(self, auth_client, seed_user, seed_periods):
+        """Both due Feb 27: the repeat takes one in, and the other is owed beside it."""
+        first, second = _one_in_each("bill", auth_client, seed_user, seed_periods, 2)
+        for row in (first, second):
+            row.pay_period_id = seed_periods[4].id
+            row.stated_due_date = _FEB_27
+        db.session.commit()
+
+        _made_monthly(auth_client, first.template, _FEB_27)
+
+        assert _held(first) == (_FEB_27, _FEB_27, _FEB_27)
+        assert _held(second) == (_FEB_27, None, _FEB_27)
+        assert (first.place_in_line, second.place_in_line) == (1, None)
+        assert _line(first.template)[:2] == [(_FEB_27, 1), (_FEB_27, None)]
+
+    @pytest.mark.usefixtures("on_feb_14")
+    def test_a_planned_one_on_no_date_of_its_stays(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """$100.00 waiting on Feb 27 with nothing recorded, monthly from Mar 1: both are owed.
+
+        The save deleted it without a word until task#8006.
+        """
+        row, _save = _added("bill", auth_client, seed_user, seed_periods[4])
+
+        _made_monthly(auth_client, row.template, date(2026, 3, 1))
+
+        assert _held(row) == (None, None, _FEB_27)
+        assert not row.is_deleted
+        assert price_read_at(row, _FEB_14) == Decimal("100.00")
+        assert _line(row.template)[:2] == [(_FEB_27, None), (date(2026, 3, 1), 1)]
+
+
+class TestEveryTransferTheRepeatFinds:
+    """Each takes the day it shows, whatever its state, and keeps what it already holds."""
+
+    @pytest.mark.usefixtures("on_feb_14")
+    def test_whatever_its_state(self, auth_client, seed_user, seed_periods):
         """Deleted, cancelled, changed by hand, dated with no occurrence, and answering one."""
-        rows, act = self._rows(kind, auth_client, seed_user, seed_periods, 5)
+        rows = _one_in_each("transfer", auth_client, seed_user, seed_periods, 5)
         deleted, cancelled, by_hand, dated, answering = rows
         deleted.is_deleted = True
         cancelled.status_id = ref_cache.status_id(StatusEnum.CANCELLED)
@@ -265,7 +345,7 @@ class TestEveryRowTheRepeatFinds:
         answering.occurs_on = _FEB_26
         db.session.commit()
 
-        act(rows[0].template)
+        transfer_service.date_transfers_of_a_new_repeat(rows[0].template)
         db.session.commit()
 
         assert [_held(row) for row in rows] == [
@@ -279,21 +359,20 @@ class TestEveryRowTheRepeatFinds:
     @pytest.mark.usefixtures("on_feb_14")
     @pytest.mark.parametrize("is_deleted", [False, True])
     def test_a_day_another_row_answers(
-        self, auth_client, seed_user, seed_periods, kind, is_deleted,
+        self, auth_client, seed_user, seed_periods, is_deleted,
     ):
         """Dated Feb 5 beside a row answering Feb 5: it keeps its paycheck instead.
 
         The occurrence index holds one live row to a day.  A deleted row is outside it,
         and answers the day too, so it keeps no paycheck from the schedule.
         """
-        rows, act = self._rows(kind, auth_client, seed_user, seed_periods, 2)
-        dated, answering = rows
+        dated, answering = _one_in_each("transfer", auth_client, seed_user, seed_periods, 2)
         dated.stated_due_date = _FEB_5
         dated.is_deleted = is_deleted
         answering.stated_due_date = answering.occurs_on = _FEB_5
         db.session.commit()
 
-        act(dated.template)
+        transfer_service.date_transfers_of_a_new_repeat(dated.template)
         db.session.commit()
 
         assert _held(dated) == (_FEB_5, _FEB_5 if is_deleted else None, _FEB_5)

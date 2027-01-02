@@ -30,8 +30,9 @@ from tests._events import (
     unmatched,
 )
 from tests._filed_lines import a_purchase_in_a_minted_envelope
-from tests._test_helpers import make_every_period_rule
+from tests._test_helpers import made_to_repeat
 from tests._cards import add_card
+from tests.oracles.recurrence_baseline import EVERY_PERIOD
 
 from ._helpers import (
     _archived, _delete, _deleted, _holds_nothing_and_locks_nothing, _is_gone_and_locks_nothing,
@@ -323,8 +324,7 @@ class TestAnEnvelopeAStatementMadeGoesWithItsMatch:
             db.session.commit()
             envelope = db.session.get(Transaction, created.transaction_id)
             assert [made.what for made in made_by(line.id)].count(Plan(envelope.id)) == 1
-            make_every_period_rule(envelope.template)
-            db.session.commit()
+            made_to_repeat(envelope.template, EVERY_PERIOD)
             db.session.expire_all()
             envelope = db.session.get(Transaction, created.transaction_id)
             assert envelope.recurs is True

@@ -463,7 +463,7 @@ class TestGenerateForTemplate:
         row per paycheck has its ``occurs_on`` cleared -- the pre-R17 shape a
         backfill leaves where no occurrence claims a row, and the shape
         carry-forward still writes -- so each paycheck is HELD by a row that
-        answers no occurrence (``OccurrenceClaims.held_undated``) beside two
+        answers no occurrence (``AnswersBy.PAYCHECK``) beside two
         that answer their own.  A second pass must write nothing: not the
         two answered occurrences, and not the third, whose only claim on the
         paycheck is the undated row's.  Measured: reading the undated row as

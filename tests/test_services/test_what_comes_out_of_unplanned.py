@@ -6,6 +6,7 @@ Every figure is worked by hand in the case that asserts it, from that $350.00 an
 $1,000.00.
 """
 
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -37,13 +38,14 @@ from tests._test_helpers import (
     cancelled_by_hand,
     capture_sql_statements,
     generate_row_of,
-    make_every_period_rule,
+    made_to_repeat,
     money_of,
     one_off_row_of,
     priced_alone,
     resolved_amount,
 )
 from tests._unplanned import bought_once, checking_after, set_aside
+from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
 
 #: What an expense that took nothing leaves: all of the $350.00.
 _ALL_OF_IT = (Decimal("0"), Decimal("350.00"))
@@ -185,12 +187,21 @@ class TestWhichComeOutOfIt:
         assert _comes_out(order) is False
 
     def test_one_given_a_schedule_since_does_not(self, seed_user, unplanned):
-        """The dentist, made to repeat: it is planned for by itself now."""
+        """The dentist, now the schedule's own: it is planned for by itself."""
         dentist = bought_once(seed_user, unplanned.pay_period, "Dentist", "80.00")
-        make_every_period_rule(dentist.template)
-        db.session.commit()
+        made_to_repeat(dentist.template, EVERY_PERIOD)
 
         assert _taken_and_left(unplanned) == _ALL_OF_IT
+
+    def test_one_its_items_schedule_does_not_name_does(self, seed_user, unplanned):
+        """The dentist the day before its schedule begins: 350 - 80 = $270.00 left."""
+        dentist = bought_once(seed_user, unplanned.pay_period, "Dentist", "80.00")
+        made_to_repeat(
+            dentist.template, MONTHLY, starts_on=dentist.due_date + timedelta(days=1),
+        )
+
+        assert _taken_and_left(unplanned) == (Decimal("80.00"), Decimal("270.00"))
+        assert _comes_out(dentist) is True
 
     def test_income_does_not(self, seed_user, unplanned):
         """$80.00 for the old bike comes in, whatever is set aside."""

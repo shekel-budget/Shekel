@@ -5,6 +5,7 @@ the $350.00 is one by what they took of it, once it is closed.  Every figure is 
 from what the case records, in the paycheck of January 2, 2026.
 """
 
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -17,9 +18,9 @@ from tests._cards import add_card
 from tests._carried_envelopes import press_carry_forward, spend_on_payday
 from tests._empty import EMPTY_LIST
 from tests._events import paid
-from tests._test_helpers import capture_sql_statements, make_cadence_rule
+from tests._test_helpers import capture_sql_statements, made_to_repeat
 from tests._unplanned import bought_once, set_aside
-from tests.oracles.recurrence_baseline import MONTHLY
+from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
 
 from ._helpers import _pp_window
 
@@ -164,14 +165,27 @@ def test_where_nothing_is_set_aside_each_is_its_own(seed_user, seed_periods):
 
 
 def test_one_that_repeats_now_is_its_own(seed_user, unplanned):
-    """Bought once and put on a schedule since: it is out of the $350.00, and back on the list."""
+    """Bought once and the schedule's since: it is out of the $350.00, and back on the list."""
     tires = _once(seed_user, unplanned.pay_period, "Tires", "50.00", "65.00")
-    make_cadence_rule(tires.template, MONTHLY)
+    made_to_repeat(tires.template, EVERY_PERIOD)
     _closed(unplanned)
 
     assert _listed(_asked(unplanned.pay_period)) == [
         ("Unplanned", Decimal("350.00"), Decimal("0"), Decimal("-350.00")),
         ("Tires", Decimal("50.00"), Decimal("65.00"), Decimal("15.00")),
+    ]
+
+
+def test_one_its_items_schedule_does_not_name_still_comes_out(seed_user, unplanned):
+    """Bought the day before the schedule begins: $65.00 of the $350.00, so 285 under."""
+    tires = _once(seed_user, unplanned.pay_period, "Tires", "50.00", "65.00")
+    made_to_repeat(
+        tires.template, MONTHLY, starts_on=tires.due_date + timedelta(days=1),
+    )
+    _closed(unplanned)
+
+    assert _listed(_asked(unplanned.pay_period)) == [
+        ("Unplanned", Decimal("350.00"), Decimal("65.00"), Decimal("-285.00")),
     ]
 
 

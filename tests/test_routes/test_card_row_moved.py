@@ -156,9 +156,9 @@ def _modal(client, period):
 
 
 def _dates(row):
-    """The row's due date and the occurrence it answers, read back."""
+    """The day *row* is due and the day somebody gave it, read back."""
     db.session.refresh(row)
-    return row.due_date, row.occurs_on
+    return row.due_date, row.stated_due_date
 
 
 def _a_second_row_of(row, period, day, seed_user):

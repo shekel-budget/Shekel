@@ -13,9 +13,11 @@ from app.routes._recurrence_form_helpers import _clear_recurrence_rule
 from app.services import transfer_service
 from app.services.amount_ownership import state_own_amount
 from app.services.balance_at import BalanceContext
+from app.services.definition_accounts import accounts_of
 from app.services.deleted_month_return import bring_back, months_to_bring_back
 from app.services.deleted_occurrences import leave_the_line
 from app.services.line_places import dates_of_the_deleted
+from app.services.line_start import begin_the_line
 from app.services.transfer_service import undate_transfers_of_a_stopped_repeat
 from app.utils.dates import display_today
 
@@ -92,8 +94,7 @@ def moved_by_the_owner(row, *, into):
     step balance:X-cf-3b): the period, and ``is_override = True`` beside it
     -- a moved row is the owner's, and the flag is what keeps the maintain
     pass and the generate pass off it.  The row keeps the occurrence it was
-    generated for, so it never collides with the target paycheck's own
-    canonical on the occurrence index; it is one of the two ways the
+    generated for; it is one of the two ways the
     application puts an override beside a canonical, the other being
     carry-forward.  A fixture wanting "an override sibling in paycheck N"
     generates the definition's row in ANOTHER paycheck and moves it here.
@@ -180,10 +181,9 @@ def clear_the_schedule(template):
 
     **A definition with no schedule holds no place** (step#5216, decided on
     its card in "What a row with no place answers, and a cleared schedule's
-    rows"): each row of a rule-less definition answers its date, as a
-    one-off's does (rulings **R-BAL25**, **R-BAL94**), and a schedule added
-    to it later starts a line of its own.  Setting ``recurrence_rule = None``
-    alone deletes the rule (``delete-orphan``) but leaves every row the
+    rows"), and a schedule added to it later starts a line of its own.
+    Setting ``recurrence_rule = None`` alone deletes the rule
+    (``delete-orphan``) but leaves every row the
     place the schedule gave it, a state no door makes: such a row answers
     by its place, so a fixture built that way grades a path production
     never takes, and a schedule added later meets a line already held.
@@ -203,16 +203,11 @@ def clear_the_schedule(template):
       update schema refuses "Does not repeat" (ruling **R-BAL23**,
       ``TemplateUpdateSchema.validate_a_cadence_is_chosen``).  A rule-less
       transaction definition is a one-off's, whose row ``one_off.place_one_off``
-      writes with no place, and migration ``6b51949c2c1b`` gave none to the
-      rows of a definition with no schedule.  So the rule goes and every row
-      of the definition loses its place, whatever its state and in every
-      scenario, as the transfer act does for its table; and each month deleted
-      from it is known by its date from then on, as a transfer's is.
-
-    Two live rows of one definition may share a date when their places go:
-    each was written by the schedule, and the bills' date index
-    (``idx_transactions_template_scenario_occurrence``) holds only rows no
-    repeat wrote (task#6406).
+      writes as one somebody added, due the day it was given and answering no
+      day of a schedule (task#8006).  So the rule goes and every row of the
+      definition is left as that door writes one, whatever its state and in
+      every scenario; and each month deleted from it is known by its date from
+      then on, as a transfer's is.
 
     Args:
         template: A flushed
@@ -245,10 +240,35 @@ def clear_the_schedule(template):
     for row in db.session.query(Transaction).filter(
         Transaction.template_id == template.id,
         Transaction.user_id == template.user_id,
-        Transaction.place_in_line.isnot(None),
     ):
-        row.place_in_line = None
+        row.place_in_line = row.occurs_on = row.first_due_on = None
     db.session.flush()
+    return template
+
+
+def made_to_repeat(template, cadence, **kwargs):
+    """Give *template*, a one-time item, its first schedule as its edit page does.
+
+    The rule and the line it begins are one act of the page
+    (``routes._recurrence_form_helpers._author_a_first_cadence``): a row due on a date of the
+    schedule's becomes that date's, and any other stays a purchase of its own (task#8006).
+    A rule authored alone leaves the first kind as the second, which no page does.
+
+    Args:
+        template: A flushed :class:`~app.models.transaction_template.TransactionTemplate`
+            with no schedule.
+        cadence: As :func:`make_cadence_rule` takes it.
+        **kwargs: As that takes them.
+
+    Returns:
+        *template*, committed.
+    """
+    make_cadence_rule(template, cadence, **kwargs)
+    begin_the_line(
+        template, BalanceContext.build(template.user_id), accounts=accounts_of(template),
+        typed_place=None, left=None,
+    )
+    db.session.commit()
     return template
 
 

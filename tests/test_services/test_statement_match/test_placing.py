@@ -570,9 +570,8 @@ class TestTheTemplatePlacement:
         """No row AT ALL, not no offerable row (found by 7b-3's adversarial reviews).
 
         A cancelled row takes no purchase, so it is not offered -- but it is
-        still the paycheck's one row of the definition, and a second placed
-        beside it met the occurrence index.  The definition's ``held_in``
-        is what the arm reads.
+        still the paycheck's one row of the definition.  The definition's
+        ``held_in`` is what the arm reads.
         """
         with app.app_context():
             existing = a_one_off_envelope(seed_user, name="Amazon")

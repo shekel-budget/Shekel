@@ -63,9 +63,9 @@ def _row(seed_user, seed_periods, ownership=None, **overrides):
     (``X-bi-7d-2``) re-cuts ``ck_transactions_one_pricing_link`` to ``= 1``,
     so every row staged here names its own definition
     (:func:`~tests._test_helpers.bare_expense_template`) and carries the
-    paycheck's start as the day it is due and the occurrence it answers --
-    the shape ``one_off.place_row_of`` writes -- unless the case states
-    otherwise.  The link is never the subject.
+    paycheck's start as the day it is due -- the shape
+    ``one_off.place_row_of`` writes -- unless the case states otherwise.
+    The link is never the subject.
     """
     expense_type = (
         db.session.query(TransactionType).filter_by(name="Expense").one()
@@ -85,7 +85,6 @@ def _row(seed_user, seed_periods, ownership=None, **overrides):
         "category_id": seed_user["categories"]["Rent"].id,
         "transaction_type_id": expense_type.id,
         "stated_due_date": seed_periods[0].start_date,
-        "occurs_on": seed_periods[0].start_date,
     }
     if ownership is not None:
         fields["amount_ownership"] = ownership

@@ -25,10 +25,13 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.user import User, UserSettings
 from app.services.auth_service import hash_password
 from app.services import account_service
+from app.services.one_off import place_row_of
 from tests._events import paid, paid_in_part, payments_of
 from tests._test_helpers import (
+    add_txn,
     create_savings_account,
     definition_firing_twice_in_a_paycheck,
+    derived_span,
     generate_row_of,
     generate_transfer_of,
     make_expense_template,
@@ -38,7 +41,7 @@ from tests._test_helpers import (
     open_books_before_the_first_assertion,
     open_owner_calendar,
     populate_in_a_fresh_pass,
-    repriced_by_the_owner,
+    row_to_place,
     start_test_pay_list,
     leftover_answer_for,
 )
@@ -200,25 +203,13 @@ class TestDataConsistency:
         return template, generate_row_of(template, seed_periods[0])
 
     def test_dc06_allows_override_sibling(self, seed_user, seed_periods):
-        """An override sibling next to the generated row is NOT a duplicate.
+        """The row money left over waits on, beside the bill a schedule wrote: no duplicate.
 
-        Mirrors the schema's own uniqueness contract: the UNDATED generation
-        index applies only WHERE ``is_override = FALSE``, precisely so a
-        carried-forward unpaid item (flagged ``is_override = TRUE``) can
-        legally coexist with the rule-generated row for its target period.
-        Before the 2026-06-11 recalibration DC-06 ignored the override
-        predicate and flagged this legal pair as critical.
-
-        **Both rows are UNDATED, and that is what makes the override term
-        load-bearing.**  A pair answering two different occurrences is legal
-        with or without the term (the case two below), so a sibling that kept
-        its own ``occurs_on`` would let a DC-06 with the term deleted pass
-        here -- measured by adversarial review 2026-09-11.  The shape is the
-        one carry-forward actually writes on production: an override with no
-        occurrence (``_execute._create_target_override_row``) beside a
-        canonical in the legacy undated shape.  Both are the engine's rows,
-        in REC-516's undated idiom, the sibling moved in by the move door's
-        two acts.
+        Carry Forward writes one in the paycheck it carries into
+        (``_execute._create_target_override_row``): changed by hand, due a day, answering
+        none of its schedule's.  The bill beside it is one a schedule wrote before rows
+        recorded their day.  Both are the engine's rows, the sibling moved in by the move
+        door's two acts.
         """
         template, generated = self._template_with_generated_row(
             seed_user, seed_periods,
@@ -227,64 +218,32 @@ class TestDataConsistency:
         generated.occurs_on = None
         override_sibling = generate_row_of(template, seed_periods[1])
         override_sibling.place_in_line = None
-        override_sibling.occurs_on = None
+        override_sibling.occurs_on = override_sibling.first_due_on = None
         moved_by_the_owner(override_sibling, into=seed_periods[0])
 
         results = check_data_consistency(db.session)
         dc06 = next(r for r in results if r.check_id == "DC-06")
         assert dc06.passed
 
-    @pytest.mark.parametrize(
-        "undated_too", [False, True],
-        ids=["not overridden", "overridden, given no day"],
-    )
-    def test_dc06_detects_true_duplicate(self, seed_user, seed_periods, undated_too):
-        """Two rows in one paycheck that nothing tells apart are flagged.
+    @pytest.mark.parametrize("due_date", [date(2026, 1, 8), None], ids=["one day", "no day"])
+    def test_dc06_allows_two_purchases_of_one_name(self, seed_user, seed_periods, due_date):
+        """Two of one item in one paycheck, both due Jan 8 or neither given a day.
 
-        Two NON-override rows, or two given no day at all, which are the item's
-        own there whoever priced them (step#6536).
-
-        The rows carry no ``occurs_on``, so the contract that holds them is the
-        UNDATED half of plan step R17's split: a row answering no occurrence
-        still holds its paycheck alone
-        (``idx_transactions_template_scenario_undated``).  The partial unique
-        index blocks this at the DB tier, so (like the DC-02 test) the index is
-        dropped to stage the corruption the check exists to catch -- a partial
-        restore or manual SQL is the real-world source.  It is not made again:
-        every case clones its own database, and the statement that made it here
-        was a second spelling of the schema.
-
-        Both rows are the engine's, in the legacy undated shape the way
-        REC-516's cases model it (generate, then clear the occurrence): the
-        rule's own row, and its row of the next paycheck filed back into the
-        first one WITHOUT the override flag a move would have set -- which is
-        what makes it the duplicate rather than a legal sibling.
+        Each is a purchase of its own (ruling#7985), which the database stores since
+        ruling#8004 took the two rules off that refused it.
         """
-        template, generated = self._template_with_generated_row(
-            seed_user, seed_periods,
+        first = add_txn(
+            db.session, seed_user, seed_periods[0], "Amazon", "16.00", due_date=due_date,
         )
-        generated.place_in_line = None
-        generated.occurs_on = None
-        duplicate = generate_row_of(template, seed_periods[1])
-        if undated_too:
-            for row in (generated, duplicate):
-                row.stated_due_date = None
-                row.is_override = True
-        db.session.flush()
-
-        db.session.execute(db.text(
-            "DROP INDEX budget.idx_transactions_template_scenario_undated"
-        ))
-        duplicate.place_in_line = None
-        duplicate.occurs_on = None
-        duplicate.pay_period_id = generated.pay_period_id
+        place_row_of(
+            first.template, derived_span(seed_periods[0]), row_to_place(due_date=due_date),
+            scenario_id=first.scenario_id,
+        )
         db.session.flush()
 
         results = check_data_consistency(db.session)
         dc06 = next(r for r in results if r.check_id == "DC-06")
-        assert not dc06.passed
-        assert dc06.detail_count == 1
-        assert dc06.details[0]["cnt"] == 2
+        assert dc06.passed, dc06.details
 
     @pytest.mark.parametrize(
         "undated_too", [False, True],
@@ -293,7 +252,12 @@ class TestDataConsistency:
     def test_dc06_detects_two_transfers_nothing_tells_apart(
         self, seed_user, seed_periods, undated_too,
     ):
-        """The same pair of ``budget.transfers``, whose index holds it by the same rule."""
+        """Two in one paycheck that answer no day of a schedule, or are given none at all.
+
+        ``idx_transfers_template_scenario_undated`` refuses the pair, so it is dropped to
+        stage what a partial restore or a statement by hand leaves.  It is not made again:
+        every case clones its own database.
+        """
         savings = create_savings_account(
             seed_user, db.session, "Savings", Decimal("0.00"),
         )
@@ -354,75 +318,10 @@ class TestDataConsistency:
             "correct state, not a duplicate"
         )
 
-    def test_dc06_detects_two_rows_answering_one_occurrence(self, seed_user, seed_periods):
-        """The real duplicate since R17: one occurrence answered twice.
-
-        The companion to the case above, and the one that keeps this check
-        from having been weakened into uselessness by the re-key: the DATED
-        half of the contract still holds a template to one row per occurrence,
-        so staging two rows with the SAME ``occurs_on`` must be flagged
-        critical.  Without this, dropping the group key to "anything goes in a
-        paycheck" would pass every DC-06 test in the file.
-
-        The second row is the engine's row of the next paycheck -- a real one
-        of the SAME owner's, so the row is legal on every axis but the
-        occurrence key under test -- rewritten to answer the first row's
-        occurrence once the index that forbids it is dropped.
-        """
-        template, generated = self._template_with_generated_row(
-            seed_user, seed_periods,
-        )
-        duplicate = generate_row_of(template, seed_periods[1])
-
-        db.session.execute(db.text(
-            "DROP INDEX budget.idx_transactions_template_scenario_occurrence"
-        ))
-        try:
-            # Rows as a one-off's, which the date key holds (step#5216): no
-            # place in a line, and no repeat wrote them (``first_due_on`` NULL).
-            for row in (generated, duplicate):
-                row.place_in_line = None
-                row.first_due_on = None
-            duplicate.occurs_on = generated.occurs_on
-            db.session.flush()
-
-            results = check_data_consistency(db.session)
-            dc06 = next(r for r in results if r.check_id == "DC-06")
-            assert not dc06.passed
-            assert dc06.detail_count == 1
-            assert dc06.details[0]["cnt"] == 2
-        finally:
-            db.session.execute(
-                db.text("DELETE FROM budget.transactions WHERE id = :id"),
-                {"id": duplicate.id},
-            )
-            # **Drain the deferred keys before the DDL.**  A key onto these
-            # rows that is asked at COMMIT queues an event as the statement
-            # runs, whatever it will decide, and PostgreSQL refuses ``CREATE
-            # INDEX`` on a table carrying pending ones.  Making them immediate
-            # asks them now, inside this transaction.
-            db.session.execute(db.text("SET CONSTRAINTS ALL IMMEDIATE"))
-            # The index as migration ``6b51949c2c1b`` (step#5216) ships it:
-            # NO ``is_override`` term (plan step X-au-h) and only one-off rows
-            # (no place, and written by no repeat).  It was recreated here in
-            # its pre-X-au-h shape until 2026-09-11, a second spelling of the
-            # schema that no test could see because each case clones its own
-            # database.
-            db.session.execute(db.text("""
-                CREATE UNIQUE INDEX idx_transactions_template_scenario_occurrence
-                ON budget.transactions (template_id, scenario_id, occurs_on)
-                WHERE template_id IS NOT NULL
-                  AND occurs_on IS NOT NULL
-                  AND place_in_line IS NULL
-                  AND first_due_on IS NULL
-                  AND is_deleted = FALSE
-            """))
-
     def test_dc06_allows_two_bills_off_their_schedule_on_one_date(self, seed_user, seed_periods):
         """Two bills a change of repeat took off the schedule, both due one day: no duplicate.
 
-        Each was written by the schedule, so each is a real bill (task#6406), and the date
-        index does not hold them.  The rows of the case above, their first day kept.
+        Each was written by the schedule, so each is a real bill (task#6406).
         """
         template, generated = self._template_with_generated_row(seed_user, seed_periods)
         other = generate_row_of(template, seed_periods[1])
@@ -435,47 +334,12 @@ class TestDataConsistency:
         dc06 = next(r for r in results if r.check_id == "DC-06")
         assert dc06.passed, dc06.details
 
-    def test_dc06_detects_an_override_answering_another_rows_date(self, seed_user, seed_periods):
-        """An override row on another live row's date is a duplicate too.
-
-        The date index has held overrides since migration ``e7c3a1f9b482``
-        (plan step X-au-h: a re-priced row keeps its guarantee), and DC-06's
-        date arm still exempted them until step#5216, a looser predicate
-        than the index it reports on.  The pair is the one the case above
-        builds, the second row re-priced by the owner, which raises
-        ``is_override``.
-        """
-        template, generated = self._template_with_generated_row(
-            seed_user, seed_periods,
-        )
-        duplicate = repriced_by_the_owner(
-            generate_row_of(template, seed_periods[1]), "12.00",
-        )
-        db.session.execute(db.text(
-            "DROP INDEX budget.idx_transactions_template_scenario_occurrence"
-        ))
-        # Rows as a one-off's, which the date key holds, as in the first case above.
-        for row in (generated, duplicate):
-            row.place_in_line = None
-            row.first_due_on = None
-        duplicate.occurs_on = generated.occurs_on
-        db.session.flush()
-
-        results = check_data_consistency(db.session)
-        dc06 = next(r for r in results if r.check_id == "DC-06")
-        assert not dc06.passed
-        assert dc06.detail_count == 1
-        assert dc06.details[0]["key"] == "date"
-        assert dc06.details[0]["cnt"] == 2
-
     def test_dc06_detects_two_live_rows_holding_one_place(self, seed_user, seed_periods):
         """Two live rows answering one PLACE in the line: the duplicate since step#5216.
 
         A row with a place is keyed by it (``idx_transactions_template_
-        scenario_place``), so the index is dropped to stage the pair, as the
-        cases above drop theirs.  The engine's two rows, on different dates,
-        are given one place by hand: the date arm cannot see them, so only
-        the place arm can report them.
+        scenario_place``), so the index is dropped to stage the pair.  The
+        engine's two rows, on different dates, are given one place by hand.
         """
         template, generated = self._template_with_generated_row(
             seed_user, seed_periods,
@@ -499,10 +363,9 @@ class TestDataConsistency:
     def test_dc06_allows_two_placed_rows_on_one_date(self, seed_user, seed_periods):
         """Two live rows on one date answering two places: CORRECT, not a duplicate.
 
-        The state the place key makes storable with every index standing:
-        the place index holds each row's own place and the date index holds
-        only rows with none.  A DC-06 still grouping every dated row by its
-        date would report it critical.
+        The state the place key makes storable with every index standing: it
+        holds each row's own place.  A DC-06 still grouping every dated row by
+        its date would report it critical.
         """
         template, generated = self._template_with_generated_row(
             seed_user, seed_periods,
@@ -543,8 +406,7 @@ class TestDataConsistency:
     def test_dc06_allows_two_transfers_with_no_place_on_one_date(self, seed_user, seed_periods):
         """A cleared schedule's two transfers on one date: two payments, not a duplicate.
 
-        Storable with every index standing (ruling#5996): only the transaction table
-        keeps a row with no place alone on its date.
+        Storable with every index standing (ruling#5996).
         """
         savings = create_savings_account(
             seed_user, db.session, "DC06 Savings", Decimal("0.00"),

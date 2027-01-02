@@ -8,13 +8,14 @@ bill, or pressing Paid would record more than the bill cost.  A one-time item ho
 paycheck, so there the window refuses before the press and names the way out.
 """
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
 import pytest
 
 from app import ref_cache
-from app.enums import LeftoverAnswerEnum, StatusEnum, TxnTypeEnum
+from app.enums import LeftoverAnswerEnum, RecurrenceUnitEnum, StatusEnum, TxnTypeEnum
 from app.exceptions import RecurrenceConflict, ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
@@ -28,7 +29,10 @@ from app.services.amount_ownership import state_own_amount
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from app.services.leftover_setting_service import AnswerSave, save_answer
+from app.services.new_rhythm import end_the_old_line
 from app.services.one_off import place_row_of
+from app.services.pay_calendar import calendar_for
+from app.services.recurrence import reauthor_rule, recurrence_spec
 from app.services.row_valuation import settled_figure
 from app.utils.dates import day_with_year_if_not_this
 from tests import _events
@@ -44,17 +48,14 @@ from tests._carried_envelopes import (
 from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     bare_expense_template,
-    clear_the_schedule,
     derived_span,
     freeze_today,
     generate_row_of,
-    make_cadence_rule,
     make_expense_template,
     resolved_amount,
     row_to_place,
     state_template_price,
 )
-from tests.oracles.recurrence_baseline import MONTHLY
 
 
 _BACK = LeftoverAnswerEnum.BACK_TO_CHECKING
@@ -362,9 +363,13 @@ class TestTheBillIsStillPlanned:
             line = source.rolled_into
             assert bill.occurs_on.day != 15
 
-            clear_the_schedule(template)
-            make_cadence_rule(template, MONTHLY, fires_on_day=15)
-            db.session.refresh(template)
+            rule = template.recurrence_rule
+            reauthor_rule(rule, replace(
+                recurrence_spec(rule), unit=RecurrenceUnitEnum.MONTH,
+                starts_on=date(2026, 1, 15), starts_at_place=1,
+            ), calendar_for(template.user_id))
+            assert bill.id in end_the_old_line(template, {})
+            db.session.commit()
             assert _engine_pass(seed_user, template, [there]) == [line.id]
 
             rows = _live_rows(template, there)

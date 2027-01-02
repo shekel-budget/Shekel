@@ -101,8 +101,8 @@ def _bare_copy(row: Transaction, **overrides) -> Transaction:
     For the targets the app cannot write (a row of another owner's naming this
     definition, a what-if row the engine did not generate), so a refusal is
     the key's and never another rule's: every other column is the engine's
-    row's.  Undated as an occurrence (``occurs_on`` NULL) unless overridden,
-    so it never collides with *row* on the occurrence index.
+    row's.  It holds no place and answers no occurrence unless overridden,
+    so it never collides with *row*.
     """
     fields = {
         "user_id": row.user_id,

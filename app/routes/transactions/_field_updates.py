@@ -7,23 +7,22 @@ handler: the gates run BEFORE this step, and what follows it
 (``apply_requested_status`` and the commit) stays with the handler, as the
 posting reconcile between them did until task#3097.
 
-**Since plan step ``balance:X-bi-7b`` (leaf 7b-2) this step forks on the
-row's SHAPE.**  A one-off is a rule-less definition plus its placed row
-(ruling **R-BAL20**), and the grid popover is its whole lifecycle
-(**R-BAL23**): the name, category and flags it posts are the DEFINITION's
+**This step forks on two questions** (plan step ``balance:X-bi-7b``, task#8006).
+
+*Does the row's item repeat?*  The grid popover is a one-time item's whole
+lifecycle (**R-BAL23**): the name, category and flags it posts are the DEFINITION's
 and land there through the one act the template edit form calls
-(:mod:`app.services.definition_edit`, ruling **R-BAL36**); a typed figure
+(:mod:`app.services.definition_edit`, ruling **R-BAL36**), and a typed figure
 corrects the definition's price IN PLACE and never detaches the row
-(**R-BAL29**, **R-BAL37**); a period move keeps the day somebody gave the row, and
+(**R-BAL29**, **R-BAL37**).  A repeating item has a form of its own for those.
+
+*Did a schedule write the row* (``Transaction.recurs``)?  One it did not is the owner's
+to date: a period move keeps the day somebody gave it, and
 one given none follows its paycheck (step#6536), but on a card by whether the
-bill was bought (**ruling#2976**); and a moved due date
-carries ``occurs_on`` with it (**R-BAL25**).  A RECURRING
-definition's row keeps every act it had: a typed figure or a period move
-detaches it (OWN, ``is_override``), because that is a statement about one
+bill was bought (**ruling#2976**).  One it did is detached by a typed figure or a period
+move (OWN, ``is_override``), because that is a statement about one
 occurrence among many; and on a card a move re-dates it by the one-time rule
-(**ruling#2991**, ``repeating_row_move``), its occurrence staying.  Every
-row names a definition (``Transaction.recurs`` says why), so the two shapes
-are every row this door reaches.
+(**ruling#2991**, ``repeating_row_move``), its occurrence staying.
 
 Boundary discipline: this writes the loaded row from the request's
 already-schema-loaded ``data``; it issues no query of its own beyond the
@@ -144,11 +143,11 @@ def _re_files_the_row(txn, data) -> bool:
         data: The schema-loaded PATCH payload, before the field write.
 
     Returns:
-        ``True`` for a placed row whose submitted name or category differs
+        ``True`` for a one-time item's row whose submitted name or category differs
         from what the grid currently files it under; ``False`` for every
         other row, whose grid row a PATCH does not move.
     """
-    if not txn.is_placed:
+    if txn.template.recurs:
         return False
     return (
         ("name" in data and data["name"] != txn.name)
@@ -330,11 +329,11 @@ def _refuse_the_dates_left(
     """The end of act 0 of :func:`_apply_field_updates`: dates a placed row may not hold.
 
     A day taken back that the row keeps all the same, being the day a card counts it
-    from; then its item's other rows: the target paycheck
+    from; then a one-time item's other rows: the target paycheck
     (``one_off.holds_a_row_in``), and the day the row would be due, given or not
-    (``one_off.another_row_answers``).  **Before the first write**: a row nobody gave a
-    day is keyed on its paycheck, so with the new one written the question's own query
-    would flush it into the index.
+    (``one_off.another_row_answers``).  A repeating item holds its schedule's rows beside
+    any other, so neither is asked of one.  **Before the first write**, since each
+    question's own query would flush it.
 
     Args:
         txn: The placed row being edited.
@@ -354,6 +353,8 @@ def _refuse_the_dates_left(
             "that day and the date cannot be taken away. You can type a different "
             "day.",
         )
+    if txn.template.recurs:
+        return None
     if moves_to is not None and holds_a_row_in(
         txn.template_id, txn.scenario_id, moves_to.period_id,
         except_row_id=txn.id,
@@ -366,9 +367,7 @@ def _refuse_the_dates_left(
     due = dates.shown_in(
         txn.payday if moves_to is None else moves_to.start_date,
     )
-    # The day GIVEN too, which is the occurrence the row answers: a payday typed over a
-    # row already due that day takes it from another that answers it.
-    if (due, dates.stated) != (txn.due_date, txn.stated_due_date) and another_row_answers(
+    if due != txn.due_date and another_row_answers(
         txn.template_id, txn.scenario_id, due, except_row_id=txn.id,
     ):
         return _error_transaction_response(
@@ -393,8 +392,8 @@ def _re_date_a_repeating_row(
 ) -> None:
     """Put the date a move leaves on a repeating row on a card into *data*.
 
-    **ruling#2991**.  Into the payload for act 1 to write, because only a placed
-    row's date carries ``occurs_on``.  Read at act 0, for the source paycheck.
+    **ruling#2991**.  Into the payload for act 1 to write, which leaves the occurrence it
+    answers.  Read at act 0, for the source paycheck.
 
     Args:
         txn: The repeating row being moved.
@@ -516,8 +515,8 @@ def _apply_field_updates(
     ``X-bi-7b`` added the pop in act 0 and acts 2 and 4, and leaf 7b-3 split
     the figure act in two around act 4 (acts 3 and 5), each marked NEW.
 
-    0. **The reads the later acts need, made BEFORE the loop.**  ``recurs``
-       and ``is_placed`` may lazy-load the template, and a load after the
+    0. **The reads the later acts need, made BEFORE the loop.**  The item's own
+       may lazy-load it, and a load after the
        loop autoflushes the moved period with the flag still False (act 5);
        the day the row is due is read while the foreign key still names the
        paycheck it leaves, which a row nobody gave a day takes its day from;
@@ -525,7 +524,7 @@ def _apply_field_updates(
        leaves it with (**ruling#2976**).  **The date the card was drawn with
        is dropped first** (:func:`~app.routes._authored_figure
        .keep_only_a_typed_due_date`): its box posts on every save.  NEW: for a
-       placed row the ITEM fields (:data:`_ITEM_FIELDS`) are taken out of
+       one-time item's row the ITEM fields (:data:`_ITEM_FIELDS`) are taken out of
        ``data`` here (:func:`_take_the_item_fields`), so the row loop never
        writes a definition's field onto the row (nor, until task#3097, did
        the handler's posting pre-filter see a ``category_id`` the propagation
@@ -548,21 +547,19 @@ def _apply_field_updates(
        ``due_date``
        is excluded too: act 2 writes it.
     2. **NEW -- a placed row's DATE, through the one writer**
-       (``one_off.state_dates``, ruling **R-BAL25**: the row answers the day
-       somebody gave it, so ``occurs_on`` moves with it).  The date is the
+       (``one_off.state_dates``).  The date is the
        owner's typed one, else what the row holds; a period move keeps the
        day somebody gave, and a row with none, or whose box was emptied
        (step#6885), follows its paycheck
        (``one_off.dates_after_move``), but on a card by
        **ruling#2976**.  **Its refusals are asked at the end of act 0**
        (:func:`_refuse_the_dates_left`), a day a card already counts from
-       among them, and two of its siblings
+       among them, and two of a one-time item's other rows
        (leaf 7b-3, found by adversarial review at this door): a period move
        into a paycheck that already holds a row of the definition
        (``one_off.holds_a_row_in``, R-BAL24's one row per paycheck), and a
        day another row of the definition already takes
-       (``one_off.another_row_answers``) -- each a designed 400 where the
-       index alone gave a bare *Invalid reference*.  Before act 3 and act 4
+       (``one_off.another_row_answers``).  Before act 3 and act 4
        because both read the
        row's date -- the restate corrects the version it reads, and the
        propagation re-declares the row at it.  **Then the item's answer for
@@ -574,7 +571,7 @@ def _apply_field_updates(
        or moved it.  It raises where the answer would make a bill of a row holding
        purchases or carried money, and a move that would is refused beside it
        (``move_refusal``, finding#6570), for a repeating row too.
-    3. **NEW -- a placed row's typed figure, the ONLY-row half**
+    3. **NEW -- a one-time item's typed figure, the ONLY-row half**
        (rulings **R-BAL21** / **R-BAL29**; the fork is **R-BAL43**'s):
        ``one_off.restate_price`` corrects the version the row's due date
        reads, in place, and declares the row priced by it with no flag --
@@ -631,24 +628,12 @@ def _apply_field_updates(
        row is -- the engine's rule, and reported at the leaf.
     6. ``is_override``, which sits with the field writes and ABOVE both the
        refusal below and the status work: act 7 FLUSHES, so a flag written
-       after it is written after the UPDATE it belongs in -- which for a
-       period move leaves the row inside the generation index's partial
-       predicate (``is_override = FALSE``) while its period is already the
-       new one.  **Plan step R17 narrowed what that can collide with but
-       did not remove it**: the dated index is keyed
-       ``(template, scenario, occurs_on)`` and a move of a RECURRING row
-       does not touch ``occurs_on``, so a DATED row no longer collides with
-       whatever the engine put in the target period; an UNDATED
-       template-linked row is still keyed on its paycheck by
-       ``idx_transactions_template_scenario_undated``, so there the ordering
-       is exactly as load-bearing as it was.  (For a PLACED row act 4 has
-       already flushed, and correctly: a move never flags such a row, and a
-       figure flags it at act 5, before this.)  **The flag says ONE thing
+       after it is written after the UPDATE it belongs in.
+       **The flag says ONE thing
        since plan step X-au-h: this row is the OWNER's, not the rule's** --
-       and since leaf 7b-2 a MOVE makes it ONLY where the definition RECURS
-       (**R-BAL28**'s stated end): a rule-less definition runs no pass to
-       keep off the row, and a flag there would only hide the row from the
-       propagation of act 4 and from a rule added later (**R-BAL25**).  Both
+       and since leaf 7b-2 a MOVE makes it ONLY where a schedule wrote the row
+       (**R-BAL28**'s stated end): no pass reads any other, and a flag there
+       would only hide the row from the propagation of act 4.  Both
        acts were presence tests before -- the amount's is finding **N-248**,
        and the period's had the identical shape, because the popover renders
        a period dropdown on every row and posts it whether or not it was
@@ -697,8 +682,8 @@ def _apply_field_updates(
             fields are REMOVED from it here (act 0).
         amount_authored: Whether a HUMAN typed the ``estimated_amount`` this
             payload carries (ruling **R-JR**).  Decides whether the row takes
-            ownership of the figure (a recurring row) or its definition is
-            restated (a placed row).
+            ownership of the figure or its definition is
+            restated (a one-time item's only row).
         period_changed: Whether this payload MOVES the row to another period.
             Passed in because the caller computes it before the loop below
             rewrites ``pay_period_id``, at which point it can no longer be
@@ -714,23 +699,23 @@ def _apply_field_updates(
     # Act 0.
     keep_only_a_typed_due_date(data)
     chosen = take_a_pick(data, PAYCHECK_ANSWER_KEY)
-    recurs = txn.recurs
     placed = txn.is_placed
-    only_row = placed and definition_delete.is_last_row_of_its_definition(txn)
+    edits_its_item = not txn.template.recurs
+    only_row = definition_delete.is_last_row_of_its_definition(txn)
     item = (
         _take_the_item_fields(txn, data, rejoins=amount_authored and only_row)
-        if placed else {}
+        if edits_its_item else {}
     )
     answered = (
         _take_the_answer(txn, data, target_period, moves=period_changed)
-        if placed else None
+        if edits_its_item else None
     )
     held = (
         what_only_an_envelope_holds(txn)
         if period_changed and txn.tracks_purchases else None
     )
     moves_to = target_period if period_changed else None
-    if recurs and period_changed:
+    if period_changed and not placed:
         _re_date_a_repeating_row(txn, data, target_period)
     left = (
         _dates_left(txn, data, moves_to=moves_to, answered=answered)
@@ -782,7 +767,7 @@ def _apply_field_updates(
             txn.is_override = True
 
     # Act 6.
-    if recurs and (amount_authored or period_changed):
+    if not placed and (amount_authored or period_changed):
         txn.is_override = True
 
     # Act 7.

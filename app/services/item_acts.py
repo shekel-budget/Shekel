@@ -447,7 +447,7 @@ def _repeat(txn: Transaction, reads: RowReads) -> tuple[ItemAct, ...]:
     """
     if reads.purchases is not None and reads.purchases.card_item is not None:
         return ()
-    return (_OPEN_ITS_ITEM,) if txn.recurs else (_MAKE_IT_REPEAT,)
+    return (_OPEN_ITS_ITEM,) if txn.template.recurs else (_MAKE_IT_REPEAT,)
 
 
 def _transfer_repeat(xfer: Transfer) -> tuple[ItemAct, ...]:

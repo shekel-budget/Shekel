@@ -451,7 +451,7 @@ class TestTheMovedRowsDates:
 
 
 class TestAnEnvelopeWithNoCadence:
-    """A one-off's rows answer the days given them, one row per paycheck."""
+    """A one-off's rows are due on the days given them, one row per paycheck."""
 
     @staticmethod
     def _one_off(seed_user, seed_periods):
@@ -471,21 +471,20 @@ class TestAnEnvelopeWithNoCadence:
         with app.app_context():
             spent, empty = self._one_off(seed_user, seed_periods)
             first_payday = derived_span(seed_periods[1]).start_date
-            assert (empty.due_date, empty.occurs_on) == (first_payday, None)
+            assert (empty.due_date, empty.stated_due_date) == (first_payday, None)
 
             _carry(seed_user, seed_periods[1], seed_periods[2])
 
             payday = derived_span(seed_periods[2]).start_date
             assert empty.pay_period_id == seed_periods[2].id
-            assert (empty.due_date, empty.occurs_on) == (payday, None)
-            assert empty.stated_due_date is None
+            assert (empty.due_date, empty.stated_due_date) == (payday, None)
             assert len(_rows_of(spent.template)) == 2
             assert_rolled_into(empty, "0.00", spent, own="0.00")
 
     def test_a_day_the_owner_stated_stays(self, app, seed_user, seed_periods):
         """Dated by its owner on the next payday itself: it moves, where a new row could not.
 
-        A row created there would answer the day this one already does, which
+        A row created there would be due on the day this one already is, which
         is why an envelope holding money is refused in the same state.
         """
         with app.app_context():
@@ -500,7 +499,7 @@ class TestAnEnvelopeWithNoCadence:
             _carry(seed_user, seed_periods[1], seed_periods[2])
 
             assert empty.pay_period_id == seed_periods[2].id
-            assert (empty.due_date, empty.occurs_on) == (payday, payday)
+            assert (empty.due_date, empty.stated_due_date) == (payday, payday)
 
     def test_a_payday_another_row_answers_refuses_it(self, app, seed_user, seed_periods):
         """The spent envelope is dated on the payday the empty one would take: refused.
@@ -543,7 +542,7 @@ class TestAnEnvelopeWithNoCadence:
             _carry(seed_user, seed_periods[1], seed_periods[2])
 
             assert empty.pay_period_id == seed_periods[2].id
-            assert (empty.due_date, empty.occurs_on) == (stated, stated)
+            assert (empty.due_date, empty.stated_due_date) == (stated, stated)
 
     def test_a_paycheck_whose_row_has_closed_refuses_it(self, app, seed_user, seed_periods):
         """One row per paycheck: the next one's is paid, so the empty one has no place there."""

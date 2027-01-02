@@ -42,18 +42,14 @@ def _move_discrete_rows(ctx: _CarryForwardContext) -> int:
     the source-period SELECT above.
 
     TWO passes, because the rows differ in what the move writes.  A
-    row of a RECURRING definition must flip ``is_override = TRUE`` as
+    row a SCHEDULE wrote must flip ``is_override = TRUE`` as
     part of the same SQL UPDATE: the flag is what keeps the maintain
-    and generate passes off a row the owner placed elsewhere, and
-    flipping it with the period leaves no transient state for the
-    undated generation index (which excludes override rows) to collide
-    on with the rule's own row in the target.  A row NO RULE generated
-    -- ad-hoc, or a rule-less definition's -- takes no flag: no pass
+    and generate passes off a row the owner placed elsewhere.  A row NO
+    SCHEDULE wrote takes no flag: no pass
     will ever write over it, and a flag there would hide it from
     ``recurrence_engine.propagate_to_unruled_definition`` (the twin's
-    defect **BAL-493** on this table) and from a rule added later
-    (R-BAL25).  **The split is ``recurs`` since plan step
-    balance:X-bi-7a**, not the link (ruling R-BAL20).
+    defect **BAL-493** on this table).  **The split is the row's own
+    ``recurs``** (task#8006), not its definition's.
 
     The ``Transaction.version_id: + 1`` assignment honors the
     optimistic-lock contract from C-17 / F-009: every UPDATE
@@ -135,10 +131,10 @@ class _DiscretePartition:
     """The discrete branch's two passes, by what the move writes besides the paycheck.
 
     Attributes:
-        recurring: Rows of a RECURRING definition -- moved with ``is_override``
+        recurring: Rows a SCHEDULE wrote -- moved with ``is_override``
             flipped -- by the date a move gives them on a card
             (**ruling#2991**), and under ``None`` where their date stays.
-        placed: One-time rows, a rule-less definition's, by the other columns the move
+        placed: Rows no schedule wrote, by the other columns the move
             writes on them and their values (:func:`_what_a_placed_row_takes`).
     """
 
@@ -159,9 +155,8 @@ def _what_a_placed_row_takes(
     **Its dates where they change** (step#6536, **ruling#2976**): off a card a row keeps
     the day somebody gave it, and one given none follows its paycheck, so nothing is
     written.  On a card a passed bill nobody dated keeps the day it was bought: moved with
-    the paycheck alone it would be due on the new one's first day and count twice.  A day
-    the row already states is not written again, since it re-keys nothing
-    (``one_off.state_dates``, the same act on one row).
+    the paycheck alone it would be due on the new one's first day and count twice.
+    ``one_off.state_dates`` is the same act on one row.
 
     **What it says of Unplanned money** (step#6129): an expense that takes from its
     paycheck's goes on taking from that one once it has ended
@@ -179,7 +174,6 @@ def _what_a_placed_row_takes(
     if dates != PlacedDates(row.stated_due_date, row.on_card_from):
         written |= {
             "stated_due_date": dates.stated,
-            "occurs_on": dates.stated,
             "on_card_from": dates.on_card_from,
         }
     return tuple(written.items())

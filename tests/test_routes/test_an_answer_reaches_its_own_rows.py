@@ -291,7 +291,7 @@ class TestAOneTimeItemOnACard:
         ).status_code == 200
 
         assert self._owed(seed_user, card, _JAN_30) == Decimal("180.00")
-        assert (groceries.due_date, groceries.occurs_on) == (_JAN_22, _JAN_22)
+        assert (groceries.due_date, groceries.stated_due_date) == (_JAN_22, _JAN_22)
 
     def test_a_day_typed_in_the_same_save_stands(self, groceries, auth_client):
         """He says it was bought on Jan 21, so nothing says another day."""
@@ -301,7 +301,7 @@ class TestAOneTimeItemOnACard:
         ).status_code == 200
 
         db.session.expire_all()
-        assert (groceries.due_date, groceries.occurs_on) == (_JAN_21, _JAN_21)
+        assert (groceries.due_date, groceries.stated_due_date) == (_JAN_21, _JAN_21)
 
     def test_made_a_bill_and_moved_it_follows_its_new_paycheck(
         self, card, groceries, auth_client, seed_user, seed_periods,
@@ -313,7 +313,7 @@ class TestAOneTimeItemOnACard:
         ).status_code == 200
 
         assert self._owed(seed_user, card, _JAN_30) == Decimal("180.00")
-        assert (groceries.due_date, groceries.occurs_on) == (_JAN_30, None)
+        assert (groceries.due_date, groceries.stated_due_date) == (_JAN_30, None)
 
     def test_two_that_would_be_due_the_same_day_are_refused(
         self, groceries, auth_client, seed_user, seed_periods,

@@ -79,9 +79,15 @@ def _savings(seed_user):
 
 
 def _held(row):
-    """What *row* holds and shows, read back: the day given, its occurrence, the day due."""
+    """The day *row* was given and the day it is due, read back.
+
+    A transfer stores the day given once more, as the one it answers.  A bill stores it
+    once, and answers no day, since no schedule wrote it (task#8006).
+    """
     db.session.refresh(row)
-    return row.stated_due_date, row.occurs_on, row.due_date
+    is_transfer = hasattr(row, "from_account_id")
+    assert row.occurs_on == (row.stated_due_date if is_transfer else None)
+    return row.stated_due_date, row.due_date
 
 
 def _saves_a_note(saving, client, row):
@@ -104,13 +110,13 @@ class TestAnItemOnChecking:
         row = _add_bill(
             auth_client, seed_user, seed_user["account"], seed_periods[1], door=door,
         )
-        assert _held(row) == (None, None, _JAN_16)
+        assert _held(row) == (None, _JAN_16)
 
         _saves_a_note(_save_row, auth_client, row)
-        assert _held(row) == (None, None, _JAN_16)
+        assert _held(row) == (None, _JAN_16)
 
         _move(auth_client, row, seed_periods[2])
-        assert _held(row) == (None, None, _JAN_30)
+        assert _held(row) == (None, _JAN_30)
 
     @pytest.mark.usefixtures("on_jan_22")
     def test_given_its_payday_it_holds_it_through_an_edit_and_a_move(
@@ -121,13 +127,13 @@ class TestAnItemOnChecking:
             auth_client, seed_user, seed_user["account"], seed_periods[1],
             door=_THE_ADD_FORM, typed=_JAN_16,
         )
-        assert _held(row) == (_JAN_16, _JAN_16, _JAN_16)
+        assert _held(row) == (_JAN_16, _JAN_16)
 
         _saves_a_note(_save_row, auth_client, row)
-        assert _held(row) == (_JAN_16, _JAN_16, _JAN_16)
+        assert _held(row) == (_JAN_16, _JAN_16)
 
         _move(auth_client, row, seed_periods[2])
-        assert _held(row) == (_JAN_16, _JAN_16, _JAN_16)
+        assert _held(row) == (_JAN_16, _JAN_16)
 
     @pytest.mark.usefixtures("on_feb_1")
     def test_carried_forward_each_reads_as_it_did(
@@ -146,8 +152,8 @@ class TestAnItemOnChecking:
         response = _carry(auth_client, seed_periods[1])
 
         assert response.status_code == 200, response.data[:400]
-        assert _held(given) == (_JAN_16, _JAN_16, _JAN_16)
-        assert _held(none) == (None, None, _JAN_30)
+        assert _held(given) == (_JAN_16, _JAN_16)
+        assert _held(none) == (None, _JAN_30)
         assert given.pay_period_id == none.pay_period_id == seed_periods[2].id
 
     @pytest.mark.usefixtures("on_jan_22")
@@ -164,7 +170,7 @@ class TestAnItemOnChecking:
         assert response.status_code == 200, response.data[:400]
         db.session.refresh(row)
         assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
-        assert _held(row) == (None, None, _JAN_16)
+        assert _held(row) == (None, _JAN_16)
 
 
 class TestABillOnTheCard:
@@ -187,7 +193,7 @@ class TestABillOnTheCard:
         row = _add_bill(auth_client, seed_user, card, seed_periods[1])
         row.on_card_from = _JAN_10
         db.session.commit()
-        assert _held(row) == (None, None, _JAN_16)
+        assert _held(row) == (None, _JAN_16)
         true_up_card(card, "100.00", _JAN_20)
 
         if carried:
@@ -196,7 +202,7 @@ class TestABillOnTheCard:
         else:
             _move(auth_client, row, seed_periods[2])
 
-        assert _held(row) == (_JAN_16, _JAN_16, _JAN_16)
+        assert _held(row) == (_JAN_16, _JAN_16)
         assert row.pay_period_id == seed_periods[2].id
         assert checking_and_card(seed_user, card, _FEB_1, _FEB_13) == (Decimal("900.00"), _ZERO)
 
@@ -211,7 +217,7 @@ class TestABillOnTheCard:
         (**ruling#2965**).
         """
         row = _add_bill(auth_client, seed_user, a_visa(seed_user), seed_periods[1])
-        assert _held(row) == (None, None, _JAN_22)
+        assert _held(row) == (None, _JAN_22)
 
         for day, is_envelope, due in (
             (_JAN_24, True, _JAN_22), (_JAN_27, False, _JAN_27),
@@ -224,7 +230,7 @@ class TestABillOnTheCard:
             assert response.status_code == 200, response.data[:400]
             db.session.refresh(row)
             assert row.tracks_purchases is is_envelope
-            assert _held(row) == (None, None, due)
+            assert _held(row) == (None, due)
 
 
 class TestATransfer:
@@ -238,13 +244,13 @@ class TestATransfer:
         xfer = _add_extra_payment(
             auth_client, seed_user, _savings(seed_user), seed_periods[1],
         )
-        assert _held(xfer) == (None, None, _JAN_16)
+        assert _held(xfer) == (None, _JAN_16)
 
         _saves_a_note(_save_transfer, auth_client, xfer)
-        assert _held(xfer) == (None, None, _JAN_16)
+        assert _held(xfer) == (None, _JAN_16)
 
         _move(auth_client, xfer, seed_periods[2])
-        assert _held(xfer) == (None, None, _JAN_30)
+        assert _held(xfer) == (None, _JAN_30)
 
     @pytest.mark.usefixtures("on_jan_22")
     def test_renamed_on_its_items_form_it_still_holds_none(
@@ -260,10 +266,10 @@ class TestATransfer:
 
         save_edit(auth_client, xfer.template, name="For the roof")
         assert xfer.template.name == "For the roof"
-        assert _held(xfer) == (None, None, _JAN_16)
+        assert _held(xfer) == (None, _JAN_16)
 
         _move(auth_client, xfer, seed_periods[2])
-        assert _held(xfer) == (None, None, _JAN_30)
+        assert _held(xfer) == (None, _JAN_30)
 
     @pytest.mark.usefixtures("on_jan_22")
     def test_to_the_card_it_is_due_the_day_it_was_added_and_holds_none(
@@ -273,8 +279,8 @@ class TestATransfer:
         xfer = _add_extra_payment(
             auth_client, seed_user, a_visa(seed_user), seed_periods[1],
         )
-        assert _held(xfer) == (None, None, _JAN_22)
+        assert _held(xfer) == (None, _JAN_22)
 
         _saves_a_note(_save_transfer, auth_client, xfer)
 
-        assert _held(xfer) == (None, None, _JAN_22)
+        assert _held(xfer) == (None, _JAN_22)

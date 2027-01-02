@@ -211,7 +211,7 @@ def destinations_for(
             # converges on by name.  The rule rides on the template's joined
             # load above, so this costs no query per row.
             template_id=txn.template_id,
-            placed_on=txn.account_id if txn.is_placed else None,
+            placed_on=None if txn.template.recurs else txn.account_id,
         )
         for txn in rows
         if takes_a_purchase(txn)

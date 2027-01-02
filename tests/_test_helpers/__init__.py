@@ -151,6 +151,7 @@ from ._owner_edits import (
     months_offered,
     month_brought_back,
     clear_the_schedule,
+    made_to_repeat,
     definition_firing_twice_in_a_paycheck,
 )
 from ._anchors import (

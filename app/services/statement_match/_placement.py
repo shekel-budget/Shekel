@@ -337,9 +337,8 @@ def _template_placement(
       paycheck (step#6530), and **no row at all, not no offerable row**
       (:meth:`~._offerable.Placeable.takes_a_new_row_in`; found by 7b-3's
       adversarial reviews): a cancelled, credited, match-claimed or fixed-figure-closed
-      row is still the paycheck's one row of the definition, and placing a
-      second beside it met the occurrence index as a bare ``IntegrityError``
-      that failed the whole press.  A definition with a rule takes the next
+      row is still the paycheck's one row of the definition.  A definition
+      with a rule takes the next
       arm instead: its rows are the ENGINE's, and placing one beside them
       would be a second writer of what its cadence says;
     * none offerable otherwise -- the template made no row here, or the one

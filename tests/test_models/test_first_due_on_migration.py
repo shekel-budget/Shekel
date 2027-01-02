@@ -111,10 +111,12 @@ class TestTheDayARepeatFirstGaveItsRow:
         )
         db.session.commit()
         assert once.first_due_on is None
-        answers = once.template_id, once.occurs_on
+        once_id = once.id
 
         put_the_terms_back_on_the_rule(db.session)
         run_migration_callable(_MIGRATION.downgrade, db.session)
         run_migration_callable(_MIGRATION.upgrade, db.session)
 
-        assert _day_of("transactions", "template_id", *answers)[1] is None
+        assert db.session.execute(sqlalchemy.text(
+            "SELECT due_date, first_due_on FROM budget.transactions WHERE id = :id"
+        ), {"id": once_id}).one() == (seed_periods[1].start_date, None)

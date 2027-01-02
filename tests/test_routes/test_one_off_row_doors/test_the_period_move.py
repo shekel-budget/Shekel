@@ -118,7 +118,6 @@ class TestAPeriodMoveAndTheDate:
             assert row.pay_period_id == target.id
             assert row.due_date == target_start
             assert row.stated_due_date is None
-            assert row.occurs_on is None
             assert row.is_override is False
             assert resolved_amount(row) == Decimal("162.25")
 
@@ -137,7 +136,7 @@ class TestAPeriodMoveAndTheDate:
             db.session.refresh(row)
             assert row.pay_period_id == target.id
             assert row.due_date == stated
-            assert row.occurs_on == stated
+            assert row.stated_due_date == stated
 
     def test_a_date_typed_beside_the_move_is_the_owners(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -155,7 +154,7 @@ class TestAPeriodMoveAndTheDate:
             db.session.refresh(row)
             assert row.pay_period_id == target.id
             assert row.due_date == typed
-            assert row.occurs_on == typed
+            assert row.stated_due_date == typed
 
 
 class TestAMoveOntoASiblingsPaycheckOrDayIsRefused:

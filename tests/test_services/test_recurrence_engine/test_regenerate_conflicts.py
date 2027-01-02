@@ -164,11 +164,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
         removed a period's own bill.  Carry-forward produces exactly this shape
         -- ``carry_forward_service`` moves an unpaid row into the target period
         with ``is_override = True`` so it sits BESIDE the rule-generated one.
-        (What makes the pair STORABLE differs by shape: two dated rows answer
-        two occurrences, and the occurrence index has carried no
-        ``is_override`` clause since plan step X-au-h; only the undated index
-        still exempts the flag.  What the flag does here is keep the maintain
-        pass off the row.)
+        What the flag does here is keep the maintain pass off the row.
 
         Measured at 0 live instances on a production clone, so nothing moved
         when this shipped; the new answer is also the correct one, since the

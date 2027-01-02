@@ -109,7 +109,6 @@ def _txn_kwargs(seed_user, period, **overrides):
         "transaction_type_id": ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
         "amount_ownership": AmountOwnership.own(Decimal("25.00")),
         "stated_due_date": period.start_date,
-        "occurs_on": period.start_date,
     }
     fields.update(overrides)
     return fields

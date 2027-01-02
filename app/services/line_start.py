@@ -3,9 +3,16 @@ Shekel Budget App -- Which row answers each date of a schedule's line when the l
 
 A recurring definition's line begins when a definition that did not repeat is given a
 schedule, and when how often it repeats changes (step#5216, **ruling#5684**).  The rows it
-has then hold no place in the new line: a one-off's, a cleared schedule's, and those a
-change of rhythm took out of the old line (:func:`~app.services.new_rhythm.end_the_old_line`).
+has then hold no place in the new line: those somebody added, a cleared schedule's, and those
+a change of rhythm took out of the old line
+(:func:`~app.services.new_rhythm.end_the_old_line`).
 One on a date the new line names is that occurrence's row, and the rest are off the schedule.
+
+**A purchase somebody added is taken in by an item's first schedule alone** (task#8006), by the
+day it is due.  $50.00 planned for Dec 18 and made monthly from that day is the schedule's
+first, and one on a day the schedule does not name stays beside it, whatever its state.  Once
+the item repeats, one added to it is a purchase of its own (ruling#7985), which no later change
+of rhythm takes: a second $30.00 on the 5th is not the 5th's bill.
 
 **It is settled once, here, and stored** (:func:`begin_the_line`): the row taken in gets its
 place, and a dated row with none is off the schedule from then on, whatever later saves do to
@@ -64,6 +71,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import NamedTuple
 
+from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
@@ -170,6 +178,27 @@ def _off_any_line(
     return [row for row in dated_rows(template) if row.place_in_line is None]
 
 
+def _added_to(template: TransactionTemplate) -> list[Transaction]:
+    """Return every row of *template* no schedule wrote, in any state and in every scenario.
+
+    Args:
+        template: The definition, owner-checked by the caller.
+    """
+    return db.session.query(Transaction).filter(
+        Transaction.template_id == template.id,
+        Transaction.user_id == template.user_id,
+        Transaction.first_due_on.is_(None),
+    ).order_by(Transaction.id).all()
+
+
+def _day_matched(row: Transaction | Transfer) -> date:
+    """Return the day a line that begins looks for *row* on.
+
+    The date its schedule gave it, or the day one somebody added is due.
+    """
+    return row.due_date if row.occurs_on is None else row.occurs_on
+
+
 def _answering(
     template: TransactionTemplate | TransferTemplate,
     rows: Collection[Transaction | Transfer], place_on: Mapping[date, int], *,
@@ -193,7 +222,7 @@ def _answering(
     each_payday = isinstance(template, TransferTemplate) and is_paid_each_payday(template)
     on_a_date = [
         row for row in rows
-        if row.occurs_on in place_on
+        if _day_matched(row) in place_on
         and (not each_payday or sits_on_its_payday(row))
     ]
     if not on_a_date:
@@ -211,7 +240,7 @@ def _answering(
 
     taken: dict[tuple[int, int], Transaction | Transfer] = {}
     for row in sorted(on_a_date, key=takes_first):
-        taken.setdefault((row.scenario_id, place_on[row.occurs_on]), row)
+        taken.setdefault((row.scenario_id, place_on[_day_matched(row)]), row)
     return tuple(_TakenRow(row, place) for (_scenario, place), row in taken.items())
 
 
@@ -297,8 +326,7 @@ def once_it_begins(
 
 def begin_the_line(
     template: TransactionTemplate | TransferTemplate, ctx: BalanceContext, *,
-    accounts: ByDay[MoneyAccounts], typed_place: int | None,
-    left: frozenset[int] = frozenset(),
+    accounts: ByDay[MoneyAccounts], typed_place: int | None, left: frozenset[int] | None,
 ) -> frozenset[int]:
     """Open *template*'s next prices, and give each date of its new line the row that answers it.
 
@@ -322,6 +350,8 @@ def begin_the_line(
             card a transfer pays.  Owner-checked by the caller.
         typed_place: See :func:`_deleted_answering`.
         left: The ids of the rows a change of rhythm just took out of the old line.
+            ``None`` where *template* did not repeat until this save, and then what somebody
+            added to it is taken in too (:func:`_added_to`).
 
     Returns:
         The ids of the rows taken in, in every scenario.
@@ -337,8 +367,10 @@ def begin_the_line(
     if resolved is None:
         return frozenset()
     rows, deleted = _off_any_line(template), dates_deleted(template)
-    place_on = _places_by_date(resolved, ctx, {*deleted, *(row.occurs_on for row in rows)})
-    taken = _answering(template, rows, place_on, leaving=left)
+    if left is None and isinstance(template, TransactionTemplate):
+        rows += _added_to(template)
+    place_on = _places_by_date(resolved, ctx, {*deleted, *map(_day_matched, rows)})
+    taken = _answering(template, rows, place_on, leaving=left or ())
     take_into_the_line(
         template, _deleted_answering(deleted, place_on, taken, typed_place),
     )
@@ -384,10 +416,12 @@ def _take_in(
 
     A row no repeat wrote takes the day it is due as its first
     (``ck_transactions_place_has_a_first_day`` and its transfer twin), which has stood for it
-    until now (:meth:`~app.services.generation_schedule.GenerationSchedule.is_left_over`).
+    until now (:meth:`~app.services.generation_schedule.GenerationSchedule.is_left_over`),
+    and as the date it answers.  One nobody gave a day is given it too: a repeating item's
+    rows are known by their dates.
 
     Args:
-        row: A dated row, in any state.  A transfer is written by the transfer service.
+        row: A row in any state.  A transfer is written by the transfer service.
         place_in_line: Its place.
         series_number: Which of its definition's price series prices it.
     """
@@ -397,7 +431,8 @@ def _take_in(
     row.place_in_line = place_in_line
     row.series_number = series_number
     if row.first_due_on is None:
-        row.first_due_on = row.due_date
+        day = row.due_date
+        row.first_due_on = row.occurs_on = row.stated_due_date = day
 
 
 __all__ = [

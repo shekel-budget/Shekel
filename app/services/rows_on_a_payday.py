@@ -327,7 +327,9 @@ def _undated_row_moved(
     It is due on its payday with nothing written, so it takes the new one by itself.  **A typed
     balance between the two days is what makes this write**: it states the day it was due, as
     moving a bill already bought does (``one_off.dates_after_move``); a charge kept later than
-    its payday states none, and the day it came onto its card says it.
+    its payday states none, and the day it came onto its card says it.  The day stated is the
+    day it is due, and no schedule's, so a bill answers what it did; a transfer's is stored as
+    the date it answers too.
 
     Args:
         row: A row nobody gave a day, before any write.
@@ -351,7 +353,8 @@ def _undated_row_moved(
     if isinstance(row, Transaction) and due > takes:
         return RowMoved(row, None, period, due, RowDates(None, due, row.first_due_on, due))
     return RowMoved(
-        row, due, period, due, RowDates(due, row.on_card_from, row.first_due_on, due),
+        row, row.occurs_on if isinstance(row, Transaction) else due, period, due,
+        RowDates(due, row.on_card_from, row.first_due_on, due),
     )
 
 

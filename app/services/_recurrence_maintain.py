@@ -439,22 +439,20 @@ def classify_maintain_work(selector, existing, named, *, with_records) -> Mainta
     holds**, and that is the cost of the claim above rather than a second
     defect: the row holds its whole pay period, so an occurrence the rule
     NAMES there is blocked and no row is written for it -- measured at one
-    unanswered occurrence on a single moved row.  One that only holds money
-    carried into it holds no paycheck
-    (:func:`~app.services._occurrence_claims.plans_nothing`, step#6530's
-    Decision), so its item's own row is still written.  Retiring the row used to
+    unanswered occurrence on a single moved row.  One no schedule wrote holds no
+    paycheck (:class:`~app.services._occurrence_claims.OccurrenceClaims`), so its
+    item's own row is still written.  Retiring the row used to
     free the paycheck and let the create arm answer it.  This pass now agrees
     with the GENERATE path, which has held a paycheck this way since **R17**,
     so the two stopped disagreeing about what an undated row claims.
 
     **This branch is scaffolding and says so.**  The root cause is that a
-    template-linked, non-override row can exist without recording the
-    occurrence it answers -- ``carry_forward_service`` already avoids it by
-    flagging its rows ``is_override``, and a one-time item given no date, which
-    answers none, takes the day it shows when its repeat is added
-    (``one_off.state_the_days_shown``, step#6536), though a row made before R17
-    can still stand.  When every such row records an occurrence this branch stops
-    being reachable and is deleted rather than kept quiet.
+    row a schedule wrote can exist without recording the occurrence it answers, as
+    one made before R17 can.  A purchase somebody added is not read here at all
+    (task#8006), ``carry_forward_service`` flags its rows ``is_override``, and a one-time
+    transfer given no date takes the day it shows when its repeat is added
+    (``one_off.state_the_days_shown``, step#6536).  When every such row records an
+    occurrence this branch stops being reachable and is deleted rather than kept quiet.
 
     **The claims that decide CREATE come from *claimants*, NOT from *existing*,
     and that distinction is ledger row D57 on this path.**  *existing* is a
@@ -472,7 +470,7 @@ def classify_maintain_work(selector, existing, named, *, with_records) -> Mainta
 
     **The retired rows are removed from the claimants first, and since finding
     REC-516 that subtraction can remove nothing.**  It was load-bearing while
-    an undated row could retire: such a row, unless it plans nothing, holds its
+    an undated row could retire: such a row, where a schedule wrote it, holds its
     whole paycheck (:class:`OccurrenceClaims`), so classifying after the claims
     read let one
     row both block a write and be deleted in the same pass, leaving a period
@@ -542,9 +540,9 @@ def classify_maintain_work(selector, existing, named, *, with_records) -> Mainta
         # developer ruling 2026-09-08).  It answers no occurrence, so it is
         # not the rule's row to rewrite; but "answers no occurrence" is not
         # "the rule dropped this occurrence", and only the second is a reason
-        # to delete.  It still claims its PAY PERIOD through
-        # :class:`OccurrenceClaims`, unless it plans nothing of its own, so
-        # leaving it here cannot let the create arm answer that paycheck twice.
+        # to delete.  One a schedule wrote still claims its PAY PERIOD through
+        # :class:`OccurrenceClaims`, so leaving it here cannot let the create arm
+        # answer that paycheck twice.
         #
         # It is RETAINED rather than skipped silently because the definition
         # has moved past it and cannot be applied to it: a template repriced
@@ -697,6 +695,9 @@ def rows_this_pass_may_maintain(selector, schedule, effective_from) -> list:
     **ruling#5375**): the account it gives the item reaches every unpaid one.  A paid row
     there is nothing a save could change, so none is read.
 
+    **It reads no purchase somebody added to the item** (task#8006,
+    ``TemplateRowSelector.its_to_keep``): no schedule wrote it, so none can have dropped it.
+
     **It reads no row its item's archive hid** (step#5217's Decision).  A save of an
     archived item, which plans nothing, would delete each as one its rule no longer names.
     They wait as they are, and the un-archive brings them into line
@@ -729,7 +730,7 @@ def rows_this_pass_may_maintain(selector, schedule, effective_from) -> list:
 
 
 def _rows_in_periods(selector, period_ids, *criteria) -> list:
-    """Return this template's rows that are showing, in this scenario, in *period_ids*.
+    """Return this template's rows that are showing and its schedule's to keep, in *period_ids*.
 
     **THE statement of the query both fetches run.**
     :func:`rows_this_pass_may_maintain` is its only caller since plan step
@@ -759,6 +760,7 @@ def _rows_in_periods(selector, period_ids, *criteria) -> list:
             selector.model.scenario_id == selector.scenario_id,
             selector.model.pay_period_id.in_(ids),
             selector.model.is_deleted.is_(False),
+            *selector.its_to_keep,
             *criteria,
         )
         .all()

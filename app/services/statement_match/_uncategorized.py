@@ -51,8 +51,7 @@ exists at all:
   a card it is due the day it posted**: a card's row counts from its date
   (**ruling#2926**), so reverted to Projected and dated its paycheck's start it
   would fall inside a true-up that never saw it.  **ruling#2965**'s today is
-  for a row the owner adds; a line can be weeks old.  ``occurs_on`` records that
-  day as the occurrence it answers (**R-BAL25**);
+  for a row the owner adds; a line can be weeks old;
 * it is the **BASELINE scenario**, unconditionally: a what-if scenario is a
   hypothesis about money that has not moved, and this row records money the
   bank has already moved.

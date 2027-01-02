@@ -54,7 +54,7 @@ from app.services._occurrence_claims import plans_nothing
 from app.services.card_row_dates import RowDates, dates_once_turned
 from app.services.deleted_occurrences import dates_deleted, places_deleted
 from app.services.money_moved import purchases_of, holds_money
-from app.services.one_off import PlacedDates, day_answered, state_dates
+from app.services.one_off import PlacedDates, state_dates
 from app.services.pay_calendar import calendar_for
 from app.utils.archive_helpers import holds_a_carry
 from app.utils.balance_predicates import is_projected_clause
@@ -142,7 +142,7 @@ def save_answer(definition: TransactionTemplate, save: AnswerSave) -> None:
     _refuse_two_on_one_day(definition, turned)
     with db.session.no_autoflush:
         for row, dates in turned:
-            _date_again(row, dates)
+            state_dates(row, PlacedDates(dates.due_date, dates.on_card_from))
         if ref_cache.transaction_type_is_income(save.type_id):
             db.session.query(PaycheckLeftoverChoice).filter(
                 PaycheckLeftoverChoice.transaction_template_id == definition.id,
@@ -241,7 +241,7 @@ def _refuse_two_on_one_day(
 ) -> None:
     """Refuse a save that would leave a one-time item due twice on one day.
 
-    An item is due once a day (:func:`~app.services.one_off.day_answered`), so two of its
+    An item is due once a day, so two of its
     rows whose days have passed cannot both be due today.  A repeating item's rows answer
     the days its schedule names, whenever they are due.
 
@@ -256,7 +256,7 @@ def _refuse_two_on_one_day(
         return
     turning = {row.id for row, _dates in turned}
     answered = {
-        day_answered(row): row for row in db.session.query(Transaction).filter(
+        row.due_date: row for row in db.session.query(Transaction).filter(
             Transaction.template_id == definition.id,
             Transaction.is_deleted.is_(False),
         ) if row.id not in turning
@@ -273,23 +273,6 @@ def _refuse_two_on_one_day(
             f"{day_with_year_if_not_this(second)} paychecks, and an item is due once a "
             f"day. Mark one of them Paid, or give it another due date, and try again."
         )
-
-
-def _date_again(row: Transaction, dates: RowDates) -> None:
-    """Write *dates* onto *row*.
-
-    A one-time item's row answers the day it states, so its writer carries both
-    (:func:`~app.services.one_off.state_dates`).
-
-    Args:
-        row: The row.
-        dates: :func:`~app.services.card_row_dates.dates_once_turned`'s answer for it.
-    """
-    if row.is_placed:
-        state_dates(row, PlacedDates(dates.due_date, dates.on_card_from))
-        return
-    row.stated_due_date = dates.due_date
-    row.on_card_from = dates.on_card_from
 
 
 def _store_changes(

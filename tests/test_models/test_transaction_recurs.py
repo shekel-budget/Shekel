@@ -1,13 +1,11 @@
 """
-Shekel Budget App -- ``recurs``: the one accessor for "is there a cadence"
+Shekel Budget App -- ``recurs``: whether an item repeats, and whether a schedule wrote a row
 
-Plan step ``balance:X-bi-7a`` (ruling **R-BAL20**, every plan item has exactly
-one definition).  ``TransactionTemplate.recurs`` states whether a definition
-has a recurrence rule; ``Transaction.recurs`` delegates to it for the row.
-Every site that read ``template_id IS NULL`` as *one-off* reads this instead,
-so a RULE-LESS definition's row -- template-linked, no cadence -- behaves as
-the one-off it is.  What is pinned here is the accessor itself: what it
-answers on each shape, that it reads the DEFINITION and not the link, and
+``TransactionTemplate.recurs`` states whether a definition has a recurrence
+rule (plan step ``balance:X-bi-7a``).  ``Transaction.recurs`` states whether a
+schedule wrote the row, which its item cannot say: one that repeats holds
+purchases somebody added beside its schedule's bills (task#8006, ruling#7985).
+What is pinned here is the two accessors: what each answers on each shape, and
 that neither class-level name can key a query (a plain property compares
 ``False`` to everything, so ``filter_by(recurs=True)`` would return no rows
 with no error -- the silent shape ``_derived_flag`` exists to refuse).
@@ -22,14 +20,17 @@ from app.enums import TxnTypeEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
+from app.services.one_off import place_row_of
 from tests._test_helpers import (
     bare_expense_template,
+    clear_the_schedule,
+    derived_span,
     generate_row_of,
     make_every_period_rule,
     make_expense_template,
     one_off_row_of,
+    row_to_place,
 )
-from tests._test_helpers import clear_the_schedule
 
 
 def _row_fields(seed_user, period):
@@ -96,8 +97,8 @@ class TestTheDefinitionAnswers:
             assert template.recurs is True
 
 
-class TestTheRowDelegates:
-    """``Transaction.recurs`` reads the DEFINITION's answer, not the link."""
+class TestTheRowSaysForItself:
+    """``Transaction.recurs`` is whether a schedule wrote the row, and not its item's answer."""
 
     def test_a_generated_row_recurs(self, app, seed_user, seed_periods_today):
         """The engine's row of a recurring definition answers True."""
@@ -107,15 +108,26 @@ class TestTheRowDelegates:
             db.session.commit()
             assert row.template_id == template.id
             assert row.recurs is True
+            assert row.is_placed is False
+
+    def test_one_added_to_an_item_that_repeats_does_not(
+        self, app, seed_user, seed_periods_today,
+    ):
+        """A second purchase beside the schedule's bill, of the same item (ruling#7985)."""
+        with app.app_context():
+            template = make_expense_template(db.session, seed_user)
+            bill = generate_row_of(template, seed_periods_today[0])
+            added = place_row_of(
+                template, derived_span(seed_periods_today[0]), row_to_place(),
+                scenario_id=seed_user["scenario"].id,
+            )
+            db.session.commit()
+            assert template.recurs is True
+            assert (bill.recurs, bill.is_placed) == (True, False)
+            assert (added.recurs, added.is_placed) == (False, True)
 
     def test_a_rule_less_definitions_row_does_not(self, app, seed_user, seed_periods_today):
-        """THE row this step exists for: linked, and no cadence.
-
-        ``template_id`` is still set -- the link is not what the accessor
-        reads -- and the answer is the definition's: no rule, so ``False``.
-        This is the state that separates ``recurs`` from every
-        ``template_id IS NULL`` test it replaced.
-        """
+        """A one-time item's row: it names an item, and no schedule wrote it."""
         with app.app_context():
             template = make_expense_template(db.session, seed_user)
             row = generate_row_of(template, seed_periods_today[0])

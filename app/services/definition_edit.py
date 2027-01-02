@@ -11,24 +11,26 @@ door written against another door's BODY inherits its write and none of its
 refusals; :mod:`app.services.definition_delete` records that lesson for the
 delete, and this module is its twin for the edit.
 
-**Two halves, and only the second is a rule-less definition's.**
+**Two halves, and only the second asks who wrote a row.**
 
 1. :func:`apply_fields` writes the allowlisted fields onto the definition
    and propagates a changed NAME onto EVERY row it names -- settled,
    overridden and hidden rows included.  Moved whole from
    ``routes/templates/crud._apply_fields_and_propagate_rename``.
-2. :func:`propagate_to_unruled_rows` is how a RULE-LESS definition's other
+2. :func:`propagate_to_unruled_rows` is how a definition's other
    fields -- account, category, type, the TEMPLATE ownership declaration --
-   reach the rows it holds, which no pass regenerates (a regeneration with no
-   rule names no occurrence and would RETIRE every record-free row, defect
-   **D16**).  Which rows are the definition's to speak to is decided here
+   reach the rows NO SCHEDULE WROTE, which no pass regenerates: every row of a
+   one-time item (a regeneration with no rule names no occurrence and would
+   RETIRE each that holds no record, defect **D16**), and a purchase somebody
+   added to one that repeats (task#8006).  Which rows are the definition's to
+   speak to is decided here
    (:func:`unruled_live_rows`, moved whole from
    ``routes/templates/_instances.non_repeating_live_rows``) and what to
    write is the engine's
    (``recurrence_engine.propagate_to_unruled_definition``), the split the
    transfer twin drew after an adversarial review of plan step R10-b
-   measured a route applying a definition unconditionally.  **A changed
-   CATEGORY goes to every row besides, as a changed name does**
+   measured a route applying a definition unconditionally.  **A one-time
+   item's changed CATEGORY goes to every row besides, as a changed name does**
    (:func:`_file_every_row`, step#6229).  What
    happens to money left over, the companion flag and whether the owner pays it
    by hand need no propagation at all: ``Transaction.tracks_purchases``,
@@ -43,8 +45,7 @@ ids stays in the route (``routes/templates/_instances``).
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.models.transaction_template import TransactionTemplate
-from app.services import one_off, recurrence_engine
+from app.services import recurrence_engine
 from app.services.definition_accounts import NO_GOALS, left_by, write_accounts
 from app.utils.balance_predicates import is_projected_clause
 
@@ -124,11 +125,12 @@ def apply_fields(template, data) -> None:
 
 
 def unruled_live_rows(template) -> list[Transaction]:
-    """Return the rows a RULE-LESS definition's edit may still rewrite.
+    """Return the rows no schedule wrote that a definition's edit may still rewrite.
 
     Projected, not hand-edited, not soft-deleted -- the same three conditions
     ``_recurrence_maintain.classify_maintain_work`` uses to decide which rows a
-    recurring definition's regeneration may rewrite.  A settled row is
+    recurring definition's regeneration may rewrite, over the ones that pass does not
+    read (``TemplateRowSelector.its_to_keep``).  A settled row is
     immutable history and an overridden one is a deliberate per-instance
     change; neither follows the definition, here or there, but in its name and
     its category (:func:`apply_fields`, :func:`_file_every_row`).  A one-off's
@@ -139,18 +141,17 @@ def unruled_live_rows(template) -> list[Transaction]:
     owner's (**R-BAL43**) and is skipped like any overridden row.
 
     Args:
-        template: The rule-less
-            :class:`~app.models.transaction_template.TransactionTemplate`.
+        template: The :class:`~app.models.transaction_template.TransactionTemplate`,
+            repeating or not.
 
     Returns:
         The matching :class:`~app.models.transaction.Transaction` rows,
-        oldest first.  Normally exactly one -- a one-off's placed row -- but
-        a bank-born envelope holds one per paycheck (**R-BAL24**) and a
-        definition whose recurrence was CLEARED keeps whatever survived that
-        sweep, and this must be correct for all three.
+        oldest first: a one-off's placed row, a bank-born envelope's one per
+        paycheck (**R-BAL24**), what was added beside a repeating bill.
     """
     return db.session.query(Transaction).filter(
         Transaction.template_id == template.id,
+        Transaction.first_due_on.is_(None),
         is_projected_clause(Transaction),
         Transaction.is_override.is_(False),
         Transaction.is_deleted.is_(False),
@@ -183,30 +184,12 @@ def _file_every_row(template) -> None:
         row.category_id = template.category_id
 
 
-def date_rows_of_a_new_repeat(template: TransactionTemplate) -> None:
-    """Give every row of *template*, which now repeats, the day it shows.
-
-    :func:`~app.services.one_off.state_the_days_shown` says why.  Through the ORM, so
-    each row's version counter moves, as :func:`_file_every_row`'s does.  The transfer
-    twin is ``transfer_service.date_transfers_of_a_new_repeat``.
-
-    Args:
-        template: The definition a repeat was just authored onto, its rows not yet read
-            by the pass that follows.
-    """
-    one_off.state_the_days_shown(
-        db.session.query(Transaction)
-        .filter(Transaction.template_id == template.id)
-        .order_by(Transaction.id)
-    )
-
-
 def propagate_to_unruled_rows(template, *, refiled: bool) -> list[int]:
-    """Push a RULE-LESS definition's edited fields onto the rows it holds.
+    """Push a definition's edited fields onto the rows it holds that no schedule wrote.
 
-    The counterpart of regeneration for the one shape that does not
-    regenerate, and the reason a rule-less definition's category, account,
-    type or ownership declaration reaches the grid at all: :func:`apply_fields`
+    The counterpart of regeneration for the rows no pass regenerates, and the
+    reason a definition's category, account, type or ownership declaration
+    reaches them at all: :func:`apply_fields`
     carries the NAME to every row of every definition, and nothing carried
     the rest.  The engine writes every row it is handed
     (``recurrence_engine.propagate_to_unruled_definition``; through plan step
@@ -217,14 +200,15 @@ def propagate_to_unruled_rows(template, *, refiled: bool) -> list[int]:
     reports them.
 
     Args:
-        template: The updated rule-less
-            :class:`~app.models.transaction_template.TransactionTemplate`,
-            its new field values already applied.
+        template: The updated
+            :class:`~app.models.transaction_template.TransactionTemplate`, repeating or
+            not, its new field values already applied.
         refiled: Whether this edit changed the category, which then reaches
-            every row (:func:`_file_every_row`).  The DOOR says, because only
-            it holds what the owner was shown: a row filed before its item was
-            re-filed keeps its category through an edit that says nothing
-            about one.
+            every row of a one-time item (:func:`_file_every_row`).  The DOOR says,
+            because only it holds what the owner was shown: a row filed before its item
+            was re-filed keeps its category through an edit that says nothing
+            about one.  A paid row of an item that repeats keeps its own, whoever wrote
+            it: the pass writes no paid row.
 
     Returns:
         The ids the pass RETAINED, for the door to report.
@@ -232,7 +216,7 @@ def propagate_to_unruled_rows(template, *, refiled: bool) -> list[int]:
     retained = recurrence_engine.propagate_to_unruled_definition(
         template, unruled_live_rows(template),
     )
-    if refiled:
+    if refiled and not template.recurs:
         _file_every_row(template)
     return retained
 
@@ -240,7 +224,6 @@ def propagate_to_unruled_rows(template, *, refiled: bool) -> list[int]:
 __all__ = [
     "EDITABLE_FIELDS",
     "apply_fields",
-    "date_rows_of_a_new_repeat",
     "propagate_to_unruled_rows",
     "unruled_live_rows",
 ]

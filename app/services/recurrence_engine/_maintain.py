@@ -37,13 +37,10 @@ from sqlalchemy import select, union
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services._recurrence_common import holds_a_note
-from app.services.card_row_dates import re_date_a_bill
+from app.services.card_row_dates import RowDating, re_date_a_bill
 from app.services.money_moved import holds_money
 from app.services.recurrence import price_series_at
-from app.services.recurrence_engine._amounts import (
-    _derive_row_fields,
-    _derive_unruled_fields,
-)
+from app.services.recurrence_engine._amounts import _derive_row_fields
 from app.services.recurrence_engine._pass import (
     MaintainActs,
     PassReporting,
@@ -377,52 +374,42 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
 
 
 def propagate_to_unruled_definition(template, rows) -> "list[int]":
-    """Apply a RULE-LESS definition's edit to the rows it holds.
+    """Apply a definition's edit to the rows it holds that no schedule wrote.
 
-    **The maintain pass's decision, for the one shape that does not
-    regenerate** -- the transaction twin of
-    ``transfer_recurrence.propagate_to_unruled_template`` (plan step
-    ``balance:X-bi-7a``, ruling **R-BAL20**).  A definition with no rule
-    names no occurrence, so a regeneration would RETIRE every record-free row
-    it holds (defect **D16**) and the route gates the sweep on "the
-    definition IS or WAS recurring" instead; until this function existed its
-    rows were reached by nothing but the bulk rename in
-    ``definition_edit.apply_fields``, so a new
-    category, account or type stayed on the Recurring page and never reached
-    the grid.  Every row a rule-less definition holds is one of these: a
-    one-off's placed rows (every one-off's since the family's cutover,
-    ``X-bi-7d-2``) and the rows a CLEARED cadence left behind.
+    **The maintain pass's decision, for the rows it does not read** -- the
+    transaction twin of ``transfer_recurrence.propagate_to_unruled_template``
+    (plan step ``balance:X-bi-7a``, ruling **R-BAL20**).  A definition with no
+    rule names no occurrence, so a regeneration would RETIRE every record-free
+    row it holds (defect **D16**), and one that repeats names none for a
+    purchase somebody added to it (task#8006).
 
     **It RETAINS NOTHING since plan step ``credit_card:CC-5-2`` (ruling
-    **R-CC36**), and so it decides nothing.**  Through ``CC-5-1`` it made the
-    regular pass's one account-move refusal in the shared place
-    (``_recurrence_maintain.classify_unruled_work``, over this engine's
-    :func:`rows_holding_owner_records` and the rows whose account the
-    definition moved then): a row holding purchases was RETAINED where it was,
+    **R-CC36**), and so it decides nothing.**  Through ``CC-5-1`` a row holding
+    purchases was RETAINED where it was when its definition's account moved,
     because the parent-account key dragged its purchases with it.  That key
     is gone and a moved row leaves its purchases where their money moved
-    (:func:`rows_holding_owner_records`), so the transaction twin has no arm
-    left to decide -- and asking the classifier anyway would issue the
-    owner-records query (one ``SELECT`` per rule-less edit) to intersect it
-    with an empty set.  The transfer twin still decides there; the two
-    engines differ here because their models do.
-    Every row takes :func:`~._amounts._derive_unruled_fields` whole --
-    the definition's account, name, category, type and TEMPLATE ownership,
-    with the row's own due date -- through the same ``setattr`` splat
-    :func:`_apply_maintain_work` uses, and ends in a flush as that writer
-    does (its postings were reconciled after the flush until
-    task#3097).  Ownership is written as a declaration and
+    (:func:`rows_holding_owner_records`).  The transfer twin still decides there
+    (``_recurrence_maintain.classify_unruled_work``); the two engines differ here
+    because their models do.
+
+    Every row takes the definition's account, name, category, type and TEMPLATE
+    ownership, with the row's own dates, through the same ``setattr`` splat
+    :func:`_apply_maintain_work` uses.  Ownership is written as a declaration and
     never a figure (plan step X-au-e).  The caller selects rows that are not
     overridden, so a figure the owner typed at the grid (OWN with the flag
-    beside it) is never reached here; an OWN figure written WITHOUT the flag
-    -- ``salary_profile_service``'s archive freeze -- is reached exactly as
-    the regular pass reaches it, which is that pass's standing shape and not
-    this twin's to decide.
+    beside it) is never reached here.
+
+    **The day the row STATES, never the one it shows**: written back, the shown day of
+    one nobody gave a day would become a day somebody gave (step#6536).  **One its item
+    moves onto a card comes on it today**
+    (:meth:`~app.services.card_row_dates.RowDating.of_a_row_put_here`, ruling#2965), as
+    the schedule's own do: left on a day gone by, the card's last true-up would hold it
+    and nobody would pay it.
 
     Args:
-        template: The updated rule-less TransactionTemplate, its new field
-            values already applied.
-        rows: Its live, rule-owned rows -- Projected, not overridden and not
+        template: The updated TransactionTemplate, its new field values already
+            applied.
+        rows: Its live rows no schedule wrote -- Projected, not overridden and not
             hidden, which the caller selects
             (``definition_edit.unruled_live_rows``).
 
@@ -430,8 +417,10 @@ def propagate_to_unruled_definition(template, rows) -> "list[int]":
         The ids this pass RETAINED, in the shape the transfer twin's route
         reports: EMPTY for a transaction definition since ruling **R-CC36**.
     """
+    dating = RowDating.of(template)
     for row in rows:
-        for field, value in _derive_unruled_fields(template, row).columns().items():
+        dates = dating.of_a_row_put_here(row, row.day_off_a_card)
+        for field, value in _derive_row_fields(template, dates).columns().items():
             setattr(row, field, value)
     db.session.flush()
     return []

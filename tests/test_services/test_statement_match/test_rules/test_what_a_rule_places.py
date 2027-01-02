@@ -121,8 +121,6 @@ class TestWhatARuleResolvesTo:
         # row the owner MOVED in from a neighbouring paycheck -- and this is
         # the second: the engine's own row of the next paycheck, moved here
         # by the two acts the move door performs (plan step balance:X-cf).
-        # Hand-linking a second engine row to this template would give two
-        # rows ONE occurrence, which the occurrence index refuses.
         second = moved_by_the_owner(
             generate_row_of(first.template, seed_periods[1]),
             into=seed_periods[0],

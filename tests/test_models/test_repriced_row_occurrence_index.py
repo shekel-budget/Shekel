@@ -2,12 +2,12 @@
 
 Migration ``e7c3a1f9b482`` dropped ``is_override = FALSE`` from the
 occurrence-keyed unique index on both row tables and kept it on the
-paycheck-keyed undated one.  Since step#5216 a row's occurrence is keyed by its place in
-its schedule's line, on both tables, and by its date only on ``transactions``, for a row
-with no place (ruling#5996); every one of those keys covers a re-priced row.  Three things
-need grading and only the first is visible in a schema dump:
+paycheck-keyed undated one, which the transfers alone still have (ruling#8004).  Since
+step#5216 a row's occurrence is keyed by its place in its schedule's line, and that key
+covers a re-priced row.  Three things need grading and only the first is visible in a
+schema dump:
 
-* the predicates actually differ, in the right direction, on both tables;
+* the predicates actually differ, in the right direction;
 * the guarantee the ruling BOUGHT -- a second live row for an occurrence is
   refused even when one of them is an override, which is exactly what the old
   exemption allowed;
@@ -18,9 +18,6 @@ need grading and only the first is visible in a schema dump:
 predicate here -- the migration exposes ``COLLIDING_OCCURRENCES_SQL`` as a
 standalone constant for that reason, and a test that rewrote the query would be
 grading a second spelling rather than the shipped one.
-
-Each test clones a fresh worker database (see ``conftest``), so the case that
-DROPS the index to plant an otherwise-unrepresentable row cannot leak.
 """
 
 import importlib.util
@@ -60,13 +57,12 @@ def _migration_module():
     return module
 
 
-#: Every key an occurrence is held by, and the column it is held on.
-_OCCURRENCE_KEYS = {
-    "idx_transactions_template_scenario_place": "place_in_line",
-    "idx_transactions_template_scenario_occurrence": "occurs_on",
-    "idx_transfers_template_scenario_place": "place_in_line",
-}
-_UNDATED = "idx_{t}_template_scenario_undated"
+#: Every key an occurrence is held by, each on its place in the line.
+_OCCURRENCE_KEYS = (
+    "idx_transactions_template_scenario_place",
+    "idx_transfers_template_scenario_place",
+)
+_UNDATED = "idx_transfers_template_scenario_undated"
 
 
 def _predicate(name):
@@ -83,8 +79,8 @@ def _predicate(name):
 class TestThePredicatesDiverged:
     """The occurrence's keys dropped the exemption; the undated one kept it."""
 
-    @pytest.mark.parametrize(("index", "column"), _OCCURRENCE_KEYS.items())
-    def test_an_occurrences_key_covers_override_rows(self, app, index, column):
+    @pytest.mark.parametrize("index", _OCCURRENCE_KEYS)
+    def test_an_occurrences_key_covers_override_rows(self, app, index):
         """A re-priced row is INSIDE every key its occurrence is held by.
 
         This is the whole of what the migration bought: X-au-h raises
@@ -96,19 +92,16 @@ class TestThePredicatesDiverged:
             definition = _predicate(index)
             assert definition is not None, f"{index} exists"
             assert "is_override" not in definition, definition
-            assert f"{column} IS NOT NULL" in definition, definition
+            assert "place_in_line IS NOT NULL" in definition, definition
 
-    @pytest.mark.parametrize("table", ["transactions", "transfers"])
-    def test_the_undated_index_keeps_the_exemption(self, app, table):
-        """The paycheck-keyed index still exempts overrides, and must.
+    def test_the_undated_index_keeps_the_exemption(self, app):
+        """The paycheck-keyed index still exempts a transfer changed by hand.
 
-        ``carry_forward_service._execute._create_target_override_row`` writes an
-        override row with NO ``occurs_on``, which lands here and has to sit
-        beside the canonical undated row.  Dropping the term from BOTH indexes
-        would make a routine leftover roll-forward raise.
+        One that answers no day of its schedule may sit in a paycheck beside its item's
+        own, unless nobody gave it a day at all (step#6536).
         """
         with app.app_context():
-            definition = _predicate(_UNDATED.format(t=table))
+            definition = _predicate(_UNDATED)
             assert definition is not None, "the undated index exists"
             assert "is_override = false" in definition.lower(), definition
             assert "occurs_on IS NULL" in definition, definition
@@ -129,9 +122,9 @@ class TestTheGuaranteeItBought:
 
         Both rows are the ENGINE's (plan step balance:X-cf): the rule's own in
         one paycheck and its row of the next, re-priced by the owner (the
-        re-price door's two acts) and then rewritten to answer the FIRST row's
-        occurrence -- the one axis this constraint is about, and the only
-        column here a hand did not get from the engine.
+        re-price door's two acts) and then given the FIRST row's place -- the
+        one axis this constraint is about, and the only column here a hand did
+        not get from the engine.
         """
         with app.app_context():
             template = make_expense_template(db.session, seed_user)
@@ -140,16 +133,10 @@ class TestTheGuaranteeItBought:
                 generate_row_of(template, seed_periods_today[1]), "12.00",
             )
 
-            # Rows as a one-off's, which the date key holds (step#5216): no
-            # place, and no repeat wrote them.  One a schedule wrote is known by
-            # its place, and off its schedule it may share a date (task#6406).
-            for row in (own, sibling):
-                row.place_in_line = None
-                row.first_due_on = None
-            sibling.occurs_on = own.occurs_on
+            sibling.place_in_line = own.place_in_line
             with pytest.raises(
                 sqlalchemy.exc.IntegrityError,
-                match="idx_transactions_template_scenario_occurrence",
+                match="idx_transactions_template_scenario_place",
             ):
                 db.session.flush()
             db.session.rollback()
@@ -161,30 +148,20 @@ class TestTheMigrationsPreFlight:
     def test_it_finds_a_collision_the_loose_index_allowed(
         self, app, seed_user, seed_periods_today,
     ):
-        """Run the migration's OWN query against a state only it can see.
+        """Run the migration's OWN query against the state it looks for.
 
-        The tightened index makes the offending pair unrepresentable, so the
-        index is dropped first -- which is safe because every test clones a
-        fresh worker database.  Without this the pre-flight would be a control
-        that has never once been shown to fire, which is the shape a green
-        deploy cannot distinguish from a correct one.  The pair is built the
-        way the case above builds it.
+        Two rows off their schedule on one date, one re-priced, which nothing refuses now
+        (task#6406).  Without this the pre-flight would be a control that has never once
+        been shown to fire, which is the shape a green deploy cannot distinguish from a
+        correct one.
         """
         with app.app_context():
-            db.session.execute(text(
-                "DROP INDEX budget.idx_transactions_template_scenario_occurrence"
-            ))
             template = make_expense_template(db.session, seed_user)
             own = generate_row_of(template, seed_periods_today[0])
             sibling = repriced_by_the_owner(
                 generate_row_of(template, seed_periods_today[1]), "12.00",
             )
-            # Rows as a one-off's, which the date key holds (step#5216): no
-            # place, and no repeat wrote them.  One a schedule wrote is known by
-            # its place, and off its schedule it may share a date (task#6406).
-            for row in (own, sibling):
-                row.place_in_line = None
-                row.first_due_on = None
+            own.place_in_line = sibling.place_in_line = None
             sibling.occurs_on = own.occurs_on
             db.session.flush()
 

@@ -54,8 +54,7 @@ class Placeable:
             paychecks a row of it takes purchases (step#6530).
         accounts: Which account it is on, by the day (step#5218).
         held_in: The paychecks that already hold a LIVE row of it, any status,
-            offerable or not.  Found by 7b-3's adversarial reviews, which
-            placed onto a cancelled row and met the occurrence index.
+            offerable or not: a cancelled one holds its paycheck too.
     """
 
     category_id: "int | None"

@@ -15,7 +15,7 @@ posted -- and read back through the app's own readers:
   date (**R-BAL21**, step#5313); the row states no figure and RESOLVES to it;
 * the row is due on its paycheck's start where the form offers no date
   (**R-BAL22**) and on the stated day where it does, which the row states
-  alone (step#6536) and ``occurs_on`` records (**R-BAL25**);
+  alone (step#6536), since no schedule names it (task#8006);
 * the inline door's defaulted name reaches the definition;
 * the IDOR and loan refusals fire BEFORE anything is minted -- a refused
   create leaves no definition behind;
@@ -132,7 +132,7 @@ class TestTheInlineDoor:
     def test_the_row_is_due_on_its_paychecks_start_and_states_no_day(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """R-BAL22 / R-BAL25: the cell's forms offer no date."""
+        """R-BAL22: the cell's forms offer no date."""
         with app.app_context():
             resp = auth_client.post("/transactions/inline", data=_inline_payload(
                 seed_user, seed_periods_today, name="Kayla's Kindle",
@@ -235,7 +235,7 @@ class TestTheModalDoor:
 
             row = _the_row_named("Kayla's Kindle")
             assert row.due_date == stated
-            assert row.occurs_on == stated
+            assert (row.stated_due_date, row.occurs_on) == (stated, None)
             assert amount_versions(row.template)[0].effective_date is None
 
     def test_a_note_is_the_rows(

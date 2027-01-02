@@ -137,27 +137,20 @@ def _reject_generated_due_date_edit(txn, data):
     may move but not clear: empty, the row would show its paycheck's day and not its
     repeat's.  The price follows it, which the ruling names as a cost.
 
-    **Which rows it refuses is keyed on ``Transaction.recurs`` since plan
-    step ``balance:X-bi-7a``, not on the link**, and the two shapes get two
-    answers (every row names a definition: ``Transaction.recurs`` says why).
-    A row a RULE generated: the FIELD is refused, above.  A RULE-LESS
-    DEFINITION's row: the date is the OWNER's to
+    **Which rows it refuses is keyed on ``Transaction.recurs``**, whether a schedule
+    wrote the row, and the two kinds get two answers.
+    A row a RULE generated: the FIELD is refused, above.  Any other, on a repeating item
+    too: the date is the OWNER's to
     state, no cadence derives it and no regeneration puts it back, so MOVING it
     is allowed.  One nobody gave a day shows its paycheck's first day, or on a
     card the day it was added once that paycheck has started
     (**ruling#2965**).  **The price follows the date**: the
     row is priced by its definition's series AS OF that day (amount rule 3),
-    so a definition whose cadence the owner CLEARED and whose series still
-    holds several versions re-prices a row moved across a version boundary --
-    the amount model's own answer, stated rather than refused, and measured
-    (``test_one_off_row_doors``); a one-off's series holds ONE version once
-    the doors leaf mints it (**R-BAL21**), and then the move prices nothing
+    and a one-off's series holds ONE version (**R-BAL21**), so the move prices nothing
     differently.  CLEARING it takes the day back (step#6885), and the save
     refuses the one row that may not, a bill its card already counts from that
     day (``._field_updates._refuse_the_dates_left``): which rows those are turns
-    on what else the save changes.  A MOVED date carries ``occurs_on`` with
-    it at the field write (ruling **R-BAL25**), which is not this gate's to
-    do.
+    on what else the save changes.
 
     Args:
         txn: The Transaction being edited.
@@ -191,7 +184,7 @@ def _reject_generated_due_date_edit(txn, data):
 def _reject_leftovers_on_income(txn, data):
     """Reject an expense's answer for money left over on an income row.
 
-    The popover only renders the control for a PLACED expense row, so this is
+    The popover only renders the control for a one-time expense, so this is
     the crafted-request backstop -- the same layering every other route-tier guard here
     uses.  Checked against the STORED type because ``TransactionUpdateSchema``
     carries no ``transaction_type_id``, so a PATCH cannot change it.
@@ -302,7 +295,7 @@ def _stale_form_conflict(txn, data):
     """Return the 409 conflict cell when the card that posted *data* is stale.
 
     The card pins the ROW's ``version_id`` (commit C-18 / F-010), and since
-    plan step ``balance:X-bi-7b`` a PLACED row's card pins its DEFINITION's
+    plan step ``balance:X-bi-7b`` the card of a one-time item's row pins its DEFINITION's
     too: a one-off's name, category, flags and PRICE live on the definition
     and the card edits them there, so a save that touches only those bumps
     the definition's counter and not the row's -- and two cards rendered
@@ -331,7 +324,10 @@ def _stale_form_conflict(txn, data):
             txn.id, submitted_version, txn.version_id,
         )
         return _stale_transaction_response(txn.id)
-    if txn.is_placed and txn.template.changed_since(submitted_definition_version):
+    if (
+        not txn.template.recurs
+        and txn.template.changed_since(submitted_definition_version)
+    ):
         logger.info(
             "Stale-form conflict on update_transaction id=%d "
             "(definition submitted=%d, current=%d)",

@@ -27,10 +27,10 @@ from tests._test_helpers import (
     add_txn,
     cancelled_by_hand,
     generate_row_of,
-    make_cadence_rule,
+    made_to_repeat,
 )
 from tests._unplanned import bought_once, checking_after, set_aside
-from tests.oracles.recurrence_baseline import MONTHLY
+from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
 
 _COMES_OUT, _ON_TOP, _LEFT_OUT = (
     OneTimeAnswerEnum.COMES_OUT, OneTimeAnswerEnum.ON_TOP, OneTimeAnswerEnum.LEFT_OUT,
@@ -352,12 +352,22 @@ class TestWhichRowsAreNotAsked:
         assert (_said_of(groceries), _said_of(unplanned)) == (None, None)
 
     def test_one_that_repeats_now(self, seed_user, unplanned):
-        """A tire rotation bought once, then put on a schedule: what it said is of no matter."""
+        """A tire rotation the schedule has taken in: what it said is of no matter."""
         row = bought_once(seed_user, unplanned.pay_period, "Tires", planned="80.00")
-        make_cadence_rule(row.template, MONTHLY)
-        db.session.commit()
+        made_to_repeat(row.template, EVERY_PERIOD)
 
         assert _said_of(row) is None
+
+    def test_but_one_its_items_schedule_does_not_name_is(self, seed_user, unplanned):
+        """Due the day before the schedule begins, it says what it said before."""
+        row = bought_once(seed_user, unplanned.pay_period, "Tires", planned="80.00")
+        before = _said_of(row)
+        assert before is not None
+        made_to_repeat(
+            row.template, MONTHLY, starts_on=row.due_date + timedelta(days=1),
+        )
+
+        assert _said_of(row) == before
 
     def test_one_cancelled(self, seed_user, unplanned):
         """It costs nothing, so it takes nothing."""

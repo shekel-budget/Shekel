@@ -154,8 +154,8 @@ def generate_row_of(template, period):
       expects through :func:`state_template_price` on the template.  A reader
       that asks the raw ``estimated_amount`` column gets ``None`` here exactly
       as it does on production, which is what such a reader deserves.
-    * **It answers an OCCURRENCE** (``occurs_on``), so
-      ``idx_transactions_template_scenario_occurrence`` holds over it, and a
+    * **It answers an OCCURRENCE** (``occurs_on``, at its ``place_in_line``), so
+      ``idx_transactions_template_scenario_place`` holds over it, and a
       second ask for the same paycheck writes nothing: the engine's claim
       predicate (``_occurrence_claims.OccurrenceClaims``) sees the first row
       before the index ever could, which is the 0-rows refusal below.
@@ -258,10 +258,9 @@ def one_off_row_of(  # pylint: disable=too-many-arguments
       (:func:`repriced_by_the_owner`); one wanting the definition's price
       corrected restates it (``one_off.restate_price``).
     * **It states a day only where *due_date* gives one**
-      (``stated_due_date`` and ``occurs_on``, step#6536).  With none it is
-      due on its paycheck's first day (``due_date``) and answers no
-      occurrence, so ``idx_transactions_template_scenario_undated`` holds
-      one of its definition to a paycheck.  A fixture that wants an item on
+      (``stated_due_date``, step#6536).  With none it is
+      due on its paycheck's first day (``due_date``), and with one or none it
+      answers no day of a schedule (task#8006).  A fixture that wants an item on
       the "anytime this period" shelf wants an ad-hoc transfer with no
       ``due_date``.
 

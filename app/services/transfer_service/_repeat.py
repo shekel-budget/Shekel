@@ -30,8 +30,7 @@ def _transfers_of(template: TransferTemplate) -> "Query[Transfer]":
 def date_transfers_of_a_new_repeat(template: TransferTemplate) -> None:
     """Give every transfer of *template*, which now repeats, the day it shows.
 
-    :func:`~app.services.one_off.state_the_days_shown` says why.  The bill's twin is
-    ``definition_edit.date_rows_of_a_new_repeat``.
+    :func:`~app.services.one_off.state_the_days_shown` says why, and what a bill's do instead.
 
     Args:
         template: The definition a repeat was just authored onto, its transfers not yet

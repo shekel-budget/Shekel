@@ -1,15 +1,15 @@
 """
-Shekel Budget App -- Recurring route package: a rule-less definition's ROWS
+Shekel Budget App -- Recurring route package: a definition's rows NO SCHEDULE WROTE
 
-What happens to the ``budget.transactions`` rows a
-:class:`~app.models.transaction_template.TransactionTemplate` WITH NO RULE
-holds when the definition is edited.  The sibling module
-:mod:`app.routes.templates.crud` owns the definition itself; a definition
-with a rule reaches its rows through the maintain pass
-(``regenerate_or_conflict_chooser``), which a rule-less one never enters --
-a regeneration with no rule names no occurrence and would RETIRE every
-record-free row (defect **D16**), so the route gates it on "the definition IS
-or WAS recurring".  This module is the other way its rows are brought into
+What happens to the ``budget.transactions`` rows somebody added to a
+:class:`~app.models.transaction_template.TransactionTemplate`
+when the definition is edited.  The sibling module
+:mod:`app.routes.templates.crud` owns the definition itself, and the rows its
+schedule wrote are reached through the maintain pass
+(``regenerate_or_conflict_chooser``).  That pass reads none of these
+(``TemplateRowSelector.its_to_keep``, task#8006) and never runs for a
+definition with no rule, which names no occurrence and would have it RETIRE every
+record-free row (defect **D16**).  This module is the other way its rows are brought into
 line: the transaction twin of :mod:`app.routes.transfers._instances`'s
 propagation half (plan step ``balance:X-bi-7a``, ruling **R-BAL20**).
 
@@ -31,7 +31,7 @@ from app.routes._retained_notice import flash_retained_notice
 
 
 def propagate_to_non_repeating_rows(template, *, refiled: bool) -> None:
-    """Push a RULE-LESS definition's edited fields onto the rows it holds, and say what stayed.
+    """Push a definition's edited fields onto the rows no schedule wrote, and say what stayed.
 
     :func:`app.services.definition_edit.propagate_to_unruled_rows` with this
     door's report: the rows the engine RETAINED are named in a flash, exactly

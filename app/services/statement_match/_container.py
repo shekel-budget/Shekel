@@ -524,14 +524,12 @@ def _placed_or_held(
 
     **Placed only where the paycheck holds NO row of the definition and no
     row of it is due on the paycheck's start** (``one_off.holds_a_row_in``,
-    ``one_off.another_row_answers``: R-BAL24's one row per paycheck and the
-    occurrence index's own predicate, asked at the door as the placement
+    ``one_off.another_row_answers``: R-BAL24's one row per paycheck and one
+    due date a day, asked at the door as the placement
     asks them at the screen).  A cancelled, credited, match-claimed or
     fixed-figure-closed row is the paycheck's row of the definition though
-    it is not offerable, and a first build placed a second beside it and
-    met the index as a bare ``IntegrityError`` that failed the whole press
-    (found by both of 7b-3's adversarial reviews).  A stale page is the
-    reachable case now; the refusal is a designed 400 and costs one item.
+    it is not offerable.  A stale page is the
+    reachable case; the refusal is a designed 400 and costs one item.
 
     Args:
         definition: The rule-less definition.

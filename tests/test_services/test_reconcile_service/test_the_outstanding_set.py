@@ -240,9 +240,8 @@ class TestTheOutstandingSet:
             db.session.flush()
             # A ONE-OFF envelope (its own rule-less definition) rather than a
             # second row off the shared template: the engine's row already
-            # answers this paycheck's occurrence, and
-            # ``idx_transactions_template_scenario_occurrence`` holds one row
-            # per occurrence.
+            # answers this paycheck's occurrence, and a place in a line has one
+            # live row.
             txn_b = one_off_row_of(
                 seed_periods[0],
                 name="Groceries B",

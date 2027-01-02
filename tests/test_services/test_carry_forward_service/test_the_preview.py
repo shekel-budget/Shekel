@@ -432,7 +432,7 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
 
         **The developer's ruling of 2026-08-28**, and the case plan step R17
         created: the re-keyed unique index
-        (``idx_transactions_template_scenario_occurrence``) lets one paycheck
+        (``idx_transactions_template_scenario_place`` since step#5216) lets one paycheck
         hold two generated rows answering two different occurrences -- a
         monthly bill at a pay cadence of 30 days or more, measured at 2 of the
         developer's templates at cadence 30 and 11 at cadence 31.  The old
@@ -513,7 +513,7 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
         next place's new date can be that same day.  The date no longer names the row, its
         place does, so the carry is not ambiguous and the earlier place takes it: its own
         $100.00 and the $70.00 left of the source's.  The later place's row is planted on
-        the earlier one's date, which the date index allows of rows holding a place.
+        the earlier one's date.
         """
         with app.app_context():
             template, first_paycheck, target_period = (
@@ -612,33 +612,23 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
 
         The companion to the case above, and what keeps that relaxation from
         having deleted the guard: two rows answering ONE occurrence is a state
-        no cadence produces and the dated unique index forbids, so which of
-        them to credit is a guess.  Without this, widening
+        no cadence produces, so which of them to credit is a guess.  Without this, widening
         ``_leftover_recipient`` to "just take the earliest" would pass every
         other carry-forward test in this file.
 
         The pair is staged the way DC-06's duplicate case stages its own: the
         target's canonical, and the engine's row of the NEXT paycheck filed
         back into the target WITHOUT the override flag a move would have set,
-        rewritten to answer the canonical's occurrence once the index that
-        forbids it is dropped.  **The index is not recreated afterwards**:
-        every case clones its own database (``tests.conftest.db``), so the
-        drop cannot outlive this one, and the ``CREATE UNIQUE INDEX`` that
-        used to stand here was a second spelling of the schema -- in the shape
-        migration ``e7c3a1f9b482`` (plan step X-au-h) had already retired.
+        rewritten to answer the canonical's occurrence.
         """
         with app.app_context():
             template = envelope_item(seed_user)
             source = generate_row_of(template, seed_periods[0])
             first = generate_row_of(template, seed_periods[1])
             second = generate_row_of(template, seed_periods[2])
-            db.session.execute(db.text(
-                "DROP INDEX budget.idx_transactions_template_scenario_occurrence"
-            ))
             second.pay_period_id = seed_periods[1].id
-            # Rows with no place, which the date key holds (step#5216): the
-            # engine's rows hold their places, and a row with a place answers
-            # it whatever its date.
+            # Rows with no place: the engine's rows hold their places, and a
+            # row with a place answers it whatever its date (step#5216).
             first.place_in_line = None
             second.place_in_line = None
             second.occurs_on = first.occurs_on

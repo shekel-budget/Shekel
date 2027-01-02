@@ -66,9 +66,8 @@ def is_last_row_of_its_definition(txn) -> bool:
     """Return whether deleting *txn* would leave a RULE-LESS definition with no row.
 
     The predicate the row's delete door and its dialog share (plan step
-    ``balance:X-bi-7b``): TRUE for a one-off's only row, FALSE for a row that
-    is not PLACED (``Transaction.is_placed``: a recurring definition's rows
-    are the RULE's), and for a row of a rule-less
+    ``balance:X-bi-7b``): TRUE for a one-off's only row, FALSE for any row of an
+    item that repeats, which plans more, and for a row of a rule-less
     definition that holds any
     OTHER row.  **Hidden rows
     count as rows**: one hidden while its one-off is archived is still its
@@ -86,7 +85,7 @@ def is_last_row_of_its_definition(txn) -> bool:
     Returns:
         Whether *txn*'s definition has no row but *txn*.
     """
-    if not txn.is_placed:
+    if txn.template.recurs:
         return False
     another = (
         db.session.query(Transaction.id)

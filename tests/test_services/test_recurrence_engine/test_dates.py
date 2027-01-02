@@ -864,10 +864,9 @@ class TestDueDateGeneration:
         arithmetic, is ``WEEKLY_FIRST_ON_SEED_PERIODS``, which the transfer
         engine's twin asserts too.
 
-        **The two rows of a paycheck differ ONLY in ``occurs_on``** -- same
-        definition, scenario, paycheck and due day -- so this is the one shape
-        where ``idx_transactions_template_scenario_occurrence`` (plan step R17)
-        is all that tells them apart, and the case reads them back from the
+        **The two rows of a paycheck differ ONLY in the occurrence each answers**,
+        its date and its place -- same definition, scenario, paycheck and due
+        day -- so the case reads them back from the
         database rather than off the objects the pass returned.
         """
         with app.app_context():

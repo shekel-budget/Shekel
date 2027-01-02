@@ -125,9 +125,9 @@ class PurchaseDestination:
             cutover: it could hold a purchase but never be a RULE's
             destination, having nothing period-independent to remember.)
         placed_on: The account the row is on, where the row is a RULE-LESS
-            definition's (``Transaction.is_placed``: a grid one-off's, a
-            bank-born envelope's); ``None`` where a recurring definition made
-            it.  It is all :meth:`is_the_envelope` asks of a row beside its
+            definition's (a grid one-off's, a
+            bank-born envelope's); ``None`` where its definition repeats.
+            It is all :meth:`is_the_envelope` asks of a row beside its
             name and category: a new-envelope answer's FIRST firing converges
             on a same-named envelope no cadence made, already in the line's
             period and on the account a new one would go on, and names its

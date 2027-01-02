@@ -29,36 +29,21 @@ from ._helpers import _create_savings, _create_template
 class TestCarryForwardOverrideSibling:
     """Regression for the production bug: carry-forward into a target
     period that already holds a rule-generated row from the same
-    template.  The undated partial unique index permits a carried
-    is_override=True row to coexist with the rule-generated parent.
+    template.  A carried is_override=True row coexists with the
+    rule-generated one.
 
     The rule-generated rows ARE rule-generated: the engine writes them
     (plan step balance:X-cf), one per paycheck.  **The first case then
-    clears both rows' ``occurs_on``**, because the index whose exemption it
-    grades is the UNDATED one: a dated pair is storable by its two
-    occurrences whatever the flag says (the occurrence index has carried
-    no ``is_override`` clause since plan step X-au-h), so on dated rows the
-    carry could write the period and the flag in two statements and
-    nothing would collide.  The undated shape is a live one -- the backfill
-    leaves NULL every row no occurrence claims -- and it is the one the
-    production traceback came from.  Measured by the X-cf-3 review: the
-    discrete UPDATE split into two statements passes on a dated pair and
-    fails on this one with ``UniqueViolation`` on
-    ``idx_transactions_template_scenario_undated``.
+    clears both rows' ``occurs_on`` and place**, the shape the production
+    traceback came from: until task#8006 an index held such rows to one a
+    paycheck, and the move was storable only by its flag.
     """
 
     def test_carries_into_target_with_existing_rule_generated(self, app, seed_user, seed_periods):
         """Override sibling coexists with rule-generated parent.
 
-        Reproduces the production traceback:
-            UniqueViolation on the generation index
-            Key (template_id, pay_period_id, scenario_id)=(N, target, S)
-            already exists.
-
-        Under the undated index the carried row is permitted because
-        is_override=True is excluded from the partial uniqueness
-        predicate -- and only because the carry writes the period and the
-        flag in ONE statement, which is what the pair being undated grades.
+        The state the production traceback refused: a second row of the
+        template in the target paycheck.
         """
         with app.app_context():
             template = _create_template(seed_user)

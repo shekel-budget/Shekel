@@ -138,14 +138,14 @@ class TestAnItemOffTheCard:
         """
         row = _off_the_card(kind, client, seed_user, seed_periods[1])
         assert _box(client, row) == ("", False)
-        assert _held(row) == (None, None, _JAN_16)
+        assert _held(row) == (None, _JAN_16)
 
         _saved(client, row, due_date=_JAN_16.isoformat())
-        assert _held(row) == (_JAN_16, _JAN_16, _JAN_16)
+        assert _held(row) == (_JAN_16, _JAN_16)
         assert _box(client, row) == ("2026-01-16", False)
 
         _move(client, row, seed_periods[2])
-        assert _held(row) == (_JAN_16, _JAN_16, _JAN_16)
+        assert _held(row) == (_JAN_16, _JAN_16)
 
     def test_emptied_it_follows_its_paycheck_again(
         self, client, seed_user, seed_periods, kind,
@@ -153,14 +153,14 @@ class TestAnItemOffTheCard:
         """Jan 20 given and taken back: due Jan 16, and Jan 30 once moved there."""
         row = _off_the_card(kind, client, seed_user, seed_periods[1])
         _saved(client, row, due_date=_JAN_20.isoformat())
-        assert _held(row) == (_JAN_20, _JAN_20, _JAN_20)
+        assert _held(row) == (_JAN_20, _JAN_20)
 
         _saved(client, row, due_date="")
-        assert _held(row) == (None, None, _JAN_16)
+        assert _held(row) == (None, _JAN_16)
         assert _box(client, row) == ("", False)
 
         _move(client, row, seed_periods[2])
-        assert _held(row) == (None, None, _JAN_30)
+        assert _held(row) == (None, _JAN_30)
 
     def test_emptied_beside_a_move_it_takes_the_new_payday(
         self, client, seed_user, seed_periods, kind,
@@ -171,7 +171,7 @@ class TestAnItemOffTheCard:
 
         _move(client, row, seed_periods[2], due_date="")
 
-        assert _held(row) == (None, None, _JAN_30)
+        assert _held(row) == (None, _JAN_30)
 
     def test_emptied_beside_paid_it_holds_none(
         self, client, seed_user, seed_periods, kind,
@@ -188,7 +188,7 @@ class TestAnItemOffTheCard:
         db.session.expire_all()
         assert not is_projected(row)
         assert settled_figure(row) == Decimal("100.00" if kind == "bill" else "200.00")
-        assert _held(row) == (None, None, _JAN_16)
+        assert _held(row) == (None, _JAN_16)
 
     def test_a_page_drawn_before_this_step_is_refused(
         self, client, seed_user, seed_periods, kind,
@@ -212,12 +212,12 @@ class TestAnItemOffTheCard:
             assert _OUT_OF_DATE in response.data
             db.session.expire_all()
             assert row.notes is None
-            assert _held(row) == (None, None, _JAN_16)
+            assert _held(row) == (None, _JAN_16)
 
         del page["due_date"]
         response = client.patch(door, data=page | {"notes": "No box"})
         assert response.status_code == 200, response.data[:400]
-        assert _held(row) == (None, None, _JAN_16)
+        assert _held(row) == (None, _JAN_16)
 
 
 class TestTheWordsUnderTheBox:
@@ -271,7 +271,7 @@ class TestABillOnTheCard:
 
         _saved(client, row, due_date="")
 
-        assert _held(row) == (None, None, _JAN_22)
+        assert _held(row) == (None, _JAN_22)
         for day in (_JAN_22, date(2026, 1, 29)):
             assert checking_and_card(seed_user, card, _JAN_22, day)[1] == Decimal("-600.00")
 
@@ -297,9 +297,9 @@ class TestABillOnTheCard:
         )
 
         _saved(client, row, notes="Bought at the market")
-        assert _held(row) == (day, day, day)
+        assert _held(row) == (day, day)
         _saved(client, row, due_date=_JAN_20.isoformat())
-        assert _held(row) == (_JAN_20, _JAN_20, _JAN_20)
+        assert _held(row) == (_JAN_20, _JAN_20)
 
     def test_a_refund_on_the_card_is_called_a_deposit(
         self, client, seed_user, seed_periods,
@@ -336,7 +336,7 @@ class TestABillOnTheCard:
 
         _saved(client, row, pay_period_id=str(seed_periods[2].id))
 
-        assert _held(row) == (_JAN_22, _JAN_22, _JAN_22)
+        assert _held(row) == (_JAN_22, _JAN_22)
         assert _box(client, row) == ("2026-01-22", True)
         assert _words(client, row) is None
 
@@ -350,19 +350,19 @@ class TestABillOnTheCard:
 
         _saved(client, row, due_date="")
 
-        assert _held(row) == (None, None, _JAN_22)
+        assert _held(row) == (None, _JAN_22)
 
     def test_one_given_no_day_saves_with_its_box_empty(
         self, client, seed_user, seed_periods,
     ):
         """Its day has come, and nobody gave it: there is nothing to take back or fill in."""
         row = _add_bill(client, seed_user, a_visa(seed_user), seed_periods[1])
-        assert _held(row) == (None, None, _JAN_22)
+        assert _held(row) == (None, _JAN_22)
         assert _box(client, row) == ("", False)
 
         _saved(client, row, notes="Bought at the market")
 
-        assert _held(row) == (None, None, _JAN_22)
+        assert _held(row) == (None, _JAN_22)
 
     def test_made_an_envelope_in_the_same_save_it_lets_go_of_its_day(
         self, client, seed_user, seed_periods,
@@ -383,7 +383,7 @@ class TestABillOnTheCard:
         )
 
         assert row.tracks_purchases is True
-        assert _held(row) == (None, None, _JAN_16)
+        assert _held(row) == (None, _JAN_16)
 
     def test_an_envelope_made_a_bill_in_the_same_save_comes_on_today(
         self, client, seed_user, seed_periods,
@@ -398,7 +398,7 @@ class TestABillOnTheCard:
         _saved(client, row, due_date="", leftover_answer_id=leftover_answer_for())
 
         assert row.tracks_purchases is False
-        assert _held(row) == (None, None, _JAN_22)
+        assert _held(row) == (None, _JAN_22)
 
 
 class TestAnExtraPayment:
@@ -419,18 +419,24 @@ class TestAnExtraPayment:
 
         _saved(client, xfer, due_date="")
 
-        assert _held(xfer) == (None, None, _JAN_22)
+        assert _held(xfer) == (None, _JAN_22)
         assert checking_and_card(seed_user, card, _JAN_22, _JAN_22)[1] == Decimal("-500.00")
         assert checking_and_card(seed_user, card, _JAN_22, _JAN_23)[1] == Decimal("-300.00")
+
+
+def _answer_the_day_given(row):
+    """Have a transfer answer the day it was given, which a bill stores once (:func:`_held`)."""
+    if hasattr(row, "from_account_id"):
+        row.occurs_on = row.stated_due_date
 
 
 class TestItsItemsOtherRows:
     """A stopped repeat leaves an item several rows, and one save may set two alike.
 
-    Two bills of one item never fall on one day.  Two transfers may (ruling#5996), each a
-    payment of its own.  Of either, a paycheck holds one with no day: nothing but its item
-    and its paycheck tells such a row from another, so the database refuses a second and the
-    save says so in words first.
+    No save puts two bills of one item on one day.  Two transfers may fall on one
+    (ruling#5996), each a payment of its own.  Of either, a paycheck holds one with no day:
+    nothing but its item and its paycheck tells such a row from another, so the save refuses
+    a second in words.
     """
 
     @pytest.fixture(name="kind", params=["bill", "transfer"])
@@ -464,7 +470,8 @@ class TestItsItemsOtherRows:
         clear_the_schedule(template)
         for row, day in ((first, _JAN_23), (second, _JAN_25)):
             row.pay_period_id = seed_periods[1].id
-            row.stated_due_date = row.occurs_on = day
+            row.stated_due_date = day
+            _answer_the_day_given(row)
         db.session.commit()
         assert first.is_placed and second.is_placed
         return first, second
@@ -475,7 +482,7 @@ class TestItsItemsOtherRows:
 
         _saved(client, first, due_date="")
 
-        assert _held(first) == (None, None, _JAN_22)
+        assert _held(first) == (None, _JAN_22)
         assert _held(second)[0] == _JAN_25
 
     def test_the_second_may_not_be_emptied_the_same_day(self, client, kind, pair):
@@ -489,7 +496,8 @@ class TestItsItemsOtherRows:
     def test_nor_a_day_later_with_none_of_its_own(self, app, pair):
         """Jan 23: due that day it would meet no other day, and the paycheck holds one undated."""
         first, second = pair
-        first.stated_due_date = first.occurs_on = None
+        first.stated_due_date = None
+        _answer_the_day_given(first)
         first.on_card_from = _JAN_22
         db.session.commit()
         with held_at(_JAN_23):
@@ -501,7 +509,8 @@ class TestItsItemsOtherRows:
     def test_emptied_onto_the_day_the_other_was_given(self, client, kind, pair):
         """The second is given Jan 22; the first, emptied, would be due that day too."""
         first, second = pair
-        second.stated_due_date = second.occurs_on = _JAN_22
+        second.stated_due_date = _JAN_22
+        _answer_the_day_given(second)
         db.session.commit()
 
         if kind == "bill":
@@ -509,27 +518,25 @@ class TestItsItemsOtherRows:
             return
         _saved(client, first, due_date="")
 
-        assert _held(first) == (None, None, _JAN_22)
-        assert _held(second) == (_JAN_22, _JAN_22, _JAN_22)
+        assert _held(first) == (None, _JAN_22)
+        assert _held(second) == (_JAN_22, _JAN_22)
 
-    def test_a_day_typed_that_it_shows_already_is_asked_too(self, client, kind, pair):
-        """The first is due Jan 22 with no day given; the second answers Jan 22.
+    @pytest.mark.usefixtures("kind")
+    def test_a_day_typed_that_it_shows_already_is_its_own(self, client, pair):
+        """The first is due Jan 22 with no day given; the second is given Jan 22.
 
-        Typed over the first, Jan 22 becomes the day it answers.  The second has that day,
-        which a bill may not share and a transfer may.
+        Typed over the first, Jan 22 becomes its own day.  The two were due together
+        before the save, so it moves neither (task#8006).
         """
         first, second = pair
-        second.stated_due_date = second.occurs_on = _JAN_22
-        first.stated_due_date = first.occurs_on = None
+        second.stated_due_date = _JAN_22
+        first.stated_due_date = None
+        for row in pair:
+            _answer_the_day_given(row)
         first.on_card_from = _JAN_22
         db.session.commit()
-        assert _held(first)[2] == _JAN_22
+        assert _held(first)[1] == _JAN_22
 
-        if kind == "bill":
-            _refused(
-                client, first, _ANOTHER_IS_DUE_THAT_DAY, due_date=_JAN_22.isoformat(),
-            )
-            return
         _saved(client, first, due_date=_JAN_22.isoformat())
 
-        assert _held(first) == _held(second) == (_JAN_22, _JAN_22, _JAN_22)
+        assert _held(first) == _held(second) == (_JAN_22, _JAN_22)

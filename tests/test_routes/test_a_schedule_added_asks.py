@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- a schedule added asks about a row changed by hand it has nothing for
 
-Step#5216, its task#6441.  A transfer whose schedule was stopped, or a one-time item, is given
+Step#5216, its task#6441.  A transfer whose schedule was stopped is given
 a schedule.  The save asked nothing about a row its owner had changed by hand that the new
 schedule had nothing for, and one only moved to another paycheck went from $100.00 to the new
 schedule's $250.00 without a word.  Now it is asked about as at a change of schedule
@@ -10,8 +10,9 @@ schedule's $250.00 without a word.  Now it is asked about as at a change of sche
 **The transfer** (:func:`_paid_four`): $100.00 every paycheck from Jan 9, four paid, today
 Feb 21.  Paydays are every second Friday from Nov 28, 2025 (Feb 20, Mar 6, Mar 20, Apr 3,
 Apr 17) to Jul 24, 2026, whose paycheck ends Aug 6, so a schedule on the 25th from Mar 25 has
-five dates in the saved paychecks.  A bill's page has no way to stop its schedule, so a bill's
-case is a one-time envelope with two rows.
+five dates in the saved paychecks.  A bill's page has no way to stop its schedule, and a
+one-time bill's rows are purchases of their own, which no schedule takes away (task#8006), so
+none of them is asked about.
 """
 
 import html
@@ -124,9 +125,13 @@ def _stopped(client, paying, **typed):
 
 
 def _owed(definition):
-    """``(day, amount)`` of each live unpaid row, by day and then by amount."""
+    """``(day, amount)`` of each live unpaid row, by day and then by amount.
+
+    The date of a schedule it answers, or the day one that answers none is due.
+    """
     return sorted(
-        (row.occurs_on, price_read_at(row, _FEB_21)) for row in every_row_of(definition).values()
+        (row.occurs_on or row.due_date, price_read_at(row, _FEB_21))
+        for row in every_row_of(definition).values()
         if not row.is_deleted and not row.status.is_settled
     )
 
@@ -240,8 +245,14 @@ class TestARowChangedByHand:
 
         assert asked == {april.id}
 
-    def test_a_one_time_envelopes_row(self, auth_client, seed_user, paydays):
-        """A one-time bill's second row, $120.00 typed as $80.00, given $250.00 a month."""
+class TestWhatIsNotAsked:
+    """A row its owner did not change, or one that is owed whatever the schedule says."""
+
+    def test_a_one_time_bills_purchases(self, auth_client, seed_user, paydays):
+        """$120.00 due Mar 9 and a second typed down to $80.00, given $250.00 a month.
+
+        Neither is on a date of the schedule's, so both stay owed beside it, at what each cost.
+        """
         user_id = seed_user["user"].id
         bill = one_off_row_of(
             paydays[_MAR_6], name="Party", amount=Decimal("120.00"), user_id=user_id,
@@ -257,16 +268,13 @@ class TestARowChangedByHand:
         db.session.commit()
         _type_over(auth_client, second, "80.00")
 
-        asked, _ = _asked_about(auth_client, bill, **_monthly())
-        assert asked == {second.id}
+        save_edit(auth_client, bill, **_monthly(amount="250.00"))
 
-        _answered(auth_client, bill, _keep(second), **_monthly(amount="250.00"))
-        assert (_APR_6, Decimal("80.00")) in _owed(bill)
+        assert _owed(bill) == sorted([
+            *_at("120.00", date(2026, 3, 9)), *_at("80.00", _APR_6),
+            *_at("250.00", *_MONTHLY_DATES),
+        ])
         _asks_nothing_more(auth_client, bill)
-
-
-class TestWhatIsNotAsked:
-    """A row its owner did not change, or one that is owed whatever the schedule says."""
 
     def test_one_holding_a_note_is_named_and_keeps_its_price(self, auth_client, paying):
         """Apr 3's note keeps it, at the $100.00 it cost, and the notice says why."""

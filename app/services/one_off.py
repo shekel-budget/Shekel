@@ -45,10 +45,11 @@ placing the row a rule-less envelope's leftover rolls into (**R-BAL44**).
   (**ruling#2965**), because a card's row counts from its date: the door states that day
   as the one the row came onto its card (``on_card_from``), never as one somebody gave.
   A one-time transfer follows the same rule (``one_time_transfer``).
-* **The day somebody gave is also the occurrence the row answers** (``occurs_on``,
-  **R-BAL25**), and a row with none answers none: it is known by its item and its
-  paycheck.  Every later writer of a placed row's dates goes through
-  :func:`state_dates`, so the two columns cannot part.
+* **The day somebody gave is stored once, as the day the row is due**
+  (``stated_due_date``, task#8006).  It answers no day of a schedule, so ``occurs_on``
+  is empty: only a schedule's row holds one
+  (``ck_transactions_occurrence_is_a_schedules``).  Every later writer of a placed
+  row's dates goes through :func:`state_dates`.
 * **A period move keeps the day somebody gave** (:func:`dates_after_move`); a row with
   none follows its paycheck.  Until step#6536 a move read by position which of the two
   a row carried, and so moved a payday its owner had typed.  **On a card the date says
@@ -66,10 +67,10 @@ placing the row a rule-less envelope's leftover rolls into (**R-BAL44**).
   card, and the definition's standing price is edited on its own form.  The
   fork is the PATCH door's (``routes/transactions/_field_updates``), because
   its two arms sit on either side of the definition's propagation.
-* **Two rows of one definition never answer one day, and never share a
-  paycheck** (**R-BAL24**, **R-BAL25**; :func:`another_row_answers`,
+* **Two rows of one definition are never due on one day, and never share a
+  paycheck** (**R-BAL24**; :func:`another_row_answers`,
   :func:`holds_a_row_in`): every writer that dates or places a row asks
-  before writing, so the occurrence index is a backstop and not a door.
+  before writing.
 * **The row carries no flag.**  ``tracks_purchases`` and
   ``visible_to_companion`` read the definition for every template-linked
   row, so the sealed cells on the row are never written here; the cutover
@@ -100,8 +101,6 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-
-from sqlalchemy import and_, or_
 
 from app import ref_cache
 from app.enums import AmountSourceEnum, StatusEnum
@@ -344,8 +343,8 @@ def dates_after_move(row: RowToMove, payday: date) -> PlacedDates:
     count twice.  **A row that follows its paycheck comes onto the card again today**, so
     that a paycheck already begun dates it today and not before the last true-up; and
     where no card counts it, the day it came onto one goes, and it is due on its new
-    paycheck's first day.  **One given the very day it follows to keeps it as given**, and
-    the occurrence it answers with it: the move changes nothing about when it is due.
+    paycheck's first day.  **One given the very day it follows to keeps it as given**: the
+    move changes nothing about when it is due.
 
     Args:
         row: The row, its dates and what it is.
@@ -363,52 +362,23 @@ def dates_after_move(row: RowToMove, payday: date) -> PlacedDates:
     return PlacedDates(kept, row.on_card_from)
 
 
-def day_answered(row: Transaction) -> "date | None":
-    """Return the day *row* takes from its item's other rows, or ``None``.
-
-    The occurrence it answers; for a one-time row nobody gave a day, the day it is due
-    all the same, since a repeat added to the item makes that its occurrence.  ``None``
-    for a repeating item's row that answers no occurrence, whose stated day is no claim.
-    :func:`another_row_answers` asks this of a table.
-
-    Args:
-        row: A row of a definition.
-
-    Returns:
-        The day.
-    """
-    if row.occurs_on is not None or row.stated_due_date is not None:
-        return row.occurs_on
-    return row.due_date
-
-
 def another_row_answers(
     definition_id: int, scenario_id: int, day: date, *,
     except_row_id: "int | None" = None,
 ) -> bool:
-    """Whether a live row of *definition_id* other than *except_row_id* already takes *day*.
+    """Whether a live row of *definition_id* other than *except_row_id* is due on *day*.
 
-    :func:`day_answered`, asked of the table: a row whose occurrence is *day*, which is
-    the occurrence index's own predicate
-    (``idx_transactions_template_scenario_occurrence``: unique on ``(template_id,
-    scenario_id, occurs_on)`` over live rows, no status term, ``is_override`` NOT excluded
-    since ``X-au-h``), and a row nobody gave a day that is due on *day*, which no index
-    can see.  Since step#5216 that index holds only the rows with no place in a schedule's
-    line and no ``first_due_on``, which every row of a rule-less definition is: a one-off's
-    row is written with neither, only a repeat writes them, and a transaction definition
-    never loses its schedule (its update schema refuses "Does not repeat", ruling
-    **R-BAL23**), so none leaves one behind.  Every writer that dates or places a one-time
-    row asks it before writing, so a collision is a designed refusal and never an
-    ``IntegrityError`` a route renders as *Invalid reference* or a batch dies on: the
+    Whatever its state, and whether somebody gave it the day or it is due then by its
+    paycheck.  Every writer that dates or places a one-time
+    row asks it before writing, so a collision is a designed refusal: the
     popover's date and period moves, the bank door placing a row, carry-forward's moves
-    and its leftover placement.  Found by 7b-3's adversarial reviews at four of those
-    writers.
+    and its leftover placement.
 
     Args:
         definition_id: The rule-less definition.
         scenario_id: The scenario the rows are in.
         day: The day a row would be due.
-        except_row_id: The row being moved, which may take *day* already.
+        except_row_id: The row being moved, which may be due on *day* already.
 
     Returns:
         ``True`` when an item would be due twice on one day.
@@ -416,14 +386,7 @@ def another_row_answers(
     query = db.session.query(Transaction.id).filter(
         Transaction.template_id == definition_id,
         Transaction.scenario_id == scenario_id,
-        or_(
-            Transaction.occurs_on == day,
-            and_(
-                Transaction.occurs_on.is_(None),
-                Transaction.stated_due_date.is_(None),
-                Transaction.due_date == day,
-            ),
-        ),
+        Transaction.due_date == day,
         Transaction.is_deleted.is_(False),
     )
     if except_row_id is not None:
@@ -441,24 +404,19 @@ def holds_a_row_in(
     row per paycheck, whatever that row's status -- a cancelled, credited,
     match-claimed or fixed-figure-closed row is still the paycheck's row of
     it, though none of those is OFFERABLE as a place to file.  The bank
-    door's PLACE arm and the popover's period move ask this; the occurrence
-    index (:func:`another_row_answers`) is the narrower fact those writers
-    also have to respect, and the two are asked together where a row is
-    placed.  Found by 7b-3's adversarial reviews: the PLACE arm was offered
-    on "no offerable row" and met the index on a cancelled one.
+    door's PLACE arm and the popover's period move ask this, and
+    :func:`another_row_answers` beside it, where a row is placed.
 
-    **A row left where it is asks only for an *undated* one** (step#6885).  A stopped
-    repeat leaves an item several rows in one paycheck, each with its day, and that
-    stands.  Two answering no day do not
-    (``idx_transactions_template_scenario_undated``): on a card each is due the day it
-    came onto it, so :func:`another_row_answers` does not see the pair.
+    **A row left where it is asks only for an *undated* one** (step#6885).  Several in one
+    paycheck, each with its day, stand.  Two with none do not: on a card each is due the
+    day it came onto it, so :func:`another_row_answers` does not see the pair.
 
     Args:
         definition_id: The rule-less definition.
         scenario_id: The scenario the rows are in.
         period_id: The paycheck.
         except_row_id: The row being moved or dated.
-        undated: Whether to count only a row that index counts.
+        undated: Whether to count only a row nobody gave a day.
 
     Returns:
         ``True`` when the paycheck already holds such a row of the definition.
@@ -470,74 +428,60 @@ def holds_a_row_in(
         Transaction.is_deleted.is_(False),
     )
     if undated:
-        query = query.filter(
-            Transaction.occurs_on.is_(None),
-            or_(
-                Transaction.is_override.is_(False),
-                Transaction.stated_due_date.is_(None),
-            ),
-        )
+        query = query.filter(Transaction.stated_due_date.is_(None))
     if except_row_id is not None:
         query = query.filter(Transaction.id != except_row_id)
     return query.first() is not None
 
 
 def state_dates(row: Transaction, dates: PlacedDates) -> None:
-    """Write *dates* onto one-time *row*, and the occurrence it answers with them.
+    """Write *dates* onto *row*: the day it is due, and the day it came onto its card.
 
-    **The one ORM writer of a placed row's dates** (**R-BAL25**: a one-off's row answers
-    the day somebody gave it, and none where nobody did, so the two columns are one
-    fact).  :func:`place_row_of` states them at birth from one local; every edit that
-    dates or moves the row afterwards goes through here so the pair cannot part.
+    **The one ORM writer of both outside a schedule's pass**, a row's birth
+    (:func:`place_row_of`) apart: a save that dates or moves one, and one that turns an
+    item's rows from an envelope into bills or back.
     (Carry-forward's bulk UPDATE writes the same columns in SQL, the one spelling that
     cannot reach an ORM writer.)
 
-    **A day the row already states re-keys nothing**: a cleared cadence's survivor
-    answers the occurrence its cadence named, which need not be the day it is due.
-
     Args:
-        row: A placed :class:`~app.models.transaction.Transaction`.
+        row: The :class:`~app.models.transaction.Transaction`.
         dates: What it holds from here on.
     """
-    if dates.stated != row.stated_due_date:
-        row.stated_due_date = dates.stated
-        row.occurs_on = dates.stated
+    row.stated_due_date = dates.stated
     row.on_card_from = dates.on_card_from
 
 
-def state_the_days_shown(rows: Iterable[Transaction | Transfer]) -> None:
-    """Give each of an item's *rows* the day it shows, once the item starts to repeat.
+def state_the_days_shown(transfers: Iterable[Transfer]) -> None:
+    """Give each of an item's *transfers* the day it shows, once the item starts to repeat.
 
     **An item with no date follows its paycheck; one that repeats is known by its dates**
-    (a Decision on step#6536).  A row answering no occurrence claims its whole paycheck
-    from the schedule and no pass brings it up to date
-    (:class:`~app.services._occurrence_claims.OccurrenceClaims`), so left alone it would
-    cost the item a row.  $50 paid in the paycheck starting Dec 18, no date, made to
-    repeat from Dec 31: the paid row takes Dec 18, and Dec 31's $50 is planned.
+    (a Decision on step#6536), so the line that begins finds a transfer by the date it
+    answers.  A bill's is found by the day it is due instead, which is stored once
+    (:func:`~app.services.line_start.begin_the_line`, task#8006).
 
-    **Every row, whatever its state**: a paid, cancelled, hidden or hand-edited row
-    answers a date of the schedule as a planned one does.  What a row already states or
-    answers stands.  **A live row never takes a day another live row of the item
-    answers**, which the transactions' occurrence index holds one of: it states its day,
-    answers none, and so goes on claiming its paycheck.
+    **Every transfer, whatever its state**: a paid, cancelled, hidden or hand-edited one
+    answers a date of the schedule as a planned one does.  What one already states or
+    answers stands.  **A live one never takes a day another live one of the item
+    answers**, which the transfers' occurrence index holds one of: it states its day and
+    answers none.
 
     Args:
-        rows: Every row of one definition, in the order they take their days.
+        transfers: Every transfer of one definition, in the order they take their days.
     """
-    rows = list(rows)
+    transfers = list(transfers)
     answered = {
-        (row.scenario_id, row.occurs_on) for row in rows if not row.is_deleted
+        (one.scenario_id, one.occurs_on) for one in transfers if not one.is_deleted
     }
-    for row in rows:
-        row.stated_due_date = row.due_date
-        if row.occurs_on is not None:
+    for one in transfers:
+        one.stated_due_date = one.due_date
+        if one.occurs_on is not None:
             continue
-        claim = (row.scenario_id, row.stated_due_date)
-        if row.is_deleted:
-            row.occurs_on = row.stated_due_date
+        claim = (one.scenario_id, one.stated_due_date)
+        if one.is_deleted:
+            one.occurs_on = one.stated_due_date
         elif claim not in answered:
             answered.add(claim)
-            row.occurs_on = row.stated_due_date
+            one.occurs_on = one.stated_due_date
 
 
 def restate_price(row: Transaction, amount: Decimal) -> None:
@@ -591,7 +535,7 @@ def place_row_of(
     *,
     scenario_id: int,
 ) -> Transaction:
-    """Place a row of the rule-less *definition* in *period*.
+    """Place a row of *definition* in *period* that no schedule writes.
 
     The placing half of :func:`place_one_off`, and the whole act for a
     definition that already exists -- a bank-born envelope's row in a later
@@ -599,16 +543,16 @@ def place_row_of(
     :func:`~app.services.recurrence_engine.unruled_row_fields`, the ONE
     statement the maintain twin re-declares them with; what is stated here
     is only what the row IS: whose, which definition's, which paycheck's,
-    which occurrence (the day given, or none, **R-BAL25**), which scenario, born
+    which scenario, born
     Projected and the owner's to move without a flag
-    (``is_override = False``: a rule-less definition runs no pass to keep off
-    the row, **R-BAL28**).
+    (``is_override = False``: no pass reads the row, so none is to be kept off
+    it, **R-BAL28**).
 
     Does NOT commit.  FLUSHES, so the caller reads a row with an id -- the
     settle verb the bank door applies next needs one.
 
     Args:
-        definition: The rule-less
+        definition: The
             :class:`~app.models.transaction_template.TransactionTemplate`.
             Flushed, so ``definition.id`` is set.
         period: The paycheck to place the row in, as the owner's calendar
@@ -632,7 +576,6 @@ def place_row_of(
         user_id=definition.user_id,
         template_id=definition.id,
         pay_period_id=period.period_id,
-        occurs_on=given,
         series_number=template_amount_service.current_series(definition),
         scenario_id=scenario_id,
         status_id=ref_cache.status_id(StatusEnum.PROJECTED),
@@ -702,7 +645,6 @@ __all__ = [
     "RowToPlace",
     "another_row_answers",
     "dates_after_move",
-    "day_answered",
     "day_kept_by_a_move",
     "holds_a_row_in",
     "place_one_off",

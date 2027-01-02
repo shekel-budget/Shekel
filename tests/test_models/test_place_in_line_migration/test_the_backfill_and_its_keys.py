@@ -31,6 +31,7 @@ from app.services.pay_history_write import set_history_opening
 from app.services.transfer_recurrence import generate_for_template
 from tests._card_payments import due_date_transfer
 from tests._card_terms import card_terms, named_card
+from tests._empty import EMPTY_DICT
 from tests._test_helpers import (
     constraint_name_from,
     create_savings_account,
@@ -420,7 +421,7 @@ class TestTheKeysAndChecks:
     """What the place and date keys and the CHECKs refuse, each on the table it names."""
 
     def test_each_table_keeps_the_date_keys_its_rows_need(self):
-        """Down and up again: only ``transactions`` keeps a date key, over one-off rows alone."""
+        """No row is held to one a day at head; each table's are below the places (ruling#8004)."""
         def _date_keys():
             return dict(db.session.execute(sqlalchemy.text(
                 "SELECT tablename, indexdef LIKE '%place_in_line IS NULL%' "
@@ -429,32 +430,11 @@ class TestTheKeysAndChecks:
                 "AND indexname LIKE '%\\_template\\_scenario\\_occurrence'"
             )).all())
 
-        assert _date_keys() == {"transactions": True}
+        assert _date_keys() == EMPTY_DICT
         below_the_places()
         assert _date_keys() == {"transactions": False, "transfers": False}
         back_to_head()
-        assert _date_keys() == {"transactions": True}
-
-    def test_two_live_one_off_rows_cannot_share_a_date(self, seed_user, seed_periods):
-        """The transaction table's date key, which the transfer table does not have.
-
-        A one-off's row holds no place and was written by no repeat.
-        """
-        expense = make_expense_template(db.session, seed_user)
-        held = generate_row_of(expense, seed_periods[0])
-        other = generate_row_of(expense, seed_periods[1])
-        _set("transactions", held.id, place_in_line=None, first_due_on=None)
-        db.session.flush()
-
-        with pytest.raises(IntegrityError) as refused:
-            _set(
-                "transactions", other.id, place_in_line=None, first_due_on=None,
-                occurs_on=seed_periods[0].start_date,
-            )
-        assert constraint_name_from(refused.value) == (
-            "idx_transactions_template_scenario_occurrence"
-        )
-        db.session.rollback()
+        assert _date_keys() == EMPTY_DICT
 
     def test_two_live_bills_off_their_schedule_can_share_a_date(
         self, seed_user, seed_periods,
@@ -516,7 +496,7 @@ class TestTheKeysAndChecks:
             ),
             (
                 "transactions", {"first_due_on": None},
-                "ck_transactions_place_has_a_first_day",
+                "ck_transactions_occurrence_is_a_schedules",
             ),
             ("transfers", {"place_in_line": 0}, "ck_transfers_positive_place_in_line"),
             (

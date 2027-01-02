@@ -118,7 +118,6 @@ class TestAOneOffCarriedForward:
             assert row.is_override is False
             assert row.due_date == target_start
             assert row.stated_due_date is None
-            assert row.occurs_on is None
             assert resolved_amount(row) == Decimal("162.25")
             after = balance_at.cash_balance_map(
                 account,
@@ -152,7 +151,7 @@ class TestAOneOffCarriedForward:
             db.session.refresh(row)
             assert row.pay_period_id == seed_periods[1].id
             assert row.due_date == stated
-            assert row.occurs_on == stated
+            assert row.stated_due_date == stated
             assert row.is_override is False
 
 
@@ -591,7 +590,7 @@ class TestCarryForwardStatusRecheck:
             assert txn.template_id == template.id
             assert txn.is_override is False
             assert txn.due_date == derived_span(seed_periods[0]).start_date
-            assert txn.occurs_on == txn.due_date
+            assert txn.stated_due_date == txn.due_date
 
     def test_version_id_bumped_by_bulk_update(self, app, seed_user, seed_periods):
         """The bulk UPDATE bumps version_id to honor the optimistic-lock contract.

@@ -158,7 +158,7 @@ class TestABillOnTheCard:
         row = _add_bill(auth_client, seed_user, card, seed_periods[1], door=door)
 
         assert row.due_date == _JAN_22
-        assert row.occurs_on is None
+        assert row.stated_due_date is None
         assert payment_price(template, _JAN_30, _JAN_22) == Decimal("100.00")
         assert checking_and_card(seed_user, card, _JAN_22, _JAN_29) == (
             Decimal("1000.00"), Decimal("-100.00"),
@@ -183,7 +183,7 @@ class TestABillOnTheCard:
         row = _add_bill(auth_client, seed_user, card, seed_periods[1], door=door)
 
         assert row.due_date == _JAN_16
-        assert row.occurs_on is None
+        assert row.stated_due_date is None
         assert payment_price(template, _JAN_16, _JAN_10) == _ZERO
         assert payment_price(template, _JAN_30, _JAN_10) == Decimal("100.00")
 
@@ -261,7 +261,7 @@ class TestABillOnTheCard:
         assert response.status_code == 200, response.data[:400]
         db.session.refresh(row)
         assert row.due_date == _JAN_18
-        assert row.occurs_on == _JAN_18
+        assert row.stated_due_date == _JAN_18
         assert payment_price(template, _JAN_30, _JAN_22) == _ZERO
 
     @pytest.mark.usefixtures("on_jan_22")
@@ -357,7 +357,7 @@ class TestABankLinesRow:
         db.session.commit()
         assert row.pay_period_id == seed_periods[1].id
         assert row.due_date == _JAN_22
-        assert row.occurs_on == _JAN_22
+        assert row.stated_due_date == _JAN_22
         assert payment_price(template, _JAN_30, _JAN_25) == Decimal("400.00")
 
         assert auth_client.patch(f"/transactions/{row.id}", data={
@@ -435,7 +435,7 @@ class TestABillOnChecking:
         )
 
         assert row.due_date == _JAN_16
-        assert row.occurs_on is None
+        assert row.stated_due_date is None
         assert checking_and_card(seed_user, card, _JAN_22, _JAN_22)[0] == Decimal("1000.00")
         assert checking_and_card(seed_user, card, _JAN_22, _JAN_23)[0] == Decimal("900.00")
 
@@ -462,7 +462,7 @@ class TestAnExtraPayment:
         row = _add_extra_payment(auth_client, seed_user, card, seed_periods[1])
 
         assert row.due_date == _JAN_22
-        assert row.occurs_on is None
+        assert row.stated_due_date is None
         assert payment_price(template, _JAN_30, _JAN_22) == Decimal("600.00")
         assert checking_and_card(seed_user, card, _JAN_22, _JAN_29) == (
             Decimal("800.00"), Decimal("-600.00"),
@@ -481,7 +481,7 @@ class TestAnExtraPayment:
         row = _add_extra_payment(auth_client, seed_user, card, seed_periods[1])
 
         assert row.due_date == _JAN_16
-        assert row.occurs_on is None
+        assert row.stated_due_date is None
 
     @pytest.mark.usefixtures("on_jan_22")
     def test_to_an_account_that_is_no_card_it_keeps_the_first_day(
@@ -497,7 +497,7 @@ class TestAnExtraPayment:
         row = _add_extra_payment(auth_client, seed_user, savings, seed_periods[1])
 
         assert row.due_date == _JAN_16
-        assert row.occurs_on is None
+        assert row.stated_due_date is None
 
 
 class TestARowMovedBetweenPaychecks:

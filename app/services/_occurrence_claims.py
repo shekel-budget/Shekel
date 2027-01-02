@@ -71,13 +71,14 @@ class AnswersBy(Enum):
       it falls due on, so a change of when the bills fall due re-dates the line
       and an occurrence keeps the row the owner paid, deleted or re-priced;
     * ``DATE`` -- a dated row with no place is off every schedule and blocks no
-      write: a one-off's row, a cleared schedule's, or one a change of rhythm
-      left out.  Its date is what it is known by (rulings **R-BAL25**,
-      **R-BAL94**), and a line that begins later takes it in by that date
+      write: a one-time transfer, a cleared schedule's row, or one a change of rhythm
+      left out.  Its date is what it is known by (ruling **R-BAL94**), and a line that
+      begins later takes it in by that date
       (:func:`app.services.line_start.begin_the_line`, task#6406), once, by
       writing the place onto it;
-    * ``PAYCHECK`` -- a row with no date answers no occurrence and holds its
-      paycheck whole (finding **REC-516**, ``..._undated``).
+    * ``PAYCHECK`` -- a row with no date answers no occurrence.  One a schedule wrote
+      holds its paycheck whole (finding **REC-516**); one no schedule wrote holds
+      nothing (:class:`OccurrenceClaims`).
 
     So a rule whose dates did not change names the same rows by place it named
     by date, and the migration that gave each row its place moved no figure.
@@ -143,23 +144,21 @@ def plans_nothing(row) -> bool:
 
     It is a repeating item's, answers no occurrence and states `$0.00` as its own
     amount: the row ``carry_forward_service`` makes for an envelope's money left over to
-    wait on (step#6530's Decisions).  So it stands in for no row of its definition's
-    rule, and the definition has no price to give it.
+    wait on (step#6530's Decisions).  So the definition has no price to give it.
 
-    **A one-time item's row is never one.**  It answers no occurrence whenever nobody
-    gave it a day (step#6536), and it is the item's own row in its paycheck, whatever it
-    states: an envelope placed at `$0.00` to take money left over is that paycheck's
-    envelope.
+    **A one-time item's row is never one.**  It is the item's own row in its paycheck,
+    whatever it states: an envelope placed at `$0.00` to take money left over is that
+    paycheck's envelope.
 
     Args:
-        row: The Transaction or Transfer.
+        row: The Transaction.
 
     Returns:
         ``True`` when all three hold.
     """
     return (
         row.occurs_on is None
-        and row.recurs
+        and row.template.recurs
         and row.amount_ownership.figure == Decimal("0")
     )
 
@@ -181,24 +180,20 @@ class OccurrenceClaims(NamedTuple):
     ``Paid`` row already covered.
 
     **Each row claims by the key it holds** (:class:`AnswersBy`, step#5216): a
-    row with a place claims its place, a row with no date its PAY PERIOD, and a
-    dated row with no place claims nothing.  The second is not a fallback or a fence
-    -- it is the honest reading of a column whose NULL means "this row answers
-    no occurrence" (see ``Transaction.occurs_on``).  Such a row cannot be
-    compared against an occurrence at all, so the only claim it can make is
-    the pre-R17 one: it holds the paycheck it sits in.  A one-time item given no
-    date writes one (step#6536), and its row takes the day it shows once the item
-    repeats (``one_off.state_the_days_shown``), so that it claims a place and not
-    a paycheck.  The backfill deliberately left NULL every row no occurrence
-    claims.
+    row with a place claims its place, a row a schedule wrote with no date its PAY
+    PERIOD, and any other row nothing.  The second is the honest reading of a row whose
+    schedule's day was never recorded (one made before plan step R17): it cannot be
+    compared against an occurrence, so the only claim it can make is the pre-R17 one, the
+    paycheck it sits in.
 
-    **One such row claims nothing: the one that states** `$0.00` **of its own**
-    (:func:`plans_nothing`, step#6530's Decision).  Read as holding the
-    paycheck, it lost the bill beside it: with `$47.90` waiting beside a
-    `$100.00` bill, moving the bill from the 5th to the 8th took the old row out
+    **A row no schedule wrote claims nothing** (task#8006, ``first_due_on`` NULL): a
+    purchase added beside a repeating bill is one more purchase, and the bill is still
+    owed (ruling#7985).  So does the row money left over waits on: read as holding the
+    paycheck, it lost the bill beside it (step#6530's Decision): with `$47.90` waiting
+    beside a `$100.00` bill, moving the bill from the 5th to the 8th took the old row out
     and refused the new one.
 
-    **Letting a NULL row claim NOTHING was measured, and it moves money.**  The
+    **Letting a row a SCHEDULE wrote claim nothing was measured, and it moves money.**  The
     unarchive door restores a template's soft-deleted rows and then generates.
     On the developer's own archived ``Emergency Fund`` transfer template (51
     soft-deleted rows, all NULL because the backfill does not walk archived
@@ -208,8 +203,8 @@ class OccurrenceClaims(NamedTuple):
     Claiming the period creates exactly the 11, which is today's answer.
 
     Attributes:
-        keys: The :func:`answer_key` of every row read that plans money of its
-            own, each an ``(AnswersBy, value)`` pair.
+        keys: The :func:`answer_key` of every row read that a schedule wrote, each an
+            ``(AnswersBy, value)`` pair.
     """
 
     keys: frozenset
@@ -232,7 +227,7 @@ class OccurrenceClaims(NamedTuple):
             The claims those rows make.
         """
         return cls(keys=frozenset(
-            answer_key(row) for row in rows if not plans_nothing(row)
+            answer_key(row) for row in rows if row.first_due_on is not None
         ))
 
     def blocks(self, placement) -> bool:
@@ -243,8 +238,8 @@ class OccurrenceClaims(NamedTuple):
                 ``recurrence.OccurrencePlacement`` (:func:`occurrence_keys`).
 
         Returns:
-            True when some existing row holds its place, or plans money in its
-            paycheck without answering any occurrence.
+            True when some existing row holds its place, or a schedule wrote one in its
+            paycheck with no day recorded.
         """
         return not self.keys.isdisjoint(occurrence_keys(placement))
 
@@ -287,11 +282,12 @@ def rows_claiming_each(asks: "list[ClaimAsk]") -> "list[list]":
     wider fetch the caller then filters, and it stays exact for many
     definitions: a row counts for its OWN definition when the key it holds
     (:class:`AnswersBy`) is one of that definition's occurrences' -- its place,
-    or with no date one of the paychecks that definition would write into.  So
+    or for one a schedule wrote with no date, one of the paychecks that definition
+    would write into.  So
     each pair names a definition beside its own place or paycheck --
     ``(template, place_in_line)`` and ``(template, pay_period_id)`` -- and a row
     is never returned for a key only ANOTHER definition names.  A dated row with
-    no place is never returned: it claims nothing.
+    no place is never returned, nor one no schedule wrote: each claims nothing.
 
     **It names the asked definitions alone as well** (``template = ANY(<their
     ids>)``, task#4802), because neither arm's row comparison states the
@@ -329,8 +325,7 @@ def rows_claiming_each(asks: "list[ClaimAsk]") -> "list[list]":
 
     Returns:
         One list per ask, in the order given: every row that claims one of that
-        ask's occurrences, and an undated one that plans nothing, which claims
-        none -- to be read through :meth:`OccurrenceClaims.over`,
+        ask's occurrences -- to be read through :meth:`OccurrenceClaims.over`,
         which is the one statement of what a claim IS.  **Rows rather than the
         claims themselves**, because the maintain pass subtracts what it is
         about to retire before reading them, and subtracting a claim is not
@@ -418,6 +413,7 @@ def _rows_claiming_one_table(model, fk_key, scenario_id, group) -> "dict[tuple, 
                 ),
                 and_(
                     model.occurs_on.is_(None),
+                    model.first_due_on.is_not(None),
                     tuple_(fk_col, model.pay_period_id).in_(
                         _pairs(
                             pairs[AnswersBy.PAYCHECK], Integer, "pay_period_id",
@@ -539,8 +535,8 @@ def occurrences_to_write_each(asks: "list[ClaimAsk]") -> "list[list]":
     A row is created for an occurrence NOTHING already answers
     (:class:`OccurrenceClaims`): not a live row, not an overridden one, not one
     an archive hid, and in whatever paycheck that row now sits in.  A
-    row that answers no occurrence at all holds its whole paycheck instead,
-    unless it states `$0.00` of its own (:class:`OccurrenceClaims`).
+    row a schedule wrote with no day recorded holds its whole paycheck instead, and one
+    no schedule wrote holds nothing (:class:`OccurrenceClaims`).
 
     **A pay period may appear more than once in an answer.**  At a pay cadence
     of 30 days or more a monthly bill legitimately falls inside one paycheck

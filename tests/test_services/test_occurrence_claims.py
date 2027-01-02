@@ -38,7 +38,6 @@ from app.extensions import db
 from app.models.scenario import Scenario
 from app.services import recurrence_engine
 from app.services._occurrence_claims import (
-    AnswersBy,
     ClaimAsk,
     OccurrenceClaims,
     occurrences_to_write,
@@ -183,41 +182,43 @@ class TestEachDefinitionIsAnsweredExactly:
         assert _ids(rent_rows) == [rent_3.id]
         assert phone_rows == EMPTY_LIST
 
-    def test_an_undated_row_that_plans_nothing_holds_no_paycheck(
+    def test_a_row_no_schedule_wrote_holds_no_paycheck_at_any_figure(
         self, seed_user, seed_periods,
     ):
-        """Money waiting beside a bill never stops the bill (step#6530's Decision).
+        """What somebody added to Rent never stops the rent (task#8006).
 
-        Rent's paycheck-3 and paycheck-4 rows each have their date and place cleared, the
-        first typed down to $0.00 as the line Carry Forward makes is, the second to
-        $1,200.00.  Asked to write both dates, Rent writes the first: a row that
-        states $0.00 stands in for nothing.  The second still holds its paycheck.
+        Rent's paycheck-3 and paycheck-4 rows are left as ones no schedule wrote, the
+        first at $0.00 as the line Carry Forward makes is, the second at $1,200.00.  Asked
+        to write both dates, Rent writes both.  Its paycheck-5 row, which the schedule
+        wrote with no date recorded, still holds its paycheck.
         """
         rent = make_expense_template(db.session, seed_user, name="Rent")
-        waiting = generate_row_of(rent, seed_periods[3])
-        planned = generate_row_of(rent, seed_periods[4])
+        waiting, added, undated = (
+            generate_row_of(rent, seed_periods[index]) for index in (3, 4, 5)
+        )
         asked = [
-            _of(waiting, seed_periods[3].id),
-            _of(planned, seed_periods[4].id),
+            _of(row, row.pay_period_id) for row in (waiting, added, undated)
         ]
-        for row, figure in ((waiting, "0.00"), (planned, "1200.00")):
+        for row, figure in ((waiting, "0.00"), (added, "1200.00")):
             repriced_by_the_owner(row, Decimal(figure))
-            row.occurs_on = row.place_in_line = None
+            row.occurs_on = row.place_in_line = row.first_due_on = None
+        undated.occurs_on = undated.place_in_line = None
         db.session.flush()
 
         to_write = occurrences_to_write(
             row_selector_for(rent, seed_user["scenario"].id), asked,
         )
 
-        assert [placed.occurrence for placed in to_write] == [asked[0].occurrence]
+        assert [placed.occurrence for placed in to_write] == [
+            asked[0].occurrence, asked[1].occurrence,
+        ]
 
-    def test_a_one_time_items_row_given_no_day_holds_its_paycheck_at_any_figure(
-        self, seed_user, seed_periods,
-    ):
-        """It answers no occurrence and states $0.00, and is still its paycheck's row.
+    def test_a_one_time_items_row_is_no_line_money_waits_on(self, seed_user, seed_periods):
+        """It answers no occurrence and states $0.00, and is still its item's own row.
 
         The shape Carry Forward leaves a one-time envelope's money in (step#6536): what
-        tells it from the line that waits beside a repeating bill is the repeat.
+        tells it from the line that waits beside a repeating bill is the repeat.  No
+        schedule wrote it, so it claims nothing of one its item is given later.
         """
         trip = one_off_row_of(
             seed_periods[3], name="Trip", amount=Decimal("0.00"),
@@ -231,9 +232,7 @@ class TestEachDefinitionIsAnsweredExactly:
 
         assert (trip.stated_due_date, trip.occurs_on) == (None, None)
         assert plans_nothing(trip) is False
-        assert OccurrenceClaims.over([trip]).keys == {
-            (AnswersBy.PAYCHECK, seed_periods[3].id),
-        }
+        assert OccurrenceClaims.over([trip]).keys == frozenset()
 
     def test_transactions_and_transfers_are_answered_from_their_own_tables(
         self, seed_user, seed_periods,

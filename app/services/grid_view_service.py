@@ -399,11 +399,9 @@ def build_row_keys(
         group_name = cat.group_name if cat else "Uncategorized"
         item_name = cat.item_name if cat else ""
 
-        if txn.recurs:
-            # A recurring definition's row: collapse all instances into
-            # one row labelled with the definition's current name.  A row
-            # that ``recurs`` has loaded its template, so there is no
-            # fallback to the instance name here.
+        if _is_filed_by_its_item(txn):
+            # A repeating item's row: collapse all it holds into one row
+            # labelled with the item's current name, whoever wrote each.
             label = txn.template.name
             key = (txn.category_id, txn.template_id, None)
         else:
@@ -426,6 +424,15 @@ def build_row_keys(
     row_keys.sort(key=lambda rk: (rk.group_name, rk.item_name, rk.txn_name))
 
     return row_keys
+
+
+def _is_filed_by_its_item(txn: Transaction | TransferLeg) -> bool:
+    """Return whether *txn*'s grid row is its item's: one that repeats.
+
+    Asked of the item and not of the row, so a purchase somebody added to a repeating
+    item is in the item's row (task#8006).  A transfer's side is filed by its name.
+    """
+    return isinstance(txn, Transaction) and txn.template.recurs
 
 
 def _match_row_in_period(
@@ -471,7 +478,7 @@ def _match_row_in_period(
         if rk.template_id is not None:
             if txn.template_id != rk.template_id:
                 continue
-        elif txn.recurs or txn.name != rk.txn_name:
+        elif _is_filed_by_its_item(txn) or txn.name != rk.txn_name:
             continue
         matched.append(part)
     # A stable sort: each half keeps the order it was loaded in.

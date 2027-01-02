@@ -82,25 +82,19 @@ class TestDueDate:
             assert resolved_amount(one_off) == Decimal("170.00")
             assert auth_client.get("/grid").status_code == 200
 
-    def test_a_moved_date_carries_the_occurrence_with_it(
+    def test_a_moved_date_is_the_rows_own_and_answers_no_schedule(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """R-BAL25: a placed row answers the day given it, so ``occurs_on`` moves too.
-
-        Leaf 7b-1 wrote both at birth and the popover's date move rewrote
-        one: two homes for one fact, and a rule added later would have
-        looked for the row at the day it no longer read.  ``one_off.
-        state_dates`` is the one writer now.
-        """
+        """The day typed is stored once, as the day the row is due (task#8006)."""
         with app.app_context():
             row = placed_one_off(seed_user, seed_periods_today[0])
-            assert row.occurs_on is None
+            assert row.stated_due_date is None
             moved_to = row.due_date + timedelta(days=5)
             resp = submit_row_card(auth_client, row, due_date=moved_to.isoformat())
             assert resp.status_code == 200, resp.data
             db.session.refresh(row)
             assert row.due_date == moved_to
-            assert row.occurs_on == moved_to
+            assert (row.stated_due_date, row.occurs_on) == (moved_to, None)
 
     def test_the_box_is_empty_where_nobody_gave_a_day(
         self, app, auth_client, seed_user, seed_periods_today,

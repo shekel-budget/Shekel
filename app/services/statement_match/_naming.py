@@ -54,7 +54,7 @@ def name_the_filed_definition(
     act filed into -- minted here, or the one of that name the answer's first
     firing went in (:func:`~._placement._new_envelope_placement`)
     -- and that envelope is a rule-less definition's row
-    (``Transaction.is_placed``) on the account a new one goes on
+    on the account a new one goes on
     (:attr:`~._accounts.PassAccounts.new_envelope_id`), which are the
     placement's own two conditions.  An owner's own pick of a
     same-named RECURRING envelope rewrites nothing: the placement never
@@ -87,7 +87,7 @@ def name_the_filed_definition(
     if (
         stated is None
         or stated.answer is not RuleAnswer.NEW_ENVELOPE
-        or not envelope.is_placed
+        or envelope.template.recurs
         or stated.new_envelope != NewEnvelope(
             name=envelope.name, category_id=envelope.category_id,
         )

@@ -164,12 +164,7 @@ def _carry_forward(source_period_id, target_period_id, scenario_id,
     # The discrete and envelope branches both run inside a no_autoflush
     # block so a partially-mutated row (is_override flipped, pay_period
     # not yet flipped, etc.) cannot trigger an autoflush mid-iteration
-    # via a downstream lazy-load query.  An autoflush at the wrong
-    # moment violates the partial unique generation index (plan step R17
-    # split it in two: idx_transactions_template_scenario_occurrence for a
-    # row that answers an occurrence, ..._undated for one that does not;
-    # step#5216 keyed an occurrence with a place in its line by that place,
-    # ..._place), even though the FINAL state is index-safe.  See the original 33cd21e fix and
+    # via a downstream lazy-load query.  See the original 33cd21e fix and
     # docs/carry-forward-aftermath-implementation-plan.md Phase 4.
     with db.session.no_autoflush:
         count += _move_discrete_rows(ctx)
@@ -373,7 +368,7 @@ def _move_empty_row(row: Transaction, ctx: _CarryForwardContext) -> None:
         row: The empty row (``_context._empty_rows``), mutated in place.
         ctx: The batch's context.
     """
-    if not row.recurs:
+    if not row.template.recurs:
         state_dates(row, _dates_of_the_empty_row(row, ctx))
         state_terms(row, _terms_once_carried(row, ctx))
     elif row.occurs_on is None:
@@ -582,12 +577,11 @@ def _resolve_or_create_target_row(
     # (measured by this leaf's own test before this line existed).  The
     # override flag goes with the figure, the pair every row holding one of
     # its own carries (``_create_target_override_row`` below, and the edit
-    # door).  It flushes, and that is index-safe here because CLOSED above refused
-    # both states a placed row could collide with: a live row of the
-    # definition in the target, and a row of it -- the source dated there
-    # by its owner, or any sibling -- due on the target's start.  A
+    # door).  CLOSED above refused a target that holds a live row of the
+    # definition, and one where a row of it -- the source dated there
+    # by its owner, or any sibling -- is due on the target's start.  A
     # RECURRING definition's row is the fresh override row it always was.
-    if not source_txn.recurs:
+    if not source_txn.template.recurs:
         placed = place_row_of(
             source_txn.template, target_period,
             RowToPlace(
@@ -760,9 +754,7 @@ def _create_target_override_row(
     as it does on every target, so the row is worth exactly what rolled in.
 
     The row copies its identity (account, template, name, category, type)
-    from *source_txn* and is flagged ``is_override = True`` so (a) it is
-    excluded from both partial unique generation indexes and never
-    collides with a canonical or soft-deleted sibling, and (b) the recurrence engine
+    from *source_txn* and is flagged ``is_override = True`` so the recurrence engine
     leaves it alone on later passes, while still writing the rows its rule names
     beside it (``_occurrence_claims.OccurrenceClaims``).  ``template_id`` is
     copied verbatim, and ``due_date`` is :func:`_undated_rows_day` -- the
@@ -774,15 +766,12 @@ def _create_target_override_row(
 
     **``occurs_on`` and ``due_date`` are different facts and only the second
     moved.**  The occurrence is which firing of the cadence a row answers, and
-    this constructor still leaves it unset; the due date is the day the money
+    this constructor leaves it unset, as it leaves ``first_due_on``: no schedule
+    wrote this row.  The due date is the day the money
     is owed, and amount rule 3 resolves the definition's price series on it.
-    Both partial unique generation indexes are keyed on ``occurs_on``, and the
-    undated one covers an ``is_override`` row only where it has no
-    ``due_date``, so dating the row can collide with nothing.
 
     No flush: the caller runs inside ``carry_forward_unpaid``'s
-    ``no_autoflush`` block and an ``is_override`` row is index-safe in
-    every intermediate state.
+    ``no_autoflush`` block.
 
     Args:
         source_txn: The envelope source row whose identity is copied.

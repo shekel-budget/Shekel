@@ -504,15 +504,15 @@ def _finalised_edit_response(txn, data):
 def _update_schema_for(txn):
     """Return the PATCH schema *txn*'s shape loads (plan step ``balance:X-bi-7b``).
 
-    A PLACED row -- a rule-less definition's, whose tracking / visibility
+    A row of a one-time item, whose tracking / visibility
     flags are the definition's and editable at the popover (ruling
-    **R-BAL23**) -- loads
+    **R-BAL23**), loads
     :class:`~app.schemas.validation.TransactionItemUpdateSchema`, which
-    declares them.  Every other row loads the row schema alone, which
+    declares them.  Every row of an item that repeats, whoever wrote it, loads the row
+    schema alone, which
     declares no flag, so a flag in a crafted PATCH is dropped by
-    ``unknown = EXCLUDE`` before any code could write it: a RECURRING
-    definition's row since leaf 7b-2 (the writer finding **BAL-484**
-    recorded), which is every other row (``Transaction.recurs`` says why).
+    ``unknown = EXCLUDE`` before any code could write it (leaf 7b-2, the writer finding
+    **BAL-484** recorded).
     Until the family's cutover (plan step ``balance:X-bi-7d-2``, ruling
     **R-BAL73**) the item schema was loaded for every non-recurring row,
     because a legacy link-less one-off stated its flags in cells of its own.
@@ -523,7 +523,7 @@ def _update_schema_for(txn):
     Returns:
         The schema instance to validate and load ``request.form`` with.
     """
-    return _item_update_schema if txn.is_placed else _update_schema
+    return _update_schema if txn.template.recurs else _item_update_schema
 
 
 def _get_owned_transaction(txn_id):

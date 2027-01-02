@@ -179,8 +179,8 @@ class TestACarriedForwardLeftoverRowIsDated:
         rollover like a recurring one.  The source settles at its purchases
         (`$30.00`, which is what happened) and the unspent `$70.00` rolls into
         a row of the definition PLACED in the target through
-        ``one_off.place_row_of`` -- dated at the target's start, answering it,
-        and OWN with the flag (R-BAL43: one occurrence among many).
+        ``one_off.place_row_of`` -- due on the target's start, and OWN with the
+        flag (R-BAL43: one occurrence among many).
         """
         with app.app_context():
             template = envelope_item(
@@ -225,7 +225,6 @@ class TestACarriedForwardLeftoverRowIsDated:
             assert placed.template_id == template.id
             assert placed.due_date == target_start
             assert placed.stated_due_date is None
-            assert placed.occurs_on is None
             assert placed.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
             assert_rolled_into(placed, "70.00", source, own="0.00")
             assert placed.amount_source_id is None
@@ -282,10 +281,10 @@ class TestACarriedForwardLeftoverRowIsDated:
                 generate_row_of(template, period) for period in seed_periods[:3]
             )
             clear_the_schedule(template)
-            undated.stated_due_date = undated.occurs_on = None
+            undated.stated_due_date = None
             day = undated.payday + timedelta(days=given)
             dated.pay_period_id = undated.pay_period_id
-            dated.stated_due_date = dated.occurs_on = day
+            dated.stated_due_date = day
             purchase_on_jan_5(source, "30.00")
             db.session.commit()
             asked = (
@@ -358,9 +357,9 @@ class TestACarriedForwardLeftoverRowIsDated:
         """CLOSED's second arm (found by 7b-3's adversarial review).
 
         No row of the definition sits in the target, so the first build
-        took CREATE and placed the leftover on the target's start -- the
-        day the SOURCE, dated there by its owner, already answers, and the
-        occurrence index failed the batch.  The refusal names the day.
+        took CREATE and placed the leftover on the target's start, the
+        day the SOURCE, dated there by its owner, is already due.  The refusal
+        names the day.
         """
         with app.app_context():
             template = envelope_item(
@@ -372,7 +371,7 @@ class TestACarriedForwardLeftoverRowIsDated:
             target_start = derived_span(seed_periods[1]).start_date
             state_dates(source, PlacedDates(target_start, None))
             db.session.commit()
-            assert source.occurs_on == target_start
+            assert source.stated_due_date == target_start
 
             plan = carry_forward_service.preview_carry_forward(
                 seed_periods[0].id, seed_periods[1].id,
@@ -408,8 +407,8 @@ class TestACarriedForwardLeftoverRowIsDated:
 
         A bank-born envelope the owner made a bill (the definition's
         setting, R-BAL36) leaves plain rows, one per paycheck, and a plain row moves WHOLE
-        (R-BAL44): re-placed on the target's start, it met the occurrence index beside its sibling
-        there.  The move refuses in its own words, and nothing moved.
+        (R-BAL44), onto the day its sibling there is due.  The move refuses in its own words,
+        and nothing moved.
         """
         with app.app_context():
             template = make_expense_template(

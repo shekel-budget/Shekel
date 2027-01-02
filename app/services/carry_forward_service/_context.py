@@ -43,7 +43,6 @@ from app.services.loan_ledger import LoanCalendars
 from app.services.one_off import (
     PlacedDates,
     another_row_answers,
-    day_answered,
 )
 from app.services.one_time_answer import (
     OneTimeTerms,
@@ -470,9 +469,8 @@ def _leftover_recipient(mutable):
     **One paycheck may legitimately hold more than one generated row since plan
     step R17**, so "more than one mutable row" stopped being proof of
     corruption.  A row answers an OCCURRENCE of its template's cadence and the
-    unique index is keyed on that (``idx_transactions_template_scenario_place``
-    on its place in its line since step#5216, ``..._occurrence`` on its date
-    for a row with no place); a cadence that names
+    unique index is keyed on that (``idx_transactions_template_scenario_place``,
+    on its place in its line since step#5216); a cadence that names
     one paycheck twice -- a monthly bill at a pay cadence of 30 days or more, a
     weekly one since plan step R8-b made weekly rules authorable -- now stores
     both rows instead of being refused.  Measured on the developer's own
@@ -488,8 +486,7 @@ def _leftover_recipient(mutable):
     row that answers none beside any other, are states no cadence produces and
     no pass should guess at.  Refusing there is what the old
     ``len(mutable) > 1`` test meant when the index made every multi-row
-    paycheck corrupt.  A one-time row nobody gave a day is told apart by the
-    day it is due (:func:`~app.services.one_off.day_answered`).
+    paycheck corrupt.  A row no schedule wrote is told apart by the day it is due.
 
     Args:
         mutable: The target period's rows that can still receive a carry --
@@ -519,12 +516,13 @@ def _leftover_recipient(mutable):
     # Only the OWNER's acts and a fresh CREATE row set the flag now: a carry
     # set it on its target until that step, which made a second envelope of
     # one definition read its own batch as ambiguous (finding#4553).
-    # Permitting that sibling is the entire reason both indexes are partial on
-    # ``is_override = FALSE``, so it is the more reachable producer of a
-    # multi-row target, not the rarer one.
+    # It is the more reachable producer of a multi-row target, not the rarer one.
     if any(row.is_override for row in mutable):
         return None
-    named = {(day_answered(row), row.place_in_line or 0): row for row in mutable}
+    named = {
+        (row.occurs_on if row.recurs else row.due_date, row.place_in_line or 0): row
+        for row in mutable
+    }
     if any(day is None for day, _place in named):
         return None
     if len(named) != len(mutable):
@@ -556,8 +554,8 @@ def _line_beside_the_bill(rows: "Iterable[Transaction]") -> "Transaction | None"
     """Return the row of a bill's paycheck where carried money already waits.
 
     The line an earlier carry made there: it states `$0.00` of its own, holds no
-    purchase, and answers no occurrence of the schedule.  A bill typed down to
-    `$0.00` answers one, so it is not taken.  A rule-less definition holds one
+    purchase, and no schedule wrote it.  A schedule's bill typed down to
+    `$0.00` is not taken.  A rule-less definition holds one
     row a paycheck, whether or not it was given a day, so its `$0.00` row is the
     one.
 
@@ -571,7 +569,7 @@ def _line_beside_the_bill(rows: "Iterable[Transaction]") -> "Transaction | None"
         (
             row for row in rows
             if _states_and_records_nothing(row)
-            and (row.occurs_on is None or not row.recurs)
+            and row.is_placed
         ),
         key=lambda row: row.id, default=None,
     )
@@ -733,7 +731,7 @@ def _day_another_row_answers(
 ) -> "date | None":
     """Return the day a rule-less definition's row in the target would meet another's.
 
-    An item is due once a day (``one_off.day_answered``), and a live row of the
+    An item is due once a day, and a live row of the
     definition may take that day already from another paycheck: the source itself,
     dated there by its owner, or a sibling.  *empty* is asked as the row it is: one
     that keeps its day, as a row whose owner gave one does
@@ -879,7 +877,7 @@ def _classify_leftover_target(
     )
     if generated:
         return _TargetResolution(_TargetKind.GENERATE, generated=generated[0])
-    if not source_txn.recurs:
+    if not source_txn.template.recurs:
         if non_deleted:
             return _TargetResolution(
                 _TargetKind.CLOSED, row=non_deleted[0],

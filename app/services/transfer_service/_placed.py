@@ -59,9 +59,8 @@ reused as they are:
   generates for a definition with no schedule, so its date guards no double
   write, and no door asks whether another transfer already holds a day.  Until
   task#5915 a date index held one live transfer per day and three guards kept
-  each door off it; the TRANSACTION table keeps its own
-  (:func:`~app.services.one_off.another_row_answers`), because a definition
-  there places several one-off rows and no door clears a bill's schedule.
+  each door off it.  A bill's doors still ask
+  (:func:`~app.services.one_off.another_row_answers`).
 * **A paycheck holds one transfer of a definition that answers no
   occurrence** (:func:`meets_an_undated_sibling`, step#6536), refused before
   ``idx_transfers_template_scenario_undated`` can: nothing but its item and

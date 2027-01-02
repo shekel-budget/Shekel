@@ -61,9 +61,9 @@ def _make_transaction(seed_user, seed_periods, **overrides):
     (``X-bi-7d-2``) re-cuts ``ck_transactions_one_pricing_link`` to ``= 1``,
     so every row staged here names its own definition
     (:func:`~tests._test_helpers.bare_expense_template`) and carries its
-    paycheck's start as the day it is due and the occurrence it answers --
-    the shape ``one_off.place_row_of`` writes -- unless the case states
-    otherwise.  The link is never the subject.
+    paycheck's start as the day it is due -- the shape
+    ``one_off.place_row_of`` writes -- unless the case states otherwise.
+    The link is never the subject.
     """
     template_id = overrides.pop("template_id", None)
     if template_id is not None:
@@ -88,7 +88,6 @@ def _make_transaction(seed_user, seed_periods, **overrides):
         "transaction_type_id": expense_type.id,
         "amount_ownership": AmountOwnership.own(Decimal("300.00")),
         "stated_due_date": period.start_date,
-        "occurs_on": period.start_date,
     }
     fields.update(overrides)
     return Transaction(**fields)
@@ -192,7 +191,6 @@ def _insert_transaction_row(seed_user, seed_periods, *, figure, source_id,
         "amount_source_id": source_id,
         "series_number": 1,
         "stated_due_date": seed_periods[0].start_date,
-        "occurs_on": seed_periods[0].start_date,
     }
     values.update(overrides)
     return db.session.execute(insert(Transaction).values(**values))

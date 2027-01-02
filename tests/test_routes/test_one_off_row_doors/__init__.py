@@ -25,7 +25,7 @@ graded against each other and not against a shape the app never writes:
 * period move -- ``is_override`` is NOT flipped (developer 2026-09-13: the
   flip's MOVE half keys on ``recurs``), **and since leaf 7b-2 the move
   RE-PLACES the row** (ruling **R-BAL33**): the target paycheck's start
-  unless the owner had stated a day, ``occurs_on`` following (R-BAL25);
+  unless the owner had stated a day;
 * typed figure -- **restated on the DEFINITION, in place** (rulings
   **R-BAL21** / **R-BAL29**, leaf 7b-2), the row never detached; a row the
   interim between the two leaves DID detach is re-attached by the same act

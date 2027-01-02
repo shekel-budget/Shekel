@@ -627,7 +627,7 @@ class TestOneOffRowOf:
                 category_id=seed_user["categories"]["Groceries"].id,
                 is_envelope=True, companion_visible=True, due_date=stated,
             )
-            assert row.due_date == stated and row.occurs_on == stated
+            assert row.due_date == stated and row.stated_due_date == stated
             assert is_an_envelope(row.template) is True
             assert row.tracks_purchases is True
             assert row.template.companion_visible is True
@@ -792,7 +792,7 @@ class TestClearTheSchedule:
     green suite never runs otherwise.
     """
 
-    def test_every_row_of_a_transaction_definition_answers_its_date(
+    def test_every_row_of_a_transaction_definition_keeps_its_date(
         self, app, seed_user, seed_periods,
     ):
         """A deleted row and another scenario's lose their places too; a sibling keeps its own.
@@ -822,7 +822,7 @@ class TestClearTheSchedule:
             db.session.commit()
             rows = (first, second, elsewhere)
             assert [row.place_in_line for row in rows] == [1, 2, 1]
-            answers = {row.id: row.occurs_on for row in rows}
+            days = {row.id: row.due_date for row in rows}
             ids = (template.id, kept.id)
 
             clear_the_schedule(template)
@@ -831,9 +831,11 @@ class TestClearTheSchedule:
 
             assert db.session.get(TransactionTemplate, ids[0]).recurrence_rule is None
             cleared = db.session.query(Transaction).filter_by(template_id=ids[0]).all()
-            assert {row.id: (row.place_in_line, row.occurs_on) for row in cleared} == {
-                row_id: (None, day) for row_id, day in answers.items()
-            }
+            assert {
+                row.id: (
+                    row.stated_due_date, row.place_in_line, row.occurs_on, row.first_due_on,
+                ) for row in cleared
+            } == {row_id: (day, None, None, None) for row_id, day in days.items()}
             assert db.session.get(Transaction, ids[1]).place_in_line == 1
 
     def test_every_transfer_of_a_transfer_template_answers_its_date(

@@ -63,9 +63,9 @@
 {% endblock %}
 
 {% block boxes %}
-{#- A placed row's name, category, price and flags are its item's, which has a version of its
-    own (plan step balance:X-bi-7b): the door compares both. -#}
-{% if txn.is_placed and not cancelled %}
+{#- A one-time row's name, category, price and flags are its item's, which has a version of
+    its own (plan step balance:X-bi-7b): the door compares both. -#}
+{% if not txn.template.recurs and not cancelled %}
 <input type="hidden" name="template_version_id" value="{{ txn.template.version_id }}">
 {% endif %}
 {% if planned and not txn.tracks_purchases %}{% include "item_window/_row_planned_face.html" %}{% endif %}

@@ -240,10 +240,9 @@ months of rent, measured on the R1 baseline's own 90-day schedule.  That was
 defect D3, and for ``Monthly First`` it went unmeasured until plan step R3
 added the missing oracle shapes.
 
-``budget.transactions`` HOLDS them since plan step **R17**:
-``idx_transactions_template_scenario_occurrence`` was made UNIQUE over
-``(template, scenario, occurs_on)``, and since step#5216 a row with a place in
-its line is keyed by that place instead (``..._place``, :func:`_numbered`),
+``budget.transactions`` HOLDS them since plan step **R17** keyed a generated row
+by the date it answers, and since step#5216 it is keyed by its place in its line
+instead (``idx_transactions_template_scenario_place``, :func:`_numbered`),
 which is the same occurrence under a name a re-dating does not change.  The
 index before R17 was keyed on the wrong
 column -- it is a generation-idempotency guard, and a generated row's identity

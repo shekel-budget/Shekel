@@ -206,14 +206,14 @@ def _derive_row_fields(template, dates: RowDates) -> DerivedRowFields:
 
 
 def unruled_row_fields(template, dates: RowDates) -> DerivedRowFields:
-    """Resolve what a RULE-LESS *template*'s definition says about a NEW row holding *dates*.
+    """Resolve what *template*'s definition says about a NEW row no schedule writes.
 
-    What ``one_off.place_row_of`` places (plan step ``balance:X-bi-7b``).  A definition
-    with no recurrence places no occurrence, so it states no DUE DATE: the row's is the
+    What ``one_off.place_row_of`` places (plan step ``balance:X-bi-7b``).  It answers no
+    day of a schedule, so the definition states no DUE DATE: the row's is the
     owner's to give, and empty where he gave none (step#6536).
 
     Args:
-        template: The rule-less
+        template: The
             :class:`~app.models.transaction_template.TransactionTemplate`.
         dates: The day somebody gave the row and the day it came onto its card, each
             ``None`` where there is none, and the day it would be due off a card.  No
@@ -223,29 +223,3 @@ def unruled_row_fields(template, dates: RowDates) -> DerivedRowFields:
         The :class:`DerivedRowFields` this definition says about such a row.
     """
     return _derive_row_fields(template, dates)
-
-
-def _derive_unruled_fields(template, row) -> DerivedRowFields:
-    """Resolve what a RULE-LESS *template*'s definition says about *row*.
-
-    :func:`unruled_row_fields` for a row that already exists: the maintain twin's
-    spelling, which leaves the row's own dates where they are.
-
-    **The day the row STATES, never the one it shows**: written back, the shown day of a
-    row nobody gave one would become a day somebody gave (step#6536).
-
-    **A row it moves onto a card keeps its date, and no screen makes such a move**
-    (task#4810): a bill's form refuses a one-off's definition, and the popover renders no
-    account box.  Re-dating one here would also have to carry the occurrence it answers,
-    which is ``one_off.state_dates``'s to write.
-
-    Args:
-        template: The rule-less
-            :class:`~app.models.transaction_template.TransactionTemplate`.
-        row: The :class:`~app.models.transaction.Transaction` it holds,
-            which supplies the fields the definition does not state.
-
-    Returns:
-        The :class:`DerivedRowFields` this definition says about *row*.
-    """
-    return _derive_row_fields(template, RowDates.of(row))

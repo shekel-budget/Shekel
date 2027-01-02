@@ -238,9 +238,13 @@ class TemplateRowSelector(NamedTuple):
             D19 refusal existed to put that name in a message; plan step R17
             deleted the refusal and the row is what the callers already hold.
         scenario_id: The scenario primary key every row must match.
+        its_to_keep: What else a row must be, as SQL, for a pass to keep it in step with
+            the schedule (``_recurrence_maintain.rows_this_pass_may_maintain``).  Asked by
+            no other read: a row the pass leaves alone is still one of the definition's.
     """
 
     model: type
     template_fk_col: object
     template: object
     scenario_id: int
+    its_to_keep: tuple = ()

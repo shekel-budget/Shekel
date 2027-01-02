@@ -337,14 +337,12 @@ class Transaction(DueDatedMixin, OptimisticLockMixin, db.Model):
     # prices the row on (rulings **R-BAL6** and **R-BAL17**), over ``stated_due_date``,
     # the day somebody gave it.  A one-off given none stores none (step#6536).
     _definition_key = "template_id"
-    # WHICH OCCURRENCE this row is: a GENERATED row's is the date the
-    # template's cadence named when the recurrence engine wrote it (plan step
-    # **R17**, the first leaf of **R5**); a one-off's is the due date somebody gave
-    # it (ruling **R-BAL25**).  Since step#5216 it is a row's identity only while it
-    # holds no place in a schedule's line (``place_in_line``, ruling#5682): a placed
-    # row's is its DATE, which a change of its schedule's dates moves.  Either way it
-    # sits here beside ``template_id`` / ``pay_period_id`` / ``scenario_id``
-    # (what the row IS) and deliberately NOT in
+    # WHICH OCCURRENCE OF ITS ITEM'S SCHEDULE this row is: the date the schedule named
+    # when the recurrence engine wrote it (plan step **R17**).  Since step#5216 it is a
+    # row's identity only while it holds no place in a schedule's line
+    # (``place_in_line``, ruling#5682): a placed row's is its DATE, which a change of its
+    # schedule's dates moves.  Either way it sits here beside ``template_id`` /
+    # ``pay_period_id`` / ``scenario_id`` (what the row IS) and deliberately NOT in
     # ``recurrence_engine._amounts.DerivedRowFields`` (what the definition
     # DERIVES for a period).  A maintain pass rewrites it for one reason alone:
     # the row's place in its line has a new date, today or later (ruling#5204,
@@ -356,33 +354,16 @@ class Transaction(DueDatedMixin, OptimisticLockMixin, db.Model):
     # named and the next whole-schedule pass wrote a second one -- measured on
     # a production clone 2026-08-27 at **8 rows / $1,482.93 from ONE pass**,
     # seven of them already Paid.  ``pay_period_id`` is the FUNDING and the
-    # owner may move it; this column is the cadence, and besides that pass only a
-    # new date on a one-off rewrites it (``one_off.state_dates``, and
-    # carry-forward's one-time pass, which states the same rule in SQL).
+    # owner may move it; this column is the cadence.
     #
-    # **NULL means the row answers no occurrence**, and that is a real state
-    # rather than a gap -- so this is nullable where plan step R5's
-    # specification said ``NOT NULL``.  Two live writers create a
-    # template-linked row that answers no occurrence.  ``one_off.place_row_of``
-    # does for a one-off nobody gave a day (step#6536): one given a day answers
-    # that day (ruling **R-BAL25**), as a one-time transfer does (ruling
-    # **R-BAL94**, :attr:`app.models.transfer.Transfer.occurs_on`).  And
-    # ``carry_forward_service`` rolls an unspent envelope into a fresh
-    # ``is_override`` row where the next paycheck holds none to take it.
-    # **That envelope row is DATED
-    # since 2026-09-06** (``_execute._leftover_due_date``) and this column is
-    # still NULL: a row priced by its definition resolves on its own due date,
-    # but no occurrence names it.  On a production clone the backfill
-    # considered 736 of 788 template-linked rows -- the rest sit on archived
-    # templates it does not walk -- stamped 726 and left 10 NULL.
-    #
-    # **A NULL row answers no occurrence, so it claims its whole PAY
-    # PERIOD instead** -- the pre-R17 rule, which is the only claim that
-    # can be made about a row no cadence names.  It does NOT claim
-    # nothing: ``_occurrence_claims.OccurrenceClaims`` carries the
-    # measurement, and letting such a row block nothing writes 52 rows /
-    # $26,000 where the correct answer is 11 / $5,500, at the unarchive
-    # door on the developer's own data.
+    # **NULL means no schedule names a day for the row**, and only one a schedule wrote
+    # or took in may hold one (``ck_transactions_occurrence_is_a_schedules``,
+    # task#8006).  A row added by itself is due the day somebody gave it
+    # (``stated_due_date``), and that is the one place it is stored.  Until task#8006 it
+    # was stored here too (ruling **R-BAL25**), and a reader that took any day here for
+    # the schedule's would have read an added purchase on a repeating item as one of its
+    # schedule's bills.  ``carry_forward_service`` writes the other kind with none: the
+    # row an unspent envelope rolls into where the next paycheck holds none to take it.
     occurs_on = db.Column(db.Date, nullable=True)
     # WHICH PLACE IN ITS SCHEDULE'S LINE this row answers (step#5216,
     # ruling#5682): the 1st, 2nd, 3rd... occurrence of its definition's
@@ -396,9 +377,8 @@ class Transaction(DueDatedMixin, OptimisticLockMixin, db.Model):
     #
     # **NULL where the row answers no place**, which ``occurs_on`` alone
     # decided when the migration gave each existing row its place
-    # (``6b51949c2c1b``, whose docstring lists every kind): an undated row,
-    # every row of a definition with no schedule (a one-off, whose identity is
-    # its date, ruling **R-BAL25**), and a dated row OFF its definition's
+    # (``6b51949c2c1b``, whose docstring lists every kind): a row no schedule
+    # wrote, and a dated row OFF its definition's
     # schedule.  **That last NULL is the stored fact**, and no later save works it
     # out again from the row's date: which row answers each date is settled once,
     # when a line begins (:mod:`app.services.line_start`, task#6406).
@@ -439,9 +419,14 @@ class Transaction(DueDatedMixin, OptimisticLockMixin, db.Model):
     # (``GenerationSchedule.is_left_over``).
     #
     # A DATE, not a ``pay_periods.id``: a schedule change deletes and re-creates paychecks.
-    # NULL on a row no repeat wrote (a one-off, an envelope's rolled-on remainder), whose
-    # own ``due_date`` stands for it until a schedule's line takes the row in or a repeat's
-    # pass keeps it, and saves it here (``ck_transactions_place_has_a_first_day``).
+    #
+    # **WHETHER A SCHEDULE WROTE THE ROW is whether this is set** (:attr:`recurs`,
+    # task#8006), which the row's item cannot say: an item that repeats holds rows somebody
+    # added by themselves beside its schedule's.  NULL on a row no schedule wrote (one added
+    # by itself, an envelope's rolled-on remainder), whose own ``due_date`` stands for it
+    # until a schedule's line takes the row in as its item first repeats
+    # (``line_start.begin_the_line``), which saves the day here
+    # (``ck_transactions_place_has_a_first_day``).
     first_due_on = db.Column(db.Date, nullable=True)
     # THE DAY THIS ROW WAS CLOSED, where no payment finished it (step#6236): an envelope
     # closed on its purchases, a bill closed at $0.00, or one closed with nothing left of it
@@ -697,57 +682,35 @@ class Transaction(DueDatedMixin, OptimisticLockMixin, db.Model):
 
     @DerivedFlag
     def recurs(self):
-        """True when this row's definition has a recurrence rule.
+        """True when a schedule wrote this row, or took it in as its item first repeated.
 
-        **The ONE accessor for "is there a cadence to derive this row
-        from"** (plan step ``balance:X-bi-7a``, ruling **R-BAL20**): it
-        delegates to :attr:`TransactionTemplate.recurs` and is what every
-        site that used to read ``template_id IS NULL`` as *one-off* reads
-        instead -- soft-versus-hard delete, the due-date edit refusal,
-        carry-forward's rollover gate, the override-on-move
-        flip, the discardable count and the popover.  A row of a RULE-LESS
-        definition (a one-off's, since the family's cutover at leaf 7d-2
-        minted every bare row one; a cleared cadence's survivors) answers
-        ``False`` here while its link is set, so those sites treat it as the
-        one-off it is: it hard-deletes, takes a due date, moves whole and is
+        **The ONE accessor for "is this row its schedule's to keep"** (task#8006): soft
+        versus hard delete, the due-date edit refusal, carry-forward's rollover gate, the
+        override-on-move flip, the discardable count and the popover.  A row added by
+        itself answers ``False``: it hard-deletes, takes a due date, moves whole and is
         counted unrecoverable.
 
-        Every row names a definition (ruling **R-BAL20**): the CC payback, the
-        last row naming none, went at step#1034, so this has no arm for a row
-        without one.  The rule rides on the template's own joined load.  A
-        :class:`DerivedFlag` for the reason its neighbours are: the answer
-        lives on the rule's table, and a query keyed on the class-level name
-        refuses to build rather than restating that rule in SQL --
-        ``pay_period_discards.count_lost_items`` loads and asks, as
-        **BAL-482**'s remedy did.
+        **Read off the row and never off its item.**  One item holds both kinds once a
+        purchase is added beside a repeating bill of the same name (ruling#7985), and the
+        item repeats either way.  A reader that means the item (what its money left over
+        does, whether its name is edited on a row's card) asks ``template.recurs``.
+
+        The day its schedule gave it is that fact (:attr:`first_due_on`), so nothing is
+        stored beside it to disagree with.  A :class:`DerivedFlag`: the class-level name
+        refuses to build a query, and one filters on the column.
         """
-        return self.template.recurs
+        return self.first_due_on is not None
 
     @DerivedFlag
     def is_placed(self):
-        """True when this row was PLACED by a rule-less definition.
+        """True when no schedule wrote this row: somebody added it, or a carry made it.
 
-        **The ONE accessor for "is this a one-off's row"** (plan step
-        ``balance:X-bi-7b``, ruling **R-BAL20**): a definition with no
-        recurrence rule PLACES its rows -- a grid one-off's one, a bank-born
-        envelope's one per paycheck (**R-BAL24**) -- where a definition with
-        a rule GENERATES them, so it is :attr:`recurs`' complement: every row
-        names a definition (:attr:`recurs` says why).  Five
-        doors fork on exactly this: the popover
-        edits such a row's name, category, flags and price on its
-        DEFINITION (**R-BAL23**) and restates its price in place
-        (**R-BAL29**); off a card a period move keeps the due date it was
-        given, and one given none follows its paycheck (step#6536), where a
-        card dates it by **ruling#2976**, at both doors that move a row; its
-        due date may move but not clear; its
-        delete disposes of the definition it was the last row of
+        :attr:`recurs`' complement, and it says nothing of the item: one that repeats
+        holds such rows too.  Off a card a period move keeps the due date the row was
+        given, and one given none follows its paycheck (step#6536), where a card dates it
+        by **ruling#2976**, at both doors that move a row; its delete disposes of a
+        one-time item it was the last row of
         (**R-BAL27**, ``definition_delete.is_last_row_of_its_definition``).
-        Each spelled ``template_id is not None and not recurs`` for itself
-        before this name existed; the popover template reads it too.
-
-        Reads :attr:`recurs`, so the rule rides on the template's own joined
-        load.  A :class:`DerivedFlag` for the reason its neighbours are: the
-        answer lives on the rule's table.
         """
         return not self.recurs
 
@@ -814,7 +777,7 @@ class Transaction(DueDatedMixin, OptimisticLockMixin, db.Model):
         more has its own answer edited on the card instead: in both, a choice made
         before is kept and not read, so nothing follows an answer no screen shows.
         """
-        if not self.recurs or not self.tracks_purchases:
+        if not self.template.recurs or not self.tracks_purchases:
             return None
         return self.leftover_choice
 

@@ -51,24 +51,24 @@ def _discrete_dates(ctx: _CarryForwardContext) -> "dict[int, _CarriedDate]":
     context sends those to the rollover.  Its item can be one from the target paycheck on
     (step#6530), and there no card counts it from its date.
 
-    **Two refusals**, each a whole batch's.  The target already holds a row of the
-    definition (``one_off.holds_a_row_in``, R-BAL24), found by 7b-3's adversarial
-    review.  Or another row takes the day (``one_off.another_row_answers``), and an
-    item is due once a day.
+    **Two refusals of a one-time item's row**, each a whole batch's.  The target already
+    holds a row of the definition (``one_off.holds_a_row_in``, R-BAL24), found by 7b-3's
+    adversarial review.  Or another row takes the day (``one_off.another_row_answers``),
+    and an item is due once a day.  The line money left over waits on moves beside its
+    repeating item's own row there, as it waited beside one here.
     A row keeping its date takes what it took, so only a row the batch re-dates
-    is asked, and only a re-dated row's new day counts against the rows after it: a
-    cleared cadence's survivors can share a paycheck, and on a card two dated ahead
-    would follow it onto one day.
+    is asked, and only a re-dated row's new day counts against the rows after it: on a
+    card two dated ahead would follow it onto one day.
 
     Args:
         ctx: The batch's context (:func:`_build_carry_forward_context`).
 
     Returns:
-        ``{row id: its carried date}``, for the placed rows of
-        ``ctx.discrete_txns`` and its repeating rows on a card (**ruling#2991**:
+        ``{row id: its carried date}``, for the rows of
+        ``ctx.discrete_txns`` no schedule wrote and its schedules' on a card (**ruling#2991**:
         ``repeating_row_move``, refused by nothing, since it answers the occurrence
-        it answered).  No other row's date is the move's to write: a recurring
-        definition's off a card is its rule's.
+        it answered).  No other row's date is the move's to write: a
+        schedule's off a card is its rule's.
     """
     taken: "set[tuple[int, date]]" = set()
     carried = {}
@@ -86,6 +86,9 @@ def _discrete_dates(ctx: _CarryForwardContext) -> "dict[int, _CarriedDate]":
             card_today=_card_today(row, ctx),
         ), ctx.target_period.start_date)
         due = dates.shown_in(ctx.target_period.start_date)
+        if row.template.recurs:
+            carried[row.id] = _CarriedDate(due, dates=dates)
+            continue
         refusal = None
         if holds_a_row_in(
             row.template_id, row.scenario_id, ctx.target_period.period_id,

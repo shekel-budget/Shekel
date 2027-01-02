@@ -81,49 +81,19 @@ transaction_table_args = (
     # generate pass answered it a second time: 8 rows, $1,482.93, measured
     # on a production clone 2026-08-28.
     #
-    # TWO indexes rather than one, because ``occurs_on`` is NULLABLE and
-    # PostgreSQL treats NULLs as distinct -- a single index over it would
-    # let a template hold unlimited undated rows in one paycheck, which is
-    # the "one row per template per paycheck" rule this table has always
-    # had.  A row that answers NO occurrence therefore keeps the OLD key,
-    # and that split is the same rule
-    # ``_occurrence_claims.OccurrenceClaims`` applies in Python: identity is
-    # the occurrence where it is known, and the paycheck where it is not.
-    # Letting an undated row claim nothing was measured at 41 phantom
-    # transfers / $20,500 at the unarchive door.
-    #
-    # **The two predicates DIVERGED at plan step X-au-h** (ruling
-    # **R-JR**): this one dropped ``is_override = FALSE`` and the undated
-    # one below kept it.  The exemption guarded a PAYCHECK-key collision,
-    # R17 re-keyed this index onto ``occurs_on`` which a move never
-    # changes, and X-au-h then raised the flag on a RE-PRICE -- so keeping
-    # it would have dropped merely-re-priced rows out of a guarantee they
-    # never used to lose.  Migration ``e7c3a1f9b482`` carries the full
-    # argument, the measurement and why the undated index differs.
-    #
-    # The undated one covers a re-priced row too where it states NO DUE DATE
-    # (step#6536): that is a one-off nobody dated, known by its item and its
-    # paycheck, and its own figure makes it no less that one row.  What the
-    # exemption is left for is a repeating item's row carried in beside its own.
-    #
     # **A ROW WITH A PLACE IS KEYED BY ITS PLACE since step#5216**
     # (ruling#5682, migration ``6b51949c2c1b``): an occurrence is known by its place
     # in its schedule's line, so a change of when the bills fall due re-dates
     # the line and a re-dated occurrence keeps its row.  Keyed on the date, a
     # day change left the old row answering a date nobody asked about and the
-    # new date was owed again (finding#1565, finding#5196).  Same predicate as
-    # the date key it took over from, ``is_override`` included, for the reason
-    # R-JR gives above: a re-priced row keeps its guarantee.
+    # new date was owed again (finding#1565, finding#5196).  A re-priced row
+    # (``is_override``) keeps the guarantee (ruling **R-JR**).
     #
-    # **The date key stays for a ONE-OFF row**, narrowed rather than dropped: a
-    # definition with no schedule has no line, and its row's identity is its date
-    # (ruling **R-BAL25**), which this keeps one live row to
-    # (``one_off.another_row_answers`` is the question its writers ask first).
-    # The migration found 125 such rows on the 2026-12-22 dump, 8 of their
-    # definitions holding 2 to 8 rows.  **A one-off is a row no repeat wrote**
-    # (``first_due_on`` NULL, ruling#6442): one a schedule wrote and a change of
-    # its rhythm left out keeps its day beside whatever else is due then, another
-    # such row included, each a real bill (task#6406).
+    # **No key holds any other row to one a day or one a paycheck**, which two
+    # indexes did until task#8006 (migration ``d27c9e41b6f0``, ruling#8004): two
+    # purchases of one name on one day are two purchases (ruling#7985), and one a
+    # change of rhythm left off its schedule keeps its day beside whatever else is
+    # due then, each a real bill (task#6406).
     db.Index(
         "idx_transactions_template_scenario_place",
         "template_id", "scenario_id", "place_in_line",
@@ -132,29 +102,6 @@ transaction_table_args = (
             "template_id IS NOT NULL "
             "AND place_in_line IS NOT NULL "
             "AND is_deleted = FALSE"
-        ),
-    ),
-    db.Index(
-        "idx_transactions_template_scenario_occurrence",
-        "template_id", "scenario_id", "occurs_on",
-        unique=True,
-        postgresql_where=db.text(
-            "template_id IS NOT NULL "
-            "AND occurs_on IS NOT NULL "
-            "AND place_in_line IS NULL "
-            "AND first_due_on IS NULL "
-            "AND is_deleted = FALSE"
-        ),
-    ),
-    db.Index(
-        "idx_transactions_template_scenario_undated",
-        "template_id", "scenario_id", "pay_period_id",
-        unique=True,
-        postgresql_where=db.text(
-            "template_id IS NOT NULL "
-            "AND occurs_on IS NULL "
-            "AND is_deleted = FALSE "
-            "AND (is_override = FALSE OR due_date IS NULL)"
         ),
     ),
     # A line is counted from its first place (``recurrence.FIRST_PLACE_IN_LINE``,
@@ -172,11 +119,18 @@ transaction_table_args = (
         name="ck_transactions_place_is_a_dated_occurrence",
     ),
     # A row a schedule holds is one a repeat wrote or took in, and says the day it
-    # was first due (``first_due_on``), so one leaving its line is never read as a
-    # one-off by ``idx_transactions_template_scenario_occurrence`` (task#6406).
+    # was first due (``first_due_on``), so one leaving its line is never read as one
+    # somebody added (``Transaction.recurs``, task#6406).
     db.CheckConstraint(
         "place_in_line IS NULL OR first_due_on IS NOT NULL",
         name="ck_transactions_place_has_a_first_day",
+    ),
+    # **Only a row a schedule wrote answers a day of one** (task#8006).  The day somebody
+    # gave a row is stored once, as the day it is due, so no reader of ``occurs_on`` can
+    # take an added purchase for a bill of its item's schedule.
+    db.CheckConstraint(
+        "occurs_on IS NULL OR first_due_on IS NOT NULL",
+        name="ck_transactions_occurrence_is_a_schedules",
     ),
     # A definition's price series are numbered from 1
     # (``template_amount_service.FIRST_SERIES``).

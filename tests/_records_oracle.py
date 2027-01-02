@@ -182,28 +182,23 @@ def paid_transfers_effect(account_id: int, scenario_id: int) -> Decimal:
 def counted_moves(txn: Transaction) -> list[tuple[int, date, Decimal]]:
     """Return ``(account, day, signed cash)`` for all of *txn*'s money the ledger books.
 
-    Its payment, on the day it happened, and each purchase its bank has taken, on
-    the bank's day; one the bank has not taken books nothing yet.  Signed ``+``
+    Its payment, and each purchase its bank has taken, on the day its account counts it
+    from (``tests._events.Event.counted_on``); one the bank has not taken books nothing yet.
+    Signed ``+``
     for an income row and ``-`` for an expense, whatever the row's state: a plan
     row books nothing of its own (ruling **R-BAL80**), and what became of the
     plan changes none of it (step#6230).
 
     Args:
-        txn: The bill, paycheck or envelope.  A payment a bank line dated is not
-            read here, and fails by name.
+        txn: The bill, paycheck or envelope.
 
     Returns:
         One entry a payment or purchase.
     """
-    moves = []
-    for moved in events_of(txn):
-        if moved.kind is Kind.PAYMENT:
-            day = moved.happened_on
-        elif moved.side.bank_day is not None:
-            day = moved.side.bank_day.day
-        else:
-            continue
-        moves.append((
-            moved.side.account_id, day, moved.amount if txn.is_income else -moved.amount,
-        ))
-    return moves
+    return [
+        (
+            moved.side.account_id, moved.counted_on,
+            moved.amount if txn.is_income else -moved.amount,
+        )
+        for moved in events_of(txn) if moved.counted_on is not None
+    ]

@@ -20,7 +20,7 @@ from app.models.transaction import Transaction
 from app.services import transaction_service
 from app.services.ledger_lines import category_key
 from app.utils.balance_predicates import settled_status_ids
-from tests._events import bought, paid
+from tests._events import bought, events_of, paid
 from tests._ledger_reads import (
     account_net,
     budgeted_lines,
@@ -29,11 +29,7 @@ from tests._ledger_reads import (
     linked_key_of,
     trial_balance,
 )
-from tests._records_oracle import (
-    counted_moves,
-    posted_purchase_effect,
-    settled_transfer_effect,
-)
+from tests._records_oracle import posted_purchase_effect, settled_transfer_effect
 from tests._test_helpers import (
     create_account_of_type,
     create_envelope_txn,
@@ -44,6 +40,7 @@ from tests._test_helpers import (
 
 from ._helpers import (
     _independent_combined_source_effect,
+    _paid_in,
     _signed_cash_effect,
     _assert_full_reconciliation,
 )
@@ -55,7 +52,7 @@ def _assert_every_settled_transaction_posts(user_id: int) -> None:
     The per-transaction completeness backstop: a settled, non-deleted,
     non-transfer transaction with a NONZERO cash effect must book a worked-out
     line for each of its dated movements: on the movement's account, in the
-    row's paycheck, on the movement's day, of its signed amount.  Each line is
+    paycheck it was paid in, on the movement's day, of its signed amount.  Each line is
     matched once, so two rows alike in all four need two.  A zero-effect row (an
     envelope closed from un-dated purchases alone, so its family holds no dated
     movement) books nothing and is correctly NOT required to have a line.
@@ -83,10 +80,11 @@ def _assert_every_settled_transaction_posts(user_id: int) -> None:
         # payment's, not the row's.
         booked = Counter(
             (
-                txn.scenario_id, linked_key_of(db.session, account_id),
-                txn.pay_period_id, day, cash,
+                txn.scenario_id, linked_key_of(db.session, moved.side.account_id),
+                _paid_in(user_id, moved.happened_on), moved.counted_on,
+                moved.amount if txn.is_income else -moved.amount,
             )
-            for account_id, day, cash in counted_moves(txn)
+            for moved in events_of(txn) if moved.counted_on is not None
         )
         short = booked - unmatched
         assert not short, (

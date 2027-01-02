@@ -144,8 +144,9 @@ class TestRevertAndMoveReconciles:
         held either way.  Where the STORE's reversal of P's entry landed (in P,
         by the R2 attribution rule) went off the grading at step#2914, and the
         reversal itself at task#3097; the worked-out read holds
-        no reversal, so while the row is reverted P and F hold no line of it,
-        after the re-settle F carries exactly the -50/+50 and P still nothing,
+        no reversal, so while the row is reverted no paycheck holds a line of it.
+        Paid again, the paycheck it is paid in, today's, carries exactly the -50/+50,
+        and neither P nor F, where it was and is planned, has any (ruling#7992);
         and the whole sweep ties after every step.
         """
         with app.app_context():
@@ -153,7 +154,7 @@ class TestRevertAndMoveReconciles:
             done_id = ref_cache.status_id(StatusEnum.DONE)
             projected_id = ref_cache.status_id(StatusEnum.PROJECTED)
             original = seed_periods_today[0]
-            moved_to = seed_periods_today[5]
+            todays, moved_to = seed_periods_today[4], seed_periods_today[5]
             txn = add_txn(
                 db.session, seed_user, original, "Groceries", "50.00",
                 category_key="Groceries",
@@ -175,9 +176,9 @@ class TestRevertAndMoveReconciles:
                 },
             ).status_code == 200
             _assert_full_reconciliation(scenario_id)
-            # A reverted row books nothing: P and F each hold no line.
-            assert _period_ledger_nets(txn_id, original.id) == EMPTY_DICT
-            assert _period_ledger_nets(txn_id, moved_to.id) == EMPTY_DICT
+            # A reverted row books nothing: no paycheck it was in holds a line.
+            for period in (original, todays, moved_to):
+                assert _period_ledger_nets(txn_id, period.id) == EMPTY_DICT
 
             assert auth_client.patch(
                 f"/transactions/{txn_id}",
@@ -185,11 +186,12 @@ class TestRevertAndMoveReconciles:
             ).status_code == 200
             _assert_full_reconciliation(scenario_id)
 
-            # F carries exactly the re-settled split; P still nets to zero.
-            moved_nets = _period_ledger_nets(txn_id, moved_to.id)
-            assert moved_nets[linked_key(seed_user["account"])] == Decimal("-50.00")
-            assert sum(moved_nets.values()) == Decimal("0.00")
-            assert _period_ledger_nets(txn_id, original.id) == EMPTY_DICT
+            # Today's carries exactly the re-settled split, and the other two nothing.
+            paid_nets = _period_ledger_nets(txn_id, todays.id)
+            assert paid_nets[linked_key(seed_user["account"])] == Decimal("-50.00")
+            assert sum(paid_nets.values()) == Decimal("0.00")
+            for period in (original, moved_to):
+                assert _period_ledger_nets(txn_id, period.id) == EMPTY_DICT
 
 
 def _period_ledger_nets(transaction_id, pay_period_id):

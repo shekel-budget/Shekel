@@ -18,7 +18,7 @@ from sqlalchemy.orm.exc import StaleDataError
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.routes._act_said import say_what_was_done
-from app.routes._render_helpers import render_transaction_cell
+from app.routes._render_helpers import fragment_of, render_transaction_cell
 from app.routes.transactions._bp import transactions_bp
 from app.routes.transactions._helpers import (
     _INVALID_REFERENCE_MSG,
@@ -64,6 +64,8 @@ def mark_credit(txn_id):
         return _error_transaction_response(txn_id, _INVALID_REFERENCE_MSG)
     except ValidationError as exc:
         return _error_transaction_response(txn_id, str(exc))
+    fragment = fragment_of(txn)
     return say_what_was_done(
-        render_transaction_cell(txn), "gridRefresh", receipt_of(txn, before), txn,
+        render_transaction_cell(txn, fragment), "gridRefresh",
+        receipt_of(txn, before, fragment.standing), txn,
     )

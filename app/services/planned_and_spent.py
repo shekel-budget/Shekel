@@ -12,6 +12,10 @@ did the subtraction itself until then, some stopping at zero and some not.
 come out of it, though nothing is spent on it itself.  ``$350.00`` set aside and an
 ``$80.00`` order leaves ``$270.00``.
 
+**A plan paid in more than one paycheck is divided between them** (step#6537,
+:func:`divided`).  ``$100.00`` of groceries with ``$40.00`` bought in one paycheck and the rest
+waiting in the next is ``$40.00`` of ``$40.00`` in the first and ``$60.00`` left in the second.
+
 **The amount model makes every one of these** (``cash_ledger.money_by_key``), so a reader
 cannot work out what is left and leave a figure out.  This module knows no pay period, no
 status and no account.
@@ -22,7 +26,7 @@ write.  All money is :class:`~decimal.Decimal`.
 
 from __future__ import annotations
 
-from collections.abc import Hashable, Mapping
+from collections.abc import Hashable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import TypeVar
@@ -84,3 +88,54 @@ class PlannedAndSpent:
 def planned_amounts(money: Mapping[_Key, PlannedAndSpent]) -> dict[_Key, Decimal]:
     """Return what each plan of *money* was to cost, for a page that shows that figure alone."""
     return {key: plan.planned for key, plan in money.items()}
+
+
+def divided(
+    plan: PlannedAndSpent, spent: Sequence[Decimal], rest_at: int,
+) -> tuple[PlannedAndSpent, ...]:
+    """Return what each paycheck holds of one plan that money was spent on in several.
+
+    **Each plans what was spent in it, and no more than was left of the plan by then**, taking
+    them in order, so a plan overspent is over in the paycheck it was overspent in.  The
+    plan's own paycheck plans the rest, whatever that is::
+
+        Groceries, $100.00, waiting in the third:
+            $70.00 of $70.00 | $50.00 of $30.00, $20.00 over | nothing left
+        $120.00, closed in the second with $20.00, $50.00 and $30.00 spent:
+            $20.00 of $20.00 | $50.00 of $70.00, $20.00 left | $30.00 of $30.00
+
+    **Money refunded is there to spend again in any of them**, as it is in a plan that is not
+    divided (:attr:`PlannedAndSpent.left`).  ``$100.00`` with ``$120.00`` spent in one
+    paycheck and ``$30.00`` of it refunded in the next has ``$10.00`` left: the first is
+    ``$120.00`` of ``$120.00``, and the second plans ``-$20.00``, ``$30.00`` back against it.
+
+    **Planned, spent, taken, left and over each add up to the plan's own**, and what is left
+    of it is all in its own paycheck.
+
+    Args:
+        plan: The plan's own figures; its :attr:`~PlannedAndSpent.spent` is not read, being
+            the sum of *spent*.
+        spent: What was spent in each paycheck, the first paycheck's first.
+        rest_at: Which of them is the plan's own, which what one-time expenses took of it is
+            in as well.
+
+    Returns:
+        One for each of *spent*, in its order.  A plan in one paycheck is the plan as it was.
+    """
+    used = [
+        each + plan.taken if at == rest_at else each for at, each in enumerate(spent)
+    ]
+    left = plan.planned - sum((each for each in used if each < 0), _NOTHING)
+    planned = []
+    for each in used:
+        planned.append(min(each, left))
+        left -= max(planned[-1], _NOTHING)
+    planned[rest_at] = plan.planned - sum(
+        (each for at, each in enumerate(planned) if at != rest_at), _NOTHING,
+    )
+    return tuple(
+        PlannedAndSpent(
+            planned=planned[at], spent=each, taken=plan.taken if at == rest_at else _NOTHING,
+        )
+        for at, each in enumerate(spent)
+    )

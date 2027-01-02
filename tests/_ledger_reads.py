@@ -15,13 +15,13 @@ scenario's, or the movement's.
 **Nets are read, never entries.**  The read holds no reversal and no ``$0.00``
 line, so a settle and its revert read as nothing.
 
-**A line is picked by what it says: its chart account, the paycheck it is
-budgeted in, its day and its amount** (ruling#4779).  It does not say which
+**A line is picked by what it says: its chart account, the paycheck its money
+counts in, its day and its amount** (ruling#4779).  It does not say which
 rule or which record booked it, so a case holding two sources one of those four
 cannot tell apart picks by another of them.  Two splits cover most cases: an
 opening and a true-up name no paycheck (:func:`unbudgeted_lines`), and a
-movement's and a loan payment split's name the one its row is budgeted in
-(:func:`budgeted_lines`).
+movement's and a loan payment split's name the one their money counts in
+(:func:`budgeted_lines`): the paycheck of the day it was paid, but for pay (step#6537).
 
 Underscore-prefixed module name keeps pytest from collecting it.
 """
@@ -646,7 +646,7 @@ def loan_correction_lines_at(
         db_session: The test ``db.session``.
         loan_account_id: The loan, whose keys scope the read.
         scenario_id: The scenario.
-        period_id: The key's paycheck, the payment's own (a split line's
+        period_id: The key's paycheck, the one the payment counts in (a split line's
             ``budgeted_period_id``).
         day: The key's day.
 
@@ -673,12 +673,12 @@ def loan_correction_lines_at(
 def loan_correction_lines(db_session, transfer_id, loan_account_id):
     """Return the split's lines at a settled payment's key.
 
-    The key is read off the TRANSFER and its side on the loan.  A payment that
-    moved nothing has no key and is REFUSED rather than answered ``[]``: an
-    empty answer for a reverted payment would let "after the revert the split
-    is gone" pass without reading the ledger.  A test holding a reverted or
-    deleted payment reads :func:`loan_correction_lines_at` with the key it
-    captured before the act.
+    The key is the paycheck holding the day the transfer was paid (ruling#7992), and the
+    day of its side on the loan.  A payment that moved nothing has no key and is
+    REFUSED rather than answered ``[]``: an empty answer for a reverted payment
+    would let "after the revert the split is gone" pass without reading the
+    ledger.  A test holding a reverted or deleted payment reads
+    :func:`loan_correction_lines_at` with the key it captured before the act.
 
     Args:
         db_session: The test ``db.session``.
@@ -700,14 +700,15 @@ def loan_correction_lines(db_session, transfer_id, loan_account_id):
             f"loan_correction_lines_at with the key captured before the act "
             f"that released the day."
         )
+    paid_in = calendar_for(transfer.user_id).filing_period(moved[0].happened_on)
     return loan_correction_lines_at(
         db_session, loan_account_id, transfer.scenario_id,
-        transfer.pay_period_id, side_on(moved[0], loan_account_id).bank_day.day,
+        paid_in.period_id, side_on(moved[0], loan_account_id).bank_day.day,
     )
 
 
 def budgeted_lines(db_session, scenario_id):
-    """Return a scenario's lines naming the paycheck their row is budgeted in.
+    """Return a scenario's lines naming the paycheck their money counts in.
 
     Every settled row's and transfer side's movements, and every loan payment's
     split: all its lines but the openings' and the true-ups'.  They are the whole

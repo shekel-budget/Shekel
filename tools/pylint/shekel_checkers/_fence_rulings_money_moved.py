@@ -61,13 +61,13 @@ MONEY_MOVED_NON_PRODUCERS = frozenset({
     # balances say, and no figure.  ``first_day_worked_out_on`` is the first such day on one
     # account, which bounds where its opening may stand.  ``balances_with`` is the ids of the
     # balances its sides were found in, and ``moved_by`` the day of an opening among them
-    # (step#7251).
-    "as_recorded",
+    # (step#7251).  ``given_on`` is the day somebody gave one of its two accounts.
     "balances_with",
     "by_its_dates",
-    "days_nobody_said",
     "days_of",
+    "each_as_recorded",
     "first_day_worked_out_on",
+    "given_on",
     "keeps",
     "moved_by",
     "over",
@@ -75,6 +75,10 @@ MONEY_MOVED_NON_PRODUCERS = frozenset({
     "own_date_on_a_card",
     "sides",
     "worked_out_day",
+    # The two days of one record, a plan row's and a transfer's (step#6537): when its bank took
+    # the money and when it was paid, and no figure.
+    "days_of_a_rows",
+    "days_of_legs",
     # The first day a typed balance has one side's money (step#6768): a day off the
     # side's own facts, and no figure.
     "in_balances_from",
@@ -104,8 +108,12 @@ MONEY_MOVED_NON_PRODUCERS = frozenset({
     "holds_money",
     "may_count_in",
     "rows_moving_money_on",
-    # Which paycheck one movement counts in (step#6533): a paycheck, and no figure.
+    # Which paycheck one movement counts in (step#6533): a paycheck, and no figure.  What kind
+    # of money one is, and which definitions are pay (step#6537), which it asks: ids and a
+    # yes or no.
     "counted_in",
+    "definitions_of_pay",
+    "is_purchase",
     # Whether a bank line already explains a record, and which lines are taken
     # (step#6233): ids and a SQL clause, and no figure.
     "explained",

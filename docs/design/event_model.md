@@ -1,12 +1,11 @@
 # How Shekel records money that moved: events, sides and shares
 
 This is the model step#2024 builds. **Its tables hold every record of money that moved**
-(step#7254). Three parts of it are not built yet, and each says so where it stands: a payment that
-waits for the bank (step#6238), a paycheck of its own for recorded money (step#6537), and the day
-spending counts on in the reports (step#6241). A bill paid in several parts is built (step#6239):
-Reconcile adds the bank's second charge to a bill already Paid (step#8039), and no page records a
-part of an open one until step#7815. The order and state of the steps are the tracker's
-(`quill show step#2024`).
+(step#7254). Two parts of it are not built yet, and each says so where it stands: a payment that
+waits for the bank (step#6238), and the day spending counts on in the reports (step#6241). A bill
+paid in several parts is built (step#6239): Reconcile adds the bank's second charge to a bill
+already Paid (step#8039), and no page records a part of an open one until step#7815. The order and
+state of the steps are the tracker's (`quill show step#2024`).
 
 It rests on three decisions recorded on step#2024 on 2026-12-22 (how money that moved is stored; the
 day a payment counts on an account with no bank statements; the build order), on those recorded on
@@ -64,7 +63,7 @@ section 7).
 | what it is called | the event; a transfer is called by its two accounts, and stores no name |
 | whether the plan is open, closed or cancelled | the plan |
 | whether it is a payment or a purchase | the share, said by the act that recorded it and never changed (Decision on step#6239) |
-| which paycheck the money counts in | the plan's pay period (R-BAL381), whatever the event's days are, until step#6537 |
+| which paycheck the money counts in | nothing stores it: it is the paycheck holding the day the money moved, and for pay the one the pay is for (step#6537, `docs/design/envelopes.md` section 5) |
 | who explained a line, when, and whether an import did it | the line's match |
 | what a match created, which undoing it takes back | a table of its own, tied to the match |
 
@@ -158,10 +157,22 @@ function. Each says how the day is known, and the bank's can say it is not known
 Bought Jan 12 by his word, on a line posted Jan 10 that says Jan 8, it was bought Jan 8. Posted Jan
 14, it was bought Jan 12, whatever day the line states (`app/utils/bank_line_days.py`).
 
-**A bill's or a paycheck's payment, and a transfer,** happened, for now, on the day the bank took
-them, each side of a transfer answering for its own account. step#6238 gives a payment a day of its
-own: the earliest of the day he gave and the days its line states or posted, a transfer's being its
-paying side's (`docs/design/envelopes.md`, section 11).
+**A bill's or a paycheck's payment, and a transfer.** The first of these that applies:
+
+1. the earlier of the day somebody said (`occurred_on`) and the day its bank line says the money was
+   spent, or whichever of the two there is;
+2. the day the bank took it (4.2): the one he typed for a card, or that of the balance it is ticked
+   in.
+
+Paid Dec 1 and marked Paid on Dec 3, the day its line posts saying Dec 1, it was paid Dec 1. Paid
+Dec 15 by his word, on a line that says Dec 18 alone, it was paid Dec 15. It is not a purchase's
+rule, because the day he gives a payment is often the day he pressed Paid (the Decision on
+step#6537).
+
+**A transfer was paid on one day, whichever account asks**: the line is the paying account's, and it
+was paid no later than the day its money had left that account, which a typed balance or the other
+account's line can put before the day he pressed Paid (`days_of_legs` in
+`app/services/money_moved/_worked_out.py`).
 
 **A line can state a day after the day it posted**, and two real deposits did
 (`app/models/statement_import.py`). Money is never spent after the bank has taken it, so such a day
@@ -179,9 +190,13 @@ none he gave for either account and no tick, nobody did, and undoing the match l
 unpaid.
 
 Marking a bill paid says one day, kept as both the day it happened and the day he gave for the bank,
-until step#6238 parts the two. Marking a transfer paid keeps the day it is marked, unless the owner
-gives another. One payment differs: a transfer that repeats on a card's due dates is taken on its
-due date, or the day it is marked where that is earlier (ruling#2889; `SaidOfATransfer.paid_on` in
+until step#6238 parts the two.
+**On a card, the due date the app fills in where he gives no day is kept as the card's day alone**:
+the card counts the charge from it, and it is no word of his. He can correct the day he paid while a
+line is matched, never to a day after the one the line says the money was spent, and the line's own
+day stays the bank's. Marking a transfer paid keeps the day it is marked, unless the owner gives
+another. One payment differs: a transfer that repeats on a card's due dates is taken on its due
+date, or the day it is marked where that is earlier (ruling#2889; `SaidOfATransfer.paid_on` in
 `app/services/money_moved/_worked_out.py`).
 
 ### 4.2 The day the bank took it
@@ -464,7 +479,8 @@ The database is the last line. The writer refuses each of these first, in words.
 on the plan's category. On a transfer, each side's line is balanced by the money-in-transit account.
 Both lines are dated the day the bank took it until step#6241. Then spending counts on the day it
 happened and cash on the day the bank took it, and the amount waits in an "uncleared" line between
-the two (R-BAL376). Both count in the plan's pay period (R-BAL381).
+the two (R-BAL376). Both count in one paycheck, the one holding the day it happened, whatever day
+the bank took it (step#6537).
 
 **A balance** on a day is the account's opening and every side the bank had taken by then. After
 uncleared items, it also counts the sides still waiting. That is the whole of it on checking, and on

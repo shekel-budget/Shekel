@@ -262,6 +262,15 @@ class TestWhichBillsHaveAButton:
 
         assert bool(_offered(only_line(books.seed_user))) is offered
 
+    def test_two_weeks_from_the_banks_day_and_not_from_the_day_he_paid(self, books):
+        """He paid it on Jan 4 and the bank took the $70.00 on Jan 17: Jan 19 is two days after."""
+        taken_short(books, paid_on=date(2026, 1, 4))
+        a_line(books, "-45.00")
+
+        assert _offered(only_line(books.seed_user)) == [
+            ("Electric", SEVENTY, Decimal("120.00"), JAN_17),
+        ]
+
     def test_each_line_is_asked_by_its_own_day(self, books, monkeypatch):
         """A line of Jan 30 reaches Electric and one of Jan 2 does not, on one page."""
         freeze_today(monkeypatch, date(2026, 2, 5))

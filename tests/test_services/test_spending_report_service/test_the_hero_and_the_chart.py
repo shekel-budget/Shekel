@@ -1,19 +1,17 @@
-"""The hero band and the chart: the vs-prior and vs-average comparisons, the twelve windows derived
-off the pay calendar, and the trailing series both read.
+"""The hero band and the chart: the vs-prior and vs-average comparisons, the chart's twelve
+windows, and the trailing series both read.
 """
 
 from contextlib import contextmanager
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 
 import pytest
 from sqlalchemy import event
 
 from app.extensions import db
-from app.models.account import Account
-from app.models.pay_period import PayPeriod
 from app.services import spending_analysis
-from app.services.cash_flow_set import AttributionSpan, CashFlowSet, Paychecks, PlanBand
+from app.services.cash_flow_set import AttributionSpan, CashFlowSet, PlanBand
 from app.services.balance_at import BalanceContext
 from app.services.spending_report_service import (
     Comparison,
@@ -21,7 +19,6 @@ from app.services.spending_report_service import (
     compute_spending_report,
 )
 from app.services.spending_report_service._hero import _TRAILING_WINDOW_COUNT
-from app.services.spending_report_service._types import _ScopeIds
 from app.services.spending_report_service._window import (
     _CHART_WINDOW_COUNT,
     _series_windows,
@@ -29,16 +26,13 @@ from app.services.spending_report_service._window import (
 )
 from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
-    read_pass_over_paydays,
     freeze_today,
     last_covered_day,
     pay_periods_hydrated,
-    record_paydays_across_a_hole,
-    rhythm_of,
     table_read,
 )
 
-from ._helpers import _txn, _pp_window
+from ._helpers import _txn, _month_of
 
 
 @contextmanager
@@ -87,19 +81,19 @@ def _pay_period_selects(engine):
 class TestHero:
     """Hero comparisons: vs-prior, vs-average, None-safety."""
 
-    def test_vs_prior_pct(self, app, seed_user, seed_periods):
+    def test_vs_prior_pct(self, app, seed_user, monthly_periods):
         """vs-prior compares the immediately preceding same-type window.
 
         period[0] spends 1000, period[1] spends 1500.  Window = period[1]:
         delta 500, pct 500/1000*100 = 50.00.
         """
         with app.app_context():
-            _txn(seed_user, seed_periods[0], "A", "Rent", "1000.00")
-            _txn(seed_user, seed_periods[1], "B", "Rent", "1500.00")
+            _txn(seed_user, monthly_periods[0], "A", "Rent", "1000.00")
+            _txn(seed_user, monthly_periods[1], "B", "Rent", "1500.00")
             db.session.commit()
 
             report = compute_spending_report(
-                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[1]),
+                BalanceContext.build(seed_user["user"].id), _month_of(monthly_periods[1]),
                 user_settings=None,
             )
             assert report.hero.spent_total == Decimal("1500.00")
@@ -107,39 +101,39 @@ class TestHero:
             assert report.hero.vs_prior.delta == Decimal("500.00")
             assert report.hero.vs_prior.pct == Decimal("50.00")
 
-    def test_vs_prior_none_when_no_prior_period(self, app, seed_user, seed_periods):
-        """The earliest period has no prior window -> a None comparison."""
+    def test_vs_prior_none_when_no_prior_period(self, app, seed_user, monthly_periods):
+        """The month before the first payday has no paycheck -> a None comparison."""
         with app.app_context():
-            _txn(seed_user, seed_periods[0], "A", "Rent", "1000.00")
+            _txn(seed_user, monthly_periods[0], "A", "Rent", "1000.00")
             db.session.commit()
 
             report = compute_spending_report(
-                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[0]),
+                BalanceContext.build(seed_user["user"].id), _month_of(monthly_periods[0]),
                 user_settings=None,
             )
             assert report.hero.vs_prior.baseline is None
             assert report.hero.vs_prior.delta is None
             assert report.hero.vs_prior.pct is None
 
-    def test_vs_prior_empty_prior_is_pct_none(self, app, seed_user, seed_periods):
+    def test_vs_prior_empty_prior_is_pct_none(self, app, seed_user, monthly_periods):
         """An empty (zero-spend) prior window gives a real delta but None pct.
 
         period[0] has no spend; period[1] spends 800.  Prior exists (a lean
         period) so baseline 0, delta 800, but pct is None (no percent of 0).
         """
         with app.app_context():
-            _txn(seed_user, seed_periods[1], "B", "Rent", "800.00")
+            _txn(seed_user, monthly_periods[1], "B", "Rent", "800.00")
             db.session.commit()
 
             report = compute_spending_report(
-                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[1]),
+                BalanceContext.build(seed_user["user"].id), _month_of(monthly_periods[1]),
                 user_settings=None,
             )
             assert report.hero.vs_prior.baseline == Decimal("0")
             assert report.hero.vs_prior.delta == Decimal("800.00")
             assert report.hero.vs_prior.pct is None
 
-    def test_vs_average_over_six_windows(self, app, seed_user, seed_periods, monkeypatch):
+    def test_vs_average_over_six_windows(self, app, seed_user, monthly_periods, monkeypatch):
         """vs-average uses the trailing six same-type windows.
 
         period[0..5] spend 100,200,300,400,500,600; window = period[6] spends
@@ -147,53 +141,53 @@ class TestHero:
         650/350*100 = 185.71.
         """
         # The last paycheck's first day, the day its row is paid.
-        freeze_today(monkeypatch, seed_periods[6].start_date)
+        freeze_today(monkeypatch, monthly_periods[6].start_date)
         with app.app_context():
             for idx, amt in enumerate([100, 200, 300, 400, 500, 600]):
-                _txn(seed_user, seed_periods[idx], f"P{idx}", "Rent",
+                _txn(seed_user, monthly_periods[idx], f"P{idx}", "Rent",
                      f"{amt}.00")
-            _txn(seed_user, seed_periods[6], "W", "Rent", "1000.00")
+            _txn(seed_user, monthly_periods[6], "W", "Rent", "1000.00")
             db.session.commit()
 
             report = compute_spending_report(
-                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[6]),
+                BalanceContext.build(seed_user["user"].id), _month_of(monthly_periods[6]),
                 user_settings=None,
             )
             assert report.hero.vs_average.baseline == Decimal("350.00")
             assert report.hero.vs_average.delta == Decimal("650.00")
             assert report.hero.vs_average.pct == Decimal("185.71")
 
-    def test_vs_average_none_when_no_prior(self, app, seed_user, seed_periods):
+    def test_vs_average_none_when_no_prior(self, app, seed_user, monthly_periods):
         """No trailing windows -> a None average comparison."""
         with app.app_context():
-            _txn(seed_user, seed_periods[0], "A", "Rent", "500.00")
+            _txn(seed_user, monthly_periods[0], "A", "Rent", "500.00")
             db.session.commit()
 
             report = compute_spending_report(
-                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[0]),
+                BalanceContext.build(seed_user["user"].id), _month_of(monthly_periods[0]),
                 user_settings=None,
             )
             assert report.hero.vs_average.baseline is None
             assert report.hero.vs_average.pct is None
 
-    def test_payment_timing_scoped_to_window(self, app, seed_user, seed_periods):
+    def test_payment_timing_scoped_to_window(self, app, seed_user, monthly_periods):
         """Payment timing reuses the year-end rule over the window's rows.
 
         Two settled bills in the window, both paid on their due date (0 days):
         on-time 2, late 0, avg 0.00.
         """
         with app.app_context():
-            due = seed_periods[0].start_date
+            due = monthly_periods[0].start_date
             # The day paid IS the due date: 0 days early, which is on time.
             paid = due
-            _txn(seed_user, seed_periods[0], "R", "Rent", "1200.00",
+            _txn(seed_user, monthly_periods[0], "R", "Rent", "1200.00",
                  actual="1200.00", due_date=due, settled_on=paid)
-            _txn(seed_user, seed_periods[0], "G", "Groceries", "400.00",
+            _txn(seed_user, monthly_periods[0], "G", "Groceries", "400.00",
                  actual="400.00", due_date=due, settled_on=paid)
             db.session.commit()
 
             report = compute_spending_report(
-                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[0]),
+                BalanceContext.build(seed_user["user"].id), _month_of(monthly_periods[0]),
                 user_settings=None,
             )
             timing = report.hero.payment_timing
@@ -203,32 +197,14 @@ class TestHero:
             assert timing["avg_days_before_due"] == Decimal("0.00")
 
 
-# ── The chart's twelve windows (plan step C2-f3d) ────────────────────
-
-
-def _calendar_scope(paydays, cadence_days=14, user_id=1):
-    """Return a ``_ScopeIds`` whose calendar is *paydays*, with no database.
-
-    ``_series_windows`` reads the scope's CALENDAR and nothing else, so the
-    three window arms are exercised over hand-written paydays rather than
-    through a fixture -- which is what lets the cases below name an exact
-    expected id list per slot: the first payday's period is id 1 and each
-    after it the next.  The cash-flow set and the pass's scenario are
-    never read on this path: the set is one unsaved account row, the
-    placeholder ``account_id=1`` was until plan step CC-4-3.
-    """
-    return _ScopeIds(
-        cash_flow=CashFlowSet.single(Account(id=1)),
-        ctx=read_pass_over_paydays(paydays, cadence_days, as_of=paydays[0], user_id=user_id),
-    )
+# ── The chart's twelve windows ───────────────────────────────────────
 
 
 class TestSeriesWindows:
-    """The twelve chart windows, derived in one pass off the calendar.
+    """The twelve chart windows, derived in one pass.
 
     ``_shift_month`` is exercised here rather than in a class of its own: it
-    is the month arm's one primitive and has no other caller since plan step
-    C2-f3d deleted ``_shift_window``.
+    is the month arm's one primitive and has no other caller.
     """
 
     def test_shift_month_january_rolls_to_prior_december(self):
@@ -241,10 +217,9 @@ class TestSeriesWindows:
 
     def test_year_series_is_twelve_descending_years(self):
         """A year window's series is 2015..2026, the chosen year last."""
-        scope = _calendar_scope([date(2026, 1, 2)])
         chosen = SpendingWindow(window_type="year", year=2026)
 
-        windows = _series_windows(scope, chosen)
+        windows = _series_windows(chosen)
 
         assert len(windows) == _CHART_WINDOW_COUNT
         assert [w.year for w in windows] == list(range(2015, 2027))
@@ -253,10 +228,9 @@ class TestSeriesWindows:
 
     def test_month_series_rolls_the_year(self):
         """March 2026 trails back to April 2025, twelve slots inclusive."""
-        scope = _calendar_scope([date(2026, 1, 2)])
         chosen = SpendingWindow(window_type="month", month=3, year=2026)
 
-        windows = _series_windows(scope, chosen)
+        windows = _series_windows(chosen)
 
         assert [(w.year, w.month) for w in windows] == [
             (2025, 4), (2025, 5), (2025, 6), (2025, 7), (2025, 8),
@@ -264,103 +238,6 @@ class TestSeriesWindows:
             (2026, 1), (2026, 2), (2026, 3),
         ]
         assert windows[-1] == chosen
-
-    def test_pay_period_series_is_the_twelve_preceding_paychecks(self):
-        """With 20 paydays, viewing #14 gives ids 3..14 and no blank slot.
-
-        Paydays are ids 1..20 on a 14-day cadence from 2026-01-02, so the
-        calendar's derived ordinals are 0..19 in that same order.  Viewing
-        the period with ordinal 13 (id 14) fills every slot: ordinals
-        2..13, which are ids 3..14.
-        """
-        paydays = [
-            date(2026, 1, 2) + timedelta(days=14 * n)
-            for n in range(20)
-        ]
-        chosen = SpendingWindow(window_type="pay_period", period_id=14)
-
-        windows = _series_windows(_calendar_scope(paydays), chosen)
-
-        assert len(windows) == _CHART_WINDOW_COUNT
-        assert [w.period_id for w in windows] == list(range(3, 15))
-        assert windows[-1] == chosen
-
-    def test_pay_period_series_pads_before_the_first_payday(self):
-        """A schedule shorter than the chart leaves the LEADING slots blank.
-
-        Four paydays, viewing the third (ordinal 2, id 3): the two earlier
-        paychecks fill slots 9 and 10, the chosen one slot 11, and the nine
-        slots below the owner's first payday are ``None`` rather than
-        shortening the series -- which is what keeps ``series[-2]`` the
-        prior window for every owner.
-        """
-        paydays = [
-            date(2026, 1, 2) + timedelta(days=14 * n)
-            for n in range(4)
-        ]
-        chosen = SpendingWindow(window_type="pay_period", period_id=3)
-
-        windows = _series_windows(_calendar_scope(paydays), chosen)
-
-        assert [w.period_id if w else None for w in windows] == (
-            [None] * 9 + [1, 2, 3]
-        )
-
-    def test_pay_period_series_of_the_first_paycheck_has_no_prior(self):
-        """The earliest paycheck fills one slot; the other eleven are blank."""
-        paydays = [
-            date(2026, 1, 2) + timedelta(days=14 * n)
-            for n in range(4)
-        ]
-        chosen = SpendingWindow(window_type="pay_period", period_id=1)
-
-        windows = _series_windows(_calendar_scope(paydays), chosen)
-
-        assert windows[:-1] == [None] * (_CHART_WINDOW_COUNT - 1)
-        assert windows[-1] == chosen
-
-    def test_an_unmatched_period_id_leaves_every_earlier_slot_blank(self):
-        """An id naming none of this calendar's periods resolves no predecessor.
-
-        The ``None`` branch, stated at the unit level over a hand-written
-        calendar; the case that MATTERS -- an id belonging to another owner
-        rather than to nobody -- takes the same branch and is asserted
-        end to end by
-        ``test_another_owners_period_id_buys_no_bar_of_this_owners_money``, of
-        :class:`TestTheChartReadsTheDerivedOrdinal`,
-        which is where the money is.
-        """
-        paydays = [
-            date(2026, 1, 2) + timedelta(days=14 * n)
-            for n in range(4)
-        ]
-        chosen = SpendingWindow(window_type="pay_period", period_id=9999)
-
-        windows = _series_windows(_calendar_scope(paydays), chosen)
-
-        assert windows == [None] * (_CHART_WINDOW_COUNT - 1) + [chosen]
-
-    def test_the_series_never_reaches_past_the_chosen_window(self):
-        """No slot names a paycheck LATER than the chosen one.
-
-        The chart is retrospective: ``viewed_index`` is the last bar, so a
-        later period appearing anywhere in the list would draw future
-        spending beside the window the user asked for.
-        """
-        paydays = [
-            date(2026, 1, 2) + timedelta(days=14 * n)
-            for n in range(20)
-        ]
-        scope = _calendar_scope(paydays)
-
-        for period_id in range(1, 21):
-            windows = _series_windows(
-                scope,
-                SpendingWindow(window_type="pay_period", period_id=period_id),
-            )
-            assert [w.period_id for w in windows if w is not None] == list(
-                range(1, period_id + 1)
-            )[-_CHART_WINDOW_COUNT:]
 
 
 class TestTheChartAndTheHeroCountTheSameWindows:
@@ -393,79 +270,11 @@ class TestTheChartAndTheHeroCountTheSameWindows:
         assert _CHART_WINDOW_COUNT >= 2
 
 
-class TestTheChartReadsTheDerivedOrdinal:
-    """The chart's paychecks come from payday order.
-
-    **Two firing controls for plan step C2-f3d went at plan step
-    ``pay_calendar:C4-c``, and neither was replaced.**  The retired walk
-    selected each bar with ``WHERE period_index = <chosen> - <steps>``, so a
-    stored ordinal out of payday order put the wrong paycheck in a bar
-    silently, and a HOLE in the stored ordinal moved a MONEY figure -- the
-    vs-average baseline read ``$1,300.00`` against a true ``$1,250.00``.  Both
-    cases built their state by writing ``budget.pay_periods.period_index``
-    directly, and C4-c dropped that column: the ordinal is a row's position in
-    payday order, so it cannot be scrambled and it cannot gap.
-
-    What survives here is the ownership case, which is about the chosen
-    period's OWNER rather than about its ordinal.
-    """
-
-    def test_another_owners_period_id_buys_no_bar_of_this_owners_money(
-        self, app, seed_user, second_user, seed_periods,
-    ):
-        """A FOREIGN period id resolves nothing, chips included.
-
-        The walk read the chosen id with an unscoped ``db.session.get``, so
-        another owner's period supplied an ordinal and THIS owner's paychecks
-        were listed beneath it: five bars of real money under a window whose
-        own total is ``None``, with both hero chips priced off them
-        (measured on the merge base: vs-prior ``$500.00``, vs-average
-        ``$300.00``, each at ``-100%``).  The calendar holds one owner's
-        periods, so the id now matches none and every slot is blank.
-
-        Unreachable from ``/analytics/spending``, which exposes only month
-        and year -- this pins the door rather than closing a live leak, and
-        it is the ownership case ``9999`` cannot make because an id belonging
-        to NOBODY takes the same branch as one belonging to someone else.
-        """
-        with app.app_context():
-            record_paydays_across_a_hole(
-                user_id=second_user["user"].id,
-                first_payday=date(2026, 1, 2),
-                num_periods=10,
-                rhythm=rhythm_of(14),
-            )
-            db.session.flush()
-            foreign = (
-                db.session.query(PayPeriod)
-                .filter_by(user_id=second_user["user"].id)
-                .order_by(PayPeriod.start_date)
-                .all()
-            )
-            for idx in range(5):
-                _txn(seed_user, seed_periods[idx], f"P{idx}", "Rent",
-                     f"{(idx + 1) * 100}.00")
-            db.session.commit()
-
-            report = compute_spending_report(
-                BalanceContext.build(seed_user["user"].id),
-                SpendingWindow(window_type="pay_period",
-                               period_id=foreign[5].id),
-                               user_settings=None,
-            )
-
-            assert [point.window for point in report.series[:-1]] == (
-                [None] * (_CHART_WINDOW_COUNT - 1)
-            )
-            assert report.series[-1].window.period_id == foreign[5].id
-            assert report.series[-1].total is None
-            assert report.hero.spent_total == Decimal("0")
-            assert report.hero.vs_prior.baseline is None
-            assert report.hero.vs_average.baseline is None
-            assert report.breakdown == EMPTY_LIST and report.changes == EMPTY_LIST
+class TestWhatTheReportReadsOfAPaycheck:
+    """The report loads no paycheck: it reads the calendar its read pass holds."""
 
     def test_the_report_reads_pay_periods_exactly_once(
-        self, app, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, monthly_periods, monkeypatch,
     ):
         """A report reads one ``budget.pay_periods`` row set and hydrates none.
 
@@ -502,16 +311,16 @@ class TestTheChartReadsTheDerivedOrdinal:
         the column it orders by.  ``seed_user`` has the row.
         """
         # The last paycheck's first day, the day its row is paid.
-        freeze_today(monkeypatch, seed_periods[9].start_date)
+        freeze_today(monkeypatch, monthly_periods[9].start_date)
         with app.app_context():
             for idx in range(10):
-                _txn(seed_user, seed_periods[idx], f"P{idx}", "Rent",
+                _txn(seed_user, monthly_periods[idx], f"P{idx}", "Rent",
                      "100.00")
             db.session.commit()
             with _pay_period_selects(db.engine) as selects, \
                     pay_periods_hydrated() as hydrated:
                 compute_spending_report(
-                    BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[9]),
+                    BalanceContext.build(seed_user["user"].id), _month_of(monthly_periods[9]),
                     user_settings=None,
                 )
 
@@ -528,7 +337,7 @@ class TestTheChartReadsTheDerivedOrdinal:
 
     @pytest.mark.parametrize("band", [PlanBand.HOLDS_MONEY, PlanBand.SETTLED])
     def test_no_expense_row_query_loads_a_pay_period(self, app, seed_user, seed_periods, band):
-        """Neither window's ROW query hydrates ``Transaction.pay_period``, of either band.
+        """The window's ROW query hydrates no ``Transaction.pay_period``, of either band.
 
         The legs half (leaf ``balance:X-bi-6-1b``) loads the parent's period
         by design; no transfer is seeded here, so this grades the row query
@@ -539,10 +348,9 @@ class TestTheChartReadsTheDerivedOrdinal:
         one emits no statement of its own and moves no count.  What it does
         move is the identity map, which is what this asserts.
 
-        Nothing on this read path asks a row which paycheck it sits in, so
-        both queries were carrying a per-row ``PayPeriod`` for nobody.  The
-        span query keeps its JOIN -- the COALESCE attribution filter runs on
-        it -- and drops only the hydration.
+        Nothing on this read path asks a row which paycheck it sits in.  The
+        query keeps its JOIN -- the COALESCE attribution filter runs on it --
+        and drops only the hydration.
         """
         with app.app_context():
             _txn(seed_user, seed_periods[0], "A", "Rent", "100.00")
@@ -554,11 +362,7 @@ class TestTheChartReadsTheDerivedOrdinal:
             cash_flow = CashFlowSet.single(seed_user["account"])
             ctx = BalanceContext.build(seed_user["user"].id)
             with pay_periods_hydrated() as hydrated:
-                by_period = spending_analysis.query_expenses(
-                    cash_flow, ctx,
-                    Paychecks((seed_periods[0].id, seed_periods[1].id)), band,
-                )
-                by_span = spending_analysis.query_expenses(
+                items = spending_analysis.query_expenses(
                     cash_flow, ctx,
                     AttributionSpan(
                         seed_periods[0].start_date,
@@ -567,14 +371,14 @@ class TestTheChartReadsTheDerivedOrdinal:
                     band,
                 )
 
-            # Both loads must actually return rows, or "nothing was
-            # hydrated" is true of a query that loaded nothing at all.  Each
+            # The load must actually return rows, or "nothing was
+            # hydrated" is true of a query that loaded nothing at all.  It
             # answers its rows then its legs since leaf balance:X-bi-6-1b, as
             # one list since step#2130; no transfer is seeded, so
             # it holds rows alone and the claim below is about the ROW query
             # (a leg's parent carries its period by design: rule 4's derive
             # arm reads it).
-            assert len(by_period) == 2 and len(by_span) == 2
+            assert len(items) == 2
             assert hydrated == EMPTY_LIST, (
                 "an expense query hydrated a PayPeriod.  This asserts "
                 "the QUERY's loader, not that nothing downstream reads the "
@@ -592,33 +396,30 @@ class TestTheChartReadsTheDerivedOrdinal:
 class TestSeries:
     """The trailing same-type window series the chart and hero share."""
 
-    def test_series_shape_and_pay_period_totals(self, app, seed_user, seed_periods):
+    def test_series_shape_and_each_windows_total(self, app, seed_user, monthly_periods):
         """Twelve points, viewed last; each point totals its own window.
 
         period[0..2] spend 100/200/300; window = period[2].  The series is
         _CHART_WINDOW_COUNT (12) points ending at the viewed window: the
-        last three total 300/200/100 walking back, and every earlier slot
-        is an all-None point (no period exists before period[0]).
+        last three total 300/200/100 walking back, and every earlier one
+        totals None (no period exists before period[0]).
         """
         with app.app_context():
             for idx, amt in enumerate(["100.00", "200.00", "300.00"]):
-                _txn(seed_user, seed_periods[idx], f"T{idx}", "Rent", amt)
+                _txn(seed_user, monthly_periods[idx], f"T{idx}", "Rent", amt)
             db.session.commit()
 
             report = compute_spending_report(
-                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[2]),
+                BalanceContext.build(seed_user["user"].id), _month_of(monthly_periods[2]),
                 user_settings=None,
             )
             series = report.series
             assert len(series) == _CHART_WINDOW_COUNT
-            assert series[-1].window.period_id == seed_periods[2].id
+            assert series[-1].window == _month_of(monthly_periods[2])
             assert series[-1].total == Decimal("300.00")
             assert series[-2].total == Decimal("200.00")
             assert series[-3].total == Decimal("100.00")
-            # Slots before the user's first period are all-None points.
-            assert all(
-                p.window is None and p.total is None for p in series[:-3]
-            )
+            assert [p.total for p in series[:-3]] == [None] * (_CHART_WINDOW_COUNT - 3)
 
     def test_series_month_zero_vs_none(self, app, seed_user, seed_periods):
         """A tracked zero-spend month is 0; a pre-history month is None.

@@ -14,6 +14,7 @@ from app.enums import TxnTypeEnum
 from app.extensions import db
 from app.services import balance_at
 from app.services.pay_calendar import DerivedPeriod
+from app.services.plan_parts import PartKey
 
 from tests._dropdowns import read_dropdowns
 from tests._test_helpers import (
@@ -334,7 +335,9 @@ class TestMobilePlanTab:
                 # the map contains is not the subject.
                 entry_sums={},
                 bill_marks={},
-                budgets={txn_exp.id: txn_exp.estimated_amount},
+                planned_here={
+                    PartKey(txn_exp.id, period.period_id): txn_exp.estimated_amount,
+                },
                 figure_notes={txn_exp.id: ()},
                 plan_columns={
                     period.period_id: balance_at.GridColumn(
@@ -406,7 +409,9 @@ class TestMobilePlanTab:
                 # the map contains is not the subject.
                 entry_sums={},
                 bill_marks={},
-                budgets={txn_inc.id: txn_inc.estimated_amount},
+                planned_here={
+                    PartKey(txn_inc.id, period.period_id): txn_inc.estimated_amount,
+                },
                 figure_notes={txn_inc.id: ()},
                 plan_columns={
                     period.period_id: balance_at.GridColumn(
@@ -485,9 +490,9 @@ class TestMobilePlanTab:
                 # the map contains is not the subject.
                 entry_sums={},
                 bill_marks={},
-                budgets={
-                    txn_a.id: txn_a.estimated_amount,
-                    txn_b.id: txn_b.estimated_amount,
+                planned_here={
+                    PartKey(txn_a.id, period.period_id): txn_a.estimated_amount,
+                    PartKey(txn_b.id, period.period_id): txn_b.estimated_amount,
                 },
                 figure_notes={txn_a.id: (), txn_b.id: ()},
                 plan_columns={

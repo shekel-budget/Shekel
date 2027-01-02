@@ -5,12 +5,13 @@ happened (a purchase, a bill's payment, a transfer); a *side* is one account its
 through; a *share* is how much of it was for which plan.  Nothing here names a table or a
 column.
 
-**An event has two days, and a payment is given one of them.**  A purchase is made on one day
-and reaches the bank on another.  A payment has one day until step#6238 parts the two, and
-what gave it says which it is (the Decision on step#6463).
-Asking for the day nobody gave raises :class:`WrongDay`, which names the other
-word: a check that means the wrong day fails where it is written, and not in the step that
-stops Paid from writing the bank's day (step#6238).
+**An event has two days.**  A purchase is made, and a bill paid, on one day, and the money
+reaches the bank on another.  The day it happened is always known, as the two Decisions of
+2027-01-01 on step#6537 say it is (:attr:`Event.happened_on`).  The day the bank took it is not:
+a payment marked Paid is given one day until step#6238 parts the two, and that day is when he
+paid.  Asking for the bank's raises :class:`WrongDay`, which names the other word: a check that
+means the wrong day fails where it is written, and not in the step that stops Paid from writing
+the bank's day (step#6238).
 """
 
 from dataclasses import dataclass
@@ -29,6 +30,10 @@ class HowKnown(Enum):
     BALANCE = "balance"
     #: The owner said so.
     OWNER = "owner"
+    #: The app filled it in as the money went on a credit card: the item's own date, where a
+    #: press or a tick named no day.  Nobody said he paid that day, on the card or once the
+    #: payment is moved to another account (the Decisions on step#6537).
+    FILLED_IN = "filled in"
     #: Nothing of the side's own says so: it is worked out from the transfer's other side,
     #: or from the day the transfer happened.
     WORKED_OUT = "worked out"
@@ -151,7 +156,11 @@ class Event:
         sides: One for a purchase or a payment.  For a transfer, the account the money left
             and then the one it reached.
         shares: The plans it was for, and how much was for each.
-        held_happened_on: What was given for :attr:`happened_on`.
+        happened_on: The day it happened.  A purchase's is the owner's own, or its bank line's
+            where the bank had taken the money before then (the Decision on step#6463).  A
+            payment's is the earlier of his own and the day its line says the money was spent,
+            and a transfer's the same by the account it left; where neither says, the day its
+            account has for it (the Decisions on step#6537).
     """
 
     record: Record
@@ -159,27 +168,12 @@ class Event:
     description: str
     sides: tuple[Side, ...]
     shares: tuple[Share, ...]
-    held_happened_on: date | NotHeld
+    happened_on: date
 
     @property
     def ref(self) -> int | None:
         """What a door or a page names it by: :attr:`Record.ref`."""
         return self.record.ref
-
-    @property
-    def happened_on(self) -> date:
-        """The day it happened.
-
-        **A purchase's may be a bank line's and not the owner's word**: a line that shows it
-        earlier than the owner said moves it, and a purchase made from a line starts on the
-        line's day (the Decision on step#6463).
-
-        Raises:
-            WrongDay: Only the bank's day was given for it.
-        """
-        if isinstance(self.held_happened_on, NotHeld):
-            raise WrongDay(self.held_happened_on.why)
-        return self.held_happened_on
 
     @property
     def side(self) -> Side:
@@ -189,6 +183,17 @@ class Event:
             "ask side_on(event, account)"
         )
         return self.sides[0]
+
+    @property
+    def counted_on(self) -> date | None:
+        """The day the account of a purchase or a payment counts the money from, if it has yet.
+
+        The bank's day, or the one day the owner gave a payment.
+        """
+        held = self.side.held_bank_day
+        if isinstance(held, NotHeld):
+            return self.happened_on
+        return None if held is None else held.day
 
     @property
     def amount(self) -> Decimal:

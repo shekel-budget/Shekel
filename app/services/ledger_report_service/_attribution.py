@@ -21,16 +21,18 @@ writers, and X-ew's third leaf (step#2915) dropped its tables.
 **The reader contract (M3), restated over lines.**
 
 * **Whole entries in** (C-1): every leg of one booking shares its line's
-  paycheck and its day -- a movement's two legs its parent's paycheck and its
+  paycheck and its day -- a movement's two legs the paycheck it counts in and its
   own ``settled_on``, a correction's legs the ``(kind, paycheck, day)`` its
   target is keyed by, an opening's or true-up's paycheck ``None`` and filed
   by that shared day -- so a window by paycheck or by day takes a booking
   whole or not at all, and the trial balance closes over every window.
 * **A pay-period window takes the lines filed in that paycheck** (C-2,
   :meth:`~app.services.ledger_lines.LedgerLine.filed_period_id`): a
-  movement's its parent's paycheck, a loan payment split's its payment's, an
-  opening's or true-up's by its day on the owner's calendar as the window
-  asks (ruling#2519).  Only that window asks a calendar to file a line
+  movement's the one it counts in, by the day it happened
+  (:meth:`app.services.money_moved.Share.counted_in`, step#6537), a loan
+  payment split's its payment's, an opening's or true-up's by its day on the
+  owner's calendar as the window asks (ruling#2519).  Only that window asks a
+  calendar to file a line
   (finding#2875), so the balance sheet reads an owner whose calendar
   could file nothing, unless they hold a card: its books are its fold's,
   which places its plan on the calendar (task#4583).

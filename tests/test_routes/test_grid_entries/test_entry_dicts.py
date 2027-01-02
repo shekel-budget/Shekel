@@ -2,34 +2,24 @@
 build_entry_lists_dict's entry-list rendering inputs.
 """
 
-from datetime import timedelta
 from decimal import Decimal
 
 import pytest
 
 from app.extensions import db
-from app.services.movement_account import owner_accounts
-from app.services.entry_service import ListViewer, build_entry_lists_dict
-from app.services.pay_calendar import calendar_for
 
 from tests._cards import add_card
 from tests._empty import EMPTY_DICT, EMPTY_LIST
 from tests._events import paid
-from tests._test_helpers import generate_row_of, make_expense_template, parts_of
+from tests._test_helpers import generate_row_of, make_expense_template
 
 from ._helpers import (
     _add_entry,
-    _money,
     _create_plain_txn,
     _create_tracked_txn,
     _lists,
     _sums,
 )
-
-
-def _out_of_period(purchase_list):
-    """Return the ids of the purchases the list marks as outside the paycheck."""
-    return {line.id for line in purchase_list.lines if line.out_of_period}
 
 
 class TestBuildEntrySumsDict:
@@ -213,84 +203,6 @@ class TestBuildEntryListsDict:
             assert len(data.lines) == 2
             assert data.money.left == Decimal("270.00")
             assert isinstance(data.money.left, Decimal)
-            # **EXACT, and both purchases are dated on the PAYDAY itself**, so
-            # the answer is known by construction rather than by where in the
-            # calendar the suite happens to run.  This read
-            # an ``isinstance`` check of the old set of ids under a
-            # comment saying membership "depends on the period dates" -- and
-            # an adversarial review of plan step C4-a-3 measured that comment
-            # false and the assertion free: the entries were dated 2026-04-12
-            # against periods built around today, so BOTH were unconditionally
-            # out of period and a shape check read as coverage.
-            assert _out_of_period(data) == set()
-
-    def test_out_of_period_purchases_are_named_exactly(
-        self, app, seed_user, seed_periods_today,
-    ):
-        """One purchase inside the paycheck, one outside; only the outside one.
-
-        **The control that tells the warning's two failure directions apart**
-        (adversarial review of plan step C4-a-3).  Before it, the whole app had
-        ONE assertion about this set -- ``test_entries/test_list_and_create.py``'s
-        "Date outside pay period range" presence check -- and both mutations of the predicate
-        killed that same test, because its fixture held a single purchase and
-        that purchase was the out-of-period one.  Identical singleton fail sets
-        are not two controls; a set that is merely NON-EMPTY, or merely a
-        ``set``, is not a measurement of which entries are in it.
-
-        Here the fail sets are distinct and neither is empty:
-
-        * a predicate that never fires answers ``set()``;
-        * a predicate INVERTED -- ``covers`` without the ``not``, which is how
-          a careless restore leaves it -- answers ``{the in-period one}``;
-        * only the correct rule answers ``{the out-of-period one}``.
-
-        The two days are taken from the row's own PAYDAY rather than written
-        as literals, so this holds on any day the suite runs: a period covers
-        its payday by definition, and the day before a payday belongs to the
-        paycheck before it.  ``start_date`` is also the one column plan step
-        **C4-c** keeps, so this fixture does not have to move again.
-        """
-        with app.app_context():
-            txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
-            payday = seed_periods_today[0].start_date
-            inside = _add_entry(
-                txn, Decimal("10.00"), description="On the payday", purchased_on=payday,
-            )
-            outside = _add_entry(
-                txn, Decimal("20.00"),
-                description="The day before", purchased_on=payday - timedelta(days=1),
-            )
-            db.session.commit()
-
-            data = _lists([txn])[txn.id]
-
-            assert _out_of_period(data) == {outside.ref}
-            assert inside.ref not in _out_of_period(data)
-
-    @pytest.mark.usefixtures("seed_second_periods")
-    def test_a_row_whose_paycheck_the_calendar_lacks_raises(
-        self, app, seed_user, seed_second_user, seed_periods_today,
-    ):
-        """An uncovered paycheck is refused, never a silently absent warning.
-
-        ``build_entry_lists_dict`` documents this refusal and nothing measured
-        it (adversarial review of plan step C4-a-3).  A list built on a calendar
-        that lacks its envelope's paycheck cannot say which of its purchases are
-        outside it, and answering an empty warning set would drop a warning the
-        screen owes.  The other owner's calendar stands in for one.
-        """
-        with app.app_context():
-            txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
-            _add_entry(txn, Decimal("10.00"))
-            db.session.commit()
-
-            with pytest.raises(RuntimeError, match="pay calendar does not hold"):
-                build_entry_lists_dict(
-                    parts_of(txn), _money([txn]),
-                    calendar_for(seed_second_user["user"].id),
-                    owner_accounts(txn.user_id), ListViewer(txn.user_id),
-                )
 
     def test_envelope_without_entries_still_included(
         self, app, seed_user, seed_periods_today,
@@ -313,7 +225,6 @@ class TestBuildEntryListsDict:
             data = result[txn.id]
             assert data.lines == EMPTY_LIST
             assert data.money.left == Decimal("500.00")
-            assert _out_of_period(data) == set()
 
     @pytest.mark.parametrize("amounts, left_and_over", [
         # 300 + 230 - 500: the window says how far past the plan it went, in red.

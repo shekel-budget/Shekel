@@ -121,20 +121,16 @@ class TestAPurchaseIsAPostingSourceOfItsOwn:
                 seed_user, "Car Payment", LedgerAccountClassEnum.EXPENSE,
             )) == Decimal("40.00")
 
-    def test_moving_the_parent_between_periods_re_files_its_purchases_legs(
+    def test_moving_the_parent_between_periods_leaves_its_purchases_legs(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """A line carries its source row's BUDGET column, so a move re-files it.
+        """A purchase's lines stay in the paycheck it was bought in (ruling#8016).
 
-        The R2 attribution rule on the one row type that can now reach it: a
-        PROJECTED envelope holds ledger legs once a purchase's bank posting day
-        is recorded, and ``pay_period_id`` was NOT among the PATCH fields that
-        raised the store's reconcile (until task#3097), on "a settled
-        row's period cannot move anyway", true while only a settled row held them.
-
-        Asserted as a MOVE: the old period must hold NOTHING for this purchase
-        afterwards, or the same $40.00 would be attributed to two columns at
-        once.
+        The one open row that holds ledger legs: a PROJECTED envelope, once a
+        purchase's bank posting day is recorded.  Moving it takes what is left of its
+        plan, and its $40.00 is still the first paycheck's and no other's, or the same
+        money would be attributed to two columns at once.  It followed the envelope until
+        step#6537.
         """
         with app.app_context():
             user_id = seed_user["user"].id
@@ -161,10 +157,10 @@ class TestAPurchaseIsAPostingSourceOfItsOwn:
             assert resp.status_code == 200
 
             by_period = budgeted_nets_by_period(db.session, scenario_id)
-            assert seed_periods[0].id not in by_period, (
-                "the period the row left must hold nothing for this purchase"
+            assert seed_periods[1].id not in by_period, (
+                "the period the row moved to must hold nothing for this purchase"
             )
-            assert by_period[seed_periods[1].id][
+            assert by_period[seed_periods[0].id][
                 linked_key(seed_user["account"])
             ] == Decimal("-40.00")
 

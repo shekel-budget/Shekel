@@ -26,8 +26,9 @@ def windows_over(
 ) -> "Iterator[tuple[str, dict[str, int | str]]]":
     """Yield each paycheck of *saved*, then each month and each year *days* touch.
 
-    Each is a name and the fields that select it, which are those of both
-    ``ledger_report_service.StatementWindow`` and ``spending_report_service.SpendingWindow``.
+    Each is a name and the fields that select it, which are those of
+    ``ledger_report_service.StatementWindow``, and a month's or a year's those of
+    ``spending_report_service.SpendingWindow`` too.
     """
     payday_of = {period.period_id: period.start_date for period in saved}
     for selected in (

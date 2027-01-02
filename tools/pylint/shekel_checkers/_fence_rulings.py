@@ -345,9 +345,11 @@ _FENCED_MODULE_RULINGS = {
     "app.services.money_moved": (frozenset(), MONEY_MOVED_NON_PRODUCERS),
     "app.services.typed_balances": (frozenset(), TYPED_BALANCES_NON_PRODUCERS),
     # One plan's planned against used: three figures of ONE plan and their
-    # difference, and the planned one of each of many.  It reads no anchor, date
-    # or account, so it is never what an account holds.
+    # difference, how they divide between the paychecks it was paid in, and the
+    # planned one of each of many.  It reads no anchor, date or account, so it is
+    # never what an account holds.
     "app.services.planned_and_spent": (frozenset(), frozenset({
+        "divided",
         "planned_amounts",
         "used",
         "variance",

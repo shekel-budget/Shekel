@@ -134,16 +134,17 @@ def a_line(books, amount="-50.00", on=JAN_19, **said):
     return line
 
 
-def taken_short(books, bill=None, **said):
+def taken_short(books, bill=None, *, paid_on=JAN_17, **said):
     """Mark a $120.00 bill Paid at the $70.00 of a line of Jan 17, matched to it; the bill.
 
     Args:
         books: :func:`electric_and_a_statement`'s.
         bill: The bill; Electric by default.
+        paid_on: The day he says he paid it; the bank's by default.
         **said: What else its line states, such as its ``merchant``.
     """
     bill = books.bill if bill is None else bill
-    paid(bill, on=JAN_17, amount=SEVENTY)
+    paid(bill, on=paid_on, amount=SEVENTY)
     matched(a_line(books, "-70.00", JAN_17, **said), payment_of(bill))
     db.session.commit()
     return bill

@@ -93,6 +93,37 @@ class TestMoneyDatedInsideTheHead:
                 "The purchase Market is marked paid on",
             )
 
+    def test_a_bill_paid_inside_and_taken_later_is_refused(
+        self, app, seed_user, seed_periods,
+    ):
+        """Paid 12-20 and taken by the bank on 01-02: it counts in the 12-19 paycheck."""
+        with app.app_context():
+            user_id = seed_user["user"].id
+            _added_head(user_id, 2)
+            water = add_txn(db.session, seed_user, seed_periods[0], "Water", "40.00")
+            paid(water, on=self.DAY)
+            shown(water, Decimal("-40.00"), seed_periods[0].start_date)
+            db.session.commit()
+
+            assert _held(user_id, seed_periods[0]) == self._refusal("Water was paid on")
+
+    def test_a_purchase_made_inside_the_bank_has_yet_to_take_is_refused(
+        self, app, seed_user, seed_periods,
+    ):
+        """Bought 12-20, which is the one day it has."""
+        with app.app_context():
+            user_id = seed_user["user"].id
+            _added_head(user_id, 2)
+            food = add_txn(
+                db.session, seed_user, seed_periods[0], "Food", "90.00", is_envelope=True,
+            )
+            bought(food, Decimal("25.00"), self.DAY, description="Market")
+            db.session.commit()
+
+            assert _held(user_id, seed_periods[0]) == self._refusal(
+                "The purchase Market was made on",
+            )
+
     def _transfer_to_savings(self, seed_user, seed_periods, *, due_date=None):
         """A Projected Checking -> Savings transfer in the 01-02 paycheck.
 

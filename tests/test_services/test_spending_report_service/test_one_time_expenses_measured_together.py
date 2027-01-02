@@ -17,17 +17,17 @@ from tests._cards import add_card
 from tests._carried_envelopes import press_carry_forward, spend_on_payday
 from tests._empty import EMPTY_LIST
 from tests._events import paid
-from tests._test_helpers import capture_sql_statements, make_cadence_rule
+from tests._test_helpers import capture_sql_statements, freeze_today, make_cadence_rule
 from tests._unplanned import bought_once, set_aside
 from tests.oracles.recurrence_baseline import MONTHLY
 
-from ._helpers import _pp_window
+from ._helpers import _month_of
 
 
 @pytest.fixture(name="unplanned")
-def _unplanned(seed_user, seed_periods):
+def _unplanned(seed_user, monthly_periods):
     """The $350.00 set aside in the first paycheck, still open."""
-    _item, (row,) = set_aside(seed_user, seed_periods[0])
+    _item, (row,) = set_aside(seed_user, monthly_periods[0])
     return row
 
 
@@ -42,7 +42,7 @@ def _asked(period, window=None):
     """The report of *period*, or of *window*, read afresh."""
     db.session.expire_all()
     return compute_spending_report(
-        BalanceContext.build(period.user_id), window or _pp_window(period), user_settings=None,
+        BalanceContext.build(period.user_id), window or _month_of(period), user_settings=None,
     )
 
 
@@ -150,12 +150,12 @@ def test_while_it_is_open_there_is_none(seed_user, unplanned, cost, all_matched)
     assert (surprises.net, surprises.all_matched) == (Decimal("0"), all_matched)
 
 
-def test_where_nothing_is_set_aside_each_is_its_own(seed_user, seed_periods):
+def test_where_nothing_is_set_aside_each_is_its_own(seed_user, monthly_periods):
     """The next paycheck holds the money, and this one's $15.00 over is a surprise as before."""
-    set_aside(seed_user, seed_periods[1])
-    _once(seed_user, seed_periods[0], "Tires", "50.00", "65.00")
+    set_aside(seed_user, monthly_periods[1])
+    _once(seed_user, monthly_periods[0], "Tires", "50.00", "65.00")
 
-    report = _asked(seed_periods[0])
+    report = _asked(monthly_periods[0])
 
     assert _listed(report) == [
         ("Tires", Decimal("50.00"), Decimal("65.00"), Decimal("15.00")),
@@ -175,13 +175,16 @@ def test_one_that_repeats_now_is_its_own(seed_user, unplanned):
     ]
 
 
-def test_one_paid_in_a_later_paycheck_counts_where_it_comes_out(seed_user, seed_periods_today):
+def test_one_paid_in_a_later_paycheck_counts_where_it_comes_out(
+    seed_user, monthly_periods, monkeypatch,
+):
     """A repair planned at $100.00, unpaid when its paycheck ended, is paid at $130.00 in the next.
 
     It is 130 - 350 = $220.00 under for the paycheck it comes out of, and nothing in the one it
     was paid in, whose own money is still open.
     """
-    before, running = seed_periods_today[3:5]
+    before, running = monthly_periods[3:5]
+    freeze_today(monkeypatch, running.start_date)
     _item, (held, _next) = set_aside(seed_user, before, running)
     repair = bought_once(seed_user, before, "Repair", planned="100.00", is_envelope=False)
     press_carry_forward(seed_user, before, running)
@@ -218,7 +221,7 @@ def test_twenty_are_read_as_two_are(seed_user, unplanned):
         db.session.expire_all()
         ctx = BalanceContext.build(period.user_id)
         _report, issued = capture_sql_statements(
-            lambda: compute_spending_report(ctx, _pp_window(period), user_settings=None),
+            lambda: compute_spending_report(ctx, _month_of(period), user_settings=None),
         )
         return len(issued)
 

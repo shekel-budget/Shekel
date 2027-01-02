@@ -32,8 +32,9 @@ from sqlalchemy.orm.exc import StaleDataError
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.routes._mobile_card import RenderTarget, render_mobile_card
-from app.routes._render_helpers import fragment_pass, what_is_drawn
+from app.routes._mobile_card import RenderTarget, answer_a_companion
+from app.routes._purchase_list import purchase_list_of
+from app.routes._render_helpers import fragment_pass
 from app.routes.transactions._bp import transactions_bp
 from app.routes.transactions._helpers import (
     _deleted_row_change_refusal,
@@ -44,8 +45,6 @@ from app.routes.transactions.mutations import mark_done_regular
 from app.schemas.validation import EnvelopeCloseSchema, TransactionReopenSchema
 from app.services import status_seam, transaction_service
 from app.services.cash_ledger import money_by_key
-from app.services.entry_service import build_entry_sums_dict
-from app.services.movement_account import owner_accounts
 from app.utils.error_fragments import flatten_schema_errors
 
 logger = logging.getLogger(__name__)
@@ -79,27 +78,25 @@ def _out_of_date(name: str, not_done: str) -> str:
 def _plan_and_spent(txn: Transaction) -> tuple[Decimal, Decimal | None]:
     """Return the two figures the close question is worded from, as they are now.
 
-    Read by the producers the card reads (``_mobile_card.render_mobile_card``), so the
-    question and this can differ only where something changed in between.
+    Read off the envelope's purchase list, as the question is
+    (``grid/_close_envelope.html``), so the two can differ only where something changed in
+    between.
 
     Args:
         txn: The row, live.
 
     Returns:
         What it plans, and what was used of it, bought under it or taken by one-time
-        expenses: ``None`` where nothing was bought under any other envelope, which is
+        expenses: ``None`` where closing it would record its whole plan, which is
         another question than purchases that come to $0.00.
 
     Raises:
         AmountUnresolvable: From the resolver, for a row whose rule cannot answer.
     """
-    read_pass = fragment_pass(txn)
-    part = what_is_drawn(txn, read_pass).part
-    money = money_by_key([txn], read_pass.amounts())
-    sums = build_entry_sums_dict(
-        [part], money, owner_accounts(txn.user_id),
-    ).get(part.key)
-    return money[txn.id].planned, None if sums is None else sums["used"]
+    listed = purchase_list_of(txn, fragment_pass(txn))
+    return listed.money.planned, (
+        listed.money.used if listed.closes_on_what_was_used else None
+    )
 
 
 @transactions_bp.route("/transactions/<int:txn_id>/close", methods=["POST"])
@@ -142,8 +139,8 @@ def reopen(txn, target):
     """Reopen a closed envelope for the companion who closed it by mistake.
 
     Which envelopes are theirs to reopen, and in what words the rest are refused, is
-    ``transaction_service.companion_reopen_refusal``'s.  The answer carries no event,
-    as their close's does not (:func:`._helpers._mark_done_success_response`).
+    ``transaction_service.companion_reopen_refusal``'s.  The answer is their card, as
+    their close's is (:func:`~app.routes._mobile_card.answer_a_companion`).
 
     A page out of date is told so and changes nothing: the card posts the
     ``version_id`` it was drawn at, and the version-pinned UPDATE catches a save
@@ -180,4 +177,4 @@ def reopen(txn, target):
         logger.info("Stale-data conflict on reopen id=%d", txn_id)
         return _error_transaction_response(txn_id, out_of_date, card, status=409)
     logger.info("user_id=%d reopened transaction %d", current_user.id, txn_id)
-    return render_mobile_card(txn, card_prefix=card.card_prefix)
+    return answer_a_companion(txn, card.card_prefix)

@@ -7,21 +7,27 @@
      * **Mark Paid**, a bill's: posts to `transactions.mark_done` and swaps this one card in
        place.  Drawn only while the bill is Projected, the one state it can be paid from; a
        page drawn before another device paid it is told so over the card.
+       Neither is on what was already paid of an item that waits in another paycheck
+       (step#6537): it is closed, or paid, where it waits.
      * **Undo, open it again**, on an envelope closed the way their own close does it
        (step#7082): posts to `transactions.reopen` with the version the card was drawn at.
        On a closed row that is not theirs to reopen its place says why.
 
    Context (* required):
      txn *            -- a Transaction.  A companion sees no transfer (ruling R-BAL73).
+     part *           -- what it has in the card's paycheck.
+     purchase_list    -- an envelope's `entry_service.PurchaseList`, the macro's own.
      id_prefix        -- the card's id namespace, posted back so the answer finds the card.
      reopen_refusals  -- the macro's own argument: the Undo, or why there is none.
 #}
-{% if txn.tracks_purchases and txn.status_id == STATUS_PROJECTED %}
+{% set waits_here = txn.status_id == STATUS_PROJECTED and part.settled is none %}
+{% set is_closed = reopen_refusals and txn.id in reopen_refusals %}
+{% if waits_here and txn.tracks_purchases %}
 {% include "grid/_close_envelope.html" %}
-{% else %}
+{% elif waits_here or is_closed %}
 {% set _card = card_dom_id(txn, id_prefix or '') %}
 <div class="d-flex gap-2 px-3 py-2 bg-surface-raised border-bottom">
-  {% if txn.status_id == STATUS_PROJECTED %}
+  {% if waits_here %}
   <form hx-post="{{ url_for('transactions.mark_done', txn_id=txn.id) }}"
         hx-target="#{{ _card }}" hx-swap="outerHTML" class="d-inline flex-fill">
     <input type="hidden" name="render" value="mobile_card">
@@ -33,7 +39,7 @@
   </form>
   {% endif %}
 
-  {% if reopen_refusals and txn.id in reopen_refusals %}
+  {% if is_closed %}
     {% set _refused = reopen_refusals[txn.id] %}
     {% if _refused %}
     <p class="small text-muted mb-0"><i class="bi bi-lock" aria-hidden="true"></i> {{ _refused }}</p>

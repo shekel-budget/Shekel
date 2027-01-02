@@ -73,14 +73,13 @@ class TestASettleWritesTheMovementItRecords:
                 Decimal("148.32"),
             )
 
-    def test_where_its_two_days_part_it_happened_on_the_banks(
+    def test_where_its_two_days_part_it_happened_on_the_day_it_was_paid(
         self, app, seed_user, seed_periods,
     ):
-        """A bill the bank took on day 5 that says it was paid on day 2 happened on day 5.
+        """A bill the bank took on day 5 that says it was paid on day 2 happened on day 2.
 
-        The database takes the pair and no door writes it, so nothing the app makes tells
-        the two columns apart: a card's interest and cash back read the bank's day of a
-        payment (the Decision on step#6231) until step#6238 gives it a day of its own.
+        The Decision on step#6537.  The database takes the pair and no door writes it until
+        step#6238: with no bank line matched, Paid gives a bill one day for both.
         """
         with app.app_context():
             opened = seed_periods[0].start_date
@@ -93,7 +92,11 @@ class TestASettleWritesTheMovementItRecords:
             money_writer.edit(side.id, own_day=opened + timedelta(days=2))
             db.session.commit()
 
-            assert share_of(side).happened == HappenedDay(bank_day, DayKnown.BY_THE_BANK)
+            paid_share = share_of(side)
+            assert paid_share.happened == HappenedDay(
+                opened + timedelta(days=2), DayKnown.OWN,
+            )
+            assert paid_share.side.bank_day.civil == bank_day
 
     def test_a_typed_amount_is_what_moved(
         self, app, seed_user, seed_periods,

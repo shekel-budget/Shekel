@@ -8,8 +8,9 @@ open a popup, press Credit by a key or run the palette read it there.
 ``tests/test_routes/test_a_press_is_answered_in_its_paycheck.py`` holds what the page says and what
 each door answers.  Only a browser shows what this grades: that each press sends it, once, and that
 the answer lands in the cell it was made in.  Each press is made twice: on a page that is up to
-date, and on one whose items were moved to the next paycheck in another tab, where the item is no
-longer in the paycheck the page draws it in.
+date, and on one whose items were moved to the next paycheck in another tab.  There the item is no
+longer in the paycheck the page draws it in, so the page is loaded again and the item stands where
+it is (step#6537): at once, or as the window shuts where the press leaves it open.
 
 The browser talks to the app in-process (``_app_window.py``).
 
@@ -176,6 +177,10 @@ class Grid(AppWindow):
         self.page.locator(f"{form} button[type=submit]").click()
         self.settle()
 
+    def was_loaded_again(self) -> bool:
+        """Whether the grid's page was asked for since it was opened."""
+        return "GET /grid" in self.sent
+
     def every_request_said(self, paycheck: int) -> None:
         """Assert that each request about an item said *paycheck*, once, and no script failed."""
         assert self.said
@@ -229,19 +234,21 @@ def _phone(browser, auth_client, world, moved) -> Iterator[Grid]:
     )
 
 
-def _water(world: World) -> str:
-    """The name of Water's cell in today's paycheck, where the page drew it."""
-    return f"txn-cell-{world.water.id}-{world.now}"
+def _water(world: World, moved: bool = False) -> str:
+    """The name of Water's cell: in today's paycheck, or the next one's once it is *moved*."""
+    return f"txn-cell-{world.water.id}-{world.after if moved else world.now}"
 
 
-def _groceries(world: World) -> str:
-    """The name of Groceries' cell in today's paycheck."""
-    return f"txn-cell-{world.groceries.id}-{world.now}"
+def _groceries(world: World, moved: bool = False) -> str:
+    """The name of Groceries' cell, as :func:`_water`'s."""
+    return f"txn-cell-{world.groceries.id}-{world.after if moved else world.now}"
 
 
-def _transfer(world: World) -> str:
-    """The name of the transfer's cell in today's paycheck, on checking's side."""
-    return f"xfer-leg-{world.transfer.id}-{world.checking}-{world.now}"
+def _transfer(world: World, moved: bool = False) -> str:
+    """The name of the transfer's cell on checking's side, as :func:`_water`'s."""
+    return (
+        f"xfer-leg-{world.transfer.id}-{world.checking}-{world.after if moved else world.now}"
+    )
 
 
 class TestAPopupLandsInTheCellThatOpenedIt:
@@ -249,7 +256,7 @@ class TestAPopupLandsInTheCellThatOpenedIt:
 
     @pytest.mark.parametrize("by", ("click", "Enter"))
     @pytest.mark.parametrize("button", ("Only change the plan", "Paid"))
-    def test_a_bills(self, computer, world, by, button):
+    def test_a_bills(self, computer, world, moved, by, button):
         """$64.12 over $61.00: the cell says $64, and is paid when Paid was pressed."""
         if by == "click":
             computer.open_popup(_water(world))
@@ -261,40 +268,48 @@ class TestAPopupLandsInTheCellThatOpenedIt:
         computer.in_the_popup(button)
 
         assert not computer.popup_is_open()
-        said = computer.says(_water(world))
+        assert computer.was_loaded_again() is moved
+        said = computer.says(_water(world, moved))
         assert "$64" in said and ("Paid" in said) == (button == "Paid"), said
         computer.every_request_said(world.now)
 
-    def test_a_transfers(self, computer, world):
+    def test_a_transfers(self, computer, world, moved):
         """$64.12 over $50.00, saved from checking's side."""
         computer.open_popup(_transfer(world))
         computer.page.fill('#txn-popover [name="amount"]', "64.12")
         computer.in_the_popup("Only change the plan")
 
         assert not computer.popup_is_open()
-        assert "$64" in computer.says(_transfer(world))
+        assert computer.was_loaded_again() is moved
+        assert "$64" in computer.says(_transfer(world, moved))
         computer.every_request_said(world.now)
 
-    def test_a_purchase_in_it_draws_the_cell_again(self, computer, world):
-        """$30.00 bought with the popup open: its cell follows at once, and is still one cell."""
+    def test_a_purchase_in_it_draws_the_cell_again(self, computer, world, moved):
+        """$30.00 bought with the popup open: its cell follows at once, and is still one cell.
+
+        The popup stays for the next purchase, so a page to be loaded again waits for the X.
+        """
         computer.open_popup(_groceries(world))
         computer.buy(f"#buy-{world.groceries.id}", "30.00")
 
-        assert computer.popup_is_open()
-        assert "$30 / $200" in computer.says(_groceries(world))
+        assert computer.popup_is_open() and not computer.was_loaded_again()
+        assert moved or "$30 / $200" in computer.says(_groceries(world))
         computer.every_request_said(world.now)
 
         computer.shut_the_popup()
-        computer.open_popup(_groceries(world))
-        computer.every_request_said(world.now)
+        assert computer.was_loaded_again() is moved
+        assert "$30 / $200" in computer.says(_groceries(world, moved))
+        computer.said.clear()
+        computer.open_popup(_groceries(world, moved))
+        computer.every_request_said(world.after if moved else world.now)
 
 
 class TestAPressInTheCell:
     """Its check, the keyboard's Space and C, and the palette's three acts."""
 
     @pytest.mark.parametrize("by", ("check", "Space", "palette"))
-    def test_paid(self, computer, world, by):
-        """The cell the press was made in says Paid."""
+    def test_paid(self, computer, world, moved, by):
+        """Its cell says Paid."""
         if by == "check":
             computer.tick(_water(world))
         elif by == "Space":
@@ -303,7 +318,8 @@ class TestAPressInTheCell:
         else:
             computer.palette("pay water")
 
-        assert "Paid" in computer.says(_water(world))
+        assert computer.was_loaded_again() is moved
+        assert "Paid" in computer.says(_water(world, moved))
         assert [asked for asked, _said in computer.said] == [
             f"POST /transactions/{world.water.id}/mark-done",
         ]
@@ -365,7 +381,7 @@ class TestAPhonesRow:
         self._open(phone, world.water)
         phone.in_the_popup("Paid")
         assert not phone.popup_is_open()
-        assert ("GET /grid" in phone.sent) is moved
+        assert phone.was_loaded_again() is moved
         if moved:
             assert not self._row(phone, world.water).count()
         else:
@@ -390,11 +406,11 @@ class TestAPhonesRow:
         assert phone.said[-1][0] == f"POST /transactions/{world.groceries.id}/entries"
         assert "$30.00" in phone.page.locator(f"#entry-list-{world.groceries.id}").inner_text()
         assert moved or "$30 / $200" in self._row(phone, world.groceries).inner_text()
-        assert "GET /grid" not in phone.sent
+        assert not phone.was_loaded_again()
         phone.every_request_said(world.now)
 
         phone.shut_the_popup()
-        assert ("GET /grid" in phone.sent) is moved
+        assert phone.was_loaded_again() is moved
         assert self._row(phone, world.groceries).count() == (0 if moved else 1)
 
     def test_a_save(self, phone, world):

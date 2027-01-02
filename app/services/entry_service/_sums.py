@@ -124,9 +124,10 @@ def build_entry_sums_dict(
     whether or not anything has used it (step#6129): it is drawn in words of
     its own, and what comes out of it is no purchase of its.
 
-    **What was bought in the part's own paycheck** (step#6533,
-    :class:`~app.services.plan_parts.PlanPart`), which is every purchase of the
-    row while a row's money counts in one paycheck.
+    **What was bought that counts in the part's paycheck, of its share of the plan**
+    (step#6537, :meth:`~app.services.plan_parts.PlanPart.against`).  $400.00 of groceries
+    with $60.00 bought in the paycheck before is $340.00 here, with nothing used; the
+    $60.00 is paid in the other, whose cell says no more of it.
 
     **Over the row's PURCHASES, never its whole family** (plan step
     ``balance:X-bi-3e-2``, ruling **R-BAL68**): the payment the status seam
@@ -175,7 +176,8 @@ def build_entry_sums_dict(
         task#3143).  ``total`` is its own purchases and any payment it holds as well
         (step#6239), ``used`` that and what
         one-time expenses took from it, and ``is_used`` whether there is any of
-        either; ``set_aside`` says it is the money they come out of.  ``count``
+        either; ``set_aside`` says it is the money they come out of, in the paycheck it
+        stands in: what was bought straight from it in another is a paid thing there.  ``count``
         is how many purchases it holds and ``payments`` how many payments.
         Empty dict if no part is in it.  ``pct`` is the used-to-estimate ratio clamped
         to [0, 100] via :func:`pct_complete`; it drives the mobile
@@ -185,7 +187,7 @@ def build_entry_sums_dict(
     result: dict[PartKey, dict] = {}
     for part in parts:
         purchases = part.purchases
-        set_aside = parent_of(part.item).takes_one_time_expenses
+        set_aside = part.is_own and parent_of(part.item).takes_one_time_expenses
         if purchases or set_aside or (part.recorded and part.settled is None):
             here = part.against(money[cell_key(part.item)])
             result[part.key] = {

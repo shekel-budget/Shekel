@@ -5,8 +5,8 @@
 from decimal import Decimal
 
 from app.extensions import db
-from app.models.transaction import Transaction
 from app.services.cash_ledger import amounts_by_key, whole_amounts_by_key
+from app.services.pay_calendar import calendar_for
 from app.utils.dates import display_today
 from tests._events import bought
 from tests._ledger_reads import budgeted_nets_by_period, linked_key_of
@@ -103,15 +103,16 @@ def _full_edit_save(auth_client, txn, status_id, **overrides):
     return auth_client.patch(f"/transactions/{txn.id}", data=payload)
 
 
-def _cash_leg(txn_id, account_id):
-    """Return the net booked on the account's own line in the row's paycheck.
+def _cash_leg(seed_user):
+    """Return the net booked on checking's own line in the paycheck holding today.
 
-    The row's own money: a case settling two rows budgets them in two paychecks.
+    Everything a case here buys and pays is bought and paid today, so it counts there whichever
+    paycheck its row is planned in.
     """
-    txn = db.session.get(Transaction, txn_id)
-    in_its_paycheck = budgeted_nets_by_period(
-        db.session, txn.scenario_id,
-    ).get(txn.pay_period_id, {})
-    return in_its_paycheck.get(
-        linked_key_of(db.session, account_id), Decimal("0.00"),
+    today = calendar_for(seed_user["user"].id).filing_period(display_today())
+    in_it = budgeted_nets_by_period(
+        db.session, seed_user["scenario"].id,
+    ).get(today.period_id, {})
+    return in_it.get(
+        linked_key_of(db.session, seed_user["account"].id), Decimal("0.00"),
     )

@@ -26,7 +26,6 @@ app/services/recurrence/_stretch.py
 app/services/retirement_gap_calculator.py
 app/services/savings_dashboard_service/_goals.py
 app/services/savings_dashboard_service/_types.py
-app/services/spending_report_service/_types.py
 app/services/statement_import/_line.py
 app/services/statement_import/_line_removal.py
 app/services/statement_import/_reads.py

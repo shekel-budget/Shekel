@@ -25,14 +25,21 @@
 {% endif %}
 {% endcall %}
 {% endif %}
-{% for payday, rows in moves.filed %}
-{% set heading = "No longer planned" if payday is none
-   else ("Comes into this paycheck" if payday == day
-   else "Goes to the " ~ payday|day_with_year_if_not_this ~ " paycheck") %}
-{% call(it) listed(heading, rows) %}
+{% for to in moves.filed %}
+{% set heading = "No longer planned" if to.payday is none
+   else ("Comes into this paycheck" if to.payday == day
+   else "Goes to the " ~ to.payday|day_with_year_if_not_this ~ " paycheck") %}
+{% call(it) listed(heading, to.rows + to.money) %}
+{% if it.now is defined %}
 <span>{{ it.now.name }}</span>
 <span class="text-end">due {{ it.now.due|day_with_year_if_not_this }}
   {%- if it.was is not none and it.was.due != it.now.due %}, was {{ it.was.due|day_with_year_if_not_this }}{% endif %}</span>
+{% else %}
+<span>{{ it.name }}{% if it.envelope is not none %}, in {{ it.envelope }}{% endif %}</span>
+<span class="text-end">
+  {%- if it.envelope is none %}{{ "received " if it.came_in else "paid " }}{% endif -%}
+  {{ it.day|day_with_year_if_not_this }}, <span class="font-mono">{{ money(it.amount) }}</span></span>
+{% endif %}
 {% endcall %}
 {% endfor %}
 {% if moves.shorter is not none %}
@@ -40,18 +47,13 @@
 {% call(it) listed(
   "Stays in this paycheck" if here
   else "Stays in the " ~ moves.shorter.payday|day_with_year_if_not_this ~ " paycheck",
-  moves.shorter.rows + moves.shorter.purchases) %}
-{% if it.envelope is defined %}
-<span>{{ it.name }}, in {{ it.envelope }}</span>
-<span class="text-nowrap">{{ it.day|day_with_year_if_not_this }}, <span class="font-mono">{{ money(it.amount) }}</span></span>
-{% else %}
+  moves.shorter.rows) %}
 <span>{{ it.name }}</span>
 <span class="text-nowrap">due {{ it.due|day_with_year_if_not_this }}</span>
-{% endif %}
 {% endcall %}
 <p class="small text-body-secondary mb-2">
-  {%- if here %}Recorded in this paycheck, on a day before it starts now.
-  {%- else %}Recorded in that paycheck, on a day that is in this one now.{% endif %}</p>
+  {%- if here %}Put in this paycheck, on a day before it starts now.
+  {%- else %}Put in that paycheck, on a day that is in this one now.{% endif %}</p>
 {% endif %}
 {% if moves.amounts %}
 {% call(new) listed("New amounts", moves.amounts) %}

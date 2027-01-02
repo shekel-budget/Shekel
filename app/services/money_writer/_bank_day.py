@@ -8,6 +8,7 @@ from collections.abc import Collection, Mapping
 from datetime import date
 
 from app.enums import SettledDayBasisEnum
+from app.exceptions import PageOutOfDate, ValidationError
 from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.models.financial_event import EventSide
@@ -143,8 +144,8 @@ def _is_dated(side: EventSide, day: SettleDay) -> bool:
 def write_day(side: EventSide, day: SettleDay | None) -> None:
     """Write the day its owner gives *side*, and end what it says of a balance that denies.
 
-    **It is the day a payment happened too**: a bill's or a paycheck's has no other until
-    step#6238 (ruling **R-BAL39**), and of a transfer the day typed for the account it left is
+    **It is the day he says he paid too**: he gives a bill's or a paycheck's payment one day
+    for both until step#6238, and of a transfer the day typed for the account it left is
     his word for when he sent it.  A purchase was made on a day of its own.
 
     Args:
@@ -158,6 +159,41 @@ def write_day(side: EventSide, day: SettleDay | None) -> None:
         untick(side)
     if was_out_by_then(side.after_balance_id, side.stated_bank_day):
         side.after_balance_id = None
+
+
+def say_when_paid(payment_id: int, day: date) -> None:
+    """Say the day he paid money a bank line is matched to, which says when its account took it.
+
+    **Kept beneath the line** (step#6537), whose own day goes on being the bank's: the earlier
+    of the two is the day it was paid (``money_moved``).  It is both of the days he gives the
+    payment, as it is where no line is matched (:func:`write_day`), so undoing the match shows
+    it again.
+
+    Does not flush.
+
+    Args:
+        payment_id: A bill's or a paycheck's payment, or the side a transfer left by.
+        day: The day.
+
+    Raises:
+        PageOutOfDate: When no bank line is matched to it any more: its page then has one day
+            to change, which is another act's.
+        ValidationError: When *day* is after the one its line says the money was spent, or on or
+            before its account's opening.  Nothing is written.
+    """
+    (payment,) = records([payment_id])
+    if payment.line_spent_on is None:
+        raise PageOutOfDate("The bank match this page showed has been undone.")
+    if day > payment.line_spent_on:
+        raise ValidationError(
+            f"Nothing was saved. The bank says this was paid on "
+            f"{payment.line_spent_on:%b %-d, %Y}, so it can't have been paid later than that."
+        )
+    reject_movement_before_books_open(
+        payment.account_id, day, about=which_payment(transfer_of(payment)),
+    )
+    write_day(payment, SettleDay(day, SettledDayBasisEnum.ENTERED))
+    raise_versions(payment)
 
 
 def owner_denies(balance_id: int | None, day: date | None) -> bool:

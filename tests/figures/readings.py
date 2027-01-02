@@ -25,6 +25,16 @@ def last_day_read(figures: "dict[str, str]") -> date:
     )
 
 
+def payday_before(figures: "dict[str, str]", day: date) -> date:
+    """Return the payday of the paycheck *day* is in, by the income statements read: the last on
+    or before it, or the first of all where none is."""
+    paydays = {
+        date.fromisoformat(name.split("/")[1].removeprefix("paycheck-"))
+        for name in figures if name.startswith("income/paycheck-")
+    }
+    return max((payday for payday in paydays if payday <= day), default=min(paydays))
+
+
 def raise_by(figures: "dict[str, str]", by: Decimal, *names: str) -> None:
     """Add *by* to each figure of *names*, each one amount."""
     for name in names:

@@ -7,6 +7,11 @@ same valued rows on the BUDGET clock beside it, so the grid's balance row and
 its subtotal rows reconcile by construction rather than by a test holding two
 producers in step.
 
+**The budget clock is the paycheck an amount COUNTS in** (step#6537): what is recorded, in the one
+holding the day it was paid or bought, and pay in the one it is for
+(:meth:`~app.services.money_moved.Share.counted_in`); what is still to pay, in the one it waits
+in.  The cash clock is the day the account has it.
+
 **Why it is its own module (plan step S1-c).**  It lived inside ``_cash_fold``
 until ruling R-DH (f) split the remainder in two, at which point that module
 passed the 1,000-line ceiling.  Growing past a gate is a signal, not a nuisance:
@@ -90,14 +95,14 @@ class CashPeriodFigures:
     -- rendered "Timing & true-ups" -- and on the developer's own data it read
     ``-$4,588.69`` in a single column, of which ``-$4,161.47`` was a plug the
     engine had booked against its own double count.  Even correct it summed two
-    unrelated facts: money landing in a different column from the one it was
-    budgeted to, and the gap between what the app had recorded and what the
+    unrelated facts: money landing in a different column from the one it
+    counts in, and the gap between what the app had recorded and what the
     bank actually held.  They have different causes and different fixes, so a
     user cannot act on their sum.  Split, each is a diagnostic:
-    :attr:`period_timing` should read ``$0.00`` whenever every bill's money
-    moves inside the period it was budgeted to, so a persistently non-zero
-    value means a bill is budgeted to the wrong period or dates are being
-    recorded late; :attr:`book_vs_bank` is untracked spend and should be small.
+    :attr:`period_timing` reads ``$0.00`` wherever the bank takes every amount
+    in the period it was paid in, so it says what was paid at the end of one
+    and taken in the next, or a day that is wrong; :attr:`book_vs_bank` is
+    untracked spend and should be small.
 
     Attributes:
         balance: The fold's balance at the period's ``end_date``, cent-quantized
@@ -121,10 +126,10 @@ class CashPeriodFigures:
             because it is the figure the balance roll-forward has to reconcile
             with.
         period_timing: What the two subtotal rows cannot explain about the
-            balance change from the ROWS alone: money BUDGETED here that moved
+            balance change from the ROWS alone: money that COUNTS here and moved
             in another period (or has not moved yet), and money that MOVED here
-            but is budgeted elsewhere.  ``$0.00`` for a period where every row
-            settled in its own column -- which is every FUTURE period, so the
+            but counts elsewhere.  ``$0.00`` for a period where every amount
+            moved in its own column -- which is every FUTURE period, so the
             row is conditional on screen.
         book_vs_bank: What the user's balance ASSERTIONS booked inside the
             period -- the difference between what the app had recorded and what
@@ -191,7 +196,7 @@ def period_view_of(
 
     ONE valued row set, grouped on TWO clocks, plus the assertion steps.  The
     same walk and the same plan :func:`~._cash_fold.balances_at` folds
-    are grouped here a second way -- by the pay period each row was BUDGETED to
+    are grouped here a second way -- by the pay period each amount COUNTS in
     -- so the grid's balance row and its subtotal rows stop being two producers
     that a test has to keep in step and become two readings of one set.
 
@@ -234,9 +239,8 @@ def period_view_of(
     **What the remainders hold, and why they are TWO rows** (ruling R-DH (f)).
     Three things the subtotal rows structurally cannot say, falling into two
     causes.  :attr:`~CashPeriodFigures.period_timing` carries the two that are
-    about WHEN money moved: a row that settled outside its own pay period (19 of
-    the real account's 130 settled rows; nets to ``$0.00`` across history and
-    swings to ``-$2,007.46`` inside one period), a still-projected row
+    about WHEN money moved: an amount the bank took outside the pay period it
+    counts in, which nets to ``$0.00`` across history, a still-projected row
     ruling R-G clamped forward out of its column, and a card's row whose own date
     falls outside its column or whose date the opening already holds.
     :attr:`~CashPeriodFigures.book_vs_bank` carries EVERY balance ASSERTION
@@ -434,7 +438,7 @@ def _cash_sums(
     assertion is not a row.  Nor are a card's automatic redemptions (ruling#5802)
     and its worked-out interest (step#1247), which are no row either: the books hold
     them and :attr:`~._cash_fold.AssembledCashFold.row_steps` leaves them out, so
-    none reads as money budgeted to another paycheck.
+    none reads as money that counts in another paycheck.
 
     Args:
         folded: The account's assembled fold.
@@ -506,7 +510,7 @@ def _assemble_figures(
     """Combine the three groupings into one :class:`CashPeriodFigures` per period.
 
     The remainders are computed HERE and directly -- ``what moved in the column``
-    minus ``what was budgeted to it``, and the assertions -- rather than as the
+    minus ``what counts in it``, and the assertions -- rather than as the
     leftover of the fold's balance change.  That distinction is the step's whole
     verification standard: a remainder defined as ``balance_delta - net`` makes
     the identity arithmetically true and therefore untestable, and it would

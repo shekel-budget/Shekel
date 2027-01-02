@@ -6,7 +6,8 @@ it goes** (step#7253, step#7254):
 
 * **a thing the match made that he has made his own stays**, with the amount its page showed
   and the day its account counted it from.  They are written once as his (:class:`AsShown`),
-  since no bank line says them;
+  since no bank line says them.  The day he typed for when he paid it is his already, and
+  stands (step#6537);
 * **a transfer that stays paid on somebody else's word** keeps the amount its pages showed
   (:func:`say_how_much`), and has its day worked out from what he said of it, as any side nobody
   gave a day is.
@@ -77,17 +78,26 @@ class AsShown:
         the line said, so the side is left with no day and worked out.  The day a line posted
         denies no tick (:func:`~._bank_day.owner_denies`), and typed it would.
 
+        **A day he typed for when he paid it stands**, for both its days, as it does where the
+        match made nothing: the line's own goes with the line (step#6537).
+
         Does not flush.
         """
         share = share_on(self.side)
         share.amount, share.amount_from_match_id = self.amount, None
+        if self.bought_on is not None:
+            self.side.event.occurred_on = self.bought_on
+            write_day(self.side, SettleDay(self.posted_on, SettledDayBasisEnum.ENTERED))
+        elif self.side.stated_bank_day is None:
+            self._date_as_paid()
+        raise_versions(self.side)
+
+    def _date_as_paid(self) -> None:
+        """Give a payment nobody dated the day its account counted it from, as his word."""
         if transfer_of(self.side) is None:
-            if self.bought_on is not None:
-                self.side.event.occurred_on = self.bought_on
             write_day(self.side, SettleDay(self.posted_on, SettledDayBasisEnum.ENTERED))
         else:
             self._date_as_his()
-        raise_versions(self.side)
 
     def _date_as_his(self) -> None:
         """Give a transfer's side the day its account counted it from, as the owner's word.

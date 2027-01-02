@@ -36,7 +36,7 @@ from app.routes._refused_press import (
     not_found,
 )
 from app.routes._render_helpers import (
-    paycheck_shown,
+    cell_shown,
     render_transfer_cell,
     transfer_budgets,
     transfer_settled_amount,
@@ -206,11 +206,11 @@ def render_full_edit(xfer, leg_account_id, *, refusal):
         )),
         undo=undo,
         leg_account_id=leg_account_id,
-        # The paycheck whose cell opened it, so its Save lands there; the
-        # transfers page draws no paycheck's cell.
-        shown_in=(
+        # The cell that opened it, so its Save lands there; the transfers page
+        # draws no paycheck's cell.
+        cell=(
             None if leg_account_id is None
-            else paycheck_shown(transfer_legs.leg_of(xfer, leg_account_id), ctx)
+            else cell_shown(transfer_legs.leg_of(xfer, leg_account_id), ctx)
         ),
         # Its own paycheck, named among a paid or a cancelled one's planned facts.
         period=calendar.require_period(FiledRow.for_row(xfer)),

@@ -330,7 +330,9 @@ def _maker_of(
     """Return the record of making one thing a match names, or ``None`` where it did not make it.
 
     **A payment is made alone or with its plan**: a charge added to a bill already Paid is
-    recorded by its event, as a purchase is, and a deposit filed from a line by its row.
+    recorded by its event, as a purchase is, and a deposit filed from a line by its row.  A
+    bank's second charge of a bill, filed as a purchase with an envelope of its own before one
+    name had one item (step#6532), is recorded by both, and was made with its plan.
 
     Args:
         made: What the match made (:func:`_made_by`).
@@ -338,11 +340,11 @@ def _maker_of(
         share: The same, as it is read.
     """
     alone = made.get((None, side.event_id, None))
-    if alone is not None or share.is_purchase:
+    if share.is_purchase:
         return alone
     if isinstance(share.plan, TransferLeg):
         return made.get((None, None, share.plan.transfer.id))
-    return made.get((share.plan.id, None, None))
+    return made.get((share.plan.id, None, None), alone)
 
 
 def _kind_of(share: Share, creation: StatementMatchCreation | None) -> UndoneKind:

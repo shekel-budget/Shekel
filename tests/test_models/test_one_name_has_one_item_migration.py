@@ -24,10 +24,16 @@ from app.enums import LeftoverAnswerEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.joined_item import JoinedItem
 from app.models.merchant_rule import MerchantRule
+from app.models.statement_match import StatementMatchCreation
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services import transaction_service
-from app.services.statement_match import NewEnvelope, PurchaseCreation
+from app.services.statement_match import (
+    NewEnvelope,
+    PurchaseCreation,
+    UndoneKind,
+    release_match,
+)
 from app.utils.leftover import LeftoverChange, LeftoverSetting
 from tests._cards import add_savings
 from tests._carried_envelopes import answer_from, press_carry_forward, spend_on_payday
@@ -299,6 +305,27 @@ class TestMoneyLeftOver:
         assert (was.kind, now.kind) == (Kind.PURCHASE, Kind.PAYMENT)
         assert (now.record, now.sides, now.shares) == (was.record, was.sides, was.shares)
         assert every_balance(seed_user, paychecks) == balances
+
+    def test_undoing_that_charges_match_takes_the_charge_alone(self, seed_user, paychecks, up):
+        """The $3.00 and its row go, as they did unjoined.  The bill stays paid, at $9.99."""
+        kobo = _repeating(seed_user, paychecks[4])
+        bill = db.session.query(Transaction).filter_by(template_id=kobo.id).one()
+        paid(bill, on=bill.payday)
+        charge = _charged(seed_user, paychecks[4])
+        match_id = db.session.query(StatementMatchCreation.match_id).filter_by(
+            transaction_id=charge.id,
+        ).scalar()
+        up(kobo)
+        assert _items() == {kobo.id: {bill.id, charge.id}}
+
+        undone = release_match(match_id, seed_user["user"].id, seed_user["account"].id)
+        db.session.commit()
+
+        assert [(item.kind, item.amount) for item in undone.removed] == [
+            (UndoneKind.PLAN, Decimal("-3.00")),
+        ]
+        assert _items() == {kobo.id: {bill.id}}
+        assert (bill.status.is_settled, resolved_amount(bill)) == (True, Decimal("9.99"))
 
 
 class TestWhatStopsIt:

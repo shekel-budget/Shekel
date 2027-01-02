@@ -9,7 +9,8 @@ is not where a change of terms moves a due date or cuts a cycle
 dated the day it was made whether or not the bank has been seen to give it.  A
 reward, income on the card, is dated by its row's date whether or not it is
 marked received (task#4586, which found no test reading it), and a one-time transfer
-into the card with no date by its paycheck's first day (task#5814).  Each
+into the card with no date by the day it was added, or its paycheck's first day where
+that is later (task#5814, ruling#2965).  Each
 figure is computed by hand in the test that asserts it.  The rule itself is
 :mod:`tests.test_services.test_card_payment_price`.
 
@@ -44,10 +45,11 @@ from tests._card_payments import (
     worked_out_payment,
 )
 from tests._card_terms import a_visa, card_terms
-from tests._test_helpers import add_txn, an_entered_day, freeze_today
+from tests._test_helpers import add_txn, an_entered_day, freeze_today, today_is
 from tests._typed_balances import true_up_card
 
 _ZERO = Decimal("0.00")
+_JAN_2 = date(2026, 1, 2)
 _JAN_16 = date(2026, 1, 16)
 _JAN_27 = date(2026, 1, 27)
 _JAN_30 = date(2026, 1, 30)
@@ -476,7 +478,7 @@ class TestARewardHasOneDate:
 
 
 class TestATransferWithNoDate:
-    """A one-time transfer into the card with no date counts from its paycheck's first day."""
+    """A one-time transfer into the card with no date counts from the day it was added."""
 
     @pytest.mark.parametrize(
         "moved_on", [None, date(2026, 1, 7)],
@@ -487,13 +489,14 @@ class TestATransferWithNoDate:
     ):
         """$2,000 bought Jan 3 and $500 sent in the Jan 2 paycheck: 2% of 1,500 = $30.00.
 
-        It is dated Jan 2, so the Jan 5 statement holds it whether or not it is
-        marked.  Dated Jan 7, the day it moved, it fell after the close: 2% of
-        $2,000 = $40.00, less the $500 paid since, $0.00.
+        It was added Jan 2, so it is due then, and the Jan 5 statement holds it
+        whether or not it is marked.  Dated Jan 7, the day it moved, it fell after
+        the close: 2% of $2,000 = $40.00, less the $500 paid since, $0.00.
         """
         card = a_visa(seed_user)
         plan_charge(seed_user, card, seed_periods[0], "2000.00", date(2026, 1, 3))
-        transfer = one_off_payment(seed_user, card, seed_periods[0], "500.00", None)
+        with today_is(_JAN_2):
+            transfer = one_off_payment(seed_user, card, seed_periods[0], "500.00", None)
         assert transfer.stated_due_date is None, "precondition: undated"
         if moved_on is not None:
             transfer_service.settle_transfer(

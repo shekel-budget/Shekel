@@ -308,13 +308,16 @@ class TestTheQuestionInThePopup:
     @pytest.mark.parametrize("paycheck,due,filled", [
         (1, _JAN_16, _JAN_16),
         (0, _JAN_5, _JAN_17),
-        (1, None, _JAN_16),
+        (1, None, _JAN_17),
         (0, None, _JAN_17),
     ], ids=["running", "ended", "undated-running", "undated-ended"])
     def test_the_day_filled_in(
         self, client, seed_user, seed_periods, card, paycheck, due, filled,
     ):
-        """Its own date while its paycheck runs on Jan 17, else Jan 17; undated, its first day."""
+        """Its own date while its paycheck runs on Jan 17, else Jan 17.
+
+        One nobody gave a date is due the day it was added, Jan 17 (ruling#2965).
+        """
         row = one_off_payment(seed_user, card, seed_periods[paycheck], "200.00", due)
         _typed(card, "800.00")
 
@@ -385,9 +388,10 @@ class TestTheDayTheCardsRecordsStart:
     def test_a_card_whose_only_balance_is_its_first(
         self, client, seed_user, seed_periods,
     ):
-        """No date, so planned for Jan 2, the first day of its paycheck and of the card."""
+        """Added Jan 2 with no date, so due that day, the first of the card's records."""
         card = _opened(seed_user, "0.00", _JAN_2)
-        row = one_off_payment(seed_user, card, seed_periods[0], "200.00", None)
+        with held_at(_JAN_2):
+            row = one_off_payment(seed_user, card, seed_periods[0], "200.00", None)
 
         assert "Is this payment already in the $0.00 you typed for Jan 2?" in (
             _words(_popup(client, row))
@@ -481,9 +485,10 @@ class TestThePayingAccountsList:
     def test_a_yes_about_one_with_no_date(self, client, seed_user, seed_periods, card):
         """Ticked on checking's Jan 17 statement and in Jan 10's $800.00: it stays in it.
 
-        Nobody gave it a day, so it is due on its paycheck's first day, Jan 2.  Both balances it
-        is in are later, so it moved that day, on both accounts, and the card owes the $800.00
-        that had counted it.  Dated checking's Jan 17, after the balance, it would owe $600.00.
+        Nobody gave it a day, so it is due the day it was added, Jan 17.  Two balances had it and
+        nothing else says when it moved, so it had moved by the earlier of the two, Jan 10, on
+        both accounts (step#7254's Decision), and the card owes the $800.00 that counted it.
+        Dated checking's Jan 17, after the card's balance, it would owe $600.00.
         """
         row = one_off_payment(seed_user, card, seed_periods[0], "200.00", None)
         balance = _typed(card, "800.00", _JAN_10)
@@ -493,7 +498,7 @@ class TestThePayingAccountsList:
         )
 
         assert response.status_code == 200, response.data[:400]
-        assert [day for day, _basis in _days(row)] == [_JAN_2, _JAN_2]
+        assert [day for day, _basis in _days(row)] == [_JAN_10, _JAN_10]
         assert _ends_at(seed_user, card) == _IN_IT
 
 

@@ -19,6 +19,7 @@ from app.services import balance_at, template_amount_service, transfer_service
 from app.services.balance_at._loan_stream import (  # pylint: disable=shekel-private-module-import
     replayed_with,
 )
+from app.services.card_today import today_on_a_card
 from app.services.loan_ledger import contract_line
 from app.services.one_time_transfer import (
     OneTimeTransferToPlace,
@@ -182,7 +183,7 @@ def create_transfer(
     owner's own calendar, so a test cannot check a kind of transfer no owner has.
     It made a transfer of NO item until step#1188, which no page could.
 
-    Two things follow, as for a one-off:
+    Three things follow, as for a one-off:
 
     * **Its price is its item's.**  The transfer stores no figure:
       ``transfer.amount`` is ``None``, and :func:`transfer_amount` is what it
@@ -190,6 +191,10 @@ def create_transfer(
     * **One nobody gave a day is due on its paycheck's first day**
       (``transfer.due_date``), and ``transfer.stated_due_date`` is ``None``.  A
       payment into a loan states its day (:func:`installment_day`).
+    * **Into a card, it is due the day it was added where that is later**
+      (**ruling#2965**), which is today: this asks the Transfers page's own question
+      (:func:`~app.services.card_today.today_on_a_card`), the one door that adds a
+      payment with no day.  So a test of one holds its clock on the day it is added.
 
     Flushes; the caller commits.
 
@@ -237,6 +242,7 @@ def create_transfer(
         placed_in,
         scenario_id=(seed_user["scenario"] if scenario is None else scenario).id,
         due_date=due_date,
+        on_card_from=today_on_a_card(to_account) if due_date is None else None,
     )
 
 

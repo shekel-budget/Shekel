@@ -3,8 +3,9 @@
 This is the model step#2024 builds. **Its tables hold every record of money that moved**
 (step#7254). Three parts of it are not built yet, and each says so where it stands: a payment that
 waits for the bank (step#6238), a paycheck of its own for recorded money (step#6537), and the day
-spending counts on in the reports (step#6241). A bill paid in several parts is built (step#6239),
-and no page offers it until step#7815. The order and state of the steps are the tracker's
+spending counts on in the reports (step#6241). A bill paid in several parts is built (step#6239):
+Reconcile adds the bank's second charge to a bill already Paid (step#8039), and no page records a
+part of an open one until step#7815. The order and state of the steps are the tracker's
 (`quill show step#2024`).
 
 It rests on three decisions recorded on step#2024 on 2026-12-22 (how money that moved is stored; the
@@ -318,7 +319,16 @@ it raises what remains of one. It is left out of what an unpaid bill or deposit 
 **Recording a payment is one act and finishing the plan is another** (step#6239). The act that
 records a payment says which it is, with no default: a part payment leaves the plan open, and Paid
 records what remains and closes it. A plan never closes because its payments came to what was
-planned, since the real bill may be higher. Taking any payment back opens the plan.
+planned, since the real bill may be higher. Taking any payment back opens the plan, but for one
+added to a bill already Paid.
+
+**A bill already Paid takes another payment from a bank line** (step#8039): the bank makes two
+charges of one bill, and the second is found once the first has paid it. Electric, planned at
+$120.00, is paid by one line of $70.00 and a later one of $50.00. The later one is a second event of
+that bill, which has then cost what was planned, and nothing comes out of the money set aside for
+what nobody planned. The act writes nothing on the plan, so undoing that line's match takes the one
+payment off and leaves the bill Paid, as the first line left it. The first line's match waits until
+then, since undone alone it would put the amount he typed beside the second charge.
 
 **No act takes a total.** A figure he gives is what one payment came to, so a payment and purchases
 on one plan are different money and all of them count: a bill paid $70.00 and made an envelope
@@ -473,8 +483,9 @@ stays on the plan, as its due date.
 | Paid | an event for what remains, and the plan closed; the day it was closed instead, where nothing remains or an envelope closes on its purchases | the bank's day: the side waits (R-BAL375) |
 | part payment of a bill or a deposit | an event | the plan stays open |
 | add the first purchase to an envelope closed at one amount | the amount's event goes, the day it was closed is written on the envelope, and the purchase is recorded | the envelope stays closed |
+| add a bank line to a bill already Paid | an event of the line's amount, matched to it (step#8039) | the plan stays closed |
 | match to a bank line | the line's match, and each side's link to it; where only the line says how much, the share drops its amount and names the match | what he said: his days, his amount and his ticks |
-| undo a match | the match goes, and its sides' links to it; a payment only the line said was made goes; what a match created and nobody changed goes with the last line that shows it (step#7253) | what he said |
+| undo a match | the match goes, and its sides' links to it; a payment only the line said was made goes; what a match created and nobody changed goes with the last line that shows it (step#7253), a charge added to a Paid bill among it, and that bill stays Paid | what he said |
 | say a balance had it, or had not | the side's link to that balance | every day |
 | state the bank's day, or take it back | the side's stated day; until step#6238 a bill's payment, and the day a transfer left, take it as the day it happened too | the amount |
 | edit a payment | the event, side or share that holds the fact, in place; the amount and the day a matched line gives are refused (step#7250) | the plan |
@@ -483,8 +494,9 @@ stays on the plan, as its due date.
 | close or reopen an envelope | the plan's state | every event |
 | cancel a plan | the plan's state, refused while a share names it | |
 
-No act asks how an event came to exist. An act may ask whether a share is a payment, since taking a
-payment back opens its plan and taking a purchase back does not.
+No act asks how an event came to exist, but the undo of a match, which takes off what the match
+made. An act may ask whether a share is a payment, since taking a payment back opens its plan and
+taking a purchase back does not.
 
 ## 9. What it replaced
 

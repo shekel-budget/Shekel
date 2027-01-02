@@ -26,14 +26,15 @@
     ruling#7558).
 
     `accounts`: `{account id: its name}` of a transfer, whose two matches are told apart by
-    the account each is on; any other item's are told by their day and figure. -#}
-{% macro why_it_waits(why, accounts=none) %}
+    the account each is on; any other item's are told by their day and figure, `signed` as
+    the bank states it where they are an envelope's purchases (`_match_macros.html`). -#}
+{% macro why_it_waits(why, accounts=none, signed=false) %}
 <p class="mb-1">
   {{ why.says }}
   {%- if why.needs_a_card %} <a href="{{ url_for('accounts.new_account') }}">Add your card</a> first.{% endif %}
   {%- if why.matches | length == 1 %} <a href="{{ match_url(why.matches[0]) }}">Undo the match</a> first.
   {%- elif why.matches %} Undo {{ 'both matches' if why.matches | length == 2 else 'their matches' }} first:
-  {% for match in why.matches %}{{ undo_the_match(match, "the one on " ~ accounts[match.account_id] if accounts else figures(match)) }}{{ ', ' if not loop.last }}{% endfor %}.
+  {% for match in why.matches %}{{ undo_the_match(match, "the one on " ~ accounts[match.account_id] if accounts else figures(match, signed)) }}{{ ', ' if not loop.last }}{% endfor %}.
   {%- endif %}
 </p>
 {% endmacro %}

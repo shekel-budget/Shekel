@@ -51,18 +51,27 @@ _APR_1 = date(2026, 4, 1)
 _MAY_1 = date(2026, 5, 1)
 
 
+def _day_of(row):
+    """The date of its schedule *row* answers, or the day it is due where it answers none.
+
+    A bill's row is one somebody added once its schedule is cleared (task#8006), and a
+    transfer's keeps the date it answered.
+    """
+    return row.due_date if row.occurs_on is None else row.occurs_on
+
+
 def _rows(template):
     """Every row of *template*, live or deleted, in date order."""
     if isinstance(template, TransferTemplate):
         query = db.session.query(Transfer).filter_by(transfer_template_id=template.id)
     else:
         query = db.session.query(Transaction).filter_by(template_id=template.id)
-    return sorted(query, key=lambda row: (row.occurs_on, row.is_deleted))
+    return sorted(query, key=lambda row: (_day_of(row), row.is_deleted))
 
 
 def _line(template):
     """``(date, place, deleted)`` for every row of *template*, in date order."""
-    return [(row.occurs_on, row.place_in_line, row.is_deleted) for row in _rows(template)]
+    return [(_day_of(row), row.place_in_line, row.is_deleted) for row in _rows(template)]
 
 
 class TestAOneOffGivenASchedule:

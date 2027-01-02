@@ -15,7 +15,6 @@ from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
-    clear_the_schedule,
     resolved_amount,
     state_template_price,
 )
@@ -135,13 +134,13 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
             )
             db.session.flush()
 
-            spent_on, overridden = created[0], created[1]
+            spent_on, overridden = created[1], created[2]
             spent_id, overridden_id = spent_on.id, overridden.id
             self._record_purchase(spent_on, seed_user)
             overridden.is_override = True
             db.session.flush()
 
-            clear_the_schedule(template)
+            self._stop_after_the_first(template)
 
             with pytest.raises(RecurrenceConflict) as raised:
                 recurrence_engine.regenerate_for_template(

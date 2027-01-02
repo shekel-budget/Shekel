@@ -148,9 +148,9 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
     def test_a_row_the_rule_no_longer_names_is_retained_when_it_holds_a_purchase(
         self, app, seed_user, seed_periods,
     ):
-        """Clearing a recurrence must not take a part-spent envelope with it.
+        """Stopping a recurrence must not take a part-spent envelope with it.
 
-        The second shape of **N-292**: with no rule left, every existing row is
+        The second shape of **N-292**: once its rule stops, every later row is
         an orphan, and the old sweep deleted each one.  A row carrying the
         owner's purchases is now RETAINED instead -- untouched, and named in
         the raise so the route can say so.
@@ -165,12 +165,11 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
             )
             db.session.flush()
 
-            spent_on, untouched = created[0], created[1]
+            spent_on, untouched = created[1], created[2]
             spent_id, empty_id = spent_on.id, untouched.id
             purchase_ref = self._record_purchase(spent_on, seed_user).ref
 
-            # "Does not repeat" -- the rule is gone, so the rule names nothing.
-            clear_the_schedule(template)
+            self._stop_after_the_first(template)
 
             with pytest.raises(RecurrenceConflict) as raised:
                 recurrence_engine.regenerate_for_template(
@@ -275,15 +274,13 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
             )
             db.session.flush()
 
-            annotated, blank = created[0], created[1]
+            annotated, blank = created[1], created[2]
             annotated_id, blank_id = annotated.id, blank.id
             annotated.notes = "split with Kayla"
             # The CONTROL for the whitespace arm: a note that is only spaces is
             # not a record worth blocking an edit over.
             blank.notes = "   "
-            db.session.flush()
-
-            clear_the_schedule(template)
+            self._stop_after_the_first(template)
 
             with pytest.raises(RecurrenceConflict) as raised:
                 recurrence_engine.regenerate_for_template(

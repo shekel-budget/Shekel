@@ -19,6 +19,7 @@ from tests._test_helpers import (
     an_entered_day,
     eras_of,
     make_cadence_rule,
+    state_end,
     state_template_price,
     leftover_answer_for,
 )
@@ -354,6 +355,15 @@ class _TestRegenerateForTemplateMembers:
         template.leftover_answer_id = leftover_answer_for(is_envelope=True)
         db.session.flush()
         return template
+
+    def _stop_after_the_first(self, template):
+        """End *template*'s schedule at its first paycheck, so it names no later row.
+
+        How an item comes to hold rows its rule no longer names: no door takes a bill's
+        schedule away (ruling **R-BAL23**).
+        """
+        state_end(template.recurrence_rule, max_occurrences=1)
+        db.session.flush()
 
     def _record_purchase(
         self, txn, seed_user, amount="12.79", settled_on=None,

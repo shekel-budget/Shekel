@@ -24,7 +24,6 @@ from tests._test_helpers import (
     populate_in_a_fresh_pass,
     state_end,
 )
-from tests._test_helpers import clear_the_schedule
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY_FIRST
 
 from ._helpers import _make_template, _rows, _append_period
@@ -314,10 +313,12 @@ class TestTheSweepDomainIsTheWINDOWAndNotABoundOnIt:
             db.session.flush()
             assert len(_rows(template, scenario_id)) == 10
 
-            # The rule is CLEARED, so every row the pass can see is an orphan
-            # and the RETIRE branch is what decides.  That makes the domain
-            # visible: exactly the rows it reaches are the rows that go.
-            clear_the_schedule(template)
+            # The rule STOPS after its first paycheck, so every later row the
+            # pass can see is an orphan and the RETIRE branch is what decides.
+            # That makes the domain visible: exactly the rows it reaches are the
+            # rows that go.
+            state_end(template.recurrence_rule, max_occurrences=1)
+            db.session.flush()
 
             holed = {seed_periods[2].id, seed_periods[6].id}
             recurrence_engine.regenerate_for_template(

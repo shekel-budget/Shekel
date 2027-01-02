@@ -23,7 +23,6 @@ from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.services import definition_edit
 from tests._card_terms import a_visa
 from tests._definition_edits import save_edit
 from tests._held_clock import held_at
@@ -36,7 +35,7 @@ from tests._recurring_items import (
 )
 from tests.test_routes.test_an_edit_keeps_a_leftover_row import _placement
 from tests.test_routes.test_card_repeating_row_moved import _move
-from tests._test_helpers import clear_the_schedule
+from tests._test_helpers import state_end
 
 _FEB_5 = date(2026, 2, 5)
 _FEB_13 = date(2026, 2, 13)
@@ -138,7 +137,7 @@ class TestARowNoRepeatWrote:
 
 
 class TestARepeatThatStopped:
-    """A left-over row whose definition no longer repeats keeps the day through later edits."""
+    """A left-over row whose repeat has stopped keeps the day through later edits."""
 
     @pytest.mark.usefixtures("seed_periods")
     def test_a_transfer_renamed(self, auth_client, seed_user):
@@ -153,15 +152,16 @@ class TestARepeatThatStopped:
         assert (row.name, row.first_due_on) == ("Renamed", _FEB_5)
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_bills_rows_written_from_its_definition(self, seed_user):
-        """No form clears a bill's repeat, so it is cleared here and the engine asked."""
+    def test_a_bill_renamed(self, auth_client, seed_user):
+        """No form clears a bill's repeat, so it stopped after Feb 5's, its first."""
         bill = _paying(seed_user, "bill")
-        clear_the_schedule(bill)
+        state_end(bill.recurrence_rule, max_occurrences=1)
         db.session.commit()
 
-        definition_edit.propagate_to_unruled_rows(bill, refiled=False)
+        save_edit(auth_client, bill, name="Renamed")
 
-        assert row_answering(bill, _FEB_5).first_due_on == _FEB_5
+        row = row_answering(bill, _FEB_5)
+        assert (row.name, row.first_due_on) == ("Renamed", _FEB_5)
 
     @pytest.mark.usefixtures("seed_periods")
     def test_a_transfer_sent_to_a_card_and_back(self, auth_client, seed_user):

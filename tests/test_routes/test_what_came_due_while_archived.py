@@ -553,7 +553,7 @@ class TestOneThatDoesNotRepeat:
         bill = recurring_item(seed_user, "bill", MONTHLY, date(2026, 4, 10), "300.00")
         clear_the_schedule(bill)
         for row in every_row_of(bill).values():
-            row.is_deleted = row.occurs_on != date(2026, 8, 10)
+            row.is_deleted = row.due_date != date(2026, 8, 10)
         bill.archive(_MAR_15)
         _open_books_directly(seed_user["account"], date(2026, 12, 31))
         db.session.commit()

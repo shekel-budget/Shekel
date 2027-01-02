@@ -355,7 +355,7 @@ class MatchProposal:
     Ruling **R-FP**: *a match is a PROPOSAL, never a silent apply*.  Nothing
     here is written anywhere; :func:`~._accept.accept_match` takes a
     :class:`~._submission.MatchSubmission` built from the owner's own
-    choice.
+    choice, or from a proposal an import is sure of (:mod:`._certain`).
 
     Attributes:
         line: The bank line this explains.

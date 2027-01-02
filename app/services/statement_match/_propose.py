@@ -3,7 +3,10 @@
 Ruling **R-FP**: *a match is a PROPOSAL, never a silent apply*.  This module is
 the proposing half and it is deliberately pure: no database, no clock, no
 request.  It takes the recorded bank lines and the account's candidate rows and
-returns what it believes goes with what, for a human to accept or reject.
+returns what it believes goes with what, for a human to accept or reject.  An
+import makes the ones that need nobody (step#7760, ruling#7756), and which
+those are is not asked here: a search sees one share of a page's lines
+(:mod:`._certain`).
 
 **The predicate is EXACT AMOUNT inside a day window, and the measurement is why
 it is not more than that.**  Taken on the developer's own 2026-08-16 SECU

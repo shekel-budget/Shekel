@@ -575,8 +575,10 @@ turns each new swipe line whose merchant carries a standing rule into a purchase
 
 **Today it would file nothing, because `budget.merchant_rules` is 0 rows** (66 merchants exist, zero
 rules). **Neutrality is a property of an EMPTY RULE SET, not of the import**, and the first rule the
-owner states ends it. So the honest split is: *recording the lines never moves money; the import
-route bundles the only unpressed money door in the app; the release moves money regardless.*
+owner states ends it. *(Since step#7760 an import with no rule moves money too: it makes the matches
+it is sure of, and marks a bill or transfer paid by them.)* So the honest split is: *recording the
+lines never moves money; the import route bundles the only unpressed money door in the app; the
+release moves money regardless.*
 
 ### 5.2 What the release is still the gate for
 

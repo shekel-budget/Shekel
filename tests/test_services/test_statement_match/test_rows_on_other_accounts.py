@@ -274,7 +274,7 @@ class TestAnAcceptedMatchTakesARowOut:
             db.session.commit()
             scope = a_scope(seed_user)
             accept_match(
-                a_submission(scope, line=line, entries=[matched]), scope,
+                a_submission(scope, line=line, entries=[matched]), scope, filed_at_import=False,
             )
             db.session.commit()
 
@@ -307,7 +307,7 @@ class TestAnAcceptedMatchTakesARowOut:
             )
             scope = a_scope(seed_user)
             accept_match(
-                a_submission(scope, line=line, transactions=[water]), scope,
+                a_submission(scope, line=line, transactions=[water]), scope, filed_at_import=False,
             )
             db.session.commit()
 
@@ -329,7 +329,7 @@ class TestAnAcceptedMatchTakesARowOut:
             db.session.commit()
             scope = a_scope(seed_user)
             accept_match(
-                a_submission(scope, line=line, transactions=[water]), scope,
+                a_submission(scope, line=line, transactions=[water]), scope, filed_at_import=False,
             )
             db.session.commit()
 
@@ -624,7 +624,7 @@ class TestNothingALineMayMatchHoldsOne:
 
             with pytest.raises(ValidationError, match="no longer available to match"):
                 accept_match(
-                    a_submission(scope, line=line, entries=[shop]), scope,
+                    a_submission(scope, line=line, entries=[shop]), scope, filed_at_import=False,
                 )
 
     def test_a_press_that_only_matches_never_reads_them(self, app, seed_user):
@@ -637,7 +637,7 @@ class TestNothingALineMayMatchHoldsOne:
             scope = a_scope(seed_user)
 
             accept_match(
-                a_submission(scope, line=line, entries=[shop]), scope,
+                a_submission(scope, line=line, entries=[shop]), scope, filed_at_import=False,
             )
 
             assert "other_accounts" not in vars(scope)

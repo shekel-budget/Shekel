@@ -115,7 +115,10 @@ class _AtTheBank(_Asked):
 
     def match(self, line, *, account=None, **said):
         """Match *line* to the transfer."""
-        accept_match(self.submitted(line, account=account, **said), self.scope(account))
+        accept_match(
+            self.submitted(line, account=account, **said), self.scope(account),
+            filed_at_import=False,
+        )
         db.session.commit()
 
     def pane(self, line, *, said=None):

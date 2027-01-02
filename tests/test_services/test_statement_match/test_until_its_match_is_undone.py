@@ -42,7 +42,7 @@ def _submit(seed_user, line=None, transactions=(), entries=()):
         a_submission(
             scope, line=line, transactions=transactions, entries=entries,
         ),
-        scope,
+        scope, filed_at_import=False,
     )
 
 

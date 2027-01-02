@@ -17,17 +17,20 @@ CREATED a row from one of those lines: such a row goes with its line, and the
 receipt says how many and how much.  What the owner had put down shows again,
 and a row only the match said was paid is unpaid again (step#7253).
 
-**It RECORDS, and since plan step ``bank_import:X-ge`` it also FILES what the
-owner has already decided** (ruling **R-GH**).  Recording still moves no
+**It RECORDS, and it also does what needs nobody with the lines it recorded.**
+Recording still moves no
 figure: :func:`~app.services.statement_import.record_statement` writes
 ``budget.bank_statement_lines`` and stops.  What moves one is the second act in
-the same request -- :func:`~app.services.statement_match.file_new_swipes` turns
+the same request, :func:`~app.services.statement_match.file_new_swipes`.  It
+matches each NEW line to the item it is, where that would change nothing the
+owner gave and nothing else fits, and marks a bill or transfer paid by it
+(step#7760, ruling#7756).  Then it turns
 each NEW swipe line whose merchant carries a standing rule into a purchase in
-the destination that rule names, dated by the bank, receipted on this page with
-the one-click undo ruling **R-GG** built.  **Consent for that was given when
-the rule was stated**, which is R-GH's whole sentence; every act that would
-MODIFY a row the owner made by hand -- re-date, re-price, settle, group-match
--- is still a suggestion on the Reconcile page needing its press.
+the destination that rule names, dated by the bank (ruling **R-GH**, plan step
+``bank_import:X-ge``: consent was given when the rule was stated).  Each has the
+one-click undo ruling **R-GG** built.  A match that would move an amount or a
+day the owner typed is still a suggestion on the Reconcile page needing its
+press.
 
 **The page says which of the two it is doing**, and that is part of the design
 rather than a caveat: it said "This records what your bank said. It changes no
@@ -224,7 +227,7 @@ def statements(account_id):
 )
 @require_owner
 def import_statement(account_id):
-    """Record an uploaded statement, and file what standing rules answer for.
+    """Record an uploaded statement, and do what needs nobody with its new lines.
 
     Every refusal the service can raise is a :class:`StatementImportError`
     subclass carrying a sentence written for the person who uploaded the file,
@@ -238,22 +241,18 @@ def import_statement(account_id):
     **R-GH**), and it is the only one in the app that does so without an act
     in the same request.  Recording a statement still moves no figure; what
     moves one is :func:`~app.services.statement_match.file_new_swipes`, which
+    makes the matches it is sure of (step#7760, ruling#7756), and then
     turns the NEW swipe lines the owner has already stated a rule for into
-    purchases in the destinations those rules name.  Consent was given when the
-    rule was stated, every application is receipted with the one-click undo
-    ruling **R-GG** built, and every act that would MODIFY a row the owner made
-    by hand is still a suggestion on the Reconcile page needing its press.
+    purchases in the destinations those rules name.  Each has the one-click undo
+    ruling **R-GG** built, and a match that would move an amount or a day the
+    owner typed is still a suggestion on the Reconcile page needing its press.
 
     **TWO acts, ONE unit of work, in this order.**  The scope is derived AFTER
     the import has staged its lines -- a pass built before them cannot see the
-    swipes the rules are for -- and the whole request commits once, so a
-    failure outside a designed refusal leaves neither the lines nor the
-    purchases.  ``ReviewScope.build``'s own two failures are deliberately not
-    caught: they mean the pay calendar cannot be resolved or no scenario can
-    price a row, states in which every money surface is already unreachable,
-    and recording a statement is IDEMPOTENT -- so the owner repairs the setup
-    and imports the same file again at no cost, which is a better trade than a
-    silently half-run import.
+    lines the second act is for -- and the whole request commits once, so a
+    failure outside a designed refusal leaves neither the lines nor what was
+    done with them.  ``ReviewScope.build``'s own two failures are caught, and
+    the lines are recorded all the same (:func:`_file_under_rules` says why).
 
     **The success events are emitted AFTER the commit**, not by the services: a
     business event asserting "a bank statement was recorded" -- or that money

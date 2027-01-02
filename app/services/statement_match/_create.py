@@ -34,11 +34,9 @@ picking is what makes this a review rather than an import that rewrites a
 budget.
 
 **...and since plan step ``bank_import:X-ge`` the owner may have picked
-EARLIER** (ruling **R-GH**).  Consent splits by ACT CLASS: a standing merchant
+EARLIER** (ruling **R-GH**).  A standing merchant
 rule is the owner saying where that merchant's money goes, so an import may
-open this door for a NEW swipe line without a second act -- and every act that
-would MODIFY a row they made by hand still needs its tick, which is
-:func:`~._accept.accept_match`'s door and not this one.  Nothing about the
+open this door for a NEW swipe line without a second act.  Nothing about the
 purchase changes: the destination is resolved from the same offer set, the
 figure and both days come from the same recorded line, and the act records
 WHICH consent it had (``filed_at_import``) so an owner reading the receipt can

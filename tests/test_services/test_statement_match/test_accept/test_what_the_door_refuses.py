@@ -78,7 +78,7 @@ class TestARowThatMOVEDSinceTheReviewIsRefused:
         assert txn.version_id == version_reviewed
 
         with pytest.raises(ValidationError, match="reviewed against different"):
-            statement_match.accept_match(submission, a_scope(seed_user))
+            statement_match.accept_match(submission, a_scope(seed_user), filed_at_import=False)
 
         assert not matches()
         assert payment.amount == Decimal("500.00"), (
@@ -109,7 +109,7 @@ class TestARowThatMOVEDSinceTheReviewIsRefused:
         db.session.flush()
 
         with pytest.raises(ValidationError, match="reviewed against different"):
-            statement_match.accept_match(submission, a_scope(seed_user))
+            statement_match.accept_match(submission, a_scope(seed_user), filed_at_import=False)
 
         assert not matches()
 
@@ -150,7 +150,7 @@ class TestARowThatMOVEDSinceTheReviewIsRefused:
         db.session.flush()
 
         with pytest.raises(ValidationError, match="reviewed against different"):
-            statement_match.accept_match(submission, a_scope(seed_user))
+            statement_match.accept_match(submission, a_scope(seed_user), filed_at_import=False)
 
         assert not matches()
 
@@ -184,7 +184,7 @@ class TestARowThatMOVEDSinceTheReviewIsRefused:
         }))
 
         with pytest.raises(ValidationError, match="same item more than once"):
-            statement_match.accept_match(crafted, scope)
+            statement_match.accept_match(crafted, scope, filed_at_import=False)
 
         assert not matches()
 
@@ -272,7 +272,7 @@ class TestALineWhoseDayTheBankRESTATEDSinceTheReviewIsRefused:
         with pytest.raises(
             ValidationError, match="reviewed against a different day",
         ) as refused:
-            statement_match.accept_match(submission, a_scope(seed_user))
+            statement_match.accept_match(submission, a_scope(seed_user), filed_at_import=False)
 
         assert (
             f"it was shown as {bank_day} and the bank now states "
@@ -303,7 +303,7 @@ class TestALineWhoseDayTheBankRESTATEDSinceTheReviewIsRefused:
         reviewed = submission.line
         assert reviewed.happened_on == bank_day - timedelta(days=2)
 
-        statement_match.accept_match(submission, a_scope(seed_user))
+        statement_match.accept_match(submission, a_scope(seed_user), filed_at_import=False)
 
         assert len(matches()) == 1
         assert event(purchase.ref).happened_on == bank_day - timedelta(days=2)
@@ -561,7 +561,7 @@ class TestEveryOtherRefusalFires:
                         line_id=999999, happened_on=date(2024, 1, 5),
                     ),
                 ),
-                scope,
+                scope, filed_at_import=False,
             )
 
     def test_a_second_match_on_one_line_is_refused(self, seed_user):

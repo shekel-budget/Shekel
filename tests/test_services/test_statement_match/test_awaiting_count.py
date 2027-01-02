@@ -185,7 +185,7 @@ class TestTheCountTheGridRenders:
         scope = a_scope(seed_user)
         statement_match.accept_match(
             a_submission(scope, line=line, transactions=[txn]),
-            scope,
+            scope, filed_at_import=False,
         )
         db.session.flush()
 

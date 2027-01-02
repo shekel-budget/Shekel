@@ -48,7 +48,8 @@ def transfer_of(side: EventSide) -> Transfer | None:
 def share_on(side: EventSide) -> EventShare:
     """Return the share the money on *side* is counted by: its event's one.
 
-    An event is for one plan until step#6240's splits: no act here records another share.
+    An event is for one plan, though its table could hold more: no act here records another share.
+    One deposit for several plans is an event for each, tied by its bank line (step#6240).
     """
     (share,) = side.event.shares
     return share

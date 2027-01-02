@@ -244,22 +244,6 @@ class TestTransferAccountOwnership:
 
         assert b"Invalid destination account" in resp.data
 
-    def test_ad_hoc_with_other_users_account(self, auth_client, seed_user, seed_periods):
-        """Creating an ad-hoc transfer with foreign account returns 404."""
-        other = _create_other_user()
-        savings_acct = _create_savings_account(seed_user["user"].id)
-
-        resp = auth_client.post("/transfers/ad-hoc", data={
-            "from_account_id": str(other["account"].id),
-            "to_account_id": str(savings_acct.id),
-            "amount": "50.00",
-            "pay_period_id": str(seed_periods[0].id),
-            "scenario_id": str(seed_user["scenario"].id),
-            "category_id": str(seed_user["categories"]["Rent"].id),
-        })
-
-        assert resp.status_code == 404
-
     @pytest.mark.usefixtures("seed_periods")
     def test_update_transfer_template_with_foreign_from_account(
         self, auth_client, seed_user, second_user,
@@ -661,58 +645,29 @@ class TestUniqueConstraints:
 # ── Section 7: Self-Transfer Rejection ───────────────────────────────
 
 
-class TestSelfTransferRejection:
-    """Verify that transfers from an account to itself are rejected.
+@pytest.mark.usefixtures("seed_periods")
+def test_create_self_transfer_template_rejected(auth_client, seed_user):
+    """Creating a transfer template where from == to is rejected.
 
-    Both the schema (validates_schema) and the DB (CHECK constraint)
-    enforce from_account_id != to_account_id.
+    The TransferTemplateCreateSchema validates_schema method catches
+    from_account_id == to_account_id and returns a validation error.
+    The route flashes a generic error and redirects.  The database refuses
+    the pair too, by a CHECK constraint.
     """
+    resp = auth_client.post("/transfers", data={
+        "name": "Self Transfer",
+        "amount": "100.00",
+        "from_account_id": str(seed_user["account"].id),
+        "to_account_id": str(seed_user["account"].id),
+        "recurrence_pattern": "",
+    })
 
-    @pytest.mark.usefixtures("seed_periods")
-    def test_create_self_transfer_template_rejected(self, auth_client, seed_user):
-        """Creating a transfer template where from == to is rejected.
+    # Schema validation fails → redirect with flash.
+    assert resp.status_code == 302
 
-        The TransferTemplateCreateSchema validates_schema method catches
-        from_account_id == to_account_id and returns a validation error.
-        The route flashes a generic error and redirects.
-        """
-        resp = auth_client.post("/transfers", data={
-            "name": "Self Transfer",
-            "amount": "100.00",
-            "from_account_id": str(seed_user["account"].id),
-            "to_account_id": str(seed_user["account"].id),
-            "recurrence_pattern": "",
-        })
-
-        # Schema validation fails → redirect with flash.
-        assert resp.status_code == 302
-
-        # Verify no template was created.
-        count = db.session.query(TransferTemplate).filter_by(
-            user_id=seed_user["user"].id,
-            name="Self Transfer",
-        ).count()
-        assert count == 0
-
-    def test_create_ad_hoc_self_transfer_rejected(self, auth_client, seed_user, seed_periods):
-        """Creating an ad-hoc transfer where from == to is rejected.
-
-        The TransferCreateSchema validates_schema method catches
-        from_account_id == to_account_id and returns 422 with JSON errors.
-        """
-        resp = auth_client.post("/transfers/ad-hoc", data={
-            "from_account_id": str(seed_user["account"].id),
-            "to_account_id": str(seed_user["account"].id),
-            "amount": "50.00",
-            "pay_period_id": str(seed_periods[0].id),
-            "scenario_id": str(seed_user["scenario"].id),
-        })
-
-        # Schema validation fails → 422 with error details.
-        assert resp.status_code == 422
-
-        # Verify no transfer was created.
-        count = db.session.query(Transfer).filter_by(
-            user_id=seed_user["user"].id,
-        ).count()
-        assert count == 0
+    # Verify no template was created.
+    count = db.session.query(TransferTemplate).filter_by(
+        user_id=seed_user["user"].id,
+        name="Self Transfer",
+    ).count()
+    assert count == 0

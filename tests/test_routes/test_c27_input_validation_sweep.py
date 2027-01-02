@@ -14,12 +14,6 @@ now goes through a Marshmallow schema and/or a per-FK
     (plan step ``balance:X-bi-6-1``), and the transfer PATCH a grid
     leg uses refuses the same figure.
 
-  * ``transfers.create_ad_hoc`` -- route-boundary FK ownership for
-    ``from_account_id``, ``to_account_id``, ``scenario_id``,
-    ``category_id`` collapsed into a single loop that returns 404 on
-    the first failure (``pay_period_id``'s is the service's since plan
-    step ``pay_calendar:C13-b``).
-
   * ``transfers.update_transfer`` -- route-boundary ownership probe
     on ``category_id``, the one user-scoped FK of the two the schema
     accepts whose ownership the route checks (``pay_period_id``'s is
@@ -29,14 +23,13 @@ now goes through a Marshmallow schema and/or a per-FK
     ``transfers.update_transfer_template`` -- ownership probes on
     every user-scoped FK accepted by the form.
 
-The ad-hoc and update IDOR rejections return 404 (security response
+The update IDOR rejection returns 404 (security response
 rule: "404 for both not found and not yours"); the two template
 routes are form posts and redirect (302) instead.  Each proves the
 request wrote nothing: a create made no row, and the owner's row was not
 re-pointed at the other user's.  On the
-ad-hoc and update doors the service refuses the same references with
-the same 404, so those cases grade the refusal whichever tier gives
-it.
+update door the service refuses the same reference with the same
+404, so that case grades the refusal whichever tier gives it.
 """
 
 from datetime import date
@@ -47,7 +40,6 @@ from app.enums import StatusEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.category import Category
 from app.models.scenario import Scenario
-from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.models.ref import AccountType
 from app.models.user import User, UserSettings
@@ -378,137 +370,6 @@ class TestTransactionsMarkDoneActualAmount:
             )
 
 
-# ── transfers.create_ad_hoc -- F-043 ──────────────────────────────────
-
-
-class TestTransfersAdHocFkOwnership:
-    """``transfers.create_ad_hoc`` rejects cross-user FKs with a 404.
-
-    Each test asserts (1) the response is 404 (security response
-    rule), and (2) no transfer row was created in either user's
-    namespace.  The route probes the two accounts, the scenario and
-    the category before it calls ``transfer_service.create_transfer``;
-    the period's 404 is the service's (``_get_owned_period``, plan
-    step ``pay_calendar:C13-b``), and the service refuses the other
-    four with the same 404 too, so a case cannot tell which tier
-    answered.
-    """
-
-    def _baseline_payload(self, seed_user, period, savings):
-        """Construct a valid ad-hoc payload for the seed user."""
-        return {
-            "pay_period_id": period.id,
-            "from_account_id": seed_user["account"].id,
-            "to_account_id": savings.id,
-            "amount": "75.00",
-            "scenario_id": seed_user["scenario"].id,
-            "name": "C-27 cross-user attempt",
-            "category_id": str(seed_user["categories"]["Rent"].id),
-        }
-
-    def test_cross_user_from_account_returns_404(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """``from_account_id`` belonging to another user is rejected with 404."""
-        with app.app_context():
-            savings = _create_savings_account(seed_user)
-            other = _seed_second_user_transfer_assets()
-
-            count_before = db.session.query(Transfer).count()
-            payload = self._baseline_payload(
-                seed_user, seed_periods_today[0], savings,
-            )
-            payload["from_account_id"] = other["account"].id
-
-            resp = auth_client.post("/transfers/ad-hoc", data=payload)
-            assert resp.status_code == 404
-
-            db.session.expire_all()
-            assert db.session.query(Transfer).count() == count_before, (
-                "cross-user from_account_id must not create a transfer"
-            )
-
-    def test_cross_user_to_account_returns_404(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """``to_account_id`` belonging to another user is rejected with 404."""
-        with app.app_context():
-            savings = _create_savings_account(seed_user)
-            other = _seed_second_user_transfer_assets()
-
-            count_before = db.session.query(Transfer).count()
-            payload = self._baseline_payload(
-                seed_user, seed_periods_today[0], savings,
-            )
-            payload["to_account_id"] = other["savings"].id
-
-            resp = auth_client.post("/transfers/ad-hoc", data=payload)
-            assert resp.status_code == 404
-
-            db.session.expire_all()
-            assert db.session.query(Transfer).count() == count_before
-
-    def test_cross_user_pay_period_returns_404(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """``pay_period_id`` belonging to another user is rejected with 404."""
-        with app.app_context():
-            savings = _create_savings_account(seed_user)
-            other = _seed_second_user_transfer_assets()
-
-            count_before = db.session.query(Transfer).count()
-            payload = self._baseline_payload(
-                seed_user, seed_periods_today[0], savings,
-            )
-            payload["pay_period_id"] = other["period"].id
-
-            resp = auth_client.post("/transfers/ad-hoc", data=payload)
-            assert resp.status_code == 404
-
-            db.session.expire_all()
-            assert db.session.query(Transfer).count() == count_before
-
-    def test_cross_user_scenario_returns_404(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """``scenario_id`` belonging to another user is rejected with 404."""
-        with app.app_context():
-            savings = _create_savings_account(seed_user)
-            other = _seed_second_user_transfer_assets()
-
-            count_before = db.session.query(Transfer).count()
-            payload = self._baseline_payload(
-                seed_user, seed_periods_today[0], savings,
-            )
-            payload["scenario_id"] = other["scenario"].id
-
-            resp = auth_client.post("/transfers/ad-hoc", data=payload)
-            assert resp.status_code == 404
-
-            db.session.expire_all()
-            assert db.session.query(Transfer).count() == count_before
-
-    def test_cross_user_category_returns_404(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """``category_id`` belonging to another user is rejected with 404."""
-        with app.app_context():
-            savings = _create_savings_account(seed_user)
-            other = _seed_second_user_transfer_assets()
-
-            count_before = db.session.query(Transfer).count()
-            payload = self._baseline_payload(
-                seed_user, seed_periods_today[0], savings,
-            )
-            payload["category_id"] = str(other["category"].id)
-
-            resp = auth_client.post("/transfers/ad-hoc", data=payload)
-            assert resp.status_code == 404
-
-            db.session.expire_all()
-            assert db.session.query(Transfer).count() == count_before
-
-
 # ── transfers.update_transfer -- F-043 ──────────────────────────────
 
 
@@ -589,8 +450,7 @@ class TestUpdateTransferCategoryOwnership:
 class TestCreateTransferTemplateFkOwnership:
     """``transfers.create_transfer_template`` rejects cross-user FKs.
 
-    The form-redirect UX makes the test pattern slightly different
-    from the JSON-returning ad-hoc endpoint: a 302 redirect with
+    The door answers with a redirect either way, so a 302 with
     no template row created counts as the rejection.  Each test
     counts the rows before and after to prove no side effects
     leaked.

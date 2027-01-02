@@ -162,23 +162,6 @@ The state-tax and FICA POST doors were deleted at plan step salary:X-at-1: the t
 | SM       | Cancel → `effective_amount` returns Decimal("0")                                   | ✅ `test_cancelled_transfer_effective_amount_zero`                             |
 | IDOR     | PATCH `/transfers/instance/<id>` -- other user's transfer → 404                     | ✅ `test_update_other_users_transfer`                                          |
 
-#### Ad-Hoc Creation
-
-| Category | Tests Needed                                                                                | Status                                     |
-| -------- | ------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| HP       | POST `/transfers/ad-hoc` -- creates transfer, returns 201                                    | ✅ `test_create_ad_hoc_transfer`           |
-| SP       | POST `/transfers/ad-hoc` -- validation error → 400                                           | ✅ `test_create_ad_hoc_validation_error`   |
-| SP       | POST `/transfers/ad-hoc` -- period not owned → 404                                           | ✅ `test_create_ad_hoc_other_users_period` |
-| IDEM     | POST `/transfers/ad-hoc` -- double-submit → second succeeds (no unique constraint on ad-hoc) | ✅ `test_create_ad_hoc_double_submit`      |
-
-**Estimated new tests: ~~28~~ Done**
-
----
-
-### 2.4 `routes/savings.py` -- Priority P1
-
-**Status: Complete (19 tests in `test_routes/test_savings.py`).**
-
 #### Dashboard
 
 | Category | Tests Needed                                                  | Status                                                   |

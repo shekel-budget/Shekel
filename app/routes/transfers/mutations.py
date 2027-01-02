@@ -2,20 +2,19 @@
 Shekel Budget App -- Transfer route package: instance mutations.
 
 Every state-changing route on a single transfer instance: the inline amount
-edit (PATCH), the ad-hoc create (POST), the soft/hard delete (DELETE), and the
-mark-done / cancel status actions.  The edit and status concerns share this one
-module deliberately -- their service-update + commit + stale/cell response code
-is near-identical parallel code; co-locating it keeps that intentional
-parallelism intra-file (R0801 is cross-file only) rather than re-surfacing the
-duplication the monolith hid.  Every URL and endpoint name is preserved
-verbatim from the pre-split ``app/routes/transfers.py``.  Four of the edit
-door's refusals are :mod:`._gates`'s (task#3699), which names the ones that
-stay here.
+edit (PATCH), the delete (DELETE), and the mark-done / cancel status actions.
+The edit and status concerns share this one module deliberately -- their
+service-update + commit + stale/cell response code is near-identical parallel
+code; co-locating it keeps that intentional parallelism intra-file (R0801 is
+cross-file only) rather than re-surfacing the duplication the monolith hid.
+Every URL and endpoint name is preserved verbatim from the pre-split
+``app/routes/transfers.py``.  Four of the edit door's refusals are
+:mod:`._gates`'s (task#3699), which names the ones that stay here.
 """
 
 import logging
 
-from flask import jsonify, request
+from flask import request
 from flask_login import current_user
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
@@ -23,9 +22,6 @@ from sqlalchemy.orm.exc import StaleDataError
 from app.extensions import db
 from app.models.amount_ownership import AmountOwnership
 from app.models.category import Category
-from app.models.account import Account
-from app.models.scenario import Scenario
-from app.models.transfer import Transfer
 from app import ref_cache
 from app.enums import StatusEnum
 from app.schemas.validation import PopupAct
@@ -40,7 +36,6 @@ from app.services.money_writer import HandEdit
 from app.services.one_time_transfer import remove_one_time_transfer
 from app.exceptions import NotFoundError, ValidationError as ShekelValidationError
 from app.utils.auth_helpers import require_owner
-from app.utils.db_errors import is_unique_violation
 from app.utils.error_fragments import (
     INVALID_REFERENCE_MSG,
     TRANSFER_NO_LONGER_EXISTS_MSG,
@@ -56,7 +51,7 @@ from app.routes._refused_press import (
     answer_refused_press,
     not_found,
 )
-from app.routes._render_helpers import render_transfer_cell, transfer_side_boxes
+from app.routes._render_helpers import transfer_side_boxes
 from app.utils.rendered_figure import as_rendered_field
 from app.routes.transfers._bp import transfers_bp
 from app.routes.transfers._gates import (
@@ -72,7 +67,6 @@ from app.routes.transfers._helpers import (
     _render_post_mutation_cell,
     _stale_transfer_response,
     _user_owns,
-    _xfer_create_schema,
     _xfer_update_schema,
 )
 from app.routes.transfers.forms import (
@@ -82,13 +76,6 @@ from app.routes.transfers.forms import (
 )
 
 logger = logging.getLogger(__name__)
-
-# Name of the partial unique index that backstops the ad-hoc transfer
-# double-submit fix (F-050 / C-22).  Mirrors the literal in
-# ``app/models/transfer.py:Transfer.__table_args__`` and
-# ``migrations/versions/<C-22 revision>.py``; renaming the index
-# requires a coordinated edit across all three sites.
-_TRANSFER_ADHOC_UNIQUE_INDEX = "uq_transfers_adhoc_dedupe"
 
 #: What a save changes of a transfer that another cell of the grid shows too, or shows it in
 #: another place.
@@ -111,8 +98,7 @@ def update_transfer(xfer_id):
     2026-04-15 security remediation plan): when the schema accepts
     a ``category_id``, it is verified against ``current_user.id``
     here, before the service is invoked.  This layered defense
-    matches :func:`create_ad_hoc` and
-    :func:`app.routes.transactions.create_inline`; the underlying
+    matches :func:`app.routes.transactions.create_inline`; the underlying
     ``transfer_service.update_transfer`` already runs the same
     ownership check via ``_get_owned_category``, but enforcing the
     rule at the route layer keeps the security boundary visible
@@ -328,122 +314,6 @@ def update_transfer(xfer_id):
         ),
         leg_trigger=trigger, cell_trigger=trigger,
     )
-
-
-@transfers_bp.route("/transfers/ad-hoc", methods=["POST"])
-@require_owner
-def create_ad_hoc():
-    """Create an ad-hoc (one-time) transfer.
-
-    Route-boundary FK ownership checks (commit C-27 / F-043 of the
-    2026-04-15 security remediation plan): every FK accepted from
-    the form but ``pay_period_id`` is verified against
-    ``current_user.id`` before the service is invoked, mirroring the
-    :func:`app.routes.transactions.create_inline` pattern.  The period
-    is checked by the service alone since plan step
-    ``pay_calendar:C13-b`` (the comment at the probe below says why),
-    and its ``NotFoundError`` is answered with the same 404.  This
-    layered defense is intentional: ``transfer_service`` already
-    runs the same checks via its private ``_get_owned_*`` helpers,
-    but a future refactor (or a new ``service`` consumer) that
-    skips one of those calls would silently regress the IDOR
-    protection.  Per the project security response rule, all
-    ownership failures return 404 -- the same status as a missing
-    record -- so the response leaks no information about whether
-    the row exists for someone else.
-
-    Double-submit handling (F-050 / C-22): the partial unique index
-    ``uq_transfers_adhoc_dedupe`` on
-    ``(user_id, from_account_id, to_account_id, amount, pay_period_id,
-    scenario_id)`` rejects a second active ad-hoc transfer with
-    identical parameters.  When two requests race past the form (a
-    network retry, a double-click, the back-and-resubmit pattern), the
-    first commits the transfer and the second's INSERT fires the index
-    constraint.  Rather than surface the database error as a generic
-    400, this handler treats the second request as idempotent success:
-    rolls back the failed INSERT, re-fetches the winning transfer,
-    and returns the same 201 + cell HTML the first request produced.
-    The user sees the transfer they intended to create regardless of
-    which request reached the database first.
-    """
-    errors = _xfer_create_schema.validate(request.form)
-    if errors:
-        return jsonify(errors=errors), 422
-
-    data = _xfer_create_schema.load(request.form)
-
-    # --- Route-boundary FK ownership (commit C-27 / F-043) ---
-    # Verify every FK the schema accepted belongs to the requester
-    # BEFORE the service call so the security boundary is visible at
-    # the route layer and a future refactor that bypasses
-    # ``transfer_service._get_owned_*`` does not silently regress
-    # IDOR protection.  All failures collapse to 404 per the
-    # project's security response rule -- the loop body has a
-    # single ``return`` so adding a sixth FK in the future does
-    # not push the function past pylint's too-many-returns
-    # threshold.
-    #
-    # **``pay_period_id`` left this tuple at plan step
-    # ``pay_calendar:C13-b``** (developer 2026-09-03): it duplicated
-    # ``transfer_service._ownership._get_owned_period``, which
-    # ``create_transfer`` reaches unconditionally and whose ``NotFoundError``
-    # the ``except`` below already answers with this same 404.  That service
-    # call asks the owner's derived calendar now -- one answer, no comparison
-    # -- and the four route-boundary copies of it collapsed into it.  The
-    # other four entries stay: no derivation owns their tables, so the route
-    # probe is still the first place the question can be asked.
-    for model, pk in (
-        (Account, data["from_account_id"]),
-        (Account, data["to_account_id"]),
-        (Scenario, data["scenario_id"]),
-        (Category, data["category_id"]),
-    ):
-        if not _user_owns(model, pk):
-            return "Not found", 404
-
-    projected_id = ref_cache.status_id(StatusEnum.PROJECTED)
-
-    # ``transfer_service.create_transfer`` calls ``db.session.flush()``
-    # internally to obtain the transfer's primary key, which its log event
-    # names, so the ``uq_transfers_adhoc_dedupe`` IntegrityError can fire
-    # either during the service call (the flush) or at the subsequent
-    # ``db.session.commit()``.
-    # A single ``try`` spans both so the constraint hit is translated into
-    # idempotent success (or a 400) from whichever statement trips it.
-    # ``NotFoundError`` / ``ShekelValidationError`` originate only in the
-    # service call and never at commit, so folding the commit into the same
-    # ``try`` changes no behavior.
-    try:
-        xfer = transfer_service.create_transfer(
-            transfer_service.TransferSpec(
-                user_id=current_user.id,
-                from_account_id=data["from_account_id"],
-                to_account_id=data["to_account_id"],
-                pay_period_id=data["pay_period_id"],
-                scenario_id=data["scenario_id"],
-                # An AD-HOC transfer OWNS its figure, and the schema says so:
-                # ``ck_transfers_adhoc_owns_amount`` refuses a declaration on a
-                # row carrying no template, because nobody generated it and no
-                # definition states its price.
-                amount_ownership=AmountOwnership.own(data["amount"]),
-                status_id=projected_id,
-                category_id=data["category_id"],
-                name=data.get("name"),
-                notes=data.get("notes"),
-                due_date=data.get("due_date"),
-            ),
-        )
-        db.session.commit()
-    except NotFoundError:
-        return "Not found", 404
-    except ShekelValidationError as exc:
-        return jsonify(errors={"_schema": [str(exc)]}), 400
-    except IntegrityError as exc:
-        return _handle_adhoc_integrity(exc, data)
-    logger.info("user_id=%d created ad-hoc transfer (id=%d)", current_user.id, xfer.id)
-
-    response = render_transfer_cell(xfer, wrap_div=True)
-    return response, 201, {"HX-Trigger": "balanceChanged"}
 
 
 @transfers_bp.route("/transfers/instance/<int:xfer_id>", methods=["DELETE"])
@@ -857,86 +727,3 @@ def _execute_transfer_update(xfer, data, *, amount_authored, undoes):
         return _error_transfer_response(xfer_id, INVALID_REFERENCE_MSG)
     logger.info("user_id=%d updated transfer %d", current_user.id, xfer_id)
     return None
-
-
-def _adhoc_dedupe_idempotent_response(data):
-    """Return the winning ad-hoc transfer's cell as idempotent success.
-
-    Called from ``create_ad_hoc`` when ``uq_transfers_adhoc_dedupe``
-    rejects a second concurrent INSERT.  Re-fetches the active
-    transfer matching the submitted parameters and returns the same
-    201 + ``_transfer_cell.html`` payload the first request produced
-    so the user's view matches the database state regardless of which
-    request reached PostgreSQL first.
-
-    The lookup uses the same predicate as the index (matching
-    ``transfer_template_id IS NULL`` and ``is_deleted = FALSE``) so it
-    only ever matches the row that triggered the violation.  A
-    missing match indicates the row was deleted between the
-    IntegrityError and this lookup -- vanishingly unlikely under
-    normal use, but treated as a 409 with a clear message rather than
-    a 500.
-
-    Args:
-        data: The deserialised ``TransferCreateSchema`` output for
-            the failed request.
-
-    Returns:
-        Flask response tuple: ``(html, 201, {"HX-Trigger": ...})`` on
-        success, or a 409 string on the unrecoverable race.
-    """
-    existing = (
-        db.session.query(Transfer)
-        .filter(
-            Transfer.user_id == current_user.id,
-            Transfer.from_account_id == data["from_account_id"],
-            Transfer.to_account_id == data["to_account_id"],
-            Transfer.amount == data["amount"],
-            Transfer.pay_period_id == data["pay_period_id"],
-            Transfer.scenario_id == data["scenario_id"],
-            Transfer.transfer_template_id.is_(None),
-            Transfer.is_deleted.is_(False),
-        )
-        .first()
-    )
-    if existing is None:
-        # Vanishingly rare: the winning row was soft-deleted or hard-
-        # deleted between the IntegrityError and this lookup.  Surface
-        # a 409 so the operator retries against the post-delete state
-        # instead of seeing a 500 from the missing record.
-        return (
-            "Duplicate ad-hoc transfer detected but the winning row "
-            "is no longer active.  Reload and try again.",
-            409,
-        )
-    logger.info(
-        "Duplicate ad-hoc transfer prevented; returning existing id=%d "
-        "(idempotent success)", existing.id,
-    )
-    response = render_transfer_cell(existing, wrap_div=True)
-    return response, 201, {"HX-Trigger": "balanceChanged"}
-
-
-def _handle_adhoc_integrity(exc, data):
-    """Translate an ad-hoc transfer ``IntegrityError`` into the right response.
-
-    The ``uq_transfers_adhoc_dedupe`` partial unique index (F-050 / C-22)
-    rejects a second active ad-hoc transfer with identical parameters when two
-    requests race (a double-click, a network retry).  That case is treated as
-    idempotent success -- the winning row's cell is returned (see
-    :func:`_adhoc_dedupe_idempotent_response`).  Any other ``IntegrityError``
-    is a genuine bad reference and becomes a 400.  The session is rolled back
-    before the violation is inspected.
-
-    Args:
-        exc: The caught ``IntegrityError``.
-        data: The loaded TransferCreateSchema payload for the failed request.
-
-    Returns:
-        The idempotent 201 cell response on a dedupe-index hit, or a 400
-        ``(body, status)`` tuple otherwise.
-    """
-    db.session.rollback()
-    if is_unique_violation(exc, _TRANSFER_ADHOC_UNIQUE_INDEX):
-        return _adhoc_dedupe_idempotent_response(data)
-    return "Invalid reference. Check that all referenced records exist.", 400

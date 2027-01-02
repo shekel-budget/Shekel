@@ -216,7 +216,7 @@ def put_in(purchase: Transaction, row: RowAskedFor, saved: SavedWith) -> None:
         recurrence_engine.propagate_to_unruled_definition(item, [purchase])
     if was_its_last:
         statement_match.answer_by_name_again(left)
-        definition_delete.permanently_delete_definition(left)
+        definition_delete.end_in_another(left, item)
 
 
 __all__ = [

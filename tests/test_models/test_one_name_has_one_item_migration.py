@@ -22,6 +22,7 @@ from sqlalchemy.exc import IntegrityError
 from app import ref_cache
 from app.enums import LeftoverAnswerEnum, TxnTypeEnum
 from app.extensions import db
+from app.models.joined_item import JoinedItem
 from app.models.merchant_rule import MerchantRule
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
@@ -137,12 +138,17 @@ class TestTheJoin:
             paid(row, on=row.payday)
         db.session.commit()
         rows, kept = (first, second, third), third.template_id
+        gone = {first.template_id, second.template_id}
         payments, drawn_at = [events_of(row) for row in rows], first.version_id
         balances = every_balance(seed_user, paychecks)
 
         up(first.template)
 
         assert _items() == {kept: {row.id for row in rows}}
+        assert {
+            (joined.gone_item_id, joined.transaction_template_id)
+            for joined in db.session.query(JoinedItem)
+        } == {(item_id, kept) for item_id in gone}
         assert [resolved_amount(row) for row in rows] == [
             Decimal("12.99"), Decimal("5.00"), Decimal("25.00"),
         ]

@@ -162,7 +162,9 @@ class Join:
         An unpaid one that turns from a bill into spending money, or back, is dated as an answer
         that turns it dates it (:func:`~app.services.card_row_dates.dates_once_turned`).
 
-        A merchant's answer that names the one that goes names the one that stays.
+        A merchant's answer that names the one that goes names the one that stays, and a forecast
+        written down before reads it as that one
+        (:func:`~app.services.definition_delete.end_in_another`).
         """
         goes, stays, setting = self.goes, self.stays, self.setting
         turned = [
@@ -189,7 +191,7 @@ class Join:
             db.session.expire(row)
         statement_match.answer_with_another(goes, stays)
         db.session.expire(goes)
-        definition_delete.permanently_delete_definition(goes)
+        definition_delete.end_in_another(goes, stays)
         db.session.flush()
 
 

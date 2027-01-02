@@ -73,8 +73,8 @@ from app.services.forecast_things import (
     names_today,
     occurrence_kept,
     occurrence_of,
-    thing_kept,
     thing_of,
+    things_kept,
 )
 from app.services.pay_calendar import PayCalendar
 from app.utils.dates import add_months
@@ -452,15 +452,20 @@ def _sides(
         if is_revolving(account):
             cards[account.id] = account
     del cards[cash_flow.balance.id]
-    leftovers = leftovers_today(ctx.user_id, {
-        thing_kept(item) for forecast in forecasts.values() for item in forecast.items
-    })
+    things = things_kept(ctx.user_id, (
+        item for forecast in forecasts.values() for item in forecast.items
+    ))
+    kept = {
+        account_id: [(things[item.id], item) for item in forecast.items]
+        for account_id, forecast in forecasts.items()
+    }
+    leftovers = leftovers_today(ctx.user_id, set(things.values()))
     amounts_now = {
         account: amounts for account in (cash_flow.balance, *cards.values())
         if (amounts := _amounts_now(ctx, account))[0].day <= ends_on
     }
     sides = [
-        _side(ctx, account, forecasts[account.id], leftovers, now) if account.id in forecasts
+        _side(ctx, account, kept[account.id], leftovers, now) if account.id in kept
         else _side_added_since(account, kept_on, now)
         for account, now in zip(amounts_now, _each_payment_once(amounts_now.values()))
     ]
@@ -492,7 +497,7 @@ def _each_payment_once(accounts: "Iterable[list[_Amount]]") -> "list[list[_Amoun
 
 
 def _side(
-    ctx: BalanceContext, account: Account, forecast: KeptForecast,
+    ctx: BalanceContext, account: Account, kept: "list[tuple[Thing, KeptForecastItem]]",
     leftovers: "dict[Thing, LeftoverSetting]", now: "list[_Amount]",
 ) -> _Side:
     """Return an account as its forecast had it and as it is now.
@@ -500,14 +505,13 @@ def _side(
     Args:
         ctx: The owner's read pass.
         account: The account.
-        forecast: Its forecast.
+        kept: Its forecast: which thing each part of it is now, and the part.
         leftovers: What happens to money left over of each bill and income in the forecasts.
         now: Each amount of its balance today.
     """
     recorded_as = _recorded_as(account)
     had_moved, planned = defaultdict(lambda: ZERO), []
-    for item in forecast.items:
-        thing = thing_kept(item)
+    for thing, item in kept:
         had_moved[recorded_as.get(thing, thing)] += item.moved
         planned += [
             _filed(recorded_as, _Amount(
@@ -521,7 +525,7 @@ def _side(
         had_moved=had_moved,
         planned=planned,
         now=now,
-        names={thing_kept(item): item.name for item in forecast.items},
+        names={thing: item.name for thing, item in kept},
     )
 
 

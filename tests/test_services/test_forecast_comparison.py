@@ -22,6 +22,9 @@ from app.services import transfer_service
 from app.services.balance_at import BalanceContext, grid_balance_view
 from app.services.definition_delete import permanently_delete_definition
 from app.services.forecast_comparison import Why, how_close
+from app.services.item_join import join_for
+from app.services.item_of_a_name import ItemName
+from app.services.purchase_row import SavedWith, put_in, row_asked_for
 from app.services.transaction_service import delete_transaction
 from tests._card_charges import groceries_envelope, post_charge, swipe_card, visa_at_29_owing_800
 from tests._card_items import charged_under, redeemed_by_hand
@@ -279,6 +282,105 @@ class TestMoneyTheForecastDidNotPlan:
         paid(later)
 
         assert _why(_close(seed_user)) == {"Groceries": {Why.AMOUNT_OFF: _dollars("-20.00")}}
+
+
+class TestTwoRowsJoinedSince:
+    """A joined row is one thing, whichever of its items the forecast named (step#6532).
+
+    Books, $20.00, and Kobo, $12.99, are each bought once and planned for February 10, so $967.01
+    was shown for February 12.  Kobo then takes Books' name.
+    """
+
+    @pytest.fixture(name="planned")
+    def _planned(self, seed_user, seed_periods):
+        """Plans one purchase of a name for February 10, or puts it down as paid January 12."""
+        def planned(name, amount, is_paid=False):
+            on = date(2026, 1, 12) if is_paid else _FEB_10
+            return add_txn(
+                db.session, seed_user, seed_periods[0 if is_paid else 2], name, amount,
+                due_date=on, settled_on=on if is_paid else None,
+                status_enum=StatusEnum.DONE if is_paid else StatusEnum.PROJECTED,
+            )
+        return planned
+
+    @staticmethod
+    def _join(goes, stays):
+        """Rename the whole row of *goes* to *stays*'s name."""
+        join_for(goes.template, ItemName.of(stays.template), this_payday=_JAN_29).make()
+        db.session.commit()
+
+    @staticmethod
+    def _rename(goes, stays):
+        """Rename *goes* alone, the only purchase in its row, to *stays*'s name."""
+        row = row_asked_for(goes, {"name": stays.name})
+        assert row.joins_another
+        put_in(goes, row, SavedWith(
+            day=goes.due_date, is_envelope=False,
+            leftover_answer_id=goes.template.leftover_answer_id, companion_visible=False,
+        ))
+        db.session.commit()
+
+    @pytest.mark.parametrize("way", ("_join", "_rename"))
+    def test_both_paid_as_planned_is_no_difference(self, seed_user, planned, way):
+        """Kobo's $12.99 was planned, and came, though its row is gone."""
+        books, kobo = planned("Books", "20.00"), planned("Kobo", "12.99")
+        write_down(seed_user, _KEPT)
+        getattr(self, way)(kobo, books)
+        paid(books, on=_FEB_10)
+        paid(kobo, on=_FEB_10)
+
+        close = _close(seed_user)
+
+        assert _shown_and_came(close) == (_dollars("967.01"), _dollars("967.01"))
+        assert close.items == EMPTY_TUPLE
+
+    def test_what_was_late_of_either_is_the_joined_rows(self, seed_user, planned):
+        """Books was paid and Kobo's $12.99 was not, so $12.99 of Books' $32.99 is late."""
+        books, kobo = planned("Books", "20.00"), planned("Kobo", "12.99")
+        write_down(seed_user, _KEPT)
+        self._join(kobo, books)
+        paid(books, on=_FEB_10)
+
+        [item] = _close(seed_user).items
+
+        assert (item.name, item.planned, item.came) == (
+            "Books", _dollars("-32.99"), _dollars("-20.00"),
+        )
+        assert item.why == {Why.LATE: _dollars("12.99")}
+
+    def test_what_had_moved_before_is_no_difference(self, seed_user, planned):
+        """Both were paid January 12: nothing came or went of either since."""
+        books, kobo = planned("Books", "20.00", True), planned("Kobo", "12.99", True)
+        write_down(seed_user, _KEPT)
+        self._join(kobo, books)
+
+        close = _close(seed_user)
+
+        assert _shown_and_came(close) == (_dollars("967.01"), _dollars("967.01"))
+        assert close.items == EMPTY_TUPLE
+
+    def test_a_row_joined_twice_is_the_last(self, seed_user, planned):
+        """Kobo went in Books, and Books in Reading, $5.00: all $37.99 of it is late."""
+        kobo, books, reading = (
+            planned("Kobo", "12.99"), planned("Books", "20.00"), planned("Reading", "5.00"),
+        )
+        write_down(seed_user, _KEPT)
+        self._join(kobo, books)
+        self._join(books, reading)
+
+        assert _why(_close(seed_user)) == {"Reading": {Why.LATE: _dollars("37.99")}}
+
+    def test_a_joined_row_deleted_since_keeps_the_names_it_had(self, seed_user, planned):
+        """Each is no longer planned, by what the forecast called it."""
+        books, kobo = planned("Books", "20.00"), planned("Kobo", "12.99")
+        write_down(seed_user, _KEPT)
+        self._join(kobo, books)
+        permanently_delete_definition(books.template)
+
+        assert _why(_close(seed_user)) == {
+            "Books": {Why.NO_LONGER_PLANNED: _dollars("20.00")},
+            "Kobo": {Why.NO_LONGER_PLANNED: _dollars("12.99")},
+        }
 
 
 class TestCheckingAndItsCard:

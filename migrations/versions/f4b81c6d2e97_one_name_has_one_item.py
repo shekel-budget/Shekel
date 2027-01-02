@@ -4,8 +4,9 @@ Revision ID: f4b81c6d2e97
 Revises: 8c3f5a7e19d4
 Create Date: 2027-01-02
 
-step#6532, task#8012 (ruling#6571, ruling#8003, ruling#8004)::
+step#6532, task#8012 and task#8073 (ruling#6571, ruling#8003, ruling#8004)::
 
+    joined_items              NEW, audited, one row for each item that goes
     transaction_templates     57 items of 21 names become 21, on the 2027-01-01 copy
     ex_transaction_templates_one_item_of_a_name  NEW
 
@@ -42,14 +43,18 @@ What it does
    step#6532), 2 on the copy: each stood in a paycheck beside the bill it was the rest
    of, in spending money planned at $0.00.  A bill holds payments and no purchases.
 6. Shows the joined row to his companion where any of its items was shown (ruling#8003).
-7. Adds the rule, asked as a transaction ends, since a join he makes himself is the last
+7. **Keeps which item each that goes is in now** (a Decision on step#6532,
+   ``app/models/joined_item.py``): a forecast written down names an item by its number and
+   is never edited, so without it How close would list a joined row twice.
+8. Adds the rule, asked as a transaction ends, since a join he makes himself is the last
    part of the save that gives the name.
 
 **No figure moves**, which the release's comparison on a copy of production shows.
 
-**The downgrade** drops the rule.  The joined items stay one: nothing on them says which
-item a purchase came from, the older code reads an item of several purchases, and every
-figure is as it was.  ``system.audit_log`` holds each row as it stood before.
+**The downgrade** drops the rule and ``joined_items``, which the older code has no reader
+of.  The joined items stay one: nothing on them says which item a purchase came from, the
+older code reads an item of several purchases, and every figure is as it was.
+``system.audit_log`` holds each row as it stood before, and each row of ``joined_items``.
 """
 
 from collections import namedtuple
@@ -65,6 +70,7 @@ branch_labels = None
 depends_on = None
 
 _RULE = "ex_transaction_templates_one_item_of_a_name"
+_JOINED = "joined_items"
 
 #: Every item under the 21 names he was shown, by its id on production: a name is his to
 #: join where one of these has it, so an item added to one since is joined with the rest.
@@ -157,6 +163,8 @@ _MOVE = (
     "companion_visible = (SELECT bool_or(item.companion_visible) "
     "FROM budget.transaction_templates item "
     "WHERE item.id = stays.id OR item.id = ANY(:go)) WHERE stays.id = :stays",
+    f"INSERT INTO budget.{_JOINED} (gone_item_id, transaction_template_id) "
+    "SELECT gone, :stays FROM unnest(CAST(:go AS integer[])) AS gone ORDER BY gone",
     "DELETE FROM budget.transaction_templates WHERE id = ANY(:go)",
 )
 _ANSWERS = (
@@ -323,8 +331,35 @@ def _join(connection, items):
         )
 
 
+def _keep_what_each_became():
+    """Create the audited table that says which item each that is gone is in."""
+    op.create_table(
+        _JOINED,
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("gone_item_id", sa.Integer(), nullable=False),
+        sa.Column("transaction_template_id", sa.Integer(), nullable=False),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True),
+            server_default=sa.text("now()"), nullable=False,
+        ),
+        sa.ForeignKeyConstraint(
+            ["transaction_template_id"], ["budget.transaction_templates.id"],
+            name="fk_joined_items_transaction_template_id", ondelete="CASCADE",
+        ),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("gone_item_id", name="uq_joined_items_gone_item_id"),
+        schema="budget",
+    )
+    op.execute(
+        f"CREATE TRIGGER audit_{_JOINED} "
+        f"AFTER INSERT OR UPDATE OR DELETE ON budget.{_JOINED} "
+        f"FOR EACH ROW EXECUTE FUNCTION system.audit_trigger_func()"
+    )
+
+
 def upgrade():
     """Join the items that share a name, and let no two share one from here on."""
+    _keep_what_each_became()
     connection = op.get_bind()
     for ids in connection.scalars(sa.text(_DOUBLED)).all():
         items = {item.id: item for item in connection.execute(sa.text(_ITEMS), {"ids": ids})}
@@ -335,3 +370,4 @@ def upgrade():
 def downgrade():
     """Let two items share a name again.  Those joined stay joined."""
     op.drop_constraint(_RULE, "transaction_templates", schema="budget")
+    op.drop_table(_JOINED, schema="budget")

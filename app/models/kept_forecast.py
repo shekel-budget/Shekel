@@ -24,8 +24,8 @@ out from today's records on each view, never written beside it.
 **It points at no item and at no paycheck**, by a key.  A key would stop an item's delete or
 blank the record, and the record would stop a pay schedule's rebuild or go with it.  An item is
 kept by its number and the name it had, and a number is never used again, so a deleted item's
-can only mean that item.  A bill's and a transfer's numbers are two tables' and do collide, so
-each has a column of its own.
+can only mean that item, or the one it was joined into (:mod:`app.models.joined_item`).  A
+bill's and a transfer's numbers are two tables' and do collide, so each has a column of its own.
 
 **Append-only through both tiers.**  A figure that could be edited would grade itself.  The
 shared trigger ``budget.refuse_append_only_change`` (:mod:`app.append_only_infrastructure`)

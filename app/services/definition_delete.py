@@ -53,13 +53,20 @@ the same act.  A definition holding OTHER rows -- a bank-born envelope's
 paycheck rows (**R-BAL24**), a cleared cadence's survivors, one hidden while it is
 archived (still the definition's, 10.8) -- keeps them and stays.
 
+**An item whose every row is in another ends by :func:`end_in_another`**
+(step#6532), which keeps what it became: where two rows are joined
+(:mod:`app.services.item_join`), and where the only purchase of one takes a name
+in use (:mod:`app.services.purchase_row`).
+
 Boundary discipline (``CLAUDE.md`` Architecture): an ORM row in, no Flask
 import.  It MUTATES and does NOT commit -- the caller owns the unit of work.
 """
 
 from app.extensions import db
+from app.models.joined_item import JoinedItem
 from app.models.ref import Status
 from app.models.transaction import Transaction
+from app.models.transaction_template import TransactionTemplate
 
 
 def is_last_row_of_its_definition(txn) -> bool:
@@ -121,3 +128,23 @@ def permanently_delete_definition(template) -> None:
         Transaction.status_id.notin_(settled_status_ids),
     ).delete(synchronize_session="fetch")
     db.session.delete(template)
+
+
+def end_in_another(
+    goes: TransactionTemplate, stays: TransactionTemplate,
+) -> None:
+    """Delete *goes*, every row of which is in *stays* now, and keep that it is.
+
+    What names it by a key names *stays* already.  A forecast written down names it by its
+    number alone, and reads it as *stays* by this record (:mod:`app.models.joined_item`); so
+    does one that names an item joined into *goes* before.
+
+    Args:
+        goes: The item left with no row.
+        stays: The item its rows are in, of the same owner.
+    """
+    db.session.query(JoinedItem).filter(
+        JoinedItem.transaction_template_id == goes.id,
+    ).update({JoinedItem.transaction_template_id: stays.id}, synchronize_session="fetch")
+    db.session.add(JoinedItem(gone_item_id=goes.id, transaction_template_id=stays.id))
+    permanently_delete_definition(goes)

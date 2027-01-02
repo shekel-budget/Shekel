@@ -57,6 +57,7 @@ from app.models.card_cash_back_reading import (
     CardCashBackReading,
     CardCashBackReadingImmutableError,
 )
+from app.models.joined_item import JoinedItem
 from app.models.kept_forecast import (
     KeptForecast,
     KeptForecastImmutableError,
@@ -153,6 +154,7 @@ __all__ = [
     "CardItem",
     "CardCashBackReading",
     "CardCashBackReadingImmutableError",
+    "JoinedItem",
     "KeptForecast",
     "KeptForecastImmutableError",
     "KeptForecastItem",

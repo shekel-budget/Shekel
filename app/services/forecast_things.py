@@ -11,12 +11,13 @@ Boundary discipline (``CLAUDE.md`` Architecture): plain values, no Flask import,
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from typing import NamedTuple
 
 from app import ref_cache
 from app.enums import ItemlessMoneyEnum
 from app.extensions import db
+from app.models.joined_item import JoinedItem
 from app.models.kept_forecast import KeptForecastItem, KeptForecastMove
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
@@ -107,8 +108,38 @@ def occurrence_of(of: ItemKey | ItemlessMoneyEnum) -> Occurrence:
     return Occurrence(of.place, of.record_id)
 
 
-def thing_kept(item: KeptForecastItem) -> Thing:
-    """Return which thing *item*, a part of a forecast written down, is."""
+def things_kept(
+    user_id: int, items: "Iterable[KeptForecastItem]",
+) -> "dict[int, Thing]":
+    """Return which thing each of *items*, the parts of forecasts written down, is now.
+
+    One joined into another since is that one (:mod:`app.models.joined_item`), so two of a
+    forecast can be one thing.
+
+    Args:
+        user_id: The owner of the forecasts.
+        items: The parts.
+
+    Returns:
+        Each thing, by its part's id.
+    """
+    kept = {item.id: _thing_kept(item) for item in items}
+    joined = db.session.query(
+        JoinedItem.gone_item_id, JoinedItem.transaction_template_id,
+    ).join(
+        TransactionTemplate, TransactionTemplate.id == JoinedItem.transaction_template_id,
+    ).filter(
+        TransactionTemplate.user_id == user_id,
+        JoinedItem.gone_item_id.in_({
+            thing.number for thing in kept.values() if thing.column == _BILL
+        }),
+    )
+    now = {bill_of(gone): bill_of(stays) for gone, stays in joined}
+    return {part: now.get(thing, thing) for part, thing in kept.items()}
+
+
+def _thing_kept(item: KeptForecastItem) -> Thing:
+    """Return which thing *item*, a part of a forecast, was as it was written down."""
     return next(
         Thing(column, number)
         for column in (_BILL, _TRANSFER, _ONE_TRANSFER, _NO_ITEM)
@@ -171,6 +202,6 @@ __all__ = [
     "names_today",
     "occurrence_kept",
     "occurrence_of",
-    "thing_kept",
     "thing_of",
+    "things_kept",
 ]

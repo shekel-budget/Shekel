@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% from "_form_macros.html" import form_card %}
+{% from "_nav_macros.html" import back_link %}
+{% block title %}Rename {{ item.name }} -- Shekel{% endblock title %}
+
+{# A whole row of one-time purchases, renamed (step#6532): a name typed on one purchase moves
+   that purchase alone. #}
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-md-8 col-lg-6">
+    <div class="d-flex justify-content-end mb-3">
+      {{ back_link(url_for('grid.index'), 'Budget') }}
+    </div>
+    {% call form_card('Rename ' ~ item.name, 'bi-pencil') %}
+    <form method="POST" action="{{ url_for('templates.rename_row', template_id=item.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="version_id" value="{{ item.version_id }}">
+      <p class="text-muted">
+        {{- 'Changes the one purchase in this row.' if purchases == 1 else 'Changes all ' ~ purchases ~ ' purchases in this row, paid ones too.' }}
+        To move one purchase to another row, change the name on that purchase.
+      </p>
+
+      <div class="mb-3">
+        <label for="name" class="form-label">Name</label>
+        <input type="text" id="name" name="name" class="form-control" required maxlength="200"
+               value="{{ item.name }}">
+      </div>
+
+      {# An item with no category yet shows that and may be saved so: with no option of its own
+         selected, a browser posts the first category as if it were the item's (step#6229). #}
+      {% set unfiled = item.category_id is none %}
+      <div class="mb-3">
+        <label for="category_id" class="form-label">Category</label>
+        <select id="category_id" name="category_id" class="form-select"{{ '' if unfiled else ' required' }}>
+          {% if unfiled %}
+          <option value="" selected>(no category yet)</option>
+          {% endif %}
+          {% for category in categories|sort(attribute='display_name') %}
+          <option value="{{ category.id }}"{{ ' selected' if item.category_id == category.id else '' }}>
+            {{- category.display_name }}{% if not category.is_active %} (archived){% endif -%}
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="d-flex gap-2 mt-4">
+        <button type="submit" class="btn btn-primary"><i class="bi bi-check-circle"></i> Save</button>
+        <a href="{{ url_for('grid.index') }}" class="btn btn-outline-secondary">Cancel</a>
+      </div>
+    </form>
+    {% endcall %}
+  </div>
+</div>
+{% endblock content %}

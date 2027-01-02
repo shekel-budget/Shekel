@@ -50,6 +50,7 @@ from app.models.card_item import CardItem
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services.account_projection import is_revolving
+from app.services.item_of_a_name import ItemName, name_in_use
 
 #: What a row of an item budgets: nothing, so it costs what its entries come
 #: to.
@@ -388,7 +389,9 @@ def card_item_for(card: Account, kind: CardItemKindEnum) -> TransactionTemplate:
     Raises:
         ValidationError: When *card* is not a credit card, before anything is
             written: only a card owns one, the rule the database also refuses
-            at commit (:mod:`app.card_only_infrastructure`).
+            at commit (:mod:`app.card_only_infrastructure`).  Or when its owner
+            has an item of that name on the card, in no category too: one name
+            is one item (step#6532), and theirs takes their own purchases.
     """
     words = CARD_ITEM_WORDS[kind]
     if not is_revolving(card):
@@ -411,6 +414,9 @@ def card_item_for(card: Account, kind: CardItemKindEnum) -> TransactionTemplate:
         ),
         companion_visible=False,
     )
+    refusal = name_in_use(ItemName.of(item), typed=False)
+    if refusal is not None:
+        raise ValidationError(refusal)
     db.session.add(item)
     db.session.flush()
     db.session.add(CardItem(

@@ -14,6 +14,10 @@ more paychecks, is one round.
 ``$30.00`` in it, saved ``$30.00`` less than nothing.  Money counts as carried on only while the
 row it went to still holds it: one cancelled since let it go.
 
+**A purchase added by itself to the item's row is no round** (:func:`is_of_a_round`): a $25.00
+fee beside a $60.00 water bill says nothing of what water costs (a Decision on step#6532).
+:mod:`app.services.budget_check` counts it with the one-time items of that name.
+
 **A round nothing came of is skipped, and is no ``$0.00``**: each of its rows cancelled, or closed
 with nothing bought and nothing carried on.  One still open with nothing bought is waited for.
 
@@ -204,6 +208,19 @@ def skipped_in_a_row(states: Sequence[RoundState]) -> tuple[RoundState, ...]:
     return tuple(reversed(run))
 
 
+def is_of_a_round(row: Transaction) -> bool:
+    """Whether *row*, of an item that repeats, is part of one of its rounds.
+
+    Args:
+        row: A row of an item that repeats.
+
+    Returns:
+        ``True`` for one its schedule wrote, and for one that holds money an earlier one left;
+        ``False`` for a purchase added by itself.
+    """
+    return row.recurs or bool(row.carried_from)
+
+
 def _begun(ctx: BalanceContext) -> dict[int, DerivedPeriod]:
     """Return the saved paychecks that have begun, by id."""
     return {
@@ -241,7 +258,7 @@ def _gathered(
 
     A row Carry Forward made answers no occurrence and holds another's money, so it is that
     one's round.  Where that one is from before the rows read, so is the round, and it is left
-    out.  One its owner added by hand, of no occurrence and holding nothing, is a round.
+    out, as is one that is part of none (:func:`is_of_a_round`).
 
     Args:
         rows: The rows, each after those carried into it.
@@ -249,7 +266,7 @@ def _gathered(
     """
     rounds: list[list[Transaction]] = []
     round_of: dict[int, list[Transaction]] = {}
-    for row in rows:
+    for row in filter(is_of_a_round, rows):
         sources = carried_in[row.id]
         if row.occurs_on is not None or not sources:
             round_of[row.id] = []
@@ -309,6 +326,7 @@ __all__ = [
     "Round",
     "RoundState",
     "RoundsAsked",
+    "is_of_a_round",
     "rounds_by_item",
     "skipped_in_a_row",
     "transfers_skipped_in_a_row",

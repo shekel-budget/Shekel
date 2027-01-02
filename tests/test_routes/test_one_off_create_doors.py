@@ -17,6 +17,7 @@ posted -- and read back through the app's own readers:
   (**R-BAL22**) and on the stated day where it does, which the row states
   alone (step#6536), since no schedule names it (task#8006);
 * the inline door's defaulted name reaches the definition;
+* a name its owner has already is that item, and one more purchase in its row (step#6532);
 * the IDOR and loan refusals fire BEFORE anything is minted -- a refused
   create leaves no definition behind;
 * the cell the door renders shows the resolved figure, so the grid a
@@ -26,6 +27,8 @@ import re
 from datetime import timedelta
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import StatusEnum, TxnTypeEnum
 from app.extensions import db
@@ -33,7 +36,15 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services.template_amount_service import amount_versions
 from tests._empty import EMPTY_LIST
-from tests._test_helpers import resolved_amount, leftover_answer_for, is_an_envelope
+from tests._recurring_items import moved_to
+from tests._test_helpers import (
+    create_account_of_type,
+    generate_row_of,
+    is_an_envelope,
+    leftover_answer_for,
+    make_expense_template,
+    resolved_amount,
+)
 
 
 def _inline_payload(seed_user, seed_periods_today, **overrides):
@@ -275,26 +286,189 @@ class TestTheModalDoor:
             assert _definition_count() == before
 
 
-class TestTwoOneOffsAreTwoDefinitions:
-    """Every plan item has exactly ONE definition, and each one-off is one."""
+class TestANameInUse:
+    """One name is one item, so what is added under it goes in its row (ruling#7985)."""
 
-    def test_two_creates_of_the_same_name_mint_two_definitions(
-        self, app, auth_client, seed_user, seed_periods_today,
+    @staticmethod
+    def _added(auth_client, payload, door="/transactions"):
+        """Add one; its row."""
+        known = {row_id for (row_id,) in db.session.query(Transaction.id)}
+        resp = auth_client.post(door, data=payload)
+        assert resp.status_code == 201, resp.data[:400]
+        (row,) = (
+            row for row in db.session.query(Transaction).all() if row.id not in known
+        )
+        return row
+
+    @pytest.mark.parametrize("door, payload", [
+        ("/transactions/inline", _inline_payload), ("/transactions", _modal_payload),
+    ])
+    def test_two_of_one_name_are_two_purchases_of_one_item(
+        self, auth_client, seed_user, seed_periods_today, door, payload,
     ):
-        """Two $4 coffees are two plan items (the create door's own rule)."""
-        with app.app_context():
-            before = _definition_count()
-            for _ in range(2):
-                resp = auth_client.post(
-                    "/transactions/inline",
-                    data=_inline_payload(
-                        seed_user, seed_periods_today, name="Coffee",
-                        estimated_amount="4.00",
-                    ),
-                )
-                assert resp.status_code == 201, resp.data[:400]
+        """Two $4.00 coffees in one paycheck: two purchases, each with its amount."""
+        before = _definition_count()
 
-            rows = db.session.query(Transaction).filter_by(name="Coffee").all()
-            assert len(rows) == 2
-            assert rows[0].template_id != rows[1].template_id
-            assert _definition_count() == before + 2
+        rows = [
+            self._added(auth_client, payload(
+                seed_user, seed_periods_today, name=name, estimated_amount="4.00",
+            ), door)
+            for name in ("Coffee", " coffee")
+        ]
+
+        assert rows[0].template_id == rows[1].template_id
+        assert [(row.name, resolved_amount(row)) for row in rows] == [
+            ("Coffee", Decimal("4.00")),
+        ] * 2
+        assert _definition_count() == before + 1
+
+    def test_another_category_or_the_other_way_is_another_item(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """Coffee under Rent, and money received for Coffee, share no row with it."""
+        rows = [
+            self._added(auth_client, _modal_payload(
+                seed_user, seed_periods_today, name="Coffee", **says,
+            ))
+            for says in (
+                {}, {"category_id": seed_user["categories"]["Rent"].id},
+                {"transaction_type_id": ref_cache.txn_type_id(TxnTypeEnum.INCOME)},
+            )
+        ]
+
+        assert len({row.template_id for row in rows}) == 3
+
+    def test_it_goes_in_a_repeating_row_as_a_purchase_of_its_own(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """Water is $60.00 a paycheck; $25.00 added beside it is no bill of its schedule's."""
+        water = make_expense_template(
+            db.session, seed_user, name="Water", amount="60.00", category_key="Groceries",
+        )
+        bill = generate_row_of(water, seed_periods_today[4])
+        db.session.commit()
+
+        fee = self._added(auth_client, _modal_payload(
+            seed_user, seed_periods_today, name="Water", estimated_amount="25.00",
+        ))
+
+        assert (fee.template_id, fee.recurs, fee.is_override) == (water.id, False, False)
+        assert [resolved_amount(row) for row in (bill, fee)] == [
+            Decimal("60.00"), Decimal("25.00"),
+        ]
+
+    def test_the_rows_own_settings_stand(self, auth_client, seed_user, seed_periods_today):
+        """What the form says of money left over and his wife is for a new row."""
+        first = self._added(auth_client, _modal_payload(
+            seed_user, seed_periods_today, name="Coffee", companion_visible="true",
+        ))
+
+        second = self._added(auth_client, _modal_payload(
+            seed_user, seed_periods_today, name="Coffee",
+            leftover_answer_id=leftover_answer_for(is_envelope=True),
+        ))
+
+        assert second.template_id == first.template_id
+        assert second.template.companion_visible is True
+        assert is_an_envelope(second.template) is False
+
+    def test_an_archived_name_takes_it_and_stays_archived(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """It is the item of its name still."""
+        first = self._added(auth_client, _modal_payload(
+            seed_user, seed_periods_today, name="Coffee",
+        ))
+        item_id = first.template_id
+        assert auth_client.post(f"/templates/{item_id}/archive").status_code == 302
+
+        second = self._added(auth_client, _modal_payload(
+            seed_user, seed_periods_today, name="Coffee",
+        ))
+
+        assert second.template_id == item_id
+        assert (second.template.is_active, second.is_deleted) == (False, False)
+
+
+class TestANameThatTakesNothing:
+    """It says why, and adds nothing."""
+
+    @staticmethod
+    def _refused(auth_client, payload):
+        """What the form says, no row and no item made."""
+        before = (_definition_count(), db.session.query(Transaction).count())
+        resp = auth_client.post("/transactions", data=payload)
+        assert resp.status_code == 400
+        assert (_definition_count(), db.session.query(Transaction).count()) == before
+        return resp.get_data(as_text=True)
+
+    def test_money_set_aside_with_an_open_amount_there(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """$600.00 is open in that paycheck: a second amount would be held back beside it."""
+        item = make_expense_template(
+            db.session, seed_user, name="Weekly shop", amount="600.00",
+            category_key="Groceries", is_envelope=True,
+        )
+        generate_row_of(item, seed_periods_today[4])
+        db.session.commit()
+
+        said = self._refused(auth_client, _modal_payload(
+            seed_user, seed_periods_today, name="Weekly shop",
+        ))
+
+        assert "That paycheck already has money set aside for Weekly shop." in said
+
+    def test_the_money_set_aside_for_one_time_expenses(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """Shekel works it out."""
+        item = make_expense_template(
+            db.session, seed_user, name="Unplanned", amount="200.00",
+            category_key="Groceries", is_envelope=True,
+        )
+        item.takes_one_time_expenses = True
+        db.session.commit()
+
+        said = self._refused(auth_client, _modal_payload(
+            seed_user, seed_periods_today, name="unplanned",
+        ))
+
+        assert "is the money set aside for one-time expenses" in said
+        assert "Use another name, or rename that row first." in said
+
+    def test_a_row_still_on_another_account_then(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """Water is on Checking until the next payday, and on Credit union from then.
+
+        Added in its row, a $25.00 fee asked for on Credit union would leave Checking.
+        """
+        water = make_expense_template(
+            db.session, seed_user, name="Water", amount="60.00", category_key="Groceries",
+        )
+        union = create_account_of_type(
+            seed_user, db.session, "Savings", "Credit union",
+            observed_on=seed_periods_today[0].start_date,
+        )
+        moved_to(water, union, since=seed_periods_today[5].start_date)
+        db.session.commit()
+        asked = {"name": "Water", "account_id": union.id, "estimated_amount": "25.00"}
+
+        said = self._refused(auth_client, _modal_payload(
+            seed_user, seed_periods_today, **asked,
+        ))
+
+        assert (
+            "In that paycheck Water is on Checking, so nothing can be added to it on "
+            "Credit union. Use another name."
+        ) in said
+        # From the day it is on Credit union, the same fee goes in its row.
+        taken = auth_client.post("/transactions", data=_modal_payload(
+            seed_user, seed_periods_today, pay_period_id=seed_periods_today[5].id, **asked,
+        ))
+        assert taken.status_code == 201
+        fee = db.session.query(Transaction).filter_by(
+            template_id=water.id, estimated_amount=Decimal("25.00"),
+        ).one()
+        assert fee.account_id == union.id

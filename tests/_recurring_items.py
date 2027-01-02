@@ -182,22 +182,31 @@ def fund_from(template, placement):
     db.session.commit()
 
 
+def moved_to(item, account, *, since):
+    """Put *item* on *account* from *since* on, flushed and its rows left as they are.
+
+    A transfer's receiving side is the one that moves.
+    """
+    stood = accounts_of(item)
+    side = "account_id" if stood.newest.account_id else "to_account_id"
+    write_accounts(
+        item, moved(stood, stood.newest._replace(**{side: account.id}), since),
+        goals_of(item) if isinstance(item, TransferTemplate) else NO_GOALS,
+    )
+    db.session.flush()
+
+
 def on_another_account(seed_user, item, *, since):
     """Put *item* on another account from *since* on, its rows written again and committed.
 
     Returns:
         The accounts it was on, and those it is on from *since*.
     """
-    other = empty_savings(seed_user, name="Credit union").id
-    stood = accounts_of(item)
-    side = "account_id" if stood.newest.account_id else "to_account_id"
-    write_accounts(
-        item, moved(stood, stood.newest._replace(**{side: other}), since),
-        goals_of(item) if isinstance(item, TransferTemplate) else NO_GOALS,
-    )
+    was = accounts_of(item).newest
+    moved_to(item, empty_savings(seed_user, name="Credit union"), since=since)
     db.session.commit()
     fund_from(item, PeriodPlacementEnum.CONTAINING_DATE)
-    return stood.newest, stood.newest._replace(**{side: other})
+    return was, accounts_of(item).newest
 
 
 def row_answering(template, occurs_on):

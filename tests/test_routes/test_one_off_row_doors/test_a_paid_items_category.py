@@ -3,10 +3,10 @@ Shekel Budget App -- A paid item's category is changed on its page (task#6501)
 
 No balance, loan or card reads a category, so changing one moves no figure of
 money, only the reports the item is filed under.  So it is open on a paid
-one-off, where it was locked until the payment was undone (step#6229).  A
-one-off's category is its item's, as its name is: the change files the item and
-every row of it, whatever each row's state, because the grid groups those rows
-by category and name together (ruling **R-BAL34**).  A cancelled item's stays
+one-off, where it was locked until the payment was undone (step#6229).  **Changed on one
+purchase it moves that one alone** (a Decision on step#6532), and changed for the whole row
+it files the item and every row of it, whatever each row's state, because the grid
+groups those rows by category and name together (ruling **R-BAL34**).  A cancelled item's stays
 locked, and a repeating bill's page has no category box in any status.  A
 transfer's is ``test_transfers/test_a_paid_transfers_category.py``'s.
 
@@ -28,7 +28,12 @@ from tests._events import event_of
 from tests._every_balance import every_balance
 from tests._form_controls import enabled_form_controls
 from tests._test_helpers import derived_span, field_is_disabled, row_to_place
-from tests.test_routes._row_cards import placed_one_off, row_card, submit_row_card
+from tests.test_routes._row_cards import (
+    placed_one_off,
+    row_card,
+    submit_row_card,
+    submit_whole_row,
+)
 
 from ._helpers import _recurring
 
@@ -94,7 +99,7 @@ def _saved_on_its_form(auth_client, row, **typed):
 
 
 class TestAPaidOneOff:
-    """The box is open, and the change files the item and every row of it."""
+    """The box is open, and the change files that one; the whole row has a page of its own."""
 
     @pytest.mark.parametrize("on_card", [False, True])
     def test_it_is_changed_in_place_and_no_balance_moves(
@@ -132,7 +137,7 @@ class TestAPaidOneOff:
     def test_every_row_of_the_item_follows(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """A paid, a waiting, a cancelled and a deleted row, changed from the paid one's page."""
+        """A paid, a waiting, a cancelled and a deleted row, changed for the whole row."""
         row = _pharmacy(seed_user, seed_periods_today[_NOW])
         waiting = _another_row_of(row, seed_user, seed_periods_today[_NEXT])
         cancelled = _another_row_of(row, seed_user, seed_periods_today[_AFTER])
@@ -142,25 +147,29 @@ class TestAPaidOneOff:
         db.session.commit()
         balances = every_balance(seed_user, seed_periods_today)
 
-        response = submit_row_card(auth_client, row, category_id=str(_rent(seed_user)))
+        response = submit_whole_row(
+            auth_client, row.template_id, category_id=str(_rent(seed_user)),
+        )
 
-        assert response.status_code == 200
+        assert response.status_code == 302
         assert _filed(row, waiting, cancelled, deleted) == (
             [_rent(seed_user)] * 4, _rent(seed_user),
         )
         assert every_balance(seed_user, seed_periods_today) == balances
 
-    def test_a_paid_row_follows_a_change_made_on_another_row(
+    def test_a_paid_row_stays_where_it_is_when_another_is_changed(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """Changed on the waiting row's page: the paid one goes with it."""
+        """Changed on the waiting one's page, it moves alone (step#6532)."""
         row = _pharmacy(seed_user, seed_periods_today[_NOW])
         waiting = _another_row_of(row, seed_user, seed_periods_today[_NEXT])
+        groceries = row.category_id
 
         response = submit_row_card(auth_client, waiting, category_id=str(_rent(seed_user)))
 
         assert response.status_code == 200
-        assert _filed(row, waiting) == ([_rent(seed_user)] * 2, _rent(seed_user))
+        assert _filed(row, waiting) == ([groceries, _rent(seed_user)], groceries)
+        assert _filed(waiting) == ([_rent(seed_user)], _rent(seed_user))
 
     def test_saving_a_note_files_nothing(
         self, auth_client, seed_user, seed_periods_today,
@@ -191,9 +200,9 @@ class TestAPaidOneOff:
         row = _pharmacy(seed_user, seed_periods_today[_NOW])
         waiting = _another_row_of(row, seed_user, seed_periods_today[_NEXT])
         drawn = waiting.version_id
-        assert submit_row_card(
-            auth_client, row, category_id=str(_rent(seed_user)),
-        ).status_code == 200
+        assert submit_whole_row(
+            auth_client, row.template_id, category_id=str(_rent(seed_user)),
+        ).status_code == 302
 
         response = auth_client.patch(f"/transactions/{waiting.id}", data={
             "version_id": str(drawn),

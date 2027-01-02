@@ -1,0 +1,35 @@
+{#- **Which row of the grid this purchase is in**: its name and category, on one no schedule
+    wrote, of a repeating item too (step#6532).  Typed here they move this purchase alone to the
+    row of that name (`services.purchase_row`); the whole row is renamed on a page of its own.
+    Where money left over ties it to another paycheck's, neither is offered: it cannot leave.
+
+    The category cannot be taken away: the placeholder, which the schema drops as "leave it
+    alone", is drawn only where there is none (ruling R-FN). -#}
+{% if names_its_row %}
+<div class="item-window__pair">
+  {% call field("name-" ~ txn.id, "Name") %}
+  <input type="text" name="name" id="name-{{ txn.id }}" value="{{ txn.name }}" maxlength="200" required
+         class="form-control form-control-sm">
+  {% endcall %}
+  {% call field("category-" ~ txn.id, "Category") %}
+  <select name="category_id" id="category-{{ txn.id }}" class="form-select form-select-sm">
+    {% if txn.category_id is none %}
+    <option value="" selected>(no category yet)</option>
+    {% endif %}
+    {% for category in categories|sort(attribute='display_name') %}
+    <option value="{{ category.id }}"{{ ' selected' if txn.category_id == category.id else '' }}>{{ category.display_name }}</option>
+    {% endfor %}
+  </select>
+  {% endcall %}
+</div>
+{% endif %}
+{#- A card's own Cash back, Interest or Fees (step#1038, ruling#5812, step#1247): the
+    category is the item's, so one picked here files all of the card's money of that kind. -#}
+{% if card_item %}
+<p class="form-text mt-0">Files all of this card's {{ card_item.money }}, past and to come.</p>
+{% elif purchases_in_row > 1 %}
+<p class="form-text mt-0">
+  {%- if names_its_row %}This changes this one alone. {% else %}Money left over was carried between this and another paycheck's {{ txn.name }}, so it keeps its name and category. {% endif -%}
+  <a href="{{ url_for('templates.rename_row_form', template_id=txn.template_id) }}">Rename all {{ purchases_in_row }} in this row</a>
+</p>
+{% endif %}

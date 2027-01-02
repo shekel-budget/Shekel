@@ -191,6 +191,7 @@ from app.schemas.validation.settings import UserSettingsSchema
 from app.schemas.validation.tax_refunds import RefundDaysSchema
 from app.schemas.validation.templates import (
     AverageTickSchema,
+    RowRenameSchema,
     TemplateCreateSchema,
     TemplateLeftoverSchema,
     TemplateSuggestedAmountSchema,
@@ -319,6 +320,7 @@ __all__ = [
     "TransferTemplateUpdateSchema",
     "SAME_ACCOUNT_TRANSFER_MESSAGE",
     "TransferUpdateSchema",
+    "RowRenameSchema",
     "UnplannedCreateSchema",
     "UserSettingsSchema",
     # The NC-4 pair's rule (task#5325), asked by the create schema and by the

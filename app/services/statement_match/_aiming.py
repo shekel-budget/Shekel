@@ -117,10 +117,20 @@ def reject_two_of_one_name(
         return
     made = _already_made(creation.new_envelope, item, accounts)
     if len(made) > 1:
-        raise ValidationError(
-            f"This paycheck already has {len(made)} envelopes called "
-            f"{creation.new_envelope.name}.  Pick the one this goes in.  Nothing was changed."
-        )
+        raise two_of_one_name(len(made), creation.new_envelope.name)
+
+
+def two_of_one_name(count: int, name: str) -> ValidationError:
+    """Return the refusal of a purchase that *count* envelopes of one paycheck could hold.
+
+    Args:
+        count: How many of *name* it has that take a purchase.
+        name: What they are called.
+    """
+    return ValidationError(
+        f"This paycheck already has {count} envelopes called {name}.  Pick the one this "
+        "goes in.  Nothing was changed."
+    )
 
 
 def _already_made(

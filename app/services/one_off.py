@@ -1,5 +1,11 @@
 """
-Shekel Budget App -- A ONE-OFF is a rule-less definition plus its placed rows
+Shekel Budget App -- A purchase added by itself: the item it goes in, and its row
+
+**One name has one item** (ruling#6571, step#6532): a door that adds money under a name takes
+the item its owner has by that name, archived or not, and makes one only where there is none
+(:func:`item_for`).  What the item says already stands: its category, what happens to money left
+over, and whether a companion sees it.  **One Shekel runs itself is refused**
+(:func:`refusal_of_one_it_runs`).
 
 **The ONE producer of a one-off** (plan step ``balance:X-bi-7b``, ruling
 **R-BAL20**: every plan item has exactly one definition).  A one-off budget
@@ -18,7 +24,8 @@ doors (``routes/transactions/create.py``), the row a bank line's money
 requires (``statement_match._uncategorized.mint_uncategorized``) and the
 envelope a NEW-ENVELOPE merchant answer mints the first time it fires
 (``statement_match._container._create_envelope``, ``X-f6c``'s shape).  They
-differ only in what they put in :class:`OneOffToPlace`.  :func:`place_row_of`
+differ in what they put in :class:`OneOffToPlace`; the grid's two and the bank's envelope ask
+:func:`item_for` themselves, to refuse what its item there cannot take.  :func:`place_row_of`
 has three callers of its own: that producer, the bank door placing a row of
 an existing definition where a paycheck holds none, and carry-forward
 placing the row a rule-less envelope's leftover rolls into (**R-BAL44**).
@@ -91,22 +98,31 @@ from sqlalchemy.dialects.postgresql import distinct_on
 
 from app import ref_cache
 from app.enums import StatusEnum
+from app.exceptions import ValidationError
 from app.extensions import db
+from app.models.account import Account
 from app.models.amount_ownership import AmountOwnership
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
+from app.services.card_item import CARD_ITEM_WORDS, item_kind_of
 from app.services.card_row_dates import RowDates
+from app.services.definition_accounts import accounts_of
+from app.services.item_of_a_name import ItemName, item_named
 from app.services.one_time_answer import OneTimeTerms, columns_of
 from app.services.pay_calendar import DerivedPeriod
 from app.services.recurrence_engine import unruled_row_fields
+from app.services.template_amount_service import (
+    is_salary_linked_template,
+    is_tax_return_template,
+)
 from app.utils.balance_predicates import is_projected_clause
 from app.utils.due_days import day_a_row_shows
 
 
 @dataclass(frozen=True)
 class OneOffToPlace:
-    """What a one-off's DEFINITION says, before it exists.
+    """What a one-off's DEFINITION says, before it is found or made.
 
     One field for each column of ``budget.transaction_templates`` an
     owner STATES about a plan item (``archived_on`` and ``sort_order`` take
@@ -140,7 +156,8 @@ class OneOffToPlace:
         leftover_answer_id: What happens to money left over in it
             (``ref.leftover_answers``, step#6530).  Stated by every door, with
             no default: an expense made at a form carries what the owner
-            picked, and income its one answer.
+            picked, and income its one answer.  For one that is MADE alone, as the
+            next is: an item there already says its own (step#6532).
         companion_visible: Whether a companion of the owner may see its rows
             -- likewise the definition's.
     """
@@ -152,6 +169,15 @@ class OneOffToPlace:
     category_id: "int | None"
     leftover_answer_id: int
     companion_visible: bool = False
+
+    @property
+    def called(self) -> ItemName:
+        """Return what makes an item the one this asks for."""
+        return ItemName(
+            user_id=self.user_id, account_id=self.account_id,
+            transaction_type_id=self.transaction_type_id,
+            category_id=self.category_id, name=self.name,
+        )
 
 
 @dataclass(frozen=True)
@@ -170,6 +196,10 @@ class PlacedDates:
     def shown_in(self, payday: date) -> date:
         """Return the day a row holding these is due, in the paycheck beginning *payday*."""
         return day_a_row_shows(self.stated, payday, self.on_card_from)
+
+    def day_off_a_card(self, period: DerivedPeriod) -> date:
+        """Return the day such a row is due in *period* with no card dating it later."""
+        return period.start_date if self.stated is None else self.stated
 
 
 @dataclass(frozen=True)
@@ -346,35 +376,39 @@ def dates_after_move(row: RowToMove, payday: date) -> PlacedDates:
     return PlacedDates(kept, row.on_card_from)
 
 
-def meets_an_open_pot_in(row: Transaction, period: DerivedPeriod) -> bool:
-    """Whether *period* holds money set aside for *row*'s item, still open, beside *row*.
+def meets_an_open_pot_in(
+    item: TransactionTemplate, pay_period_id: int, *,
+    scenario_id: int, besides: "Transaction | None" = None,
+) -> bool:
+    """Whether a paycheck holds money set aside for *item*, still open, other than *besides*.
 
-    **Asked where a row that would be money set aside there is moved by hand** (a Decision on
-    step#6532).  Each amount keeps what it overspends to itself, so two of one item hold back
-    too much: $600.00 and $25.00 set aside for Groceries, with $610.00 spent from the first,
-    hold back $25.00 where $15.00 is left.  A closed one holds back nothing, and a bill is no
-    money set aside, so neither stops a move.
+    **Asked where a row that would be money set aside there is added, moved or renamed by
+    hand** (Decisions on step#6532).  Each amount keeps what it overspends to itself, so two of
+    one item hold back too much: $600.00 and $25.00 set aside for Groceries, with $610.00 spent
+    from the first, hold back $25.00 where $15.00 is left.  A closed one holds back nothing, and
+    a bill is no money set aside, so neither stops it.
 
     Two can still be open at once, and each is right by itself: a schedule that names a
     paycheck twice, and a bill's row of several purchases turned into spending money.
 
     Args:
-        row: The row to be moved, before any write.
-        period: The paycheck it would move to.
+        item: The item the row ends in.
+        pay_period_id: The saved paycheck it ends in.
+        scenario_id: The scenario it is in.
+        besides: The row itself, where it is there already.
 
     Returns:
-        ``True`` where another live, unpaid row of its item there takes purchases.
+        ``True`` where a live, unpaid row of the item there takes purchases.
     """
+    rows = db.session.query(Transaction).filter(
+        Transaction.template_id == item.id,
+        Transaction.scenario_id == scenario_id,
+        Transaction.pay_period_id == pay_period_id,
+        Transaction.is_deleted.is_(False),
+        is_projected_clause(Transaction),
+    )
     return any(
-        other.tracks_purchases
-        for other in db.session.query(Transaction).filter(
-            Transaction.template_id == row.template_id,
-            Transaction.scenario_id == row.scenario_id,
-            Transaction.pay_period_id == period.period_id,
-            Transaction.id != row.id,
-            Transaction.is_deleted.is_(False),
-            is_projected_clause(Transaction),
-        )
+        row.tracks_purchases for row in rows if besides is None or row.id != besides.id
     )
 
 
@@ -496,13 +530,12 @@ def place_row_of(
     Returns:
         The placed, flushed :class:`~app.models.transaction.Transaction`.
     """
-    given = says.dates.stated
     row = Transaction(
         **unruled_row_fields(
             definition,
             RowDates(
-                given, says.dates.on_card_from, None,
-                off_a_card=period.start_date if given is None else given,
+                says.dates.stated, says.dates.on_card_from, None,
+                off_a_card=says.dates.day_off_a_card(period),
             ),
             AmountOwnership.own(says.amount),
         ).columns(),
@@ -520,6 +553,99 @@ def place_row_of(
     return row
 
 
+def refusal_of_one_it_runs(item: TransactionTemplate) -> "str | None":
+    """Return why nothing can be added to *item* by its owner, or ``None`` where it can.
+
+    Args:
+        item: The item a name typed, or a bank's line, has found.
+
+    Returns:
+        The sentence, where Shekel makes the item's rows itself and says what each is worth: a
+        card's own Cash back, Interest or Fees, a tax return's, a paycheck's, and the money set
+        aside for one-time expenses.
+    """
+    card_kind = item_kind_of(item.id)
+    if card_kind is not None:
+        words = CARD_ITEM_WORDS[card_kind]
+        what = f"holds the {words.money} your card has {words.done}"
+    elif is_tax_return_template(item):
+        what = "is worked out from your taxes"
+    elif is_salary_linked_template(item):
+        what = "is your paycheck"
+    elif item.takes_one_time_expenses:
+        what = "is the money set aside for one-time expenses"
+    else:
+        return None
+    return (
+        f"{item.name} {what}, so nothing else can go in that row. Use another name, or "
+        "rename that row first."
+    )
+
+
+def refusal_to_add_to(
+    item: TransactionTemplate, *, account_id: int, day: date,
+) -> "str | None":
+    """Return why no purchase can go in *item*, which a name has found, or ``None``.
+
+    Args:
+        item: The item of that name.
+        account_id: The account the purchase is on.
+        day: The day it is due with no card dating it later: a purchase is on the account its
+            item was on then, which can be another than the one it is on now.
+
+    Returns:
+        The sentence, where the item is one Shekel runs itself, or was on another account that
+        day: the money would leave an account nobody named.
+    """
+    runs_itself = refusal_of_one_it_runs(item)
+    if runs_itself is not None:
+        return runs_itself
+    its_account_id = accounts_of(item).on(day).account_id
+    if its_account_id == account_id:
+        return None
+    return (
+        f"In that paycheck {item.name} is on "
+        f"{db.session.get(Account, its_account_id).name}, so nothing can be added to it on "
+        f"{db.session.get(Account, account_id).name}. Use another name."
+    )
+
+
+def item_for(spec: OneOffToPlace, day: date) -> TransactionTemplate:
+    """Return the item *spec* asks for, making it where its owner has none of that name.
+
+    The one way a door that adds money under a name gets its item (step#6532), so no name has
+    two.  Does NOT commit.  FLUSHES one it makes, since the row's key needs its id.
+
+    Args:
+        spec: What the item is, and what one that is made says (:class:`OneOffToPlace`).
+        day: The day the row is due with no card dating it later.
+
+    Returns:
+        The item.  One there already keeps what it says, archived or not.
+
+    Raises:
+        ValidationError: Where the item takes no purchase then (:func:`refusal_to_add_to`).
+    """
+    item = item_named(spec.called)
+    if item is not None:
+        refusal = refusal_to_add_to(item, account_id=spec.account_id, day=day)
+        if refusal is not None:
+            raise ValidationError(refusal)
+        return item
+    item = TransactionTemplate(
+        user_id=spec.user_id,
+        newest_account_id=spec.account_id,
+        category_id=spec.category_id,
+        transaction_type_id=spec.transaction_type_id,
+        name=spec.name,
+        leftover_answer_id=spec.leftover_answer_id,
+        companion_visible=spec.companion_visible,
+    )
+    db.session.add(item)
+    db.session.flush()
+    return item
+
+
 def place_one_off(
     spec: OneOffToPlace,
     period: DerivedPeriod,
@@ -527,12 +653,11 @@ def place_one_off(
     *,
     scenario_id: int,
 ) -> Transaction:
-    """Mint a one-off's definition and place its row in *period*.
+    """Place a purchase added by itself in *period*, in the item *spec* asks for.
 
-    Two acts, in this order: the definition is written and flushed (the
-    row's key needs its id), and the row is placed by :func:`place_row_of`,
-    with the same placing arguments this function takes.  The definition states no
-    price: the amount is the row's (step#6532).
+    Two acts, in this order: its item is found or made (:func:`item_for`), and the row is
+    placed by :func:`place_row_of`, with the same placing arguments this function takes.  The
+    definition states no price: the amount is the row's (step#6532).
 
     Does NOT commit -- the route or the bank door owns the unit of work, so
     a refusal downstream (an ``IntegrityError`` on a foreign key, a settle
@@ -551,20 +676,15 @@ def place_one_off(
 
     Returns:
         The placed, flushed :class:`~app.models.transaction.Transaction`;
-        its ``template`` is the minted definition.
+        its ``template`` is the item.
+
+    Raises:
+        ValidationError: Where that item takes nothing of its owner's there.
     """
-    definition = TransactionTemplate(
-        user_id=spec.user_id,
-        newest_account_id=spec.account_id,
-        category_id=spec.category_id,
-        transaction_type_id=spec.transaction_type_id,
-        name=spec.name,
-        leftover_answer_id=spec.leftover_answer_id,
-        companion_visible=spec.companion_visible,
+    return place_row_of(
+        item_for(spec, says.dates.day_off_a_card(period)), period, says,
+        scenario_id=scenario_id,
     )
-    db.session.add(definition)
-    db.session.flush()
-    return place_row_of(definition, period, says, scenario_id=scenario_id)
 
 
 __all__ = [
@@ -575,9 +695,12 @@ __all__ = [
     "amounts_planned_last",
     "dates_after_move",
     "day_kept_by_a_move",
+    "item_for",
     "meets_an_open_pot_in",
     "place_one_off",
     "place_row_of",
+    "refusal_of_one_it_runs",
+    "refusal_to_add_to",
     "state_dates",
     "state_the_days_shown",
 ]

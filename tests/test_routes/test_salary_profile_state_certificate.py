@@ -193,15 +193,13 @@ class TestTheForm:
         assert 'value="4"' in _input(page, _ALLOWANCES)
         assert 'value="20.00"' in _input(page, _ADDITIONAL)
 
-        answered.name = "Old Job"
-        db.session.commit()
+        _save_edit_form(auth_client, answered, name="Old Job")
         blank = _create(auth_client, seed_user)
         page = auth_client.get(f"/salary/{blank.id}/edit").data.decode()
         assert 'value=""' in _input(page, _ALLOWANCES)
         assert 'value="0.00"' in _input(page, _ADDITIONAL)
 
-        blank.name = "Blank Job"
-        db.session.commit()
+        _save_edit_form(auth_client, blank, name="Blank Job")
         zero = _create(auth_client, seed_user, **{_ALLOWANCES: "0"})
         page = auth_client.get(f"/salary/{zero.id}/edit").data.decode()
         assert 'value="0"' in _input(page, _ALLOWANCES)
@@ -238,8 +236,7 @@ class TestTheCreateDoor:
         assert profile.state_withholding_allowances == 4
         assert profile.state_extra_withholding == Decimal("20.00")
 
-        profile.name = "Old Job"
-        db.session.commit()
+        _save_edit_form(auth_client, profile, name="Old Job")
         zero = _create(auth_client, seed_user, **{_ALLOWANCES: "0"})
         assert zero.state_withholding_allowances == 0
 
@@ -322,16 +319,14 @@ class TestTheUpdateDoor:
         assert stored.state_withholding_allowances is None
         assert stored.state_extra_withholding == Decimal("0.00")
 
-        stored.name = "Old Job"
-        db.session.commit()
+        _save_edit_form(auth_client, stored, name="Old Job")
         answered = _create(auth_client, seed_user, **{_ALLOWANCES: "4", _ADDITIONAL: "20"})
         _save_edit_form(auth_client, answered)
         stored = _stored(seed_user["user"].id)
         assert stored.state_withholding_allowances == 4
         assert stored.state_extra_withholding == Decimal("20.00")
 
-        stored.name = "Answered Job"
-        db.session.commit()
+        _save_edit_form(auth_client, stored, name="Answered Job")
         zero = _create(auth_client, seed_user, **{_ALLOWANCES: "0"})
         _save_edit_form(auth_client, zero)
         assert _stored(seed_user["user"].id).state_withholding_allowances == 0

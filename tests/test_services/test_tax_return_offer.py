@@ -18,7 +18,9 @@ from app.models.pay_period import PayPeriod
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services.balance_at import BalanceContext, cash_balance_at
+from app.services.category_service import category_named
 from app.services.cash_ledger import amounts_by_key
+from app.services.one_off import OneOffToPlace, item_for
 from app.services.tax_return_items import live_items
 from app.services.tax_return_offer import count_refunds, refund_offer
 from tests._empty import EMPTY_LIST
@@ -37,6 +39,7 @@ from tests._tax_returns import (
 )
 from tests._test_helpers import (
     freeze_today,
+    leftover_answer_for,
     make_full_year_periods,
     make_tax_profile,
     rebuild_calendar,
@@ -392,6 +395,47 @@ class TestTheYes:
         assert live[FEDERAL, True] != four[FEDERAL, _REFUND]
         assert live[FEDERAL, True].recurrence_rule.newest.starts_on == date(2027, 3, 30)
         assert len(live) == 4
+
+    def test_an_archived_one_of_its_name_is_brought_back_and_not_made_again(
+        self, seed_user, auth_client,
+    ):
+        """One name is one item (step#6532), so a yes after an archive says where it is."""
+        _say_yes(seed_user)
+        refund = live_items(seed_user["user"].id)[FEDERAL, True]
+        _archived(auth_client, refund)
+
+        offer = _offer(seed_user)
+
+        assert [(one.kind, one.refusal) for one in offer.choices] == [(FEDERAL, (
+            f"You already have {refund.name} in the Archived list on the Recurring page. "
+            "Bring it back or delete it there, then try again."
+        ))]
+        assert offer.is_refused
+
+    @pytest.mark.parametrize("his, in_the_way", [
+        (("federal TAX refund", _REFUND, ("Income", "Tax Refund")), FEDERAL),
+        (("NC tax owed", _OWED, ("Financial", "Income Tax")), STATE),
+    ])
+    def test_one_of_his_own_of_either_name_is_in_the_way(
+        self, seed_user, his, in_the_way,
+    ):
+        """He typed in last year's himself: it is his to rename, and the other return is free."""
+        name, kind, category = his
+        filed = category_named(seed_user["user"].id, *category)
+        item_for(OneOffToPlace(
+            user_id=seed_user["user"].id, account_id=seed_user["account"].id,
+            transaction_type_id=ref_cache.txn_type_id(kind), name=name, category_id=filed.id,
+            leftover_answer_id=leftover_answer_for(),
+        ), _BEFORE)
+        db.session.commit()
+
+        offer = _offer(seed_user)
+
+        refused = {one.kind: one.refusal for one in offer.choices}
+        assert refused.pop(in_the_way) == (
+            f"You already have {name} on {seed_user['account'].name}. Rename it, then try again."
+        )
+        assert set(refused.values()) == {None}
 
     def test_categories_of_those_names_are_used_as_they_stand(self, seed_user):
         """One of his own, and one he archived: neither is made twice."""

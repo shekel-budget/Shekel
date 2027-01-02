@@ -607,6 +607,23 @@ class TestOneTimeItemsOfItsName:
         assert line.same_name == SameName(2, Decimal("22.50"))
         assert line.average == Decimal("90.00")
 
+    def test_one_in_the_repeating_items_own_row_is_counted(
+        self, seed_user, seed_periods_today,
+    ):
+        """One name is one item (step#6532), so 7.50 more of Food is in its row: still one-time.
+
+        The 90.00 it comes to each time is the schedule's rounds alone.
+        """
+        food = _bought(seed_user, seed_periods_today, "90.00", "90.00")
+        bought_once(seed_user, seed_periods_today[1], "Food", "7.50")
+        assert {row.name for row in food.transactions} == {"Food"}
+        assert db.session.query(TransactionTemplate).filter_by(name="Food").count() == 1
+
+        line = line_of(seed_user, "Food")
+
+        assert line.same_name == SameName(1, Decimal("7.50"))
+        assert line.average == Decimal("90.00")
+
     def test_are_of_the_last_year(self, seed_user, two_years):
         """Read a year after paycheck 1 began: 0's 15.00 is out, and 1's 7.50 is in."""
         _bought(seed_user, two_years[1:], "90.00")

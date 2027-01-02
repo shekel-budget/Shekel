@@ -8,9 +8,8 @@ answers *what has this account recorded that a statement could be showing*
 (:func:`~._candidates.candidates_for`), and this answers *what budget line
 could a statement line BECOME a purchase against*
 (:func:`destinations_for`), which is ruling **R-FS**'s third shape.  Nothing
-changed on the way across except one field the step's first leaf added
-(``PurchaseDestination.recurs``) and its third leaf re-keyed (ruling
-**R-BAL24**; ``placed_on`` since step#5116).
+changed on the way across except one field the step's first leaf added and later
+ones re-keyed (``PurchaseDestination.account_id`` since step#6532).
 
 **One scope, shared by the screen that offers and the door that writes**: a
 row this does not return cannot be reached by crafting a request, and a row
@@ -206,12 +205,11 @@ def destinations_for(
             # The row's identity ACROSS periods, which is what a merchant
             # rule names (plan step X-f6a-3d) -- for a placed row of a
             # rule-less definition as much as for a generated one since leaf
-            # 7b-3 of balance:X-bi-7b (ruling R-BAL24) -- and the account of
-            # such a placed row, which a new-envelope answer's first firing
-            # converges on by name.  The rule rides on the template's joined
-            # load above, so this costs no query per row.
+            # 7b-3 of balance:X-bi-7b (ruling R-BAL24) -- and the account it is
+            # on, since a new envelope asked for by its name on that account is
+            # this one (step#6532).
             template_id=txn.template_id,
-            placed_on=None if txn.template.recurs else txn.account_id,
+            account_id=txn.account_id,
         )
         for txn in rows
         if takes_a_purchase(txn)

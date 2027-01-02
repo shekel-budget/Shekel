@@ -32,6 +32,7 @@ from app.models.transaction import Transaction
 from app.services import balance_at, entry_service
 from app.services.balance_at import BalanceContext, card_rewards
 from app.services.cash_ledger import account_opening_fact
+from app.services.one_off import OneOffToPlace, item_for
 from app.services.opening_service import BooksOpening, apply_opening_restatement
 from app.services.statement_match import RowKind, file_new_swipes, review_set
 from app.utils.dates import display_today
@@ -43,7 +44,7 @@ from tests._review_pass import a_scope
 from tests._seed_owner_fixtures import build_periods_today
 from tests._statement_forms import form_fields
 from tests._statement_rows import a_bank_line, an_import
-from tests._test_helpers import create_account_of_type
+from tests._test_helpers import create_account_of_type, leftover_answer_for
 from tests.test_routes.test_card_payment_doors import _flashes
 from tests.test_routes.test_card_rewards_card import _card, _page, _posted
 
@@ -377,6 +378,25 @@ class TestTheDoorRefuses:
             f"Visa's books open on {_words(opened_on)}, and the cash back it held "
             f"that day already counts every redemption made by then.  Date this "
             f"redemption after {_words(opened_on)}.{_UNCHANGED}",
+        )
+
+    def test_a_name_an_item_of_the_owners_has(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """One name is one item (step#6532): the card's own would be a second Cash back on it."""
+        card = _visa(seed_user, seed_periods_today)
+        item_for(OneOffToPlace(
+            user_id=seed_user["user"].id, account_id=card.id,
+            transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+            name="Cash back", category_id=None, leftover_answer_id=leftover_answer_for(),
+        ), display_today())
+        db.session.commit()
+
+        resp = _redeem(auth_client, card, "10.00")
+
+        _refused(
+            auth_client, card, resp,
+            "You already have Cash back on Visa. Rename it, then try again.",
         )
 
     def test_a_day_no_pay_period_covers(

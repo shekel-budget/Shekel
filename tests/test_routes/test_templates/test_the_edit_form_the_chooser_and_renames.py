@@ -689,16 +689,10 @@ class TestGridRowKeyBuilder:
     def test_row_key_keeps_standalone_txns_separate_by_name(
         self, app, seed_user, seed_periods_today,
     ):
-        """Rows that do not RECUR (one-offs) dedupe by (category, name), not by the link.
+        """Three one-offs in one category are a row for each name.
 
-        ``build_row_keys`` forks on ``recurs``, not on the link (ruling
-        R-BAL34): every one-off carries a definition of its own, so keyed
-        on the link two SAME-named one-offs would split into two rows.
-        Three one-offs in one category -- "One-off A" twice, in two
-        paychecks, and "One-off B" -- are two rows: the twin folds into A's
-        (the half that discriminates the fork; on placed rows a
-        different-name pair alone is two rows under either key) and B
-        stays its own.
+        "One-off A" twice, in two paychecks, and "One-off B": the twin is another purchase of
+        A's item (ruling#6571, step#6532), and B is an item of its own.
         """
         with app.app_context():
             rent_cat = seed_user["categories"]["Rent"]
@@ -743,7 +737,7 @@ class TestGridRowKeyBuilder:
                 category_id=rent_cat.id,
             )
             db.session.flush()
-            assert twin.template_id != txn_a.template_id
+            assert twin.template_id == txn_a.template_id
 
             all_cats = db.session.query(Category).filter_by(
                 user_id=seed_user["user"].id,

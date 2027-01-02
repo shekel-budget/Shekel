@@ -149,16 +149,16 @@ class TestTheBillsPopup:
         assert len(first) == 1
 
 
-@pytest.mark.parametrize("box, dated", [("category_id", False), ("name", False), ("notes", True)])
-def test_a_box_of_one_row_of_several(auth_client, seed_user, shared, box, dated):
-    """The item's name and category stay on it whichever row goes, so they change no row."""
+@pytest.mark.parametrize("box", ["category_id", "name", "notes"])
+def test_a_box_of_one_row_of_several(auth_client, seed_user, shared, box):
+    """A name or a category typed on one purchase is that purchase's alone, as a note is."""
     typed = str(seed_user["categories"]["Salary"].id) if box == "category_id" else "Refunds"
 
     _pressed(auth_client, bills_popup(auth_client, shared), "Save", **{box: typed})
 
     db.session.expire_all()
     assert str(getattr(db.session.get(Transaction, shared.id), box)) == typed
-    assert _dated() == [dated]
+    assert _dated() == [True]
 
 
 class TestAPurchase:

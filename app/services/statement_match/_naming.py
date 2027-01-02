@@ -23,6 +23,7 @@ from app.extensions import db
 from app.models.merchant_rule import MerchantRule
 from app.models.statement_import import BankStatementLine
 from app.models.transaction import Transaction
+from app.models.transaction_template import TransactionTemplate
 from app.services import definition_delete
 
 from ._bars import MerchantAnswers
@@ -55,13 +56,10 @@ def name_the_filed_definition(
     firing went in (:func:`~._placement._new_envelope_placement`)
     -- and that envelope is a rule-less definition's row
     on the account a new one goes on
-    (:attr:`~._accounts.PassAccounts.new_envelope_id`), which are the
-    placement's own two conditions.  An owner's own pick of a
-    same-named RECURRING envelope rewrites nothing: the placement never
-    converges on one, and a first build of this function keyed on the link
-    alone, so that pick turned a NEW-ENVELOPE answer into a TEMPLATE answer
-    naming the recurring definition -- a standing answer the owner never
-    stated, routing every later import (found by 7b-3's adversarial review).
+    (:attr:`~._accounts.PassAccounts.new_envelope_id`).  **One that repeats rewrites
+    nothing**, whether its owner picked it or the answer's name found it (step#6532):
+    an answer naming a repeating definition files nothing in a paycheck its schedule
+    wrote no row in, where the same answer by NAME puts one there.
     Nor does a pick of one of that name on Savings, for a card Checking pays
     (step#5116).  An owner's own new envelope under a
     different name is a one-line choice and rewrites nothing either; a
@@ -138,9 +136,19 @@ def unname_the_disposed_definition(container: Transaction) -> None:
     Args:
         container: The envelope the undo is about to remove.
     """
-    if not definition_delete.is_last_row_of_its_definition(container):
-        return
-    definition = container.template
+    if definition_delete.is_last_row_of_its_definition(container):
+        answer_by_name_again(container.template)
+
+
+def answer_by_name_again(definition: TransactionTemplate) -> None:
+    """Put every merchant's answer that names *definition* back to a new envelope of its name.
+
+    For an item about to go with nothing in it: undone (above), or its only purchase renamed
+    into another row (:mod:`app.services.purchase_row`, step#6532).
+
+    Args:
+        definition: The item, its name and category still its own.
+    """
     for rule in (
         db.session.query(MerchantRule)
         .filter(MerchantRule.template_id == definition.id)
@@ -152,6 +160,7 @@ def unname_the_disposed_definition(container: Transaction) -> None:
 
 
 __all__ = [
+    "answer_by_name_again",
     "name_the_filed_definition",
     "unname_the_disposed_definition",
 ]

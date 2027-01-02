@@ -441,10 +441,9 @@ def _new_envelope_placement(
     are converged on it by :class:`~._container.MintedEnvelopes` instead.
     What this arm decides is the first firing.
 
-    **An answer naming an envelope by name is answered by a PLACED envelope
+    **An answer naming an envelope by name is answered by the envelope
     of that name and category where one is already here** (finding
-    **N-327**, developer ruling 2026-08-20): an envelope the owner made at
-    the grid under that name carries a rule-less definition, and minting a
+    **N-327**, developer ruling 2026-08-20): minting a
     second beside it would be the fragmentation N-327 measured -- a ``Lowe's``
     answer once made 4 envelopes across 3 pay periods in one press.
     **Two of them is a guess, so it is reported instead**, the rule
@@ -457,14 +456,15 @@ def _new_envelope_placement(
     envelope, wherever it is asked for, so the line says which envelope its
     press uses and never that it makes a new one.
 
-    **A RECURRING definition's row is NOT converged on**: naming a template
-    is a DIFFERENT answer with its own resolution beside this one, and an
-    owner who means the recurring envelope has that answer available and did
-    not pick it.  Nor is one on an account a new one would not go on
+    **One that repeats is converged on like any other** since step#6532: one name is
+    one item (ruling#6571).  **One on an account a new one would not go on is not**
     (step#5116, a recorded Decision): one of that name on Savings and one on
     Checking are one candidate for a card Checking pays, and one on Savings
-    alone is none.  The FLIP is keyed on both of these too
-    (:func:`~._naming.name_the_filed_definition`).
+    alone is none.
+
+    **Where the name is an item's that this cannot see**, one whose letters differ in
+    case, a bill or one archived, the line says a new envelope and the door finds the
+    item (:func:`~._container._minted_or_new`).
 
     Args:
         rule: The stated answer, whose ``answer`` is ``NEW_ENVELOPE``.  It

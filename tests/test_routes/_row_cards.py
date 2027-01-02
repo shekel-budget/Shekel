@@ -1,5 +1,6 @@
 """The full-edit card of a one-off row or a one-time transfer, and its form posted the way a
-browser posts it, with the row or the transfer each opens on.
+browser posts it, with the row or the transfer each opens on.  And the page that renames a whole
+row of one-time purchases, posted the same way.
 """
 
 from werkzeug.datastructures import MultiDict
@@ -10,6 +11,7 @@ from app.extensions import db
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services.one_off import OneOffToPlace, place_one_off
+from tests._form_controls import enabled_form_controls
 from tests._statement_forms import form_fields
 from tests._test_helpers import derived_span, leftover_answer_for, row_to_place
 
@@ -25,11 +27,10 @@ def placed_one_off(
     row = place_one_off(
         OneOffToPlace(
             user_id=seed_user["user"].id,
-            account_id=seed_user["account"].id,
             transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
             category_id=seed_user["categories"]["Groceries"].id,
             leftover_answer_id=leftover_answer_for(is_envelope=is_envelope),
-            **{"name": "Kayla's Kindle", **item},
+            **{"name": "Kayla's Kindle", "account_id": seed_user["account"].id, **item},
         ),
         derived_span(period), row_to_place(amount, due_date=due_date),
         scenario_id=seed_user["scenario"].id,
@@ -63,6 +64,16 @@ def submit_row_card(auth_client, row, **changes):
     return auth_client.patch(
         f"/transactions/{row.id}", data=MultiDict(payload),
     )
+
+
+def submit_whole_row(auth_client, item_id, **changes):
+    """Save the page that renames the whole row of item *item_id*, *changes* typed over it."""
+    path = f"/templates/{item_id}/rename"
+    page = auth_client.get(path)
+    assert page.status_code == 200
+    posted = enabled_form_controls(page.get_data(as_text=True), path)
+    posted.update({name: [value] for name, value in changes.items()})
+    return auth_client.post(path, data=posted)
 
 
 def one_time_transfer(auth_client, seed_user, savings, period, **typed):

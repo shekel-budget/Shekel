@@ -10,12 +10,14 @@ posting reconcile between them did until task#3097.
 **This step forks on two questions** (plan step ``balance:X-bi-7b``, task#8006).
 
 *Does the row's item repeat?*  The grid popover is a one-time item's whole
-lifecycle (**R-BAL23**): the name, category and flags it posts are the DEFINITION's
+lifecycle (**R-BAL23**): the flags it posts are the DEFINITION's
 and land there through the one act the template edit form calls
 (:mod:`app.services.definition_edit`, ruling **R-BAL36**).  A repeating item has a
 form of its own for those.
 
 *Did a schedule write the row* (``Transaction.recurs``)?  One it did not is the owner's:
+a name or category typed on it puts it in the row of that name, on an item that repeats too
+(:mod:`app.services.purchase_row`, step#6532);
 a figure typed on it is its own, as the one before was, and changes nothing else
 (step#6532); a period move keeps the day somebody gave it, and
 one given none follows its paycheck (step#6536), but on a card by whether the
@@ -30,6 +32,7 @@ lazy loads the row's accessors make and the definition edit's own, and it
 does not commit.
 """
 
+from dataclasses import dataclass
 from datetime import date
 
 from app import ref_cache
@@ -45,6 +48,7 @@ from app.services import (
     transaction_service,
 )
 from app.services.amount_ownership import state_own_amount
+from app.services.card_row_dates import dates_once_turned
 from app.services.card_today import today_on_a_card
 from app.services.one_off import (
     PlacedDates,
@@ -69,7 +73,16 @@ from app.services.one_time_answer import (
 )
 from app.services.pay_calendar import DerivedPeriod, calendar_for
 from app.services.paycheck_leftover_service import choose_for_the_paycheck
+from app.services.purchase_row import (
+    ROW_FIELDS,
+    RowAskedFor,
+    SavedWith,
+    put_in,
+    refusal_to_put_in,
+    row_asked_for,
+)
 from app.services.repeating_row_move import repeating_date_after_move
+from app.utils.balance_predicates import is_projected
 from app.utils.dates import display_today
 
 from app.routes._authored_figure import keep_only_a_typed_due_date, take_a_pick
@@ -110,71 +123,140 @@ _SEAM_OWNED_FIELDS = frozenset({
     "tender_account_id",
 })
 
-#: The PATCH fields that are a placed row's DEFINITION's (ruling **R-BAL23**):
-#: what the item is called, what it is, and whether a companion sees it.
+#: The PATCH fields that are a one-time row's DEFINITION's whichever row it ends in (ruling
+#: **R-BAL23**): whether a companion sees it, and the rest a popover does not draw.
 #: Taken out of the payload before the row loop for such a row and landed on
-#: the definition through :func:`definition_edit.apply_fields`, so the row's
-#: copies of the first two are written by the propagation that brings every row
-#: of the definition into line, and the flag -- which the row reads off its
-#: definition -- is written nowhere on the row at all.  What happens to money
-#: left over is the item's too, and dated: :func:`_take_the_answer`.  DERIVED from
+#: the definition through :func:`definition_edit.apply_fields`; the row reads each off its
+#: definition, so none is written on the row at all.  What happens to money
+#: left over is the item's too, and dated: :func:`_take_the_answer`.  Its name and category say
+#: WHICH item, and so are asked first (:func:`_take_the_row_asked_for`).  DERIVED from
 #: :data:`definition_edit.EDITABLE_FIELDS` rather than spelled beside it, so
-#: a field this door pops is one that act ``apply_fields`` writes: the one it
+#: a field this door pops is one that act ``apply_fields`` writes: the other it
 #: leaves out is the type, which the popover does not offer.
-_ITEM_FIELDS = definition_edit.EDITABLE_FIELDS - {"transaction_type_id"}
+_ITEM_FIELDS = definition_edit.EDITABLE_FIELDS - ROW_FIELDS - {"transaction_type_id"}
 
 
 def _re_files_the_row(txn, data) -> bool:
     """Whether this PATCH moves a placed row to ANOTHER grid row.
 
-    The budget grid groups a rule-less definition's rows by
-    ``(category_id, name)`` (ruling **R-BAL34**), so a placed row renamed or
+    The grid's row is a name and a category, so a placed row renamed or
     re-categorised at the popover leaves the row it was drawn in -- which an
     in-place cell swap cannot express, exactly as a period move cannot.  The
     handler asks this BEFORE :func:`_apply_field_updates` lands the new
-    values, and triggers ``gridRefresh`` when it answers ``True``.  Compared
-    against the ROW's current values because those are the grid's key.
+    values, and triggers ``gridRefresh`` when it answers ``True``.
 
     Args:
         txn: The row being edited.
         data: The schema-loaded PATCH payload, before the field write.
 
     Returns:
-        ``True`` for a one-time item's row whose submitted name or category differs
-        from what the grid currently files it under; ``False`` for every
+        ``True`` for a row no schedule wrote whose submitted name or category differs
+        from its own; ``False`` for every
         other row, whose grid row a PATCH does not move.
     """
-    if txn.template.recurs:
-        return False
-    return (
-        ("name" in data and data["name"] != txn.name)
-        or ("category_id" in data and data["category_id"] != txn.category_id)
+    return txn.is_placed and any(
+        field in data and data[field] != getattr(txn, field) for field in ROW_FIELDS
     )
 
 
-def _take_the_item_fields(txn: Transaction, data: dict) -> dict:
-    """Take a placed row's ITEM fields out of *data*, and return those it states.
+def _take_the_row_asked_for(txn: Transaction, data: dict) -> RowAskedFor | None:
+    """Take a placed row's name and category out of *data*, and return the row they ask for.
 
-    Act 0 of :func:`_apply_field_updates`.  **A category posted as the row
-    already holds it states nothing about the item** (step#5160, step#6229).
-    The popover preselects the ROW's category, and a row filed before its item
-    was re-filed can hold another than the item's.  Paid, Credit or Save on that
-    row then posts the category it was drawn with, and written to the item it
-    put the item and its other rows back to the old one.  The category is the
-    one item field that can differ so: a rename reaches every row, and the two
-    flags are read off the item.
+    Act 0 of :func:`_apply_field_updates`.  **Either posted as the row
+    already holds it states nothing** (step#5160, step#6229): the popover posts both boxes
+    on every save.
 
     Args:
         txn: The placed row being edited, before any write.
-        data: The PATCH payload; every :data:`_ITEM_FIELDS` key leaves it.
+        data: The PATCH payload; both leave it.
 
     Returns:
-        The fields to write to the item, empty when the save states none.
+        The row, or ``None`` where the save leaves it in its own.
     """
-    item = {field: data.pop(field) for field in _ITEM_FIELDS if field in data}
-    if item.get("category_id") == txn.category_id:
-        item.pop("category_id", None)
-    return item
+    return row_asked_for(
+        txn, {field: data.pop(field) for field in ROW_FIELDS if field in data},
+    )
+
+
+@dataclass(frozen=True)
+class _WhereItEnds:
+    """Where a save leaves a placed row, read before any write.
+
+    Attributes:
+        moves_to: The paycheck it moves to; ``None`` when it stays in its own.
+        row: The row a name or category typed puts it in; ``None`` when it stays in its own.
+        item: The other fields of its item's the save states, by field.
+        answered: The answer for money left over the save states, if any.
+        payday: The first day of the paycheck it ends in.
+        is_envelope: Whether it is money set aside there once the save is done.
+    """
+
+    moves_to: DerivedPeriod | None
+    row: RowAskedFor | None
+    item: dict
+    answered: AnswerSave | None
+    payday: date
+    is_envelope: bool
+
+    @classmethod
+    def read(
+        cls, txn: Transaction, *, moves_to: DerivedPeriod | None = None,
+        row: RowAskedFor | None = None, item: dict | None = None,
+        answered: AnswerSave | None = None,
+    ) -> "_WhereItEnds":
+        """Return where the save leaves *txn*, by what it states.
+
+        Args:
+            txn: The placed row being edited.
+            moves_to: As :attr:`moves_to`.
+            row: As :attr:`row`.
+            item: As :attr:`item`.
+            answered: As :attr:`answered`.
+        """
+        payday = txn.payday if moves_to is None else moves_to.start_date
+        if row is not None and row.joins_another:
+            is_envelope = row.another.leftover_setting.is_envelope_on(payday)
+        elif answered is not None:
+            is_envelope = ref_cache.leftover_answer_is_pooled(answered.answer_id)
+        else:
+            is_envelope = txn.template.leftover_setting.is_envelope_on(payday)
+        return cls(moves_to, row, item or {}, answered, payday, is_envelope)
+
+    @property
+    def leaves_its_item(self) -> bool:
+        """Whether the row ends in another item than its own."""
+        return self.row is not None and not self.row.renames_its_item
+
+    def saved_with(self, txn: Transaction, dates: PlacedDates) -> SavedWith:
+        """Return what :mod:`~app.services.purchase_row` asks of a row that leaves its item.
+
+        **A name no row has takes the settings of the save**, and where that changes none,
+        those of the item the row leaves (a Decision on step#6532).
+
+        Args:
+            txn: The placed row, before any write.
+            dates: The dates the save leaves it with (:func:`_dates_left`).
+        """
+        left = txn.template
+        return SavedWith(
+            day=self.payday if dates.stated is None else dates.stated,
+            is_envelope=self.is_envelope,
+            leftover_answer_id=(
+                left.leftover_setting.answer_on(self.payday) if self.answered is None
+                else self.answered.answer_id
+            ),
+            companion_visible=self.item.get("companion_visible", left.companion_visible),
+        )
+
+    def changes_a_setting(self, txn: Transaction) -> bool:
+        """Whether the save states another answer, or another flag, than the row was drawn with.
+
+        Args:
+            txn: The placed row, before any write.
+        """
+        return self.answered is not None or any(
+            value != getattr(txn.template, field) for field, value in self.item.items()
+        )
 
 
 def _take_the_answer(
@@ -237,29 +319,32 @@ def _write_the_rows_fields(txn: Transaction, data: dict, *, placed: bool) -> Non
         setattr(txn, field, value)
 
 
-def _dates_left(
-    txn: Transaction, data: dict, *,
-    moves_to: DerivedPeriod | None, answered: AnswerSave | None,
-) -> PlacedDates:
+def _dates_left(txn: Transaction, data: dict, ends: _WhereItEnds) -> PlacedDates:
     """Return the dates this save leaves placed *txn* with, read before any write.
 
     The date is the owner's typed one, else what the row holds.  A period move keeps
     or drops it by ``one_off.dates_after_move`` (**ruling#2976** on a card), and so
     does an emptied Due Date box, in the paycheck the save leaves the row in
-    (``one_off.takes_the_day_back``, step#6885).
+    (``one_off.takes_the_day_back``, step#6885).  **An unpaid one that a name typed turns
+    from a bill into money set aside, or back, is dated as one an answer turns**
+    (``card_row_dates.dates_once_turned``), unless the save types its day.
 
     Args:
         txn: The placed row being edited.
         data: The PATCH payload, its ``due_date`` one typed or taken back.
-        moves_to: The paycheck it moves to; ``None`` when it stays in its own.
-        answered: The answer for money left over this save states, if any.
+        ends: Where the save leaves it.
     """
-    if moves_to is None and not takes_the_day_back(txn, data):
-        return PlacedDates(
-            data.get("due_date", txn.stated_due_date), txn.on_card_from,
-        )
-    payday = txn.payday if moves_to is None else moves_to.start_date
-    return dates_after_move(_row_to_date(txn, data, payday, answered), payday)
+    if ends.moves_to is not None or takes_the_day_back(txn, data):
+        return dates_after_move(_row_to_date(txn, data, ends), ends.payday)
+    if (
+        ends.leaves_its_item
+        and "due_date" not in data
+        and is_projected(txn)
+        and ends.is_envelope != txn.tracks_purchases
+    ):
+        turned = dates_once_turned(txn, is_envelope=ends.is_envelope)
+        return PlacedDates(turned.due_date, turned.on_card_from)
+    return PlacedDates(data.get("due_date", txn.stated_due_date), txn.on_card_from)
 
 
 def the_date_must_stay(txn: Transaction) -> bool:
@@ -277,7 +362,7 @@ def the_date_must_stay(txn: Transaction) -> bool:
     """
     if txn.recurs:
         return True
-    emptied = _dates_left(txn, {"due_date": None}, moves_to=None, answered=None)
+    emptied = _dates_left(txn, {"due_date": None}, _WhereItEnds.read(txn))
     return txn.stated_due_date is not None and emptied.stated is not None
 
 
@@ -312,27 +397,95 @@ def _state_what_it_says_of_unplanned(
     state_terms(txn, terms)
 
 
+def _refuse_its_row(
+    txn: Transaction, ends: _WhereItEnds, dates: PlacedDates, chosen: int | None,
+):
+    """Refuse a name or category that puts placed *txn* in a row it cannot go in.
+
+    Beside what :func:`~app.services.purchase_row.refusal_to_put_in` refuses: a setting
+    changed in the same save as a name that has a row already.  Both settings are that row's,
+    and this window said nothing of it (a Decision on step#6532).
+
+    Args:
+        txn: The placed row being edited.
+        ends: Where the save leaves it.
+        dates: The dates it leaves it with (:func:`_dates_left`).
+        chosen: What the save chose for this paycheck's money left over, if anything.
+
+    Returns:
+        A designed 400 response tuple, or ``None`` when it may go there.
+    """
+    if ends.row is None:
+        return None
+    if ends.row.joins_another and (chosen is not None or ends.changes_a_setting(txn)):
+        return _error_transaction_response(
+            txn.id,
+            f"You already have a {ends.row.another.name} row, and what happens to its money "
+            "left over and who sees it are set for the whole row. Save the name by itself "
+            "first, then change them there.",
+        )
+    refusal = refusal_to_put_in(txn, ends.row, ends.saved_with(txn, dates))
+    return None if refusal is None else _error_transaction_response(txn.id, refusal)
+
+
+def _refuse_a_second_pot(txn: Transaction, ends: _WhereItEnds):
+    """Refuse to put placed *txn* beside money set aside for its item, still open.
+
+    A move does it, and so does a name typed (``one_off.meets_an_open_pot_in``).  **A paid
+    one named so sits beside it**: it holds nothing back.
+
+    Args:
+        txn: The placed row being edited.
+        ends: Where the save leaves it.
+
+    Returns:
+        A designed 400 response tuple, or ``None`` when there is none there.
+    """
+    joins = ends.row is not None and ends.row.joins_another
+    if not ends.is_envelope or not (
+        ends.moves_to is not None or (joins and is_projected(txn))
+    ):
+        return None
+    item = ends.row.another if joins else txn.template
+    if not meets_an_open_pot_in(
+        item,
+        txn.pay_period_id if ends.moves_to is None else ends.moves_to.period_id,
+        scenario_id=txn.scenario_id, besides=txn,
+    ):
+        return None
+    way_out = "use another name" if joins else "pick another paycheck"
+    return _error_transaction_response(
+        txn.id,
+        f"That paycheck already has money set aside for {item.name}. Change that "
+        f"amount instead, or {way_out}.",
+    )
+
+
 def _refuse_where_it_lands(
-    txn: Transaction, data: dict, dates: PlacedDates,
-    moves_to: DerivedPeriod | None, answered: AnswerSave | None,
+    txn: Transaction, data: dict, dates: PlacedDates, ends: _WhereItEnds,
+    chosen: int | None,
 ):
     """The end of act 0 of :func:`_apply_field_updates`: what a placed row may not do.
 
-    Have a day taken back that it keeps all the same, being the day a card counts it from;
-    or, as money set aside, move beside an open amount of its item's
-    (``one_off.meets_an_open_pot_in``).  **Before the first write**, since that question's
-    own query would flush it.
+    Go in a row it cannot (:func:`_refuse_its_row`);
+    have a day taken back that it keeps all the same, being the day a card counts it from;
+    or, as money set aside, go beside an open amount of its item's
+    (:func:`_refuse_a_second_pot`).  **Before the first write**, since the questions'
+    own queries would flush it.
 
     Args:
         txn: The placed row being edited.
         data: The PATCH payload, its ``due_date`` one typed or taken back.
         dates: What the save leaves it with (:func:`_dates_left`).
-        moves_to: The paycheck the row moves to; ``None`` when it does not.
-        answered: The answer for money left over this save states, if any.
+        ends: Where the save leaves it.
+        chosen: What the save chose for this paycheck's money left over, if anything.
 
     Returns:
         A designed 400 response tuple, or ``None`` when the save may go on.
     """
+    refused = _refuse_its_row(txn, ends, dates, chosen)
+    if refused is not None:
+        return refused
     if takes_the_day_back(txn, data) and dates.stated is not None:
         noun = "deposit" if txn.is_income else "bill"
         return _error_transaction_response(
@@ -341,17 +494,7 @@ def _refuse_where_it_lands(
             "that day and the date cannot be taken away. You can type a different "
             "day.",
         )
-    if (
-        moves_to is not None
-        and _is_an_envelope_on(txn, moves_to.start_date, answered)
-        and meets_an_open_pot_in(txn, moves_to)
-    ):
-        return _error_transaction_response(
-            txn.id,
-            f"That paycheck already has money set aside for {txn.name}. Change that "
-            "amount instead, or pick another paycheck.",
-        )
-    return None
+    return _refuse_a_second_pot(txn, ends)
 
 
 def _re_date_a_repeating_row(
@@ -409,32 +552,13 @@ def _refuse_what_the_purchases_answer(txn: Transaction, data: dict):
     return None
 
 
-def _is_an_envelope_on(
-    txn: Transaction, payday: date, answered: AnswerSave | None,
-) -> bool:
-    """Whether placed *txn* is money set aside in the paycheck beginning *payday*.
-
-    Args:
-        txn: The placed row being edited.
-        payday: The first day of the paycheck the save leaves it in.
-        answered: The answer for money left over this save states, if any: the row is
-            what its item says it is there once the save is done.
-    """
-    if answered is None:
-        return txn.template.leftover_setting.is_envelope_on(payday)
-    return ref_cache.leftover_answer_is_pooled(answered.answer_id)
-
-
-def _row_to_date(
-    txn: Transaction, data: dict, payday: date, answered: AnswerSave | None,
-) -> RowToMove:
+def _row_to_date(txn: Transaction, data: dict, ends: _WhereItEnds) -> RowToMove:
     """Return a placed row as a move, or a day taken back, finds it, before any write.
 
     Args:
         txn: The placed row being dated.
         data: The PATCH payload, read for a ``due_date`` typed or taken back.
-        payday: The first day of the paycheck the save leaves it in.
-        answered: The answer for money left over this save states, if any: a card
+        ends: Where the save leaves it, and whether it is money set aside there: a card
             counts a bill's row from its date and an envelope's never.
     """
     return RowToMove(
@@ -442,9 +566,7 @@ def _row_to_date(
         given=data.get("due_date", txn.stated_due_date),
         shown=txn.due_date,
         on_card_from=txn.on_card_from,
-        card_today=today_on_a_card(
-            txn.account, is_envelope=_is_an_envelope_on(txn, payday, answered),
-        ),
+        card_today=today_on_a_card(txn.account, is_envelope=ends.is_envelope),
         was_envelope=txn.tracks_purchases,
     )
 
@@ -478,6 +600,25 @@ def _save_the_answer(
     return None if refusal is None else _error_transaction_response(txn.id, refusal)
 
 
+def _edit_its_item(txn: Transaction, ends: _WhereItEnds) -> None:
+    """Write what a save states of placed *txn*'s own item, and bring its rows into line.
+
+    Act 3 of :func:`_apply_field_updates`, for a row that stays in its item.  One act for a
+    name, a category and a flag, so the item's counter advances once.
+
+    Args:
+        txn: The row being edited.
+        ends: Where the save leaves it.
+    """
+    fields = ends.item if ends.row is None else {**ends.item, **ends.row.typed}
+    if not fields:
+        return
+    definition_edit.apply_fields(txn.template, fields)
+    definition_edit.propagate_to_unruled_rows(
+        txn.template, refiled="category_id" in fields,
+    )
+
+
 def _apply_field_updates(
     txn, data, *, amount_authored, period_changed, target_period,
 ):
@@ -500,11 +641,12 @@ def _apply_field_updates(
        is dropped first** (:func:`~app.routes._authored_figure
        .keep_only_a_typed_due_date`): its box posts on every save.  For a
        one-time item's row the ITEM fields (:data:`_ITEM_FIELDS`) are taken out of
-       ``data`` here (:func:`_take_the_item_fields`), so the row loop never
-       writes a definition's field onto the row (nor, until task#3097, did
-       the handler's posting pre-filter see a ``category_id`` the propagation
-       had already reconciled).  Its answer for money left over is taken out
-       beside them (:func:`_take_the_answer`, step#6530), and whether a move
+       ``data`` here, so the row loop never
+       writes a definition's field onto the row, and for any row no schedule wrote
+       so are the name and category, which say what row it goes in
+       (:func:`_take_the_row_asked_for`, step#6532).  Its answer for money left over is
+       taken out beside them (:func:`_take_the_answer`, step#6530), all of which say where
+       the save leaves the row (:class:`_WhereItEnds`), and whether a move
        takes an envelope holding purchases or carried money is read here, before
        it.  What the
        save chose for this paycheck alone is taken out too, on any row
@@ -528,8 +670,9 @@ def _apply_field_updates(
        (step#6885), follows its paycheck
        (``one_off.dates_after_move``), but on a card by
        **ruling#2976**.  **Its refusals are asked at the end of act 0**
-       (:func:`_refuse_where_it_lands`): a day a card already counts from, and money
-       set aside moved beside an open amount of its item's
+       (:func:`_refuse_where_it_lands`): a row its name asks for that cannot take it, a day
+       a card already counts from, and money
+       set aside put beside an open amount of its item's
        (``one_off.meets_an_open_pot_in``).  Before act 3, whose
        propagation states the row again at its date.  **Then the item's answer for
        money left over** (``leftover_setting_service.save_answer``), here
@@ -540,18 +683,16 @@ def _apply_field_updates(
        or moved it.  It raises where the answer would make a bill of a row holding
        purchases or carried money, and a move that would is refused beside it
        (``move_refusal``, finding#6570), for a repeating row too.
-    3. **The DEFINITION's fields** (:mod:`app.services.definition_edit`,
-       rulings **R-BAL23** / **R-BAL36**): the item fields taken out at act 0
-       are applied to ``txn.template`` -- a changed name reaches every row of
-       the definition through the bulk rename -- and the rows it holds are
-       brought into line, the row's own category included, each keeping its amount.
-       The flags need no propagation: the row reads them off its definition.  **A changed
-       category files EVERY row of the definition**, paid, cancelled and
-       overridden ones too (step#6229), as a changed name reaches them.
-       Changed is asked of THIS row (act 0 drops the one it already has):
-       a paid row filed before the item was re-filed shows its own old
-       category, and a save of its notes posts that back, which would have
-       put the whole item under it.  **Here, BEFORE the
+    3. **The row's item.**  **A name or category that puts the row in another**
+       (:func:`~app.services.purchase_row.put_in`, step#6532) takes that row alone out of
+       its item and into the one of that name, found or made, and changes nothing else of
+       either.  Otherwise it stays in its own, and **the DEFINITION's fields**
+       (:func:`_edit_its_item`, rulings **R-BAL23** / **R-BAL36**) are applied to
+       ``txn.template``: its flags, and the name and category typed on its only row, which
+       reach every row of
+       the definition, paid, cancelled and overridden ones too (step#6229), each keeping
+       its amount.
+       The flags need no propagation: the row reads them off its definition.  **Here, BEFORE the
        status arm, because the settings govern the settle**: a save that picks
        "Unpaid until paid" beside Status = Paid settles the row on
        its own figure, which needs the definition's
@@ -644,31 +785,36 @@ def _apply_field_updates(
     keep_only_a_typed_due_date(data)
     chosen = take_a_pick(data, PAYCHECK_ANSWER_KEY)
     placed = txn.is_placed
-    edits_its_item = not txn.template.recurs
-    item = _take_the_item_fields(txn, data) if edits_its_item else {}
-    answered = (
-        _take_the_answer(txn, data, target_period, moves=period_changed)
-        if edits_its_item else None
+    ends = _WhereItEnds.read(
+        txn,
+        moves_to=target_period if period_changed else None,
+        row=_take_the_row_asked_for(txn, data) if placed else None,
+        item=(
+            {} if txn.template.recurs
+            else {field: data.pop(field) for field in _ITEM_FIELDS if field in data}
+        ),
+        answered=(
+            None if txn.template.recurs
+            else _take_the_answer(txn, data, target_period, moves=period_changed)
+        ),
     )
     held = (
         what_only_an_envelope_holds(txn)
-        if period_changed and txn.tracks_purchases else None
+        if period_changed and txn.tracks_purchases and not ends.leaves_its_item
+        else None
     )
-    moves_to = target_period if period_changed else None
     if period_changed and not placed:
         _re_date_a_repeating_row(txn, data, target_period)
-    left = (
-        _dates_left(txn, data, moves_to=moves_to, answered=answered)
-        if placed else None
-    )
+    left = _dates_left(txn, data, ends) if placed else None
     refused = (
         None if left is None
-        else _refuse_where_it_lands(txn, data, left, moves_to, answered)
+        else _refuse_where_it_lands(txn, data, left, ends, chosen)
     )
     if refused is not None:
         return refused
+    saved = ends.saved_with(txn, left) if ends.leaves_its_item else None
     if placed:
-        _state_what_it_says_of_unplanned(txn, data, moves_to)
+        _state_what_it_says_of_unplanned(txn, data, ends.moves_to)
 
     # Act 1.
     _write_the_rows_fields(txn, data, placed=placed)
@@ -677,17 +823,17 @@ def _apply_field_updates(
     if left is not None:
         state_dates(txn, left)
     refused = _save_the_answer(
-        txn, answered, held=held, target_period=target_period,
+        txn, None if ends.leaves_its_item else ends.answered,
+        held=held, target_period=target_period,
     )
     if refused is not None:
         return refused
 
     # Act 3.
-    if item:
-        definition_edit.apply_fields(txn.template, item)
-        definition_edit.propagate_to_unruled_rows(
-            txn.template, refiled="category_id" in item,
-        )
+    if saved is not None:
+        put_in(txn, ends.row, saved)
+    else:
+        _edit_its_item(txn, ends)
 
     # Act 4.  The value is never ``None`` here: ``estimated_amount`` is not
     # ``allow_none`` on any of the transaction schemas, so

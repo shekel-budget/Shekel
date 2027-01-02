@@ -66,7 +66,6 @@ _IT_HAS_COME = (
     b"and the date cannot be taken away. You can type a different day."
 )
 _OUT_OF_DATE = b"This form is out of date"
-_ANOTHER_IS_DUE_THAT_DAY = b"already due that day"
 _IT_NEEDS_ITS_OWN = b"needs a date of its own"
 
 
@@ -433,10 +432,10 @@ def _answer_the_day_given(row):
 class TestItsItemsOtherRows:
     """A stopped repeat leaves an item several rows, and one save may set two alike.
 
-    No save puts two bills of one item on one day.  Two transfers may fall on one
-    (ruling#5996), each a payment of its own.  Of either, a paycheck holds one with no day:
-    nothing but its item and its paycheck tells such a row from another, so the save refuses
-    a second in words.
+    Two bills of one item may be due on one day, and a paycheck may hold several with no day,
+    each a purchase of its own (ruling#7985).  Two transfers may fall on one day too
+    (ruling#5996), but a paycheck holds one with no day: nothing but its transfer and its
+    paycheck tells such a row from another, so the save refuses a second in words.
     """
 
     @pytest.fixture(name="kind", params=["bill", "transfer"])
@@ -485,37 +484,45 @@ class TestItsItemsOtherRows:
         assert _held(first) == (None, _JAN_22)
         assert _held(second)[0] == _JAN_25
 
-    def test_the_second_may_not_be_emptied_the_same_day(self, client, kind, pair):
-        """Due Jan 22 too: a bill's day is taken, and one transfer there has no day already."""
+    def test_the_second_emptied_the_same_day(self, client, kind, pair):
+        """Due Jan 22 too: one transfer there has no day already, and a bill may be a second."""
         first, second = pair
         _saved(client, first, due_date="")
 
-        says = _ANOTHER_IS_DUE_THAT_DAY if kind == "bill" else _IT_NEEDS_ITS_OWN
-        _refused(client, second, says, due_date="")
+        if kind == "transfer":
+            _refused(client, second, _IT_NEEDS_ITS_OWN, due_date="")
+            return
+        _saved(client, second, due_date="")
 
-    def test_nor_a_day_later_with_none_of_its_own(self, app, pair):
-        """Jan 23: due that day it would meet no other day, and the paycheck holds one undated."""
+        assert _held(first) == _held(second) == (None, _JAN_22)
+
+    def test_the_second_emptied_a_day_later(self, app, kind, pair):
+        """Jan 23: due that day it meets no other day, and the paycheck holds one undated.
+
+        A second bill with no day is saved all the same, due the day it was emptied.
+        """
         first, second = pair
         first.stated_due_date = None
         _answer_the_day_given(first)
         first.on_card_from = _JAN_22
         db.session.commit()
         with held_at(_JAN_23):
-            _refused(
-                log_in_seed_user(app.test_client()), second, _IT_NEEDS_ITS_OWN,
-                due_date="",
-            )
+            client = log_in_seed_user(app.test_client())
+            if kind == "transfer":
+                _refused(client, second, _IT_NEEDS_ITS_OWN, due_date="")
+                return
+            _saved(client, second, due_date="")
 
-    def test_emptied_onto_the_day_the_other_was_given(self, client, kind, pair):
+        assert _held(first) == (None, _JAN_22)
+        assert _held(second) == (None, _JAN_23)
+
+    def test_emptied_onto_the_day_the_other_was_given(self, client, pair):
         """The second is given Jan 22; the first, emptied, would be due that day too."""
         first, second = pair
         second.stated_due_date = _JAN_22
         _answer_the_day_given(second)
         db.session.commit()
 
-        if kind == "bill":
-            _refused(client, first, _ANOTHER_IS_DUE_THAT_DAY, due_date="")
-            return
         _saved(client, first, due_date="")
 
         assert _held(first) == (None, _JAN_22)

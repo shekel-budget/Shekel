@@ -65,6 +65,7 @@ from app.services.budget_rounds import (
     Round,
     RoundsAsked,
     RoundState,
+    is_of_a_round,
     rounds_by_item,
     skipped_in_a_row,
     transfers_skipped_in_a_row,
@@ -567,12 +568,16 @@ def _one_time_items_named(
 ) -> dict[str, SameName]:
     """Return what one-time items of exactly each of *names* came to in some paychecks.
 
-    Each row is an item, as the Budget grid shows it, whatever it was bought again under.
+    Each row is an item, whatever it was bought again under: one added by itself to the
+    repeating item's own row too (:func:`~app.services.budget_rounds.is_of_a_round`).
     """
     rows = (
         db.session.query(Transaction)
         .join(TransactionTemplate, Transaction.template)
-        .options(recorded_load(), selectinload(Transaction.template))
+        .options(
+            recorded_load(), selectinload(Transaction.template),
+            selectinload(Transaction.carried_from),
+        )
         .filter(
             Transaction.user_id == ctx.user_id,
             Transaction.scenario_id == ctx.scenario_id,
@@ -583,7 +588,8 @@ def _one_time_items_named(
     )
     spent: dict[str, list[Decimal]] = defaultdict(list)
     for row in rows:
-        if not row.template.recurs and not row.is_income and spent_on(row) != ZERO:
+        is_one_time = not (row.template.recurs and is_of_a_round(row))
+        if is_one_time and not row.is_income and spent_on(row) != ZERO:
             spent[row.template.name].append(spent_on(row))
     return {name: SameName(len(each), sum(each, ZERO)) for name, each in spent.items()}
 

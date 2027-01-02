@@ -1,14 +1,13 @@
 """
 Shekel Budget App -- Transaction route package: create handlers.
 
-The POST routes that create a ONE-OFF: the inline grid-cell create and the
+The POST routes that add a purchase by itself: the inline grid-cell create and the
 Add Transaction modal's full create.  Both verify every user-scoped FK
-through the shared :func:`_resolve_owned_fks` IDOR probe, then hand what
-the form said to the one producer of a one-off
-(:func:`app.services.one_off.place_one_off`, plan step ``balance:X-bi-7b``):
-a rule-less DEFINITION carrying the name, category, flags and price, plus
-the one row it places in the submitted paycheck.  Neither route constructs a
-``Transaction`` any more -- a bare ``Transaction(**data)`` was how a
+through the shared :func:`_resolve_owned_fks` IDOR probe, then put it in the item its
+owner has by that name, or a new one (:func:`app.services.one_off.item_for`,
+step#6532), and place its row in the submitted paycheck
+(:func:`app.services.one_off.place_row_of`, plan step ``balance:X-bi-7b``).  Neither
+route constructs a ``Transaction`` any more -- a bare ``Transaction(**data)`` was how a
 link-less row came to carry its own flags and figure (ruling **R-BAL20**).
 """
 
@@ -35,7 +34,9 @@ from app.services.one_off import (
     OneOffToPlace,
     PlacedDates,
     RowToPlace,
-    place_one_off,
+    item_for,
+    meets_an_open_pot_in,
+    place_row_of,
 )
 from app.services.one_time_answer import terms_as_picked, terms_when_added
 from app.utils.auth_helpers import require_owner
@@ -93,26 +94,67 @@ def _reject_transaction_on_loan(account: Account) -> tuple[str, int] | None:
     return None
 
 
+def _item_submitted(data, period):
+    """Return the item the validated form *data* puts its purchase in.
+
+    The one its owner has by that name, in that account and category, whose own settings
+    stand, or a new one that takes the form's: what happens to money left over and whether a
+    companion sees it (**R-BAL20**, step#6532).  The owner is the SESSION's: it is not the
+    submitter's to state, and ``_resolve_owned_fks`` has already proved the account, the
+    category and the scenario are ``current_user``'s (the paycheck through the owner's derived
+    calendar), so this is the value all of them carry -- were it not, the two composite keys
+    would refuse the INSERT.
+
+    Args:
+        data: The schema-loaded POST payload.
+        period: The submitted paycheck.
+
+    Returns:
+        The :class:`~app.models.transaction_template.TransactionTemplate`, flushed.
+
+    Raises:
+        ValidationError: Where Shekel runs that item itself, where its bills of that day are on
+            another account, or where that paycheck has money set aside in it, still open.
+    """
+    due = data.get("due_date")
+    item = item_for(
+        OneOffToPlace(
+            user_id=current_user.id,
+            account_id=data["account_id"],
+            transaction_type_id=data["transaction_type_id"],
+            name=data["name"],
+            category_id=data["category_id"],
+            leftover_answer_id=data["leftover_answer_id"],
+            companion_visible=data["companion_visible"],
+        ),
+        period.start_date if due is None else due,
+    )
+    if item.leftover_setting.is_envelope_on(
+        period.start_date,
+    ) and meets_an_open_pot_in(
+        item, period.period_id, scenario_id=data["scenario_id"],
+    ):
+        raise ValidationError(
+            f"That paycheck already has money set aside for {item.name}. Add the purchase "
+            "in its box, or change the amount there."
+        )
+    return item
+
+
 def _place_submitted_one_off(data, period, account):
-    """Mint the one-off the validated form *data* describes, in *period*.
+    """Add the purchase the validated form *data* describes, in *period*.
 
     The one body both create doors share once their IDOR probes have run:
-    what the form said about the plan item goes to the DEFINITION through
-    :class:`~app.services.one_off.OneOffToPlace`, and what it said about the
+    what the form said about the plan item finds or makes its item
+    (:func:`_item_submitted`), and what it said about the
     row -- the paycheck, the scenario, a due date if the form offered one, a
-    note -- is placed beside it.  The owner is the SESSION's, exactly as the
-    routes assigned ``user_id`` before this step: it is not the submitter's
-    to state, and ``_resolve_owned_fks`` has already proved the account, the
-    category and the scenario are ``current_user``'s (the paycheck through
-    the owner's derived calendar), so this is the value all of them carry --
-    were it not, the two composite keys would refuse the INSERT.
+    note -- is placed beside it.
 
     **Born Projected** (the producer assigns it; ``status_id`` is not a
     schema field on either create schema, so a submitted value was already
     dropped): the sole path to a settled status is the status seam.  **The
     submitted figure is the row's own** (step#6532), so what one purchase was planned
-    to cost is changed on it alone.  What the form says of money left
-    over and of the companion is the definition's, not the row's (**R-BAL20**).
+    to cost is changed on it alone.
 
     **Neither form offers a due date**, so a row these doors add states none and is
     due on its paycheck's first day (step#6536).  On a card it came on today, and is
@@ -133,17 +175,13 @@ def _place_submitted_one_off(data, period, account):
 
     Returns:
         The placed, flushed :class:`~app.models.transaction.Transaction`.
+
+    Raises:
+        ValidationError: Where that row takes nothing there (:func:`_item_submitted`).
     """
-    txn = place_one_off(
-        OneOffToPlace(
-            user_id=current_user.id,
-            account_id=data["account_id"],
-            transaction_type_id=data["transaction_type_id"],
-            name=data["name"],
-            category_id=data["category_id"],
-            leftover_answer_id=data["leftover_answer_id"],
-            companion_visible=data["companion_visible"],
-        ),
+    item = _item_submitted(data, period)
+    txn = place_row_of(
+        item,
         period,
         RowToPlace(
             data["estimated_amount"],
@@ -161,8 +199,8 @@ def _place_submitted_one_off(data, period, account):
                 data.get("due_date"),
                 today_on_a_card(
                     account,
-                    is_envelope=ref_cache.leftover_answer_is_pooled(
-                        data["leftover_answer_id"],
+                    is_envelope=item.leftover_setting.is_envelope_on(
+                        period.start_date,
                     ),
                 ),
             ),
@@ -296,10 +334,9 @@ def create_transaction():
     """Create a one-off from the Add Transaction modal.
 
     The full create: a name, a category and a paycheck the owner picks
-    rather than the grid cell's.  It mints the same shape the inline door
-    does -- a rule-less definition plus one placed row -- through the same
-    producer (:func:`_place_submitted_one_off`); the two differ only in what
-    the form offers.
+    rather than the grid cell's.  It adds the same purchase the inline door
+    does, through the same producer (:func:`_place_submitted_one_off`); the two
+    differ only in what the form offers.
     """
     errors = _create_schema.validate(request.form)
     if errors:

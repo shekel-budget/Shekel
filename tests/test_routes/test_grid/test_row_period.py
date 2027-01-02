@@ -350,16 +350,12 @@ class TestGridMatchedByRowPeriod:
 
 
 class TestTheGridGroupsAOneOffsRowsByName:
-    """Ruling **R-BAL34** (plan step ``balance:X-bi-7b``, leaf 7b-2).
+    """What is added under a name is in that name's row, whatever is in it already.
 
-    Every one-off carries a definition since leaf 7b-1, and keyed on the
-    LINK ``build_row_keys`` made two same-named one-offs -- one grid row
-    with two cells before -- two rows both labelled by the name.  The grid
-    keeps the grouping the owner had: a rule-less definition's rows group by
-    ``(category_id, name)``, a recurring definition's by the definition, and
-    the two arms exclude each other's rows (the six-cell double-display of
-    ``from_scratch_architecture.md`` 10.4 trace 5 stays fixed).  Graded on
-    the CONTEXT the grid route renders, so the real producers over the real
+    One name is one item (ruling#6571, step#6532), so two purchases of a name, and one beside
+    a repeating item of it, share a row (ruling#7985).  Each is in one cell and no other (the
+    six-cell double-display of ``from_scratch_architecture.md`` 10.4 trace 5 stays fixed).
+    Graded on the CONTEXT the grid route renders, so the real producers over the real
     row set are what is measured -- in paychecks 4 and 5, the current one
     and the next, which the grid's default window draws.
     """
@@ -395,7 +391,7 @@ class TestTheGridGroupsAOneOffsRowsByName:
             first = self._place(seed_user, seed_periods_today[4], "Coffee")
             second = self._place(seed_user, seed_periods_today[5], "Coffee")
             db.session.commit()
-            assert first.template_id != second.template_id
+            assert first.template_id == second.template_id
 
             row_keys, matched = self._expense_rows(app, auth_client)
             coffee = [rk for rk in row_keys if rk.txn_name == "Coffee"]
@@ -412,16 +408,10 @@ class TestTheGridGroupsAOneOffsRowsByName:
                 seed_periods_today[5].id: [second.id],
             }
 
-    def test_a_one_off_sharing_a_recurring_definitions_name_is_its_own_row(
+    def test_a_one_off_of_a_recurring_definitions_name_is_in_its_row(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """Trace 5's six cells: the recurring row matches by template, the one-off by name.
-
-        One-off "Streaming" in paycheck 4 beside recurring "Streaming" with a
-        row in paychecks 4 and 5, same category.  Two row keys; the recurring
-        row's cells hold ITS rows only, the one-off's cell holds the one-off
-        only -- where the name-match fallback drew each into the other's.
-        """
+        """Streaming repeats, and one more is added in paycheck 4: one row, both in one cell."""
         with app.app_context():
             template = make_expense_template(
                 db.session, seed_user, amount="15.00", name="Streaming",
@@ -434,16 +424,13 @@ class TestTheGridGroupsAOneOffsRowsByName:
 
             row_keys, matched = self._expense_rows(app, auth_client)
             streaming = [rk for rk in row_keys if rk.txn_name == "Streaming"]
-            assert sorted((rk.template_id for rk in streaming), key=str) == (
-                sorted([template.id, None], key=str)
-            )
+            assert [rk.template_id for rk in streaming] == [template.id]
             by_key = {
                 (tid, period_id): [part.item.id for part in parts]
                 for (cat, tid, name, period_id), parts in matched.items()
                 if name == "Streaming"
             }
             assert by_key == {
-                (template.id, seed_periods_today[4].id): [gen_0.id],
+                (template.id, seed_periods_today[4].id): [gen_0.id, one_off.id],
                 (template.id, seed_periods_today[5].id): [gen_1.id],
-                (None, seed_periods_today[4].id): [one_off.id],
             }

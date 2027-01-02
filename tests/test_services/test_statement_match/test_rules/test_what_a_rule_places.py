@@ -305,7 +305,7 @@ class TestANewEnvelopeAnswerReusesOneOfThatNameHere:
         The envelope a previous statement created before plan step
         balance:X-bi-7b carries no definition, and until the family's cutover
         mints it one it is what the answer's first firing converges on
-        (``PurchaseDestination.placed_on``) -- a first build of leaf
+        (``PurchaseDestination.is_the_envelope``) -- a first build of leaf
         7b-3 keyed the convergence on ``is_placed`` and minted a second
         "Home Improvement" beside every legacy one (found by 7b-3's
         adversarial review; finding N-327's fragmentation back).  What such a
@@ -462,15 +462,12 @@ class TestANewEnvelopeAnswerReusesOneOfThatNameHere:
         assert placement.kind is PlacementKind.CREATE_NEW
         assert placement.new_envelope.category_id == answered.id
 
-    def test_a_same_named_template_row_is_not_reused(self, seed_user):
-        """FIRING CONTROL: naming a template is a DIFFERENT answer.
+    def test_a_repeating_envelope_of_that_name_here_is_recorded_into(self, seed_user):
+        """One name is one item, whether it repeats or not (ruling#6571, step#6532).
 
-        It has its own resolution beside this one, including the "this pay
-        period holds two of them, pick the one you mean" report that a
-        recurring definition needs.  An owner who means the recurring envelope
-        has that answer available and did not choose it, so converging onto it
-        here would make the two answers indistinguishable in effect -- and
-        would silently bypass the reporting.
+        It was passed over, and a second "Home Improvement" made beside it, since naming a
+        repeating envelope is an answer of its own.  The answer stays by name all the same
+        (``test_placing.py``).
         """
         category = seed_user["categories"]["Groceries"]
         generated = a_transaction(
@@ -490,7 +487,8 @@ class TestANewEnvelopeAnswerReusesOneOfThatNameHere:
             accounts=the_accounts(seed_user),
         )
 
-        assert placement.kind is PlacementKind.CREATE_NEW
+        assert placement.kind is PlacementKind.RECORD_IN
+        assert placement.destination.transaction_id == generated.id
 
     def test_it_matches_the_name_and_not_the_label(self, seed_user):
         """The label appends the pay-period span for a reader.

@@ -61,7 +61,5 @@ def _destination(txn, *, is_settled=False):
         ],
         is_settled=is_settled,
         template_id=txn.template_id,
-        # The account of a rule-less definition's row, as ``destinations_for``
-        # reads it (plan step balance:X-bi-7b, leaf 7b-3; step#5116).
-        placed_on=txn.account_id if txn.is_placed else None,
+        account_id=txn.account_id,
     )

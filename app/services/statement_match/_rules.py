@@ -604,7 +604,7 @@ class RuleView:
         """
         if period is None:
             return {}
-        here = {(one.name, one.category_id, one.placed_on) for one in offered}
+        here = {(one.name, one.category_id, one.account_id) for one in offered}
         found = {}
         for template_id in sorted(
             self.placeable, key=lambda one: (one == ruled, one), reverse=True,

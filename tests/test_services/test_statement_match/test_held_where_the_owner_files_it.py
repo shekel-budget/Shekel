@@ -110,12 +110,25 @@ class TestThePickedEnvelopeIsSearched:
         held = review_set(a_scope(seed_user)).held_if_added(PurchaseCreation(
             line_id=charge.id,
             new_envelope=NewEnvelope(
-                name="Household",
+                name="Hardware",
                 category_id=seed_user["categories"]["Groceries"].id,
             ),
         ))
 
         assert held is None
+
+    @pytest.mark.usefixtures("household")
+    def test_one_asked_for_by_a_name_here_is_that_envelope(self, seed_user, charge):
+        """"A new envelope called Household" is the repeating one of that name (step#6532)."""
+        held = review_set(a_scope(seed_user)).held_if_added(PurchaseCreation(
+            line_id=charge.id,
+            new_envelope=NewEnvelope(
+                name="Household",
+                category_id=seed_user["categories"]["Groceries"].id,
+            ),
+        ))
+
+        assert _labels(held) == ["Household: Target"]
 
     def test_a_one_off_envelope_to_be_placed_is_searched_by_its_definition(
         self, seed_user, charge,

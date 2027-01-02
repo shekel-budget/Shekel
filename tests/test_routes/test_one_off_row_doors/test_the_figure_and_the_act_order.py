@@ -20,7 +20,11 @@ from tests._test_helpers import (
     row_to_place,
 )
 from tests._definition_price import newest_price
-from tests.test_routes._row_cards import placed_one_off, submit_row_card
+from tests.test_routes._row_cards import (
+    placed_one_off,
+    submit_row_card,
+    submit_whole_row,
+)
 
 from ._helpers import _recurring, _rendered_companion
 
@@ -129,12 +133,12 @@ class TestTheFigureTyped:
 
 
 class TestAFigureAndACategoryOnASiblingsCard:
-    """One save states both: the item and every row of it take the category, one row the figure."""
+    """One save states both, of the purchase it was typed on and no other (step#6532)."""
 
-    def test_the_category_reaches_the_row_the_figure_was_typed_on(
+    def test_both_land_on_that_one_alone(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """One save: the figure is the row's own AND the category lands on it."""
+        """$100.00 and a new category on one of two: the other keeps its $0.00 and its row."""
         with app.app_context():
             row = placed_one_off(
                 seed_user, seed_periods_today[0], amount="0.00", name="Amazon",
@@ -156,14 +160,14 @@ class TestAFigureAndACategoryOnASiblingsCard:
             db.session.expire_all()
             row = db.session.get(Transaction, row.id)
             sibling = db.session.get(Transaction, sibling.id)
-            assert sibling.category_id == other.id
+            groceries = seed_user["categories"]["Groceries"].id
+            assert (sibling.category_id, sibling.template.category_id) == (other.id, other.id)
             assert sibling.is_override is False
             assert resolved_amount(sibling) == Decimal("100.00")
-            assert row.template.category_id == other.id
-            assert row.category_id == other.id
+            assert (row.category_id, row.template.category_id) == (groceries, groceries)
             assert resolved_amount(row) == Decimal("0.00")
 
-    def test_a_sibling_already_its_own_follows_a_later_category_edit_and_keeps_its_figure(
+    def test_one_with_a_figure_of_its_own_follows_the_whole_row_and_keeps_it(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """An OWN sibling's $100.00 is its own; its category is the item's (step#6229).
@@ -186,8 +190,10 @@ class TestAFigureAndACategoryOnASiblingsCard:
                 cat for key, cat in seed_user["categories"].items()
                 if key != "Groceries"
             )
-            resp = submit_row_card(auth_client, row, category_id=str(other.id))
-            assert resp.status_code == 200, resp.data
+            resp = submit_whole_row(
+                auth_client, row.template_id, category_id=str(other.id),
+            )
+            assert resp.status_code == 302, resp.data
             db.session.expire_all()
             row = db.session.get(Transaction, row.id)
             sibling = db.session.get(Transaction, sibling.id)

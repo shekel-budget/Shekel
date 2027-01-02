@@ -288,7 +288,7 @@ class TestARuleNamesTheEnvelopeTheLineIsPutIn:
             "this case needs a one-off's DEFINITION-linked row or it grades "
             "nothing"
         )
-        assert destination.placed_on == seed_user["account"].id
+        assert destination.account_id == seed_user["account"].id
 
         rule = rule_naming(7, destination.template_id)
 

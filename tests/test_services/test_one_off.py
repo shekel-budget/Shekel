@@ -595,6 +595,13 @@ class TestMoneySetAsideIsOneOpenAmountAPaycheck:
         db.session.commit()
         return row, here, other, there
 
+    @staticmethod
+    def _met(row, period):
+        """Whether *period* holds an open amount of *row*'s item, *row* itself aside."""
+        return meets_an_open_pot_in(
+            row.template, period.period_id, scenario_id=row.scenario_id, besides=row,
+        )
+
     def test_an_open_one_is_met_where_it_is_and_nowhere_else(
         self, app, seed_user, seed_periods_today,
     ):
@@ -602,8 +609,8 @@ class TestMoneySetAsideIsOneOpenAmountAPaycheck:
         with app.app_context():
             row, here, _other, there = self._two(seed_user, seed_periods_today)
 
-            assert meets_an_open_pot_in(row, there) is True
-            assert meets_an_open_pot_in(row, here) is False
+            assert self._met(row, there) is True
+            assert self._met(row, here) is False
 
     def test_a_bill_there_is_no_money_set_aside(self, app, seed_user, seed_periods_today):
         """An unpaid purchase of the item holds no open amount."""
@@ -612,7 +619,7 @@ class TestMoneySetAsideIsOneOpenAmountAPaycheck:
                 seed_user, seed_periods_today, is_envelope=False,
             )
 
-            assert meets_an_open_pot_in(row, there) is False
+            assert self._met(row, there) is False
 
     @pytest.mark.parametrize("gone", ["paid", "deleted"])
     def test_one_that_is_closed_or_gone_is_not_met(
@@ -627,18 +634,18 @@ class TestMoneySetAsideIsOneOpenAmountAPaycheck:
                 other.is_deleted = True
             db.session.commit()
 
-            assert meets_an_open_pot_in(row, there) is False
+            assert self._met(row, there) is False
 
 class TestTheAmountAnItemShows:
     """``amounts_planned_last``: what the newest purchase of an item was planned to cost."""
 
     @staticmethod
-    def _bought_at(seed_user, seed_periods_today, *amounts):
-        """One item's purchases at *amounts*, oldest first, each in a paycheck of its own."""
+    def _bought_at(seed_user, seed_periods_today, *amounts, name="Kayla's Kindle"):
+        """*name*'s purchases at *amounts*, oldest first, each in a paycheck of its own."""
         scenario_id = seed_user["scenario"].id
         first, *later = amounts
         rows = [place_one_off(
-            _spec(seed_user), _period(seed_user, seed_periods_today, 4),
+            _spec(seed_user, name=name), _period(seed_user, seed_periods_today, 4),
             row_to_place(first), scenario_id=scenario_id,
         )]
         rows += [
@@ -695,8 +702,10 @@ class TestTheAmountAnItemShows:
         """Two items asked of together, and one not asked of is left out."""
         with app.app_context():
             one, other, _unasked = (
-                self._bought_at(seed_user, seed_periods_today, amount)[0].template_id
-                for amount in ("16.00", "6.35", "99.00")
+                self._bought_at(
+                    seed_user, seed_periods_today, amount, name=name,
+                )[0].template_id
+                for name, amount in (("Book", "16.00"), ("Pens", "6.35"), ("Lamp", "99.00"))
             )
 
             assert amounts_planned_last([one, other]) == {

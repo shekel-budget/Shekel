@@ -124,17 +124,11 @@ class PurchaseDestination:
             other 60.  (A legacy link-less row held ``None`` here until the
             cutover: it could hold a purchase but never be a RULE's
             destination, having nothing period-independent to remember.)
-        placed_on: The account the row is on, where the row is a RULE-LESS
-            definition's (a grid one-off's, a
-            bank-born envelope's); ``None`` where its definition repeats.
-            It is all :meth:`is_the_envelope` asks of a row beside its
-            name and category: a new-envelope answer's FIRST firing converges
-            on a same-named envelope no cadence made, already in the line's
-            period and on the account a new one would go on, and names its
-            DEFINITION (:func:`~._naming.name_the_filed_definition`), so an
-            envelope the owner made at the grid under that name is not doubled
-            beside (finding **N-327**).  A recurring definition's row is a
-            different answer's and is never converged on.
+        account_id: The account the row is on.  It is all :meth:`is_the_envelope` asks
+            of a row beside its name and category: a new envelope of a name this
+            paycheck has, on the account a new one would go on, is this one
+            (finding **N-327**), whether it repeats or not since one name is one item
+            (step#6532).
     """
 
     transaction_id: int
@@ -143,7 +137,7 @@ class PurchaseDestination:
     period: "DerivedPeriod"
     is_settled: bool
     template_id: int
-    placed_on: "int | None" = None
+    account_id: int
 
     def is_the_envelope(
         self, wanted: "NewEnvelope", accounts: "PassAccounts",
@@ -152,8 +146,7 @@ class PurchaseDestination:
 
         **The whole answer, never just its name**: two answers spelling one
         word under two categories are two budget lines, and filing into the
-        other would put spending under a category the owner did not pick.  A
-        recurring definition's row is never it (:attr:`placed_on`).  The label
+        other would put spending under a category the owner did not pick.  The label
         is not compared: it appends the pay-period span for a reader.
 
         **And on the account a new one would go on** (step#5116, a recorded
@@ -173,8 +166,7 @@ class PurchaseDestination:
         """
         return (
             (self.name, self.category_id) == envelope_answer_key(wanted)
-            and self.placed_on is not None
-            and self.placed_on == accounts.new_envelope_id
+            and self.account_id == accounts.new_envelope_id
         )
 
     @property

@@ -47,18 +47,21 @@ from app.services import (
 )
 from app.services.card_item_row import item_row_for
 from app.services.definition_accounts import accounts_of
+from app.services.item_of_a_name import item_named
 from app.services.money_moved import Share
 from app.services.one_off import (
     OneOffToPlace,
     RowToPlace,
-    place_one_off,
+    item_for,
     place_row_of,
+    refusal_to_add_to,
 )
 from app.services.one_time_answer import COMES_OUT
 from app.services.pay_calendar import DerivedPeriod
 from app.services.scenario_resolver import require_baseline_scenario
 from app.services.settle_day import SettleDay
 
+from ._aiming import two_of_one_name
 from ._closing_day import close_on_the_latest_day, follows_its_purchases
 from ._creations import (
     CreatedPurchase,
@@ -391,21 +394,16 @@ def _reject_before_the_envelopes_books(account_id: int, act: ActReads) -> None:
 
 
 def _create_envelope(
-    creation: PurchaseCreation,
-    category: Category,
-    period: DerivedPeriod,
-    act: ActReads,
+    wanted: OneOffToPlace, period: DerivedPeriod, act: ActReads,
 ) -> Transaction:
-    """Mint a new, empty envelope for this line's period, as a one-off.
+    """Mint a new, empty envelope for this line's period, its owner having none of its name.
 
-    **Through the ONE producer of a one-off** (``one_off.place_one_off``,
-    plan step ``balance:X-bi-7b`` leaf 7b-3, ruling **R-BAL24**): a
-    rule-less DEFINITION carrying the answer's name, category and the
-    envelope flag, and ONE row placed in the line's period, budgeting ``$0.00``
-    and due on that paycheck's start.  It wrote a bare link-less
-    ``Transaction`` until this leaf, so the container a merchant answer files
-    into had no identity beyond its NAME (finding **N-328**); the definition
-    IS that identity now, and the merchant's answer comes to name it
+    **Through the two producers of a one-off** (``one_off.item_for`` and
+    ``one_off.place_row_of``, plan step ``balance:X-bi-7b`` leaf 7b-3, ruling
+    **R-BAL24**): a rule-less DEFINITION carrying the answer's name, category and what
+    happens to money left over, and ONE row placed in the line's period, budgeting
+    ``$0.00`` and due on that paycheck's start.  The definition is the container's identity
+    (finding **N-328**), which the merchant's answer comes to name
     (:func:`~._naming.name_the_filed_definition`).
 
     **Born Projected, budgeting nothing**, which is the two facts a budget line
@@ -422,38 +420,20 @@ def _create_envelope(
     the sum of what the bank actually showed.
 
     Args:
-        creation: What the owner submitted, for the envelope's name.
-        category: The category the owner picked, already proved theirs.
+        wanted: The envelope (:func:`_envelope_asked_for`).
         period: The paycheck holding the day the purchase was made, as the
             pass derived it.
-        act: The act's reads, whose pass is the ONE statement of which account
-            this row belongs to
-            (:attr:`~._accounts.PassAccounts.new_envelope_id`): the statement's
-            own, or for a card's statement the account that pays the card.
+        act: The act's reads.
 
     Returns:
         The placed, flushed :class:`~app.models.transaction.Transaction`.
 
     Raises:
-        ValidationError: When that account's books open after the line posted.
+        ValidationError: When its account's books open after the line posted.
     """
-    scope = act.scope
-    _reject_before_the_envelopes_books(scope.accounts.new_envelope_id, act)
-    return place_one_off(
-        OneOffToPlace(
-            # The pass is the ONE statement of whose row this is (plan step
-            # ``pay_calendar:C13-a``), the same source ``account_id`` and the
-            # baseline scenario below already read.
-            user_id=scope.owner_id,
-            account_id=scope.accounts.new_envelope_id,
-            transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-            name=creation.new_envelope.name,
-            category_id=category.id,
-            # What every envelope but two starts as (ruling#6448).
-            leftover_answer_id=ref_cache.leftover_answer_id(
-                LeftoverAnswerEnum.CARRIES_OVER,
-            ),
-        ),
+    _reject_before_the_envelopes_books(wanted.account_id, act)
+    return place_row_of(
+        item_for(wanted, period.start_date),
         period,
         # Money the bank has already moved, which nobody planned (step#6129).
         RowToPlace(_NO_BUDGET, COMES_OUT),
@@ -464,7 +444,7 @@ def _create_envelope(
         # to hold would file a real movement under a hypothesis the first time
         # the what-if work lands, which is exactly the class of silent
         # misplacement ``_candidates`` declines to guess at.
-        scenario_id=require_baseline_scenario(scope.owner_id).id,
+        scenario_id=require_baseline_scenario(act.scope.owner_id).id,
     )
 
 
@@ -516,7 +496,8 @@ def _placed_or_held(
     reaching the same definition in the same period records into the row the
     first line placed.  A row the definition ALREADY held here is not this
     function's to find -- :func:`~._aiming.aimed` names that row by its id
-    before the door resolves anything -- so what arrives here is a definition
+    before the door resolves anything, and :func:`_in_the_item` looks for one where a
+    NAME was asked for -- so what arrives here is a definition
     with no offerable row in this paycheck.
 
     **Placed only where the paycheck holds NO row of the definition**
@@ -526,7 +507,8 @@ def _placed_or_held(
     reachable case; the refusal is a designed 400 and costs one item.
 
     Args:
-        definition: The rule-less definition.
+        definition: The rule-less definition a rule or a control named, or the item of a
+            name asked for, which may repeat and may be archived.
         period: The paycheck the purchase is budgeted in.
         act: The act's reads: the pass, for the baseline scenario, and what
             this REQUEST has already placed.
@@ -564,6 +546,68 @@ def _placed_or_held(
     ), True
 
 
+def _in_the_item(
+    definition: TransactionTemplate, period: DerivedPeriod, act: ActReads,
+) -> "tuple[Transaction, bool]":
+    """Return *definition*'s row for this period, its owner having asked for it by name.
+
+    **Found by the item and not by what its row is called**, so *LOWE'S* goes in the open
+    Lowe's envelope of this paycheck.
+
+    Args:
+        definition: The item of the name asked for, repeating and archived ones too.
+        period: The paycheck the purchase is budgeted in.
+        act: The act's reads.
+
+    Returns:
+        ``(row, created)`` -- the row, and whether this act placed it.
+
+    Raises:
+        ValidationError: When the item takes no purchase of its owner's there, or this
+            paycheck has several of its envelopes open to one.
+    """
+    refusal = refusal_to_add_to(
+        definition, account_id=act.scope.accounts.new_envelope_id, day=period.start_date,
+    )
+    if refusal is not None:
+        raise ValidationError(f"{refusal}  Nothing was changed.")
+    here = [
+        row.transaction_id for row in current_destinations(act.scope.destinations)
+        if row.template_id == definition.id and row.period.period_id == period.period_id
+    ]
+    if len(here) > 1:
+        raise two_of_one_name(len(here), definition.name)
+    if here:
+        return db.session.get(Transaction, here[0]), False
+    return _placed_or_held(definition, period, act)
+
+
+def _envelope_asked_for(
+    creation: PurchaseCreation, category: Category, scope: ReviewScope,
+) -> OneOffToPlace:
+    """Return the new envelope *creation* asks for, as an item is found or made from it.
+
+    Args:
+        creation: What the owner submitted, for the envelope's name.
+        category: The category the owner picked, already proved theirs.
+        scope: The pass: the ONE statement of whose row this is (plan step
+            ``pay_calendar:C13-a``), and of which account a new envelope goes on
+            (:attr:`~._accounts.PassAccounts.new_envelope_id`): the statement's own, or for a
+            card's statement the account that pays the card.
+    """
+    return OneOffToPlace(
+        user_id=scope.owner_id,
+        account_id=scope.accounts.new_envelope_id,
+        transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+        name=creation.new_envelope.name,
+        category_id=category.id,
+        # What every envelope but two starts as (ruling#6448).
+        leftover_answer_id=ref_cache.leftover_answer_id(
+            LeftoverAnswerEnum.CARRIES_OVER,
+        ),
+    )
+
+
 def _minted_or_new(
     creation: PurchaseCreation,
     category: Category,
@@ -571,6 +615,11 @@ def _minted_or_new(
     act: ActReads,
 ) -> "tuple[Transaction, bool]":
     """Return the envelope this purchase goes in, minting a definition only if needed.
+
+    **One name is one item** (ruling#6571, step#6532), so the one he has of this name is
+    found in the books first, whatever it is: an envelope that repeats, one of another
+    paycheck, one archived.  The page offers most of them by name before the press, and this
+    has the last word.
 
     **One press mints one DEFINITION per answer, and one row of it per pay
     period** (finding **N-327**; re-keyed on the definition at leaf 7b-3 of
@@ -600,17 +649,23 @@ def _minted_or_new(
 
     Returns:
         ``(envelope, created)`` -- the row, and whether this act made it.
+
+    Raises:
+        ValidationError: When the item of that name cannot take the purchase, or a new
+            envelope's account opened its books after the line posted.
     """
+    wanted = _envelope_asked_for(creation, category, act.scope)
     template_id = act.minted.definition_for(creation.new_envelope)
-    if template_id is not None:
-        # The definition this press already minted for the answer: its row
-        # here, or one placed here -- the PLACE arm's own
-        # path, which is why a second line of one answer in another paycheck
-        # never mints a second definition.
-        return _placed_or_held(
-            db.session.get(TransactionTemplate, template_id), period, act,
-        )
-    return _create_envelope(creation, category, period, act), True
+    # The definition this press already minted for the answer, else the books': its row
+    # here, or one placed here -- which is why a second line of one answer in another
+    # paycheck never mints a second definition.
+    definition = (
+        item_named(wanted.called) if template_id is None
+        else db.session.get(TransactionTemplate, template_id)
+    )
+    if definition is not None:
+        return _in_the_item(definition, period, act)
+    return _create_envelope(wanted, period, act), True
 
 
 def close_container(

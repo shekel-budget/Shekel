@@ -1,34 +1,9 @@
-{#- **The ITEM's own fields, for a row whose item is edited here** (plan step balance:X-bi-7b,
-    rulings **R-BAL20** / **R-BAL23**): a one-time bill is an item and its one row, and this
-    is its whole life.  A repeating item's are changed on the Recurring page.
-
-    Its name and category move the row to another line of the grid (ruling **R-BAL34**).  The
-    category cannot be taken away: the placeholder, which the schema drops as "leave it
-    alone", is drawn only where there is none (ruling R-FN).
+{#- **What the ITEM alone says, for a row whose item is edited here** (plan step balance:X-bi-7b,
+    rulings **R-BAL20** / **R-BAL23**): a one-time item has no page of its own.  A repeating
+    item's is changed on the Recurring page.
 
     The tick has a hidden "false" after it, so an explicit answer always posts: werkzeug
     keeps the FIRST value, the box's when it is ticked. -#}
-<div class="item-window__pair">
-  {% call field("name-" ~ txn.id, "Name") %}
-  <input type="text" name="name" id="name-{{ txn.id }}" value="{{ txn.name }}" maxlength="200" required
-         class="form-control form-control-sm">
-  {% endcall %}
-  {% call field("category-" ~ txn.id, "Category") %}
-  <select name="category_id" id="category-{{ txn.id }}" class="form-select form-select-sm">
-    {% if txn.category_id is none %}
-    <option value="" selected>(no category yet)</option>
-    {% endif %}
-    {% for category in categories|sort(attribute='display_name') %}
-    <option value="{{ category.id }}"{{ ' selected' if txn.category_id == category.id else '' }}>{{ category.display_name }}</option>
-    {% endfor %}
-  </select>
-  {% endcall %}
-</div>
-{#- A card's own Cash back, Interest or Fees (step#1038, ruling#5812, step#1247): the
-    category is the item's, so one picked here files all of the card's money of that kind. -#}
-{% if card_item %}
-<p class="form-text mt-0">Files all of this card's {{ card_item.money }}, past and to come.</p>
-{% endif %}
 <div class="form-check mb-2">
   <input type="checkbox" class="form-check-input" id="companion-visible-{{ txn.id }}"
          name="companion_visible" value="true"{{ ' checked' if txn.visible_to_companion else '' }}>

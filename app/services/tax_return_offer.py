@@ -14,13 +14,16 @@ the item was archived cannot count one year twice.
 (:meth:`~app.services.tax_refund.TaxYears.half_of`), so in a year the return turns out the other
 way the bill is already there.
 
+**Neither is made where its name is taken** (step#6532): one name is one item, so an item the
+owner holds by it, one of these they archived too, is said on the form and the yes refused.
+
 Services-boundary discipline (``CLAUDE.md`` Architecture): no Flask import, and no commit.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 from typing import NamedTuple
@@ -33,6 +36,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.services import category_service, recurrence_engine
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from app.services.item_of_a_name import ItemName, name_in_use
 from app.services.recurrence import RecurrenceSpec, RowsComeOn, author_rule
 from app.services.tax_refund import tax_year_settled_on
 from app.services.tax_return_items import live_items
@@ -62,9 +66,31 @@ _USUAL_DAY = {
 #: The day the tax owed on either return is due.
 _TAX_IS_DUE = _MonthDay(4, 15)
 
-#: Where a yes files what it makes, as ``(group, name)``: its owner can move either.
-_REFUND_CATEGORY = ("Income", "Tax Refund")
-_TAX_CATEGORY = ("Financial", "Income Tax")
+
+
+class _Half(NamedTuple):
+    """One of the two items a yes makes for a return.
+
+    Attributes:
+        called: Its name, after the return's own.
+        txn_type: Whether its money comes in or goes out.
+        category: Where it is filed, as ``(group, name)``: its owner can move it.
+    """
+
+    called: str
+    txn_type: TxnTypeEnum
+    category: tuple[str, str]
+
+    @property
+    def is_refund(self) -> bool:
+        """Whether it is what comes back, and not what is owed."""
+        return self.txn_type is TxnTypeEnum.INCOME
+
+
+_HALVES = (
+    _Half("tax refund", TxnTypeEnum.INCOME, ("Income", "Tax Refund")),
+    _Half("tax owed", TxnTypeEnum.EXPENSE, ("Financial", "Income Tax")),
+)
 
 
 @dataclass(frozen=True)
@@ -78,7 +104,7 @@ class RefundChoice:
         refund: What the return the day settles comes to, below zero where tax is owed;
             ``None`` where there is no day, one out of reach, or a year that cannot be worked
             out.
-        refusal: Why the refund cannot be counted from that day, or ``None``.
+        refusal: Why the refund cannot be counted, from that day or from any, or ``None``.
     """
 
     kind: TaxReturnKindEnum
@@ -181,11 +207,16 @@ def refund_offer(
         return None
     last = max(ctx.as_of.year + 1, *(day.year for day in usual.values()))
     days = (ctx.as_of, date(last, 12, 31))
+    choices = (
+        _choice(kind, state_code, day, days, ctx)
+        for kind, day in {**usual, **_of_those(usual, picked or {})}.items()
+    )
     return RefundOffer(
         account=account, days=days,
         choices=tuple(
-            _choice(kind, state_code, day, days, ctx)
-            for kind, day in {**usual, **_of_those(usual, picked or {})}.items()
+            choice if choice.refusal is not None
+            else replace(choice, refusal=_name_refusal(choice, account, live))
+            for choice in choices
         ),
     )
 
@@ -207,24 +238,55 @@ def count_refunds(offer: RefundOffer, ctx: BalanceContext) -> None:
     """
     live = live_items(ctx.user_id)
     for choice in offer.choices:
-        for name, txn_type, first, category in (
-            (f"{choice.title} tax refund", TxnTypeEnum.INCOME, choice.day, _REFUND_CATEGORY),
-            (f"{choice.title} tax owed", TxnTypeEnum.EXPENSE, choice.tax_due, _TAX_CATEGORY),
-        ):
-            if (choice.kind, txn_type is TxnTypeEnum.INCOME) in live:
+        for half in _HALVES:
+            if (choice.kind, half.is_refund) in live:
                 continue
             item = TransactionTemplate(
                 user_id=ctx.user_id,
                 newest_account_id=offer.account.id,
-                category_id=category_service.category_named(ctx.user_id, *category).id,
-                transaction_type_id=ref_cache.txn_type_id(txn_type),
+                category_id=category_service.category_named(ctx.user_id, *half.category).id,
+                transaction_type_id=ref_cache.txn_type_id(half.txn_type),
                 leftover_answer_id=ref_cache.leftover_answer_id(
                     LeftoverAnswerEnum.UNPAID_UNTIL_PAID,
                 ),
-                name=name,
+                name=_name_of(choice, half),
                 tax_return_kind_id=ref_cache.tax_return_kind_id(choice.kind),
             )
-            _repeat_every_year(item, first, ctx)
+            _repeat_every_year(item, choice.day if half.is_refund else choice.tax_due, ctx)
+
+
+def _name_of(choice: RefundChoice, half: _Half) -> str:
+    """Return what *half* of *choice*'s return is called."""
+    return f"{choice.title} {half.called}"
+
+
+def _name_refusal(
+    choice: RefundChoice, account: Account,
+    live: Mapping[tuple[TaxReturnKindEnum, bool], TransactionTemplate],
+) -> str | None:
+    """Return why *choice*'s items cannot be made on *account*, or ``None``.
+
+    Args:
+        choice: The return.
+        account: Where they would be counted.
+        live: The items the plan has already, which a yes leaves as they are.
+    """
+    for half in _HALVES:
+        category = category_service.held_category(account.user_id, *half.category)
+        # A category not made yet files nothing, so no item is in it by any name.
+        if (choice.kind, half.is_refund) in live or category is None:
+            continue
+        refusal = name_in_use(
+            ItemName(
+                user_id=account.user_id, account_id=account.id,
+                transaction_type_id=ref_cache.txn_type_id(half.txn_type),
+                category_id=category.id, name=_name_of(choice, half),
+            ),
+            typed=False,
+        )
+        if refusal is not None:
+            return refusal
+    return None
 
 
 def _repeat_every_year(item: TransactionTemplate, first: date, ctx: BalanceContext) -> None:

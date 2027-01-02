@@ -63,8 +63,9 @@
 {% endblock %}
 
 {% block boxes %}
-{#- A one-time row's name, category, price and flags are its item's, which has a version of
-    its own (plan step balance:X-bi-7b): the door compares both. -#}
+{#- A one-time row's flags are its item's, and so are its name and category where it is the
+    item's only one; the item has a version of its own (plan step balance:X-bi-7b), and the
+    door compares both. -#}
 {% if not txn.template.recurs and not cancelled %}
 <input type="hidden" name="template_version_id" value="{{ txn.template.version_id }}">
 {% endif %}

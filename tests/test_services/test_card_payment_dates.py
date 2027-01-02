@@ -313,7 +313,7 @@ def _bought_and_refunded(seed_user, card, period, *, bought, refund):
     amount, bought_on = bought
     back, made_on, posted_on = refund
     row = add_txn(
-        db.session, seed_user, period, "Groceries",
+        db.session, seed_user, period, "Clothes",
         Decimal(amount) - Decimal(back), due_date=bought_on, account=card,
         is_envelope=True,
     )

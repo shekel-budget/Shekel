@@ -34,9 +34,10 @@ from app.services.card_item import (
     item_kinds_of_rows,
     item_rows_on,
 )
-from app.services.one_off import place_row_of
+from app.services.one_off import OneOffToPlace, item_for, place_row_of
 from app.services.one_time_answer import NOT_ASKED
 from app.services.template_amount_service import states_no_price
+from app.utils.dates import display_today
 from tests._test_helpers import (
     create_account_of_type,
     derived_span,
@@ -157,6 +158,34 @@ class TestOnlyACardHoldsOne:
                 card_item_for(checking, kind)
             assert len(_definitions_on(checking.id)) == before
             assert db.session.query(CardItem).count() == 0
+
+
+@pytest.mark.parametrize("archived", [False, True])
+@pytest.mark.parametrize(
+    ("kind", "name"), [(kind, name) for kind, name, _holds in _KINDS],
+)
+def test_a_name_its_owner_has_given_an_item_is_refused(seed_user, kind, name, archived):
+    """One name is one item (step#6532): theirs, on the card and in no category, is in the way."""
+    card = _card(seed_user)
+    theirs = item_for(OneOffToPlace(
+        user_id=seed_user["user"].id, account_id=card.id,
+        transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+        name=name.lower(), category_id=None,
+        leftover_answer_id=leftover_answer_for(is_envelope=True),
+    ), display_today())
+    theirs.archived_on = display_today() if archived else None
+    db.session.commit()
+
+    with pytest.raises(ValidationError) as said:
+        card_item_for(card, kind)
+
+    assert str(said.value) == (
+        f"You already have {name.lower()} in the Archived list on the Recurring page. "
+        "Bring it back or delete it there, then try again." if archived
+        else f"You already have {name.lower()} on Visa. Rename it, then try again."
+    )
+    assert _definitions_on(card.id) == [theirs]
+    assert db.session.query(CardItem).count() == 0
 
 
 class TestTheDoorsQuestions:

@@ -36,6 +36,7 @@ from app.schemas.validation import AverageTickSchema, UnplannedCreateSchema
 from app.services import category_service, one_time_answer, unplanned_expense
 from app.services.balance_at import BalanceContext
 from app.services.definition_accounts import as_the_item_holds_them
+from app.services.item_of_a_name import ItemName, name_in_use
 from app.services.money_writer import HandEdit
 from app.services.one_time_average import (
     OneTimeAverage,
@@ -108,6 +109,10 @@ def set_up_unplanned() -> ResponseReturnValue:
         user_id=current_user.id, takes_one_time_expenses=True,
         **as_the_item_holds_them(data),
     )
+    in_use = name_in_use(ItemName.of(template), typed=True)
+    if in_use is not None:
+        flash(in_use, "danger")
+        return _FORM.to_response()
     refused = validate_template_form(data, on_invalid=_FORM) or add_item(
         template,
         RecurrenceSpec(

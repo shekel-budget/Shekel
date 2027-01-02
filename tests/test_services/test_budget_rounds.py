@@ -17,6 +17,8 @@ from app.services.budget_rounds import (
     skipped_in_a_row,
     transfers_skipped_in_a_row,
 )
+from app.services.one_off import place_row_of
+from app.services.transaction_service import settle_from_entries
 from tests._budgets import a_budget, came_round, cancelled, charged, transfer_cancelled
 from tests._cadences import EVERY_N_PERIODS
 from tests._cards import add_savings
@@ -24,11 +26,13 @@ from tests._carried_envelopes import press_carry_forward, spend_on_payday
 from tests._empty import EMPTY_LIST
 from tests._events import transferred
 from tests._test_helpers import (
+    derived_span,
     generate_row_of,
     generate_transfer_of,
     make_transfer_template,
     moved_by_the_owner,
     one_off_row_of,
+    row_to_place,
 )
 
 _CAME, _UNDERWAY, _WAITING = RoundState.CAME, RoundState.UNDERWAY, RoundState.WAITING
@@ -199,8 +203,10 @@ class TestWhichRows:
 
         assert _rounds(seed_user, food, seed_periods_today) == [(Decimal("70.00"), _NONE, _CAME)]
 
-    def test_one_added_by_hand_is_a_round(self, seed_user, seed_periods_today):
-        """It answers no occurrence and holds nobody's money."""
+    def test_a_bill_of_its_schedule_that_answers_no_occurrence_is_a_round(
+        self, seed_user, seed_periods_today,
+    ):
+        """Its schedule wrote it, before a bill named the occurrence it answers."""
         phone = a_budget(
             seed_user, "Phone", "40.00", left_over=LeftoverAnswerEnum.UNPAID_UNTIL_PAID,
         )
@@ -209,6 +215,45 @@ class TestWhichRows:
         db.session.commit()
 
         assert _rounds(seed_user, phone, seed_periods_today) == [(Decimal("41.00"), _NONE, _CAME)]
+
+    @staticmethod
+    def _fee(seed_user, item, period, *spent):
+        """A $25.00 fee added to *item*'s row by itself in *period*, *spent* recorded under it."""
+        fee = place_row_of(
+            item, derived_span(period), row_to_place("25.00"),
+            scenario_id=seed_user["scenario"].id,
+        )
+        db.session.commit()
+        for amount in spent:
+            spend_on_payday(fee, amount)
+        return fee
+
+    def test_a_purchase_added_to_its_row_is_none(self, seed_user, seed_periods_today):
+        """Phone came to $41.00; a $25.00 fee added beside it says nothing of its price."""
+        phone = a_budget(seed_user, "Phone", "40.00")
+        came_round(phone, seed_periods_today[1], "41.00")
+        settle_from_entries(self._fee(seed_user, phone, seed_periods_today[1], "25.00"))
+        db.session.commit()
+
+        assert _rounds(seed_user, phone, seed_periods_today) == [(Decimal("41.00"), _NONE, _CAME)]
+
+    def test_what_such_a_purchase_left_counts_where_it_went(self, seed_user, seed_periods_today):
+        """$10.00 of the fee's $25.00 goes on to a round that comes to $50.00 of $40.00.
+
+        The fee is no round, and that one saved $10.00 less than nothing: $40.00 was its own.
+        """
+        phone = a_budget(seed_user, "Phone", "40.00", **_KEEPS)
+        self._fee(seed_user, phone, seed_periods_today[1], "15.00")
+        after = generate_row_of(phone, seed_periods_today[2])
+        db.session.commit()
+        press_carry_forward(seed_user, seed_periods_today[1], seed_periods_today[2])
+        spend_on_payday(after, "50.00")
+        settle_from_entries(after)
+        db.session.commit()
+
+        assert _rounds(seed_user, phone, seed_periods_today) == [
+            (Decimal("50.00"), Decimal("-10.00"), _CAME),
+        ]
 
     def test_those_asked_for_and_every_one_of_what_comes_seldom(
         self, seed_user, seed_periods_today,

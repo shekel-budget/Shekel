@@ -81,6 +81,7 @@ def _destination(transaction_id=ENVELOPE_ID):
         is_settled=False,
         # Every destination names its DEFINITION (plan step balance:X-bi-7d-2).
         template_id=9,
+        account_id=1,
     )
 
 

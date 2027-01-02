@@ -249,6 +249,19 @@ class TemplateSuggestedAmountSchema(RecurrenceFormFieldsMixin, BaseSchema):
         super().__init__(only=("amount", "effective_from", "version_id"), **kwargs)
 
 
+class RowRenameSchema(BaseSchema):
+    """What the page that renames a whole row of one-time purchases states (step#6532)."""
+
+    @pre_load
+    def strip_empty_strings(self, data, **_kwargs):
+        """Drop empty inputs: an item with no category yet may be saved with none picked."""
+        return _normalize_empty_inputs(self, data)
+
+    name = fields.String(required=True, validate=validate.Length(min=1, max=200))
+    category_id = RowId()
+    version_id = RowId(required=True, validate=validate.Range(min=1))
+
+
 class UnplannedCreateSchema(BaseSchema):
     """What the form that sets money aside for one-time expenses states (step#6129).
 

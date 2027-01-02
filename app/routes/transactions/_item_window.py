@@ -36,6 +36,7 @@ from app.routes.transactions._helpers import _get_owned_transaction
 from app.services import (
     category_service,
     definition_delete,
+    definition_edit,
     item_acts,
     movement_account,
     pay_period_service,
@@ -57,6 +58,7 @@ from app.services.figure_notes import figure_notes_by_key
 from app.services.money_moved import matches_of, payments_of, purchases_of
 from app.services.pay_calendar import FiledRow
 from app.services.paycheck_leftover_service import paycheck_answer
+from app.services.purchase_row import is_held_by_a_carry, is_one_shekel_runs
 from app.services.transfer_legs import cell_key
 from app.services.unplanned_answer import answer_on
 from app.services.unplanned_paycheck import unplanned_paycheck
@@ -184,12 +186,7 @@ def _edit_boxes(txn: Transaction, ctx: BalanceContext) -> dict[str, Any]:
     return {
         # Why its amount is what it is, where Shekel worked it out and has a word to say.
         "figure_notes": figure_notes_by_key([txn], ctx)[cell_key(txn)],
-        # A one-time row's item is edited here (ruling **R-BAL23**), so its categories are
-        # the item's own form's: the owner's active ones, and the row's own when that is
-        # archived, so an untouched save posts the category the row has.
-        "categories": () if txn.template.recurs else (
-            category_service.list_categories_for_edit(current_user.id, txn.category)
-        ),
+        **_name_boxes(txn),
         # What a one-time expense says of the money set aside for them, in one line of
         # words (ruling#7574), and what this envelope's paycheck does with money left over
         # (step#6530): ``None`` for a row that is asked neither.
@@ -199,6 +196,31 @@ def _edit_boxes(txn: Transaction, ctx: BalanceContext) -> dict[str, Any]:
         # may let that box be emptied (step#6885).
         "date_left_by_a_move": date_left_by_a_move(txn, ctx.calendar()),
         "the_date_must_stay": the_date_must_stay(txn),
+    }
+
+
+def _name_boxes(txn: Transaction) -> dict[str, Any]:
+    """Return what the window needs to say which row of the grid *txn* is in.
+
+    Args:
+        txn: The row.
+    """
+    names_its_row = txn.is_placed and not is_held_by_a_carry(txn)
+    return {
+        # Whether a name or category typed here can put it in another row (step#6532).
+        "names_its_row": names_its_row,
+        # The owner's active ones, and the row's own when that is archived, so an untouched
+        # save posts the category the row has.
+        "categories": category_service.list_categories_for_edit(
+            current_user.id, txn.category,
+        ) if names_its_row else (),
+        # How many the page that renames a whole one-time row would change; none for an item
+        # that repeats, which is renamed on its own page, or one Shekel runs itself, whose
+        # every row a name typed here changes.
+        "purchases_in_row": (
+            0 if txn.template.recurs or is_one_shekel_runs(txn)
+            else definition_edit.purchases_in(txn.template)
+        ),
     }
 
 

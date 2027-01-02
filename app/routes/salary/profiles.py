@@ -6,6 +6,7 @@ the auto-linked income transaction template created with each profile.
 """
 
 import logging
+from dataclasses import replace
 from datetime import date
 
 from flask import (
@@ -43,6 +44,7 @@ from app.services import (
 from app.services import pay_schedule_service, pay_stub_service
 from app.services.balance_at import BalanceContext
 from app.services.definition_price import todays_price
+from app.services.item_of_a_name import ItemName, name_in_use
 from app.services.pay_calendar import cadence_on, calendar_at_schedule
 from app.services.payroll_basis import PayrollBasis
 from app.services.recurrence import RecurrenceSpec, author_rule
@@ -231,6 +233,10 @@ def _paycheck_template(
     Returns:
         The flushed :class:`~app.models.transaction_template.TransactionTemplate`,
         carrying an id the profile can link.
+
+    Raises:
+        ValidationError: The owner has an item of that name there already, which is one item
+            whatever makes it (step#6532).
     """
     template = TransactionTemplate(
         user_id=current_user.id,
@@ -243,6 +249,9 @@ def _paycheck_template(
             LeftoverAnswerEnum.UNPAID_UNTIL_PAID,
         ),
     )
+    refusal = name_in_use(ItemName.of(template), typed=True)
+    if refusal is not None:
+        raise ValidationError(refusal)
     db.session.add(template)
     db.session.flush()
     # **The paycheck cadence is authored ONTO the template** (plan step R-F6):
@@ -537,6 +546,13 @@ def update_profile(profile_id):
         ),
         data.get("state_extra_withholding", profile.state_extra_withholding),
     )
+    # The paycheck's item takes the profile's name below, and one name is one
+    # item (step#6532): asked before anything is staged too.
+    if refusal is None and profile.template and "name" in data:
+        refusal = name_in_use(
+            replace(ItemName.of(profile.template), name=data["name"]),
+            typed=True, besides=profile.template,
+        )
     if refusal is not None:
         flash(refusal, "danger")
         return _edit_page(profile_id).to_response()

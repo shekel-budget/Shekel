@@ -155,6 +155,19 @@ def unruled_live_rows(template) -> list[Transaction]:
     ).order_by(Transaction.id).all()
 
 
+def purchases_in(template) -> int:
+    """Return how many purchases a one-time *template*'s row holds, for its rename to say.
+
+    One hidden while it is archived counts: a rename reaches it too (:func:`apply_fields`).
+
+    Args:
+        template: The :class:`~app.models.transaction_template.TransactionTemplate`.
+    """
+    return db.session.query(Transaction).filter(
+        Transaction.template_id == template.id,
+    ).count()
+
+
 def _file_every_row(template) -> None:
     """File every row of rule-less *template* under its category, whatever its state.
 
@@ -222,5 +235,6 @@ __all__ = [
     "EDITABLE_FIELDS",
     "apply_fields",
     "propagate_to_unruled_rows",
+    "purchases_in",
     "unruled_live_rows",
 ]

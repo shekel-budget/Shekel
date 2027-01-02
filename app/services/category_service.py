@@ -72,6 +72,24 @@ def list_categories_for_edit(
     return categories
 
 
+def held_category(user_id: int, group_name: str, item_name: str) -> Category | None:
+    """Return *user_id*'s ``group_name: item_name`` category, or ``None`` where they have none.
+
+    For a page that says what :func:`category_named` would file under, and makes nothing.  One
+    they archived is returned too.
+
+    Args:
+        user_id: The owner.
+        group_name: The category's group.
+        item_name: Its name within the group.
+    """
+    return (
+        db.session.query(Category)
+        .filter_by(user_id=user_id, group_name=group_name, item_name=item_name)
+        .one_or_none()
+    )
+
+
 def category_named(user_id: int, group_name: str, item_name: str) -> Category:
     """Return *user_id*'s ``group_name: item_name`` category, made where they have none.
 
@@ -87,11 +105,7 @@ def category_named(user_id: int, group_name: str, item_name: str) -> Category:
     Returns:
         The :class:`Category`, flushed where it was made, so it has an id to file under.
     """
-    existing = (
-        db.session.query(Category)
-        .filter_by(user_id=user_id, group_name=group_name, item_name=item_name)
-        .one_or_none()
-    )
+    existing = held_category(user_id, group_name, item_name)
     if existing is not None:
         return existing
     category = Category(user_id=user_id, group_name=group_name, item_name=item_name)

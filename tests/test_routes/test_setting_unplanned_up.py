@@ -241,6 +241,24 @@ class TestWhatItRefuses:
         assert not _items(seed_user)
         assert db.session.query(Transaction).count() == 0
 
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_name_he_has_already(self, auth_client, seed_user):
+        """A bill of his called that, in the category picked: one name is one item."""
+        make_expense_template(
+            db.session, seed_user, name="unplanned", amount="20.00", category_key="Groceries",
+        )
+        db.session.commit()
+
+        page = _press(auth_client, seed_user)
+
+        assert as_flashed(
+            f"You already have unplanned on {seed_user['account'].name}. Use another name.",
+        ) in page.data
+        assert not _items(seed_user)
+        assert as_flashed("'Odds and ends' is set up.") in _press(
+            auth_client, seed_user, name="Odds and ends",
+        ).data
+
     def test_a_second_one(self, auth_client, seed_user, seed_periods_today):
         """While he has one, neither the form nor its press makes another."""
         fields = MultiDict([

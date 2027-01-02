@@ -16,7 +16,8 @@ changes nothing it holds, or a purchase added to it, which is a record of its ow
 
 **An item's name and category are the item's.**  Typed for an item holding one row they are that
 row's.  Typed for an item that several share they stay on it whichever row goes, so they change
-none of them.
+none of them.  Typed on one of several they move it to another item (step#6532), which is a
+change of that one: the item it names is a field of its own.
 
 **The doors a person changes such a thing through** (censused 2026-12-29): the purchase list,
 whose every change is :func:`~._event.edit`; the bill's popup and the transfer's; a one-time
@@ -36,7 +37,7 @@ from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services.stored_fields import KEPT_BY_THE_APP, stored_fields
 
-#: What a row of a one-time item holds as a copy of the item's own.
+#: What a row no schedule wrote holds as a copy of its item's own.
 _THE_ITEMS = frozenset({"name", "category_id"})
 
 

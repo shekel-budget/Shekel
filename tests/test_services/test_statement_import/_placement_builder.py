@@ -8,20 +8,18 @@ from datetime import date
 from decimal import Decimal
 
 from app.extensions import db
+from app.services.bank_record import bank_levels
 from app.services.statement_import import (
     CoverageGap,
     KnownOpening,
     ParsedStatement,
     StatementLine,
-    bank_levels,
     window_opening,
 )
 # Neither has an importer outside the package, so the package does not export
 # them (``CLAUDE.md`` rule 13); its own tests reach into the modules.
-from app.services.statement_import._balance import (
-    placements_of,
-    standing_bank_levels,
-)
+from app.services.bank_record import standing_bank_levels
+from app.services.statement_import._placements import placements_of
 
 
 def opening_of_a_file_on(
@@ -51,9 +49,9 @@ def _standing_placements(account_id):
 def _placement(statement_import):
     """Return ``(level, release)`` for one import, or ``None`` when unplaced.
 
-    The page's own read (:func:`~app.services.statement_import._balance
-    .bank_levels`), narrowed to one import, so a test asks the relation what
-    stands rather than a column that no longer exists.
+    The page's own read (:func:`~app.services.bank_record.bank_levels`),
+    narrowed to one import, so a test asks the relation what stands rather than
+    a column that no longer exists.
     """
     db.session.flush()
     for level, release in bank_levels(statement_import.account_id):

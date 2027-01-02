@@ -5,7 +5,8 @@ over the recorded lines, forward and backward, and the gap it will not cross.
 from datetime import date
 from decimal import Decimal
 
-from app.services.statement_import import BankAnchor, CoverageGap
+from app.services.bank_record import BankAnchor
+from app.services.statement_import import CoverageGap
 from tests._statement_rows import seed_import
 from tests.test_services.test_statement_import._placement_builder import opening_of_a_file_on
 

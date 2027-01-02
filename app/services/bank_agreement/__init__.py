@@ -120,7 +120,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from app.models.account import Account
-from app.services import balance_at, statement_import
+from app.services import balance_at, bank_record
 from app.utils.books_boundary import books_hold, books_state_balance
 from app.utils.dates import days_in_range
 
@@ -415,7 +415,7 @@ class BankAgreement:
             (ruling#2346).
         runs: The account's imported spans merged into contiguous runs, each
             with what prices it: a
-            :class:`~app.services.statement_import.RecordedRun` carrying the
+            :class:`~app.services.bank_record.RecordedRun` carrying the
             anchor every bank balance in that run was walked from (or
             ``None``, when no statement in the run places a figure -- the
             LEVEL there is unknown and only the movement half of this report
@@ -444,7 +444,7 @@ class BankAgreement:
     span: ComparedSpan
     books_opened_on: date
     last_record_on: "date | None"
-    runs: "list[statement_import.RecordedRun]"
+    runs: "list[bank_record.RecordedRun]"
     days: "list[AgreementDay]"
 
     @property
@@ -792,7 +792,7 @@ def bank_agreement(
     """
     # ONE read of the bank's record says which days its files declare, prices
     # them, and says what each run walks from.
-    record = statement_import.bank_record(account.id)
+    record = bank_record.bank_record(account.id)
     if not record.runs:
         return None
     recorded_from = record.runs[0].first_day
@@ -842,8 +842,8 @@ def bank_agreement(
 def _agreement_day(
     day: date,
     series: "balance_at.CashDaySeries",
-    record: "statement_import.BankRecord",
-    folded: "statement_import.BankBalances",
+    record: "bank_record.BankRecord",
+    folded: "bank_record.BankBalances",
 ) -> AgreementDay:
     """Return one day of the two records, each figure ``None`` where its side does not know it.
 
@@ -883,7 +883,7 @@ def _agreement_day(
     )
 
 
-def _imported(runs: "list[statement_import.RecordedRun]", day: date) -> bool:
+def _imported(runs: "list[bank_record.RecordedRun]", day: date) -> bool:
     """Return whether *day* lies inside what some import covers.
 
     Args:
@@ -902,7 +902,7 @@ def _imported(runs: "list[statement_import.RecordedRun]", day: date) -> bool:
 
 
 def covered_pieces(
-    runs: "list[statement_import.RecordedRun]", first_day: date, last_day: date,
+    runs: "list[bank_record.RecordedRun]", first_day: date, last_day: date,
 ) -> "list[tuple[date, date]]":
     """Return the pieces of ``[first_day, last_day]`` the imported windows cover.
 

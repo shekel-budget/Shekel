@@ -13,7 +13,7 @@ across it to a figure the bank never stated.
 **ONE reading of an import's coverage** (:func:`coverage_by_import`), for both
 readers of the one window merge (:func:`merged_runs`): the runs the bank's
 balance is walked over (:func:`covered_runs`), and the stretch each placed
-balance was worked out over (:func:`~app.services.statement_import._balance
+balance was worked out over (:func:`~app.services.statement_import._placements
 .placements_of`); and for whether a file has covered a day since a balance was typed
 for it (:func:`answered_through`), and whether everything spent in a stretch of days has been
 shown (:func:`spending_shown`).  A reader taking the declared window instead would be a
@@ -117,8 +117,9 @@ def coverage_by_import(account_id: int) -> "list[ImportCoverage]":
     Returns:
         One :class:`ImportCoverage` per import, ordered by
         :meth:`~app.models.statement_import.StatementImport.act_order`, oldest
-        first: the order :func:`~._balance.placements_of` reads the record as
-        it stood at each placement in.  Empty for an account with no import.
+        first: the order
+        :func:`~app.services.statement_import._placements.placements_of` reads
+        the record as it stood at each placement in.  Empty for an account with no import.
 
     ONE statement: the imports, each joined to the days it stopped covering.
     """
@@ -283,7 +284,7 @@ def merged_runs(
 
     THE merge rule, for the two readers that differ in WHICH imports they
     hold: :func:`covered_runs`, every import's as the record stands, and
-    :func:`~app.services.statement_import._balance.placements_of`, those that
+    :func:`~app.services.statement_import._placements.placements_of`, those that
     stood when one figure was placed.  Both hand it what each import covers
     now (:func:`coverage_by_import`), never its declared window.
 

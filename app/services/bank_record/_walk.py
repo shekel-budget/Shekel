@@ -48,15 +48,15 @@ anchor.  The walk is exact only if every line between the two days is
 recorded; a gap between imports means lines nobody has imported, and summing
 across one yields a confident wrong number.  Such a day is ABSENT from the
 fold's result rather than present with a guess, and
-:func:`~._anchor.window_opening` says which kind of absence it met: a gap, or
+:func:`~app.services.statement_import.window_opening` says which kind of absence it met: a gap, or
 an account the record prices nowhere.
 
 **A worked-out balance is trustworthy here only because deletion releases
-it** (:func:`~._anchor.release_anchors_from`): an import's window claims
+it** (:func:`~app.services.statement_import.release_anchors_from`): an import's window claims
 days its lines covered, and ``delete_import`` takes the lines only it sighted
 while a later overlapping import keeps its own window.  Before that release
 existed this reported "covered" over a `$150.00` hole.  A balance on the day its
-own file states (:mod:`._stated_day`) is the bank's for that day whatever lines
+own file states (``statement_import._stated_day``) is the bank's for that day whatever lines
 go, so it stays, and a line missing between two of them shows as the difference
 of a checkpoint.  **A line removed on its own leaves its imports standing**, so
 each that showed it stops covering the line's day
@@ -65,8 +65,9 @@ release, is what keeps every balance, a stated one included, from being walked
 across the day without the line.
 
 Services-boundary discipline: no Flask import, no clock read.  It queries, which
-is this package's shape (:mod:`._identity`, :mod:`._anchor`) and for the same
-reason -- the recorded-history half of one subject is not a different subject.
+is the import package's shape too (``statement_import._identity``, ``._anchor``) and
+for the same reason -- the recorded-history half of one subject is not a different
+subject.
 """
 
 from __future__ import annotations
@@ -86,13 +87,8 @@ from app.models.statement_import import (
     StatementImport,
     StatementLineSighting,
 )
-from app.services.bank_file_coverage import (
-    coverage_by_import,
-    covered_runs,
-    merged_runs,
-)
+from app.services.bank_file_coverage import covered_runs
 
-from ._adapters import exact_balance_day_source_ids
 from ._evidence import StandingFigure, evidence_among
 
 _ZERO_MONEY = Decimal("0.00")
@@ -117,7 +113,7 @@ class BankAnchor:
     Attributes:
         day: The day the figure is the balance FOR -- the level's
             ``observed_on``.  The day the file's header names only where its
-            source states the balance's own day (:mod:`._stated_day`).
+            source states the balance's own day (``statement_import._stated_day``).
         balance: What the bank said the account held at the end of that day.
         evidence: How firmly that figure is held, as the record stands
             (:mod:`._evidence`).
@@ -156,7 +152,7 @@ class Checkpoint:
     between the two days recorded, the two figures either agree to the cent
     or one of them is wrong, or is placed on a day it is not the balance for,
     which only a source whose day the import door has to work out can be
-    (:mod:`._anchor`).  It is REPORTED and it moves nothing (**R-BAL66**).
+    (``statement_import._anchor``).  It is REPORTED and it moves nothing (**R-BAL66**).
 
     Attributes:
         day: The level's own day.
@@ -255,7 +251,7 @@ class BankBalances:
 
         What tells a gap in coverage from an account the bank's record prices
         nowhere (ruling **bank_import:R-BI35**,
-        :func:`~._anchor.window_opening`): an anchored run prices at least its
+        :func:`~app.services.statement_import.window_opening`): an anchored run prices at least its
         anchor's own day, and an account with none has nothing an import
         could be checked against.  Read off the runs this fold already holds,
         so the question costs no second read of the levels.
@@ -267,7 +263,7 @@ class BankBalances:
 
         Non-``None`` exactly when ``balances`` holds *day* (for a day that was
         requested), because both read :meth:`RecordedRun.prices`.  What
-        :func:`~._anchor._held_at_end_of` names as the balance an opening was
+        ``statement_import._anchor._held_at_end_of`` names as the balance an opening was
         worked from (ruling **R-BAL66**): the figure the day was actually
         walked from, not the strongest level the account holds anywhere.
         """
@@ -315,7 +311,7 @@ def standing_bank_levels(account_id: int) -> "list[AccountAnchorHistory]":
 
     The rows the bank walk may anchor on or check against
     (:func:`fold_bank_balances`) and the rows a line change can release
-    (:func:`~._anchor.resting_on`): both questions are about levels that STAND, and
+    (``statement_import._anchor.resting_on``): both questions are about levels that STAND, and
     this is the one narrowing of :func:`bank_levels` that says what standing
     means.
 
@@ -364,9 +360,9 @@ def _proved_imports(import_ids: "Iterable[int]") -> "set[int]":
     Returns:
         Those whose file stated a running balance beside its lines.  One line
         answers for the file: the import door refuses a file stating it beside
-        some lines and not others (:func:`~._integrity.carries_running_balance`),
+        some lines and not others (:func:`~app.services.statement_import.carries_running_balance`),
         and one whose own running balance does not reach its stated figure
-        (:func:`~._anchor.resolve_anchor`).  No query for an empty list.
+        (:func:`~app.services.statement_import.resolve_anchor`).  No query for an empty list.
     """
     wanted = list(import_ids)
     if not wanted:
@@ -393,7 +389,7 @@ def walk_rank(
     ask it -- a run choosing among the levels it reaches
     (:func:`_strongest_then_latest`, which says why evidence leads), and a
     file choosing among the runs that begin inside its window
-    (:func:`~._anchor.window_opening`), which its own import is about to
+    (:func:`~app.services.statement_import.window_opening`), which its own import is about to
     merge into one.
 
     Args:
@@ -440,110 +436,6 @@ def _strongest_then_latest(
             level.id,
         ),
     )
-
-
-@dataclass(frozen=True)
-class Placement:
-    """One figure whose day was worked out, and the days it rests on.
-
-    **It rests on the unbroken stretch of days that were imported when it was
-    worked out**, from the first of them through the day it is for
-    (**ruling#4890**, amending **ruling#4869** and **ruling#4873**; Josh
-    2026-12-19).  Days imported later never join it, though they may join the
-    same run of :func:`covered_runs`: nothing about the figure was worked out
-    over them.
-
-    Attributes:
-        level: The placed figure's row in the level relation.
-        rests_from: The stretch's first day.  The day AFTER the level's own
-            when no imported day ends at it, which is a figure placed on the
-            day before its file's window: the balance the stretch starts from,
-            resting on no line of it.
-    """
-
-    level: AccountAnchorHistory
-    rests_from: date
-
-    def rests_on(self, day: date) -> bool:
-        """Return whether the figure was worked out over *day*.
-
-        Args:
-            day: The day asked about.
-
-        Returns:
-            ``True`` from :attr:`rests_from` through the day the figure is
-            the balance for, both included.
-        """
-        return self.rests_from <= day <= self.level.observed_on
-
-
-def placements_of(
-    account_id: int, levels: "list[AccountAnchorHistory]",
-) -> "list[Placement]":
-    """Return each WORKED-OUT one of *levels* with the days it was worked out over.
-
-    **A level whose file states its balance's own day is absent**
-    (:mod:`._stated_day`, **ruling#5117**): it was worked out from no line, so it
-    rests on none and no change of lines can undercut it.  It was withdrawn like
-    the rest until then, and deleting one of two statements that agreed took the
-    other's balance with it.
-
-    The stretch is read off what the imports up to and including the one that
-    placed the level cover, in the order they ran
-    (:func:`coverage_by_import`): the record as it stood when the
-    figure was worked out.  **A day one of them has stopped covering since**
-    (**ruling#5438**) is read as uncovered here too.  For a placement worked out
-    after the removal that is the record as it stood, so a line re-imported
-    onto the day does not undercut it; for one standing from before, it
-    changes nothing, since the removal withdrew every placement resting on
-    the day.
-
-    **An import deleted since is not among them**, so a placement worked out
-    over days that only a deleted import covered reads as resting from the
-    first day a surviving one does.  Where a line on those days went with
-    that import, the delete withdrew the placement then; this is the case
-    where none did, because other imports had shown each of them.
-
-    Args:
-        account_id: The account the levels are on.
-        levels: Bank levels of that account, each naming the import that
-            placed it.
-
-    Returns:
-        One :class:`Placement` per worked-out level, in *levels*' order.  One
-        query however many are asked about, and none for an empty list.
-    """
-    if not levels:
-        return []
-    acts = coverage_by_import(account_id)
-    exact = exact_balance_day_source_ids()
-    through = {
-        act.import_id: count
-        for count, act in enumerate(acts, start=1)
-        if act.source_id not in exact
-    }
-    placements = []
-    for level in levels:
-        if level.statement_import_id not in through:
-            continue
-        # The run holding the level's own day, at most one since runs are
-        # disjoint.  None holds a level on the day before its file's window
-        # when no import covered that day, and the stretch ending at it is
-        # then empty: it starts the day after.
-        day = level.observed_on
-        placements.append(Placement(level=level, rests_from=next(
-            (
-                first
-                for first, last in merged_runs(
-                    piece
-                    for act in acts[:through[level.statement_import_id]]
-                    for piece in act.pieces
-                )
-                if first <= day <= last
-            ),
-            day + _ONE_DAY,
-        )))
-    return placements
 
 
 def reaches_end_of(

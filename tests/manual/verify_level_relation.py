@@ -69,6 +69,7 @@ from app.services import (
     balance_at,
     bank_agreement,
     bank_file_coverage,
+    bank_record,
     cash_ledger,
     outstanding_difference,
     statement_import,
@@ -101,7 +102,7 @@ def _bank_side(account_id):
     """Every figure the import package answers about one account."""
     runs = bank_file_coverage.covered_runs(account_id)
     span = statement_import.recorded_span(
-        account_id, statement_import.bank_record(account_id),
+        account_id, bank_record.bank_record(account_id),
     )
     folded = None
     if runs:
@@ -110,7 +111,7 @@ def _bank_side(account_id):
         while day <= runs[-1][1] + timedelta(days=1):
             days.append(day)
             day += timedelta(days=1)
-        folded = statement_import.fold_bank_balances(account_id, days)
+        folded = bank_record.fold_bank_balances(account_id, days)
     opening_before = None
     if runs:
         opening_before = statement_import.window_opening(
@@ -203,7 +204,7 @@ def _statements_page(account_id):
     Every page since step#1241 gave the imports table pages: until then the
     read returned the 20 newest and this dump said "every row" over them.
     """
-    record = statement_import.bank_record(account_id)
+    record = bank_record.bank_record(account_id)
     records = [
         row
         for page in range(1, statement_import.last_import_page(account_id) + 1)

@@ -93,7 +93,6 @@ from app.services.statement_import import (
     StatementImportError,
     StatementLineInTheWay,
     available_sources,
-    bank_record,
     delete_import,
     import_history,
     last_import_page,
@@ -102,6 +101,7 @@ from app.services.statement_import import (
     recorded_span,
 )
 from app.services.balance_at import BalanceContext
+from app.services.bank_record import bank_record
 from app.services.pay_calendar import PayCalendarError
 from app.services.statement_match import (
     RECEIPT_LIMIT,

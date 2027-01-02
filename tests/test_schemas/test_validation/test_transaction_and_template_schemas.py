@@ -14,7 +14,7 @@ from app.schemas.validation.templates import A_CADENCE_IS_REQUIRED
 from app.services.recurrence import MonthReading
 from app.schemas.validation import (
     RECURRENCE_SUBMISSION_KEY,
-    InlineTransactionCreateSchema,
+    AddToRowSchema,
     TemplateCreateSchema,
     TemplateUpdateSchema,
     TransactionCreateSchema,
@@ -109,34 +109,32 @@ class TestTransactionUpdateSchema:
         assert "estimated_amount" in exc.value.messages
 
 
-# ── InlineTransactionCreateSchema ────────────────────────────────────
+# ── AddToRowSchema ───────────────────────────────────────────────────
 
 
-class TestInlineTransactionCreateSchema:
-    """Tests for InlineTransactionCreateSchema."""
+class TestAddToRowSchema:
+    """Tests for AddToRowSchema."""
 
     def test_valid_data(self):
-        """Valid inline data loads without name field."""
-        data = InlineTransactionCreateSchema().load({
-            "estimated_amount": "50.00",
-            "category_id": "1",
+        """An amount that takes from nothing set aside: the blank loads as said, not left out."""
+        assert AddToRowSchema().load({
+            "item_id": "7",
             "pay_period_id": "1",
-            "transaction_type_id": "1",
-            "leftover_answer_id": leftover_answer_for(),
-            "scenario_id": "1",
-            "account_id": "1",
-        })
-        assert data["estimated_amount"] == Decimal("50.00")
-        assert "name" not in data  # Name not required for inline.
+            "takes_from_id": "",
+            "estimated_amount": "50.00",
+            "description": "",
+        }) == {
+            "item_id": 7, "pay_period_id": 1, "takes_from_id": None,
+            "estimated_amount": Decimal("50.00"),
+        }
 
     def test_missing_required_field(self):
-        """Missing category_id raises ValidationError."""
+        """All four are required, what it takes from among them."""
         with pytest.raises(ValidationError) as exc:
-            InlineTransactionCreateSchema().load({
-                "estimated_amount": "50.00",
-                # Missing category_id, pay_period_id, etc.
-            })
-        assert "category_id" in exc.value.messages
+            AddToRowSchema().load({})
+        assert set(exc.value.messages) == {
+            "item_id", "pay_period_id", "takes_from_id", "estimated_amount",
+        }
 
 
 # ── TemplateCreateSchema ─────────────────────────────────────────────

@@ -3,7 +3,8 @@
  *
  * A press on an item, by pointer or key, opens its window (item_window.js): a bill's, an
  * envelope's, a deposit's or a transfer's.  An empty cell opens a small box in the cell
- * first (data-mode="create"), whose three dots open the window with every field.
+ * (data-mode="create"), whose three dots open Add Transaction on its row
+ * (add_transaction.js).
  */
 
 /**
@@ -62,23 +63,6 @@ function openTransferFullEdit(xferId, triggerEl, legAccountId, paidWaits) {
     });
 }
 
-/** Open the window that adds an item to an empty cell, with every field. */
-function openFullCreate(categoryId, periodId, txnTypeId, accountId, triggerEl) {
-    const cell = triggerEl.closest('td');
-    // A name of the cell's own, by which the form, which stands outside it, finds it.
-    if (!cell.id) cell.id = 'empty-cell-' + categoryId + '-' + periodId;
-    openItemWindow(triggerEl, '/transactions/new/full?' + new URLSearchParams({
-        category_id: categoryId,
-        period_id: periodId,
-        transaction_type_id: txnTypeId,
-        account_id: accountId
-    }), {
-        hxTarget: '#' + cell.id,
-        focusSelector: 'input[type="number"]',
-        onClose: puttingBackTheBoxOf(triggerEl)
-    });
-}
-
 /**
  * Revert a quick-edit or quick-create form back to its display cell.
  * Shared by the Escape keyboard handler and the focusout click-away handler
@@ -103,30 +87,23 @@ function revertQuickEditForm(quickForm) {
         return;
     }
 
-    // Transaction quick edit or quick create.
-    const expandBtn = quickForm.querySelector('.txn-expand-btn');
-    if (!expandBtn) return;
-
+    // The small box of an empty cell, which says where the blank one is.
     if (quickForm.dataset.mode === 'create') {
         const td = quickForm.closest('td');
-        if (td) {
-            htmx.ajax('GET',
-                '/transactions/empty-cell?category_id=' + expandBtn.dataset.categoryId +
-                '&period_id=' + expandBtn.dataset.periodId +
-                '&transaction_type_id=' + encodeURIComponent(expandBtn.dataset.transactionTypeId) +
-                '&account_id=' + expandBtn.dataset.accountId,
-                { target: td, swap: 'innerHTML' }
-            );
-        }
-    } else {
-        const cell = quickForm.closest('[data-shown-in]');
-        if (cell) {
-            htmx.ajax('GET', '/transactions/' + expandBtn.dataset.txnId + '/cell', {
-                source: cell,
-                target: cell,
-                swap: 'innerHTML'
-            });
-        }
+        if (td) htmx.ajax('GET', quickForm.dataset.blank, { target: td, swap: 'innerHTML' });
+        return;
+    }
+
+    // Transaction quick edit.
+    const expandBtn = quickForm.querySelector('.txn-expand-btn');
+    if (!expandBtn) return;
+    const cell = quickForm.closest('[data-shown-in]');
+    if (cell) {
+        htmx.ajax('GET', '/transactions/' + expandBtn.dataset.txnId + '/cell', {
+            source: cell,
+            target: cell,
+            swap: 'innerHTML'
+        });
     }
 }
 
@@ -146,17 +123,7 @@ document.addEventListener('keydown', function(e) {
         return;
     }
 
-    // Enter in the small box's dropdown saves it, as Enter in its text fields
-    // does: a browser submits a form from those and never from a dropdown, so
-    // the pick would have to be followed by a trip back to the amount.
-    if (e.key === 'Enter' && e.target.matches
-        && e.target.matches('.txn-quick-edit select')) {
-        e.preventDefault();
-        e.target.form.requestSubmit();
-        return;
-    }
-
-    // F2 in quick edit/create → open full edit/create popover.
+    // F2 in quick edit/create → open the window its three dots do.
     if (e.key === 'F2') {
         const quickInput = document.activeElement;
         if (quickInput && quickInput.closest('.txn-quick-edit')) {
@@ -170,16 +137,12 @@ document.addEventListener('keydown', function(e) {
                 return;
             }
 
-            // Transaction expand button.
+            // Transaction expand button.  An empty cell's opens Add Transaction itself
+            // (hx-get), and its box stays until that window shuts, as on a press.
             const expandBtn = quickForm.querySelector('.txn-expand-btn');
             if (quickForm.dataset.mode === 'create') {
-                openFullCreate(
-                    parseInt(expandBtn.dataset.categoryId, 10),
-                    parseInt(expandBtn.dataset.periodId, 10),
-                    parseInt(expandBtn.dataset.transactionTypeId, 10),
-                    parseInt(expandBtn.dataset.accountId, 10),
-                    quickInput
-                );
+                quickForm.dataset.suppressRevert = 'true';
+                expandBtn.click();
             } else {
                 openFullEdit(parseInt(expandBtn.dataset.txnId, 10), quickInput);
             }
@@ -300,19 +263,6 @@ document.addEventListener('click', function(e) {
         openTransferFullEdit(parseInt(xferEditBtn.dataset.xferId, 10), xferEditBtn);
         return;
     }
-
-    // Open full create popover (expand button in quick-create mode)
-    var createBtn = e.target.closest('.txn-expand-btn[data-category-id]');
-    if (createBtn) {
-        openFullCreate(
-            parseInt(createBtn.dataset.categoryId, 10),
-            parseInt(createBtn.dataset.periodId, 10),
-            parseInt(createBtn.dataset.transactionTypeId, 10),
-            parseInt(createBtn.dataset.accountId, 10),
-            createBtn
-        );
-        return;
-    }
 });
 
 // Auto-select text when quick-edit input receives focus.
@@ -352,13 +302,9 @@ document.addEventListener('mousedown', function(e) {
 });
 
 document.addEventListener('focusout', function(e) {
-    // Clicking away from ANY field of the form runs the same revert check: the
-    // amount, a new row's name, and what happens to money left over in a new
-    // expense (step#6530).  The activeElement guard below keeps the form open
-    // while focus moves between them.  Not its expand button, which loses the
-    // focus to the popover it opens: this form stands behind that until the
-    // popover closes, and closeFullEdit reverts it then.
-    if (!e.target.matches || !e.target.matches('input, select')) return;
+    // Not its expand button, which loses the focus to the window it opens: this
+    // form stands behind that until the window shuts, and is put back then.
+    if (!e.target.matches || !e.target.matches('input')) return;
     const quickForm = e.target.closest('.txn-quick-edit');
     if (!quickForm) return;
 
@@ -389,4 +335,14 @@ document.addEventListener('htmx:beforeRequest', function(e) {
 document.addEventListener('htmx:afterRequest', function(e) {
     const form = e.target && e.target.closest && e.target.closest('.txn-quick-edit');
     if (form) delete form.dataset.submitting;
+});
+
+// Add Transaction, opened from an empty cell's small box: it starts with the amount typed
+// there, and the box is put back when it shuts.
+document.addEventListener('htmx:afterSwap', function(e) {
+    const box = e.detail.requestConfig.elt.closest('.txn-quick-edit[data-mode=create]');
+    const modal = document.getElementById('addTransactionModal');
+    if (!box || !modal || e.target.id !== 'modal-mount') return;
+    modal.querySelector('#add_txn_amount').value = box.querySelector('.txn-quick-input').value;
+    modal.addEventListener('hidden.bs.modal', puttingBackTheBoxOf(box));
 });

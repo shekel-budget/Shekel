@@ -1,0 +1,53 @@
+{# The Add Transaction window's name while no row is settled: the box, and under it the rows he
+   has that what is typed could mean, with a new one always offered (ruling#8002, 2A).
+
+   Typing asks for the list again and takes that alone, so the box keeps the focus and what is
+   typed.  Going on to the next box settles the name (`settled`, which
+   `static/js/add_transaction.js` raises): the row of that whole name, or a new one.
+
+   The buttons are out of the Tab order, where the next box is the amount; the arrow keys go
+   down into them.  Where he has to say which, the keyboard is put on the first.
+
+   Context:
+     name         -- what is typed so far.
+     rows         -- the items it could mean, those beginning with it first.
+     which        -- whether he has to say which: several are called exactly that.
+     says_account -- whether the page shows more than one account.
+   An income row says so, since money in and money out can share a name and a category.
+#}
+<div class="mb-3">
+  <label class="form-label" for="add_txn_name">Name</label>
+  <input type="text" id="add_txn_name" name="name" class="form-control" required{{ ' autofocus' if not which }}
+         maxlength="200" autocomplete="off" value="{{ name }}" aria-controls="add-rows"
+         hx-get="{{ url_for('transactions.get_add_rows') }}" hx-trigger="input changed delay:150ms"
+         hx-target="#add-rows" hx-select="#add-rows" hx-swap="outerHTML">
+  <div hx-get="{{ url_for('transactions.get_add_row') }}" hx-trigger="settled from:#add_txn_name"></div>
+  <div id="add-rows" class="row-pick" aria-live="polite">
+    {% if which %}
+    <p class="form-text mb-0">You have {{ rows | length }} rows with this name. Pick one, or New row.</p>
+    {% endif %}
+    {% if name %}
+    <ul aria-label="Rows you have">
+      {% for item in rows %}
+      <li>
+        <button type="button" tabindex="-1"{{ ' autofocus' if which and loop.first }}
+                hx-get="{{ url_for('transactions.get_add_row', item_id=item.id) }}">
+          <span>{{ item.name }}</span>
+          <small>{{ item.category.display_name if item.category else 'Uncategorized' }}
+            {%- if says_account %}, {{ item.newest_account.name }}{% endif %}
+            {%- if item.is_income %}, income{% endif %}
+            {%- if not item.is_active %}, archived{% endif %}</small>
+        </button>
+      </li>
+      {% endfor %}
+      <li>
+        <button type="button" tabindex="-1"
+                hx-get="{{ url_for('transactions.get_add_row', is_new='true') }}">
+          <span>New row: <strong>{{ name }}</strong></span>
+          <small>{{ 'No row has this name' if not rows }}</small>
+        </button>
+      </li>
+    </ul>
+    {% endif %}
+  </div>
+</div>

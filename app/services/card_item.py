@@ -35,7 +35,7 @@ FLUSHES and does NOT commit.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -105,14 +105,35 @@ CARD_ITEM_WORDS: dict[CardItemKindEnum, CardItemWords] = {
 }
 
 
+def item_kinds_of(template_ids: Collection[int]) -> "dict[int, CardItemKindEnum]":
+    """Return which of their cards' own items each of *template_ids* is, in ONE read.
+
+    One indexed read (``uq_card_items_transaction_template_id``), and none for no ids.
+
+    Args:
+        template_ids: Transaction definitions' ids, owner-checked by the caller.
+
+    Returns:
+        ``{definition id: kind}``, holding a card's items alone.
+    """
+    if not template_ids:
+        return {}
+    return {
+        template_id: ref_cache.card_item_kind_member(kind_id)
+        for template_id, kind_id in db.session.query(
+            CardItem.transaction_template_id, CardItem.kind_id,
+        ).filter(CardItem.transaction_template_id.in_(template_ids))
+    }
+
+
 def item_kind_of(template_id: int) -> "CardItemKindEnum | None":
     """Return which of its card's own items *template_id* is, or ``None`` for no card's.
 
     The question every door asks that must treat an item as what it is: the
     definition's own edit form (which may not move it off its card, make it
     income or give it a repeat) and the edit that files it under a category
-    (which every row of it follows, ``definition_edit``).  One indexed read
-    (``uq_card_items_transaction_template_id``).
+    (which every row of it follows, ``definition_edit``).
+    :func:`item_kinds_of` asked of one.
 
     Args:
         template_id: A transaction definition's id, owner-checked by the
@@ -121,12 +142,7 @@ def item_kind_of(template_id: int) -> "CardItemKindEnum | None":
     Returns:
         The kind, or ``None``.
     """
-    kind_id = (
-        db.session.query(CardItem.kind_id)
-        .filter(CardItem.transaction_template_id == template_id)
-        .scalar()
-    )
-    return None if kind_id is None else ref_cache.card_item_kind_member(kind_id)
+    return item_kinds_of({template_id}).get(template_id)
 
 
 def item_kinds_of_rows(
@@ -149,17 +165,7 @@ def item_kinds_of_rows(
     definitions = {
         row.id: row.template_id for row in rows if row.tracks_purchases
     }
-    if not definitions:
-        return {}
-    kinds = {
-        template_id: ref_cache.card_item_kind_member(kind_id)
-        for template_id, kind_id in
-        db.session.query(
-            CardItem.transaction_template_id, CardItem.kind_id,
-        ).filter(
-            CardItem.transaction_template_id.in_(set(definitions.values())),
-        )
-    }
+    kinds = item_kinds_of(set(definitions.values()))
     return {
         row_id: kinds[template_id] for row_id, template_id in definitions.items()
         if template_id in kinds
@@ -440,6 +446,7 @@ __all__ = [
     "item_kind_held_by",
     "item_kind_of",
     "item_kind_of_row",
+    "item_kinds_of",
     "item_kinds_of_rows",
     "item_rows_on",
     "not_a_card_item",

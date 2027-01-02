@@ -1,0 +1,112 @@
+{# What the Add Transaction window asks once its row is settled, under the amount and the
+   paycheck, and where a refused save says why.
+
+   **For a row he has, what adding does is said before Add is pressed** (step#6532), and the
+   save is told which amount set aside it was said of: changed since, it adds nothing and says
+   what it would do now.
+
+   Context:
+     adding -- `services.adding_to_a_row.Adding`, or none for a new row.
+     for a purchase: pay_choices, default_paid_with_id, paid_with_id, bought_on, store, today.
+     for a plan of a row he has: unplanned_answer.
+     for a new row: transaction_types, categories, accounts, transaction_type_id, category_id,
+       account_id, default_account_id, leftover_answer_id, companion_visible, unplanned_answer.
+#}
+{% from "_money_macros.html" import money %}
+{% from "_leftover_macros.html" import leftover_select with context %}
+{% from "grid/_unplanned_answer_macros.html" import asked_again %}
+{% if adding %}
+{% set takes = adding.bought_from %}
+<input type="hidden" name="takes_from_id" value="{{ takes.id if takes }}">
+<p class="mb-3" id="add-does">
+  {%- if takes and adding.is_closed -%}
+  It's closed in this paycheck, with {{ money(adding.there) }} spent. This adds to what was spent.
+  {%- elif takes -%}
+  Comes out of the {{ money(adding.money.planned) }} set aside for it.
+  {%- if adding.money.over > 0 %} That is {{ money(adding.money.over) }} over already.
+  {%- else %} {{ money(adding.money.left) }} is left.{% endif %}
+  {%- elif adding.is_set_aside and adding.there is none -%}
+  Nothing is set aside for it in this paycheck, so this sets the amount aside.
+  {%- elif adding.is_set_aside -%}
+  It's closed in this paycheck at {{ money(adding.there) }}. This sets aside another amount beside it.
+  {%- elif adding.there is none -%}
+  Nothing else of it is in this paycheck.
+  {%- else -%}
+  Goes beside the {{ money(adding.there) }} already in this paycheck.
+  {%- endif -%}
+</p>
+{% if takes %}
+<div class="mb-3">
+  <label class="form-label" for="add_txn_day">Day</label>
+  <input type="date" id="add_txn_day" name="purchased_on" class="form-control" required
+         value="{{ bought_on.isoformat() }}" max="{{ today.isoformat() }}">
+</div>
+{% if pay_choices %}
+<input type="hidden" name="account_id_as_rendered" value="{{ default_paid_with_id }}">
+<div class="mb-3">
+  <label class="form-label" for="add_txn_paid_with">Paid with</label>
+  <select id="add_txn_paid_with" name="account_id" class="form-select">
+    {% for choice in pay_choices|sort(attribute='words') %}
+    <option value="{{ choice.account_id }}"{{ ' selected' if choice.account_id == paid_with_id }}>{{ choice.words }}</option>
+    {% endfor %}
+  </select>
+</div>
+{% endif %}
+<div class="mb-3">
+  <label class="form-label" for="add_txn_store">Store, if you want</label>
+  <input type="text" id="add_txn_store" name="description" class="form-control" maxlength="200"
+         value="{{ store }}">
+</div>
+{% else %}
+{% include "grid/_unplanned_answer.html" %}
+{% endif %}
+{% else %}
+<div class="mb-3">
+  <label class="form-label" for="add_txn_type">Type</label>
+  <select id="add_txn_type" name="transaction_type_id" class="form-select" required>
+    {% for tt in transaction_types|sort(attribute='name') %}
+    <option value="{{ tt.id }}"{{ ' selected' if tt.id == transaction_type_id }}>{{ tt.name }}</option>
+    {% endfor %}
+  </select>
+</div>
+<div class="mb-3">
+  <label class="form-label" for="add_txn_category">Category</label>
+  <select id="add_txn_category" name="category_id" class="form-select" required>
+    {% for cat in categories|sort(attribute='display_name') %}
+    <option value="{{ cat.id }}"{{ ' selected' if cat.id == category_id }}>{{ cat.display_name }}</option>
+    {% endfor %}
+  </select>
+</div>
+{#- With one account to add to there is nothing to ask. -#}
+<input type="hidden" name="account_id_as_rendered" value="{{ default_account_id }}">
+{% if accounts|length > 1 %}
+<div class="mb-3">
+  <label class="form-label" for="add_txn_account">Account</label>
+  <select id="add_txn_account" name="account_id" class="form-select" required>
+    {% for acct in accounts|sort(attribute='name') %}
+    <option value="{{ acct.id }}"{{ ' selected' if acct.id == account_id }}>{{ acct.name }}</option>
+    {% endfor %}
+  </select>
+</div>
+{% else %}
+<input type="hidden" name="account_id" value="{{ account_id }}">
+{% endif %}
+{#- One name in one category, account and type is one row, so a new one that comes to name his
+    turns to it. -#}
+<div hx-get="{{ url_for('transactions.get_add_match') }}"
+     hx-trigger="change from:#add_txn_type, change from:#add_txn_category{{ ', change from:#add_txn_account' if accounts|length > 1 }}"></div>
+{# Whether it comes out of its paycheck's Unplanned money, asked for again when what it depends
+   on is changed. #}
+{% call asked_again('change from:#add_txn_type, change from:#add_txn_period' ~ (', change from:#add_txn_account' if accounts|length > 1 else '')) %}
+{% include "grid/_unplanned_answer.html" %}
+{% endcall %}
+{# What happens to money left over (step#6530): nothing picked, so its owner chooses each time
+   (ruling#6635). #}
+{{ leftover_select('add_txn_leftover', selected=leftover_answer_id, off=transaction_type_id == TXN_TYPE_INCOME) }}
+<div class="form-check mb-3">
+  <input type="checkbox" class="form-check-input" id="add_companion_visible"
+         name="companion_visible" value="true"{{ ' checked' if companion_visible }}>
+  <label class="form-check-label" for="add_companion_visible">Visible to companion</label>
+</div>
+{% endif %}
+<div id="add-refusal"></div>

@@ -165,7 +165,7 @@ def create_template():
     # offers no "Does not repeat" and
     # ``TemplateCreateSchema.validate_a_cadence_is_chosen`` has refused an
     # empty unit before this line -- a transaction that does not repeat is a
-    # ONE-OFF, made at the Budget grid through ``one_off.place_one_off``, so a
+    # ONE-OFF, made at the Budget grid through ``one_off.make_item``, so a
     # definition with no occurrence is not something this door can mint.  The
     # ``None`` arm of :meth:`~app.services.recurrence.RecurrenceSubmission.authored`
     # is the transfer form's.

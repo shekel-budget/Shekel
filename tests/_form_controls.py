@@ -18,21 +18,26 @@ from html.parser import HTMLParser
 from werkzeug.datastructures import MultiDict
 
 
+#: What a select is left on that opens on a disabled option: nothing it would post.
+_NOTHING_PICKED = object()
+
+
 class FormControls(HTMLParser):
     """Every control of the ONE form posting to *action*, as a browser submits it.
 
     Repeated names (the stub form's one-off rows) keep every value in order;
     an ``<input>`` submits its ``value`` and a ``<select>`` its ``selected``
-    option, else its first that is not disabled, and a select with no option
-    submits nothing.  A checkbox or radio submits its ``value`` (``on`` when it states none) only
-    while ``checked``, and every one, checked or not, is listed in
+    option, else its first that is not disabled, and a select with no option,
+    or opened on a disabled one ("Choose one"), submits nothing.  A checkbox or
+    radio submits its ``value`` (``on`` when it states none) only while
+    ``checked``, and every one, checked or not, is listed in
     :attr:`choices`, so a test can tick one the form renders and never one it
     does not (task#3125, the raise form's Recur box and end-year
     answer).  A control without a name submits nothing.  It reads only those
     shapes: any other control inside the form -- an input of any type but
     hidden, text, number, date, checkbox or radio, a ``<textarea>``, a named
     button, a disabled input, a disabled or multiple select, an option of a
-    named select that is both disabled and selected or that has no ``value``
+    named select that has no ``value``
     (a browser posts such an option's text), or a disabled ``<fieldset>`` or
     ``<optgroup>`` -- fails the reading loudly rather than being posted as a
     browser would not post it.  A disabled fieldset fails whole, even a
@@ -78,10 +83,13 @@ class FormControls(HTMLParser):
                 raise AssertionError(f"the reader does not post {attributes}")
             self._select, self._chosen = attributes.get("name"), None
         elif self._select is not None and tag == "option":
-            if "value" not in attributes or {"disabled", "selected"} <= attributes.keys():
+            if "value" not in attributes:
                 raise AssertionError(f"the reader does not post the option {attributes}")
             if "disabled" in attributes:
-                return  # A browser offers it to nobody and opens the list on none of them.
+                # A browser offers it to nobody, and opens the list on one only where the page
+                # says to: "Choose one", which posts nothing.
+                self._chosen = _NOTHING_PICKED if "selected" in attributes else self._chosen
+                return
             if self._chosen is None or "selected" in attributes:
                 self._chosen = attributes["value"]
 
@@ -95,7 +103,7 @@ class FormControls(HTMLParser):
     def handle_endtag(self, tag):
         """Close a select, submitting its choice, or close the form."""
         if tag == "select" and self._select is not None:
-            if self._chosen is not None:
+            if self._chosen not in (None, _NOTHING_PICKED):
                 self.controls.setdefault(self._select, []).append(self._chosen)
             self._select = None
         elif tag == "form":
@@ -359,7 +367,8 @@ class _PopupControls(EnabledFormControls):
 
     :class:`EnabledFormControls` by the form's ``id``, with what a popup draws
     and that reader refuses: named buttons (a button posts only when pressed,
-    which :func:`press` adds), a disabled option (not offered), a control
+    which :func:`press` adds), a disabled option (not offered, and a list that opens on
+    one, "Choose one", posts nothing until another is picked), a control
     outside the form that names it, and the balance question's disabled
     fieldsets, one inside the other, which ``static/js/balance_question.js``
     opens and shuts: the question while the box it names holds another amount than
@@ -396,11 +405,11 @@ class _PopupControls(EnabledFormControls):
                 gives_way=self._types_another(attributes.get("data-gives-way-to-amount")),
             )
             return
-        if (
-            self._fieldsets.shut(attributes) or tag == "button"
-            or (tag == "option" and "disabled" in attributes)
-        ):
+        if self._fieldsets.shut(attributes) or tag == "button":
             assert "selected" not in attributes, f"a browser posts no {attributes}"
+            return
+        if tag == "option" and "disabled" in attributes:
+            super().handle_starttag(tag, attrs)
             return
         stands_in = self._inside
         if "form" in attributes:

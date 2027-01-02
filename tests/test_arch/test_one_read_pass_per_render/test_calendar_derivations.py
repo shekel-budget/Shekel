@@ -5,8 +5,6 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
-from app.enums import TxnTypeEnum
 from app.extensions import db
 from app.models.ref import FilingStatus
 from app.models.salary_pay_entry import SalaryPayEntry
@@ -16,6 +14,7 @@ from tests._stub_period import stub_period_on
 from tests._form_controls import rendered_form_controls
 from tests._tax_returns import years_of_pay
 from tests._test_helpers import (
+    add_txn,
     counting_calls,
     freeze_today,
     make_investment_account,
@@ -649,13 +648,14 @@ class TestOneCalendarDerivationPerRender:
 
     @pytest.mark.parametrize("path", [
         "/transactions/new/quick",
-        "/transactions/new/full",
         "/transactions/empty-cell",
+        "/transactions/add",
+        "/transactions/add/row",
     ])
     def test_the_grid_cell_fragments_derive_the_calendar_once(
-        self, app, auth_client, seed_user, seed_periods_today, path,
+        self, auth_client, seed_user, seed_periods_today, path,
     ):
-        """Each grid empty-cell fragment derives the pay calendar exactly once.
+        """Each empty-cell fragment, and the window one opens, derives the calendar once.
 
         **A pin of a +1 this step deliberately introduced, not a count that
         came down** -- the same honesty ``/dashboard/balance`` and the income
@@ -668,24 +668,25 @@ class TestOneCalendarDerivationPerRender:
 
         What it grades from here is what every case in this class grades: a
         second producer wired below one of these routes and left to resolve
-        its own schedule.  They share ONE resolver
-        (``routes/transactions/forms._resolve_grid_cell``), so a second
-        derivation reaching any of the three reaches all three.
+        its own schedule.  The window's reads take the paycheck they are sent from
+        the calendar of their own read pass.
 
         The body assertion is not decoration: a refused cell answers 404 with
         no calendar derived at all, which would satisfy a bare ``== 1`` only by
         accident of the number, so each case pins that the fragment it is
         counting actually rendered.
         """
-        with app.app_context():
-            args = {
-                "category_id": seed_user["categories"]["Groceries"].id,
-                "period_id": seed_periods_today[3].id,
-                "account_id": seed_user["account"].id,
-                "transaction_type_id": ref_cache.txn_type_id(
-                    TxnTypeEnum.EXPENSE,
-                ),
-            }
+        water = add_txn(
+            db.session, seed_user, seed_periods_today[3], "Water", "60.00",
+            category_key="Groceries",
+        )
+        db.session.commit()
+        args = {
+            "item_id": water.template_id,
+            "period_id": seed_periods_today[3].id,
+            "pay_period_id": seed_periods_today[3].id,
+            "account_id": seed_user["account"].id,
+        }
 
         with counting_calls(_CALENDAR_DOOR) as counts:
             resp = auth_client.get(
@@ -694,11 +695,11 @@ class TestOneCalendarDerivationPerRender:
 
         assert resp.status_code == 200
         body = resp.get_data(as_text=True)
-        assert str(seed_periods_today[3].id) in body, (
-            f"{path} did not render the cell it was asked for, so this count "
+        assert "Water" in body, (
+            f"{path} did not render the row it was asked for, so this count "
             "was taken over a fragment that refused before it built anything"
         )
         assert counts["derive_periods"] == 1, (
             f"{path} derived the pay calendar {counts['derive_periods']} times; "
-            "the three cell fragments share one resolver and it derives one"
+            "the cell and the window each resolve the paycheck from one calendar"
         )

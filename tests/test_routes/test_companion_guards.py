@@ -574,11 +574,12 @@ class TestCompanionBlockedTransactionRoutes:
         resp = comp.get(f"/transactions/{txn.id}/full-edit")
         assert resp.status_code == 404
 
-    @pytest.mark.usefixtures("seed_companion")
-    def test_companion_blocked_from_create_inline(self, app):
-        """Companion gets 404 on POST /transactions/inline."""
+    @pytest.mark.usefixtures("seed_periods_today", "seed_companion")
+    @pytest.mark.parametrize("read", ["add", "add/rows", "add/row", "add/match"])
+    def test_companion_blocked_from_the_add_window(self, app, read):
+        """Companion gets 404 on each read of Add Transaction, which a companion has no way to."""
         comp = sign_in_seed_companion(app)
-        resp = comp.post("/transactions/inline", data={})
+        resp = comp.get(f"/transactions/{read}?name=Water")
         assert resp.status_code == 404
 
     @pytest.mark.usefixtures("seed_companion")

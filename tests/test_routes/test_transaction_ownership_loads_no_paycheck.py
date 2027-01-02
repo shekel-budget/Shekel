@@ -15,6 +15,7 @@ from app.extensions import db
 from app.models.ref import TransactionType
 from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
+    add_txn,
     one_off_row_of,
     pay_periods_hydrated,
     leftover_answer_for,
@@ -23,10 +24,10 @@ from tests.test_routes.test_transaction_auth import _create_other_user_with_txn
 
 
 class TestCellFragmentsResolveOwnershipStructurally:
-    """The three empty-cell fragments prove ownership without loading a row.
+    """The two empty-cell fragments prove ownership without loading a row.
 
-    Plan step **C2-f3e**, closing ledger row **P51**'s second half.  All
-    three answered a submitted ``period_id`` by fetching
+    Plan step **C2-f3e**, closing ledger row **P51**'s second half.  They
+    answered a submitted ``period_id`` by fetching
     ``budget.pay_periods`` by primary key and comparing ``row.user_id``
     against the requester -- correct, but a guard a later edit can drop with
     no test able to see the difference.  They ask the owner's derived pay
@@ -35,7 +36,7 @@ class TestCellFragmentsResolveOwnershipStructurally:
     forget.  Same shape as ``grid.partials.phone_figures``
     (C2-f2b) and ``transactions._resolve_carry_forward_context`` (C2-f3c).
 
-    ``test_transaction_auth.TestFormRenderingOwnership`` still owns the three foreign-period
+    ``test_transaction_auth.TestFormRenderingOwnership`` still owns the foreign-period
     refusals themselves; what is asserted here is the axes it left open -- an
     absent id, the identity of the three refusals' responses, and the account
     probe none of them covered -- plus the ONE structural property that says
@@ -63,20 +64,20 @@ class TestCellFragmentsResolveOwnershipStructurally:
 
     ENDPOINTS = (
         "/transactions/new/quick",
-        "/transactions/new/full",
         "/transactions/empty-cell",
     )
 
     @staticmethod
     def _own_cell(seed_user, seed_periods_today):
         """Return the query string naming a real cell of the owner's grid."""
-        expense_type = db.session.query(TransactionType).filter_by(
-            name="Expense",
-        ).one()
+        water = add_txn(
+            db.session, seed_user, seed_periods_today[1], "Water", "60.00",
+            category_key="Groceries",
+        )
+        db.session.commit()
         return {
-            "category_id": seed_user["categories"]["Groceries"].id,
+            "item_id": water.template_id,
             "period_id": seed_periods_today[0].id,
-            "transaction_type_id": expense_type.id,
             "account_id": seed_user["account"].id,
         }
 
@@ -86,10 +87,9 @@ class TestCellFragmentsResolveOwnershipStructurally:
     ):
         """A foreign account_id returns 404 on every cell fragment.
 
-        The account is the axis the original H1 tests never probed on these
-        three routes -- they covered the category and the period.  It is a
-        real read: the account id rides into the create form's hidden fields
-        and decides which account the row is booked against.
+        It is a real read: the account id rides into the address the small
+        box's three dots open, and decides which account's page the window
+        adds from.
         """
         with app.app_context():
             other = _create_other_user_with_txn()
@@ -200,8 +200,8 @@ class TestWriteDoorsResolveOwnershipStructurally:
 
     Plan step **pay_calendar:C13-b**, closing ledger row **P75**'s second
     half.  ``TestCellFragmentsResolveOwnershipStructurally`` above asserts the
-    same property for the three READ fragments C2-f3e moved; these are the
-    transaction doors it left behind -- the two creates and the PATCH.  Each
+    same property for the READ fragments C2-f3e moved; these are the
+    transaction doors it left behind -- the create, both ways in, and the PATCH.  Each
     fetched ``budget.pay_periods`` by primary key and compared ``row.user_id``
     against the requester, through
     ``transactions._helpers._resolve_owned_fks``.  The transfer family's three
@@ -241,27 +241,28 @@ class TestWriteDoorsResolveOwnershipStructurally:
         ).one().id
 
     @pytest.mark.usefixtures("auth_client", "seed_periods_today")
-    def test_inline_create_hydrates_no_pay_period_row(self, app, auth_client, seed_user):
-        """POST /transactions/inline refuses a foreign period, loading none."""
-        with app.app_context():
-            other = _create_other_user_with_txn()
-            payload = {
-                "estimated_amount": "50.00",
-                "category_id": seed_user["categories"]["Groceries"].id,
-                "pay_period_id": other["period"].id,
-                "transaction_type_id": self._expense_type_id(),
-                "leftover_answer_id": leftover_answer_for(),
-                "scenario_id": seed_user["scenario"].id,
-                "account_id": str(seed_user["account"].id),
-            }
-            db.session.expunge_all()
-            with pay_periods_hydrated() as hydrated:
-                resp = auth_client.post("/transactions/inline", data=payload)
-            assert resp.status_code == 404
-            assert hydrated == EMPTY_LIST, (
-                f"hydrated {len(hydrated)} PayPeriod row(s); the door resolves "
-                f"the submitted id against the owner's derived calendar"
-            )
+    def test_adding_to_a_row_hydrates_no_pay_period_row(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """POST /transactions with a row named refuses a foreign period, loading none."""
+        other = _create_other_user_with_txn()
+        water = add_txn(
+            db.session, seed_user, seed_periods_today[1], "Water", "60.00",
+            category_key="Groceries",
+        )
+        db.session.commit()
+        payload = {
+            "item_id": water.template_id, "pay_period_id": other["period"].id,
+            "takes_from_id": "", "estimated_amount": "50.00",
+        }
+        db.session.expunge_all()
+        with pay_periods_hydrated() as hydrated:
+            resp = auth_client.post("/transactions", data=payload)
+        assert resp.status_code == 404
+        assert hydrated == EMPTY_LIST, (
+            f"hydrated {len(hydrated)} PayPeriod row(s); the door resolves "
+            f"the submitted id against the owner's derived calendar"
+        )
 
     @pytest.mark.usefixtures("auth_client", "seed_periods_today")
     def test_adhoc_create_hydrates_no_pay_period_row(self, app, auth_client, seed_user):

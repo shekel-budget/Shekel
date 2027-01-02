@@ -243,7 +243,7 @@ class TransactionCreateSchema(LeftoverAnswerFieldsMixin, OneTimeAnswerSchema):
     inputs to BOTH: what the definition says (``name``, the
     category, the type, what happens to money left over, whether a companion
     sees it) and what its row says (the figure, the account, the paycheck, the scenario,
-    an optional due date and note).  The route hands the first set to
+    an optional due date).  The route hands the first set to
     ``one_off.OneOffToPlace`` and the second to the producer's placing
     arguments.
     """
@@ -265,50 +265,11 @@ class TransactionCreateSchema(LeftoverAnswerFieldsMixin, OneTimeAnswerSchema):
     # would have no settle day, bypass ``verify_transition``, and post
     # nothing to the ledger.  Record an already-paid item by creating it
     # Projected, then marking it done.
-    notes = fields.String(allow_none=True, validate=validate.Length(max=500))
     due_date = fields.Date(allow_none=True)
     # The DEFINITION's visibility flag (plan step ``balance:X-bi-7b``), which
     # the row it places reads from there.  load_default=False so an unticked
     # box, which posts nothing, is off.
     companion_visible = fields.Boolean(load_default=False)
-
-
-class InlineTransactionCreateSchema(LeftoverAnswerFieldsMixin, OneTimeAnswerSchema):
-    """Validates POST data for creating a ONE-OFF from a grid cell.
-
-    The same definition-plus-row split :class:`TransactionCreateSchema`
-    describes, minus the due date the cell's forms do not offer (the row
-    states none, and is due on its paycheck's first day).
-    Unlike TransactionCreateSchema, the name field is OPTIONAL: the
-    quick-create form offers it so an ad-hoc row can be named at the
-    Tier-1 entry point (grid audit A5), and the route falls back to the
-    category display name when it is omitted or left blank (the
-    ``strip_empty_strings`` hook drops an empty submit, so the loaded
-    payload simply lacks the key).
-    """
-
-    name = fields.String(validate=validate.Length(min=1, max=200))
-    estimated_amount = fields.Decimal(
-        required=True, places=2, as_string=True,
-        validate=validate.Range(min=0),
-    )
-    account_id = RowId(required=True)
-    category_id = RowId(required=True)
-    pay_period_id = RowId(required=True)
-    transaction_type_id = RowId(required=True)
-    scenario_id = RowId(required=True)
-    # No ``status_id``: born Projected (see TransactionCreateSchema).  A
-    # submitted status is dropped by ``unknown=EXCLUDE``; the route assigns
-    # Projected and the status seam owns every later transition.
-    notes = fields.String(allow_none=True, validate=validate.Length(max=500))
-    # The DEFINITION's visibility flag, as on :class:`TransactionCreateSchema`:
-    # off from the quick-create form, which has no box for it.
-    companion_visible = fields.Boolean(load_default=False)
-
-    @pre_load
-    def strip_empty_strings(self, data, **_kwargs):
-        """Drop empty inputs; map empties on nullable fields to None."""
-        return _normalize_empty_inputs(self, data)
 
 
 class MarkDoneSchema(BaseSchema):

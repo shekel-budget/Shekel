@@ -57,7 +57,7 @@ class TemplateCreateSchema(
     **A transaction template REQUIRES a cadence since plan step
     ``balance:X-bi-7b``** (ruling **R-BAL23**, developer 2026-09-13 for the
     edit form too): a transaction definition with no rule is a ONE-OFF, made
-    at the Budget grid through ``one_off.place_one_off`` and never through
+    at the Budget grid through ``one_off.make_item`` and never through
     this form, so the form's *Does not repeat* option is gone and an empty or
     absent ``recurrence_unit`` is REFUSED here
     (:meth:`validate_a_cadence_is_chosen`) rather than read as "author no

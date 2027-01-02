@@ -13,8 +13,16 @@ from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.extensions import db
 
+from tests._cards import add_savings
 from tests._events import paid
-from tests._test_helpers import current_pay_period, one_off_row_of
+from tests._salary_profiles import job_and_its_paycheck
+from tests._test_helpers import (
+    create_transfer,
+    current_pay_period,
+    generate_row_of,
+    one_off_row_of,
+)
+from tests._unplanned import set_aside
 from tests.figures.page import parsed
 
 
@@ -33,13 +41,36 @@ def _placed(seed_user, amount, category="Rent"):
     )
 
 
-def _cells(client):
-    """Return the Lamp row's cells over three paychecks, the first of them this one."""
+def _a_transfer(seed_user, now):
+    """Plan $25.00 to savings in *now* alone; what the grid calls its row."""
+    create_transfer(
+        seed_user, seed_user["account"], add_savings(seed_user), now, Decimal("25.00"),
+    )
+    db.session.commit()
+    return "Savings"
+
+
+def _a_paycheck(seed_user, now):
+    """Pay the owner's job in *now* alone; what the grid calls its row."""
+    _job, paycheck = job_and_its_paycheck(seed_user)
+    generate_row_of(paycheck, now)
+    db.session.commit()
+    return paycheck.name
+
+
+def _unplanned(seed_user, now):
+    """Set money aside for one-time expenses in *now* alone; what the grid calls its row."""
+    item, _rows = set_aside(seed_user, now)
+    return item.name
+
+
+def _cells(client, called="Lamp"):
+    """Return the cells of the row *called* that over three paychecks, this one's first."""
     page = parsed(client.get("/grid?periods=3").get_data(as_text=True))
     (row,) = [
         row
         for table in page.inside("grid-table") for section in table.children
-        for row in section.children if any(row.inside("cell")) and row.children[0].text() == "Lamp"
+        for row in section.children if any(row.inside("cell")) and row.children[0].text() == called
     ]
     return list(row.inside("cell"))
 
@@ -48,9 +79,14 @@ def _cells(client):
 class TestAnEmptyCell:
     """A paycheck the row has nothing in."""
 
-    def test_it_is_blank_and_adds_there(self, auth_client, seed_user):
-        """No words, and one press area, which opens the small box for its own paycheck."""
-        _placed(seed_user, "20.00")
+    @pytest.mark.parametrize("category", ["Rent", None])
+    def test_it_is_blank_and_adds_there(self, auth_client, seed_user, category):
+        """No words, and one press area, which opens the small box for its own paycheck.
+
+        A row with no category takes one as any other does: what is added is in the row
+        (step#6532).
+        """
+        _placed(seed_user, "20.00", category=category)
         db.session.commit()
 
         filled, *empty = _cells(auth_client)
@@ -62,9 +98,10 @@ class TestAnEmptyCell:
             (press,) = cell.children
             assert cell.text() == ""
             assert press.classes == {"txn-empty-cell"}
-            assert press.attributes["aria-label"] == "Add transaction for Rent"
+            assert press.attributes["aria-label"] == "Add to Lamp"
             opened.append(auth_client.get(press.attributes["hx-get"]))
         assert [box.status_code for box in opened] == [200, 200]
+        assert 'aria-label="Amount to add to Lamp"' in opened[0].text
         assert opened[0].text != opened[1].text
 
     def test_escape_draws_it_blank_again(self, auth_client, seed_user):
@@ -78,12 +115,15 @@ class TestAnEmptyCell:
 
         assert again == press
 
-    def test_a_row_with_no_category_adds_nothing(self, auth_client, seed_user):
-        """Its empty cells hold nothing: no words, and nothing that takes a press."""
-        _placed(seed_user, "20.00", category=None)
-        db.session.commit()
+    @pytest.mark.parametrize("row", ["a transfer's", "a paycheck's", "Unplanned's"])
+    def test_one_of_a_row_shekel_runs_does_nothing(self, auth_client, seed_user, row):
+        """No words, and nothing that takes a press: nothing can be added there by hand."""
+        now = current_pay_period(seed_user["user"].id)
+        called = {
+            "a transfer's": _a_transfer, "a paycheck's": _a_paycheck, "Unplanned's": _unplanned,
+        }[row](seed_user, now)
 
-        filled, *empty = _cells(auth_client)
+        filled, *empty = _cells(auth_client, called)
 
         assert filled.children
         assert [(cell.text(), cell.children) for cell in empty] == [("", []), ("", [])]

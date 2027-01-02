@@ -98,7 +98,8 @@ def update_transfer(xfer_id):
     2026-04-15 security remediation plan): when the schema accepts
     a ``category_id``, it is verified against ``current_user.id``
     here, before the service is invoked.  This layered defense
-    matches :func:`app.routes.transactions.create_inline`; the underlying
+    matches the door that adds a transaction
+    (:mod:`app.routes.transactions.create`); the underlying
     ``transfer_service.update_transfer`` already runs the same
     ownership check via ``_get_owned_category``, but enforcing the
     rule at the route layer keeps the security boundary visible

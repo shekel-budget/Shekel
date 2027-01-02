@@ -62,8 +62,11 @@ LEFT_OUT: "Mapping[str, str]" = {
     "/templates/<int:template_id>/rename": "it is the name of a row, and holds no amount",
     "/templates/budgets-line": "it is how many budgets there are to look at, and holds no amount",
     "/templates/preview-recurrence": "it answers a repeat rule being typed, in days",
+    "/transactions/add": "it is a form for a plan not made yet, and says its row's own box",
+    "/transactions/add/match": "it is /transactions/add's own row, drawn by the same function",
+    "/transactions/add/row": "it is /transactions/add's own row, drawn by the same function",
+    "/transactions/add/rows": "it is the names of rows, and holds no amount",
     "/transactions/empty-cell": "it is a blank form for a plan not made yet",
-    "/transactions/new/full": "it is a blank form for a plan not made yet",
     "/transactions/new/quick": "it is a blank form for a plan not made yet",
     "/transactions/new/unplanned": "it is a line of a blank form for a plan not made yet",
 }

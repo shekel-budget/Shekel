@@ -1,5 +1,5 @@
 """Grid route tests: the grid reading checking and its cards, a row drawn from either side,
-and the create forms' set.
+and the accounts Add Transaction offers.
 """
 
 import re
@@ -16,7 +16,7 @@ from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.services.balance_at import BalanceContext
 
-from tests._grid_reads import cell_id, grid_page, phone_id, table_read
+from tests._grid_reads import by_id, cell_id, grid_page, phone_id, table_read
 from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
@@ -25,6 +25,8 @@ from tests._test_helpers import (
     one_off_row_of,
     leftover_answer_for,
 )
+from tests.figures.page import parsed
+from tests.test_routes._add_window import AddWindow
 from tests.test_routes._grid_rows import row_figures
 
 
@@ -427,245 +429,108 @@ class TestTheCardsRowsSeenFromEachSide:
         assert "Rewards Card" not in html
 
 
-class TestTheCreateFormsOfferTheSet:
-    """Plan step credit_card:CC-4-2: the account picker on the two full create forms.
+class TestTheWindowOffersTheSet:
+    """Plan step credit_card:CC-4-2: the account picker of a new row in Add Transaction.
 
     Ruling ``credit_card:R-CC16``: "the create popover takes an account
-    (default: the balance line's)".  The full-create popover and the Add
-    Transaction modal render a ``<select name="account_id">`` over the set's
-    members -- checking and its cards -- with the balance line's selected,
-    and the hidden input they always carried when the set is one account, so
-    the pre-card forms are byte-identical.  The quick-create keeps its hidden
-    default: it is the one-keystroke path.  The create doors gain no refusal:
-    a foreign account was 404 and a loan 422 before this step and still are.
+    (default: the balance line's)".  The window draws a
+    ``<select name="account_id">`` over the set's members -- checking and its
+    cards -- with the balance line's selected, and a hidden input when the set
+    is one account.  The create door gains no refusal: a foreign account was 404
+    and a loan 422 before that step and still are.
     """
 
-    _SELECT = 'name="account_id" class="form-select'
-    _HIDDEN = 'type="hidden" name="account_id"'
-
     @staticmethod
-    def _full_create(client, seed_user, paycheck, account_id):
-        """The full create form for an expense in *paycheck*, opened on *account_id*."""
-        return client.get(
-            "/transactions/new/full",
-            query_string={
-                "category_id": seed_user["categories"]["Groceries"].id,
-                "period_id": paycheck.id,
-                "account_id": account_id,
-                "transaction_type_id": ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-            },
-        )
-
-    @staticmethod
-    def _modal(html):
-        """Return the Add Transaction modal's markup, to its closing form."""
-        start = html.index('id="addTransactionModal"')
-        return html[start:html.index("</form>", start)]
-
-    @staticmethod
-    def _options(html):
-        """Return ``[(value, selected)]`` for the account select's options."""
-        select = html[html.index('id="create_account_id"') if 'id="create_account_id"' in html
-                      else html.index('id="add_txn_account"'):]
-        select = select[:select.index("</select>")]
-        return [
-            (int(value), "selected" in rest)
-            for value, rest in re.findall(r'<option value="(\d+)"([^>]*)>', select)
+    def _control(client, **opened_on):
+        """A new row's account: the one it holds, and each it offers, none where it is hidden."""
+        window = AddWindow(client, **opened_on).new_row("Phone")
+        (held,) = [value for name, value in window.sends() if name == "account_id"]
+        picker = dict(by_id(parsed(window.html))).get("add_txn_account")
+        return int(held), None if picker is None else [
+            (int(choice.attributes["value"]), choice.text()) for choice in picker.children
         ]
-
-    def test_the_full_create_offers_the_set_with_the_balance_line_selected(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """Opened from checking's grid: both members, checking selected, no hidden input."""
-        with app.app_context():
-            checking = seed_user["account"].id
-            card = create_account_of_type(
-                seed_user, db.session, "Credit Card", "Rewards Card",
-                anchor_balance=Decimal("-500.00"),
-            ).id
-            db.session.commit()
-            from_checking = self._full_create(
-                auth_client, seed_user, seed_periods_today[6], checking,
-            )
-            from_card = self._full_create(
-                auth_client, seed_user, seed_periods_today[6], card,
-            )
-        assert from_checking.status_code == 200 and from_card.status_code == 200
-        html = from_checking.get_data(as_text=True)
-        assert self._SELECT in html
-        assert self._HIDDEN not in html
-        assert self._options(html) == [(checking, True), (card, False)]
-        assert ">Rewards Card</option>" in html
-        # Opened from the card's grid: the same two members, the card selected.
-        assert self._options(from_card.get_data(as_text=True)) == [
-            (checking, False), (card, True),
-        ]
-
-    def test_the_full_create_keeps_the_hidden_input_for_a_set_of_one(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """No card: the hidden input naming checking, and no select at all."""
-        with app.app_context():
-            checking = seed_user["account"].id
-            response = self._full_create(
-                auth_client, seed_user, seed_periods_today[6], checking,
-            )
-        html = response.get_data(as_text=True)
-        assert response.status_code == 200
-        assert f'{self._HIDDEN} value="{checking}"' in html
-        assert self._SELECT not in html
-
-    def test_a_savings_cell_is_its_own_set_of_one_even_beside_a_card(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """An account outside the set heads a set of one: hidden input, no picker."""
-        with app.app_context():
-            create_account_of_type(
-                seed_user, db.session, "Credit Card", "Rewards Card",
-                anchor_balance=Decimal("-500.00"),
-            )
-            savings = create_savings_account(
-                seed_user, db.session, "Savings", Decimal("5000.00"),
-            ).id
-            db.session.commit()
-            response = self._full_create(
-                auth_client, seed_user, seed_periods_today[6], savings,
-            )
-        html = response.get_data(as_text=True)
-        assert response.status_code == 200
-        assert f'{self._HIDDEN} value="{savings}"' in html
-        assert self._SELECT not in html
-
-    def test_a_cell_the_grid_resolver_refuses_carries_its_own_id_for_the_door_to_refuse(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """A loan on the URL: the hidden loan id, no picker, and the create door's 422.
-
-        Developer ruling 2026-09-18 (CC-4-2's review, L1): a WRITE form never
-        re-targets silently, so the popover carries the account it was
-        opened with as a set of one and the create door refuses it exactly
-        as it refuses the quick-create's hidden input.  A first draft fell
-        through to the primary's set the way the grid page does for the same
-        crafted URL; only a crafted URL reaches this.
-        """
-        with app.app_context():
-            create_account_of_type(
-                seed_user, db.session, "Credit Card", "Rewards Card",
-                anchor_balance=Decimal("-500.00"),
-            )
-            loan = create_loan_account(seed_user, db.session).id
-            db.session.commit()
-            response = self._full_create(
-                auth_client, seed_user, seed_periods_today[6], loan,
-            )
-            refused = auth_client.post("/transactions/inline", data={
-                "account_id": loan,
-                "category_id": seed_user["categories"]["Groceries"].id,
-                "pay_period_id": seed_periods_today[6].id,
-                "scenario_id": seed_user["scenario"].id,
-                "transaction_type_id": ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-                "leftover_answer_id": leftover_answer_for(),
-                "estimated_amount": "45.00", "notes": "",
-            })
-        html = response.get_data(as_text=True)
-        assert response.status_code == 200
-        assert f'{self._HIDDEN} value="{loan}"' in html
-        assert self._SELECT not in html
-        assert refused.status_code == 422, refused.get_data(as_text=True)
-
-    def test_the_quick_create_keeps_its_hidden_default(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """The one-keystroke path offers no picker even when a card exists."""
-        with app.app_context():
-            checking = seed_user["account"].id
-            create_account_of_type(
-                seed_user, db.session, "Credit Card", "Rewards Card",
-                anchor_balance=Decimal("-500.00"),
-            )
-            db.session.commit()
-            response = auth_client.get(
-                "/transactions/new/quick",
-                query_string={
-                    "category_id": seed_user["categories"]["Groceries"].id,
-                    "period_id": seed_periods_today[6].id,
-                    "account_id": checking,
-                },
-            )
-        html = response.get_data(as_text=True)
-        assert response.status_code == 200
-        assert f'{self._HIDDEN} value="{checking}"' in html
-        assert self._SELECT not in html
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_the_add_transaction_modal_offers_the_set(self, app, auth_client, seed_user):
-        """``/grid``'s modal: the picker with a card, the hidden input without."""
-        with app.app_context():
-            checking = seed_user["account"].id
-            before = auth_client.get("/grid").get_data(as_text=True)
-            card = create_account_of_type(
-                seed_user, db.session, "Credit Card", "Rewards Card",
-                anchor_balance=Decimal("-500.00"),
-            ).id
-            db.session.commit()
-            after = auth_client.get("/grid").get_data(as_text=True)
-        modal_before = self._modal(before)
-        modal_after = self._modal(after)
-        assert f'{self._HIDDEN} value="{checking}"' in modal_before
-        assert 'id="add_txn_account"' not in modal_before
-        assert 'id="add_txn_account"' in modal_after
-        assert self._HIDDEN not in modal_after
-        assert self._options(modal_after) == [(checking, True), (card, False)]
+    def test_it_offers_the_set_with_the_balance_line_selected(self, auth_client, seed_user):
+        """Opened from checking's grid: both members, checking selected; from the card's, it is."""
+        checking = seed_user["account"]
+        assert self._control(auth_client, grid_account_id=checking.id) == (checking.id, None)
+        card = create_account_of_type(
+            seed_user, db.session, "Credit Card", "Rewards Card",
+            anchor_balance=Decimal("-500.00"),
+        )
+        db.session.commit()
+        both = [(checking.id, checking.name), (card.id, "Rewards Card")]
+
+        assert self._control(auth_client, grid_account_id=checking.id) == (checking.id, both)
+        assert self._control(auth_client, grid_account_id=card.id) == (card.id, both)
+
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_savings_page_is_its_own_set_of_one_even_beside_a_card(
+        self, auth_client, seed_user,
+    ):
+        """An account outside the set heads a set of one: no picker."""
+        create_account_of_type(
+            seed_user, db.session, "Credit Card", "Rewards Card",
+            anchor_balance=Decimal("-500.00"),
+        )
+        savings = create_savings_account(
+            seed_user, db.session, "Savings", Decimal("5000.00"),
+        )
+        db.session.commit()
+
+        assert self._control(auth_client, grid_account_id=savings.id) == (savings.id, None)
+
+    def test_it_opens_on_no_account_but_the_one_named(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """A loan on the URL is not found, and the door refuses a new row on one with a 422.
+
+        Developer ruling 2026-09-18 (CC-4-2's review, L1): a WRITE form never
+        re-targets silently.  A first draft fell through to the primary's set the
+        way the grid page does for the same crafted URL.  A page left open while
+        its account was archived in another tab asks the same.
+        """
+        loan = create_loan_account(seed_user, db.session)
+        db.session.commit()
+
+        assert auth_client.get(
+            "/transactions/add", query_string={"grid_account_id": loan.id},
+        ).status_code == 404
+        refused = auth_client.post("/transactions", data={
+            "name": "Phone",
+            "account_id": loan.id,
+            "category_id": seed_user["categories"]["Groceries"].id,
+            "pay_period_id": seed_periods_today[6].id,
+            "scenario_id": seed_user["scenario"].id,
+            "transaction_type_id": ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+            "leftover_answer_id": leftover_answer_for(),
+            "estimated_amount": "45.00",
+        })
+        assert refused.status_code == 422, refused.get_data(as_text=True)
 
     def test_creating_on_the_card_lands_the_row_there(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
-        """Both create doors: the posted member is the row's account.
+        """The member picked is the row's account, and checking is where none is."""
+        paycheck = seed_periods_today[6].id
+        checking = seed_user["account"]
+        card = create_account_of_type(
+            seed_user, db.session, "Credit Card", "Rewards Card",
+            anchor_balance=Decimal("-500.00"),
+        )
+        db.session.commit()
+        of_a_new_row = {
+            "estimated_amount": "45.00", "pay_period_id": paycheck,
+            "category_id": seed_user["categories"]["Groceries"].id,
+            "leftover_answer_id": leftover_answer_for(),
+        }
 
-        Posts what each form emits: the inline door's, whose answer the
-        popover's ``hx-target`` swaps in, and the modal's.
-        """
-        with app.app_context():
-            checking = seed_user["account"].id
-            scenario = seed_user["scenario"].id
-            category = seed_user["categories"]["Groceries"].id
-            paycheck = seed_periods_today[6].id
-            card = create_account_of_type(
-                seed_user, db.session, "Credit Card", "Rewards Card",
-                anchor_balance=Decimal("-500.00"),
-            ).id
-            db.session.commit()
-            inline = auth_client.post("/transactions/inline", data={
-                "account_id": card, "category_id": category,
-                "pay_period_id": paycheck, "scenario_id": scenario,
-                "transaction_type_id": ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-                "leftover_answer_id": leftover_answer_for(),
-                "estimated_amount": "45.00", "notes": "",
-            })
-            modal = auth_client.post("/transactions", data={
-                "scenario_id": scenario, "account_id": card, "name": "Phone",
-                "estimated_amount": "45.00",
-                "transaction_type_id": ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-                "leftover_answer_id": leftover_answer_for(),
-                "category_id": category, "pay_period_id": paycheck,
-            })
-            on_checking = auth_client.post("/transactions/inline", data={
-                "account_id": checking, "category_id": category,
-                "pay_period_id": paycheck, "scenario_id": scenario,
-                "transaction_type_id": ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-                "leftover_answer_id": leftover_answer_for(),
-                "estimated_amount": "500.00", "notes": "",
-            })
-            assert inline.status_code == 201, inline.get_data(as_text=True)
-            assert modal.status_code == 201, modal.get_data(as_text=True)
-            assert on_checking.status_code == 201, on_checking.get_data(as_text=True)
-            by_account = {}
-            for row in db.session.query(Transaction).filter_by(
-                pay_period_id=paycheck, is_deleted=False,
-            ):
-                by_account.setdefault(row.account_id, []).append(row.name)
-        # The two card posts landed on the card, the checking post on checking
-        # (the inline door names a row after its category's display name).
-        assert sorted(by_account[card]) == ["Family: Groceries", "Phone"]
-        assert by_account[checking] == ["Family: Groceries"]
-        assert set(by_account) == {card, checking}
+        for name, picked in (("Phone", {"account_id": card.id}), ("Lamp", {})):
+            saved = AddWindow(auth_client).new_row(name).add(**of_a_new_row, **picked)
+            assert saved.status_code == 201, saved.get_data(as_text=True)
+
+        assert {
+            row.name: row.account_id
+            for row in db.session.query(Transaction).filter_by(pay_period_id=paycheck)
+        } == {"Phone": card.id, "Lamp": checking.id}

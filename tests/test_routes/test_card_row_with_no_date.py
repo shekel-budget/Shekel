@@ -17,6 +17,7 @@ travel back answers 302.
 
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from functools import partial
 
 import pytest
 import time_machine
@@ -24,8 +25,10 @@ import time_machine
 from app import ref_cache
 from app.enums import StatementSourceEnum, StatusEnum, TxnTypeEnum
 from app.extensions import db
+from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
+from app.services.one_off import OneOffToPlace, make_item
 from app.services.statement_match import IncomeCreation
 from tests._card_payments import checking_and_card, payday_payoff, payment_price
 from tests._card_terms import a_visa
@@ -35,6 +38,7 @@ from tests._held_clock import held_at
 from tests._statement_rows import a_bank_line, a_rule, an_import
 from tests._test_helpers import create_account_of_type, leftover_answer_for
 from tests._typed_balances import true_up_card
+from tests.test_routes._add_window import add_in_the_small_box
 
 _ZERO = Decimal("0.00")
 _JAN_10 = date(2026, 1, 10)
@@ -51,7 +55,9 @@ _FEB_10 = date(2026, 2, 10)
 _FEB_13 = date(2026, 2, 13)
 _THE_NIGHT_OF_JAN_21 = datetime(2026, 1, 22, 4, 30, tzinfo=timezone.utc)
 
-_THE_CELL = "/transactions/inline"
+#: The two ways a bill is added at the grid: in an empty cell of a row its owner has, and by
+#: Add Transaction in a row of its own, which is named by the address its form is saved at.
+_THE_CELL = "an empty cell"
 _THE_ADD_FORM = "/transactions"
 
 
@@ -97,6 +103,29 @@ def _on_feb_13():
         yield
 
 
+def _ready_to_add(client, door, form):
+    """Return what sends *form*, Add Transaction's for a new row, by *door*.
+
+    By the cell its amount goes to the row of its name, which is made first: the small box asks
+    nothing else.
+    """
+    if door == _THE_ADD_FORM:
+        return partial(client.post, door, data=form)
+    item = make_item(OneOffToPlace(
+        user_id=db.session.get(Account, form["account_id"]).user_id,
+        account_id=form["account_id"],
+        transaction_type_id=form["transaction_type_id"],
+        name=form["name"],
+        category_id=form["category_id"],
+        leftover_answer_id=form.get("leftover_answer_id", leftover_answer_for()),
+        companion_visible=False,
+    ))
+    db.session.commit()
+    return partial(
+        add_in_the_small_box, client, item, form["pay_period_id"], form["estimated_amount"],
+    )
+
+
 def _add_bill(  # pylint: disable=too-many-arguments
     client, seed_user, account, period, *, door=_THE_CELL, typed=None, envelope=False,
 ):
@@ -117,7 +146,7 @@ def _add_bill(  # pylint: disable=too-many-arguments
     }
     if typed is not None:
         form["due_date"] = typed.isoformat()
-    response = client.post(door, data=form)
+    response = _ready_to_add(client, door, form)()
     assert response.status_code == 201, response.data[:400]
     return db.session.query(Transaction).filter_by(name="Groceries").one()
 
@@ -137,7 +166,7 @@ def _add_extra_payment(client, seed_user, account, period):
 
 
 class TestABillOnTheCard:
-    """Both doors a bill is added by: the grid's cell and the Add Transaction form."""
+    """Both ways a bill is added: in a cell of a row he has, and by Add Transaction."""
 
     @pytest.mark.usefixtures("on_jan_22")
     @pytest.mark.parametrize("door", [_THE_CELL, _THE_ADD_FORM])

@@ -35,12 +35,12 @@ from app.routes._refused_press import (
 from app.routes.transactions._bp import transactions_bp
 from app.routes.transactions._box_window import render_box
 from app.schemas.validation import (
+    AddToRowSchema,
     MarkDoneSchema,
     TransactionDeleteSchema,
     TransactionItemUpdateSchema,
     TransactionUpdateSchema,
     TransactionCreateSchema,
-    InlineTransactionCreateSchema,
 )
 from app.services import grid_view_service
 from app.services.state_machine import PlanFact
@@ -105,7 +105,7 @@ logger = logging.getLogger(__name__)
 _update_schema = TransactionUpdateSchema()
 _item_update_schema = TransactionItemUpdateSchema()
 _create_schema = TransactionCreateSchema()
-_inline_create_schema = InlineTransactionCreateSchema()
+_add_to_row_schema = AddToRowSchema()
 
 # Schema for the optional ``settled_amount`` form field on
 # ``mark_done`` (the field was ``actual_amount`` until plan step X-au-c3
@@ -575,7 +575,7 @@ def _get_owned_transaction(txn_id):
     return txn
 
 
-def _resolve_owned_period(period_id, not_found_msg="Pay period not found"):
+def _resolve_owned_period(period_id, not_found_msg="Pay period not found", *, calendar=None):
     """Answer ``current_user``'s calendar for *period_id*, or refuse.
 
     **The ONE way this blueprint asks whether a submitted paycheck is the
@@ -609,7 +609,9 @@ def _resolve_owned_period(period_id, not_found_msg="Pay period not found"):
         period_id: A submitted ``budget.pay_periods.id``, or ``None``.
         not_found_msg: The 404 body.  Defaults to the write doors' wording;
             the grid-cell fragments pass their own uniform ``"Not found"`` so
-            no fragment's body says which of its four ids was wrong.
+            no fragment's body says which of its ids was wrong.
+        calendar: The requester's calendar, where the request's read pass holds it already
+            (``read_pass.calendar()``); derived here where there is no pass.
 
     Returns:
         ``(period, None)`` with the resolved
@@ -628,7 +630,9 @@ def _resolve_owned_period(period_id, not_found_msg="Pay period not found"):
             names no submitted id -- and the state is unreachable for an owner
             registration has served since plan step ``balance:X-ad-a``.
     """
-    period = calendar_for(current_user.id).period_by_id(period_id)
+    if calendar is None:
+        calendar = calendar_for(current_user.id)
+    period = calendar.period_by_id(period_id)
     if period is None:
         log_refused_lookup("PayPeriod", period_id)
         return None, (not_found_msg, 404)
@@ -638,11 +642,9 @@ def _resolve_owned_period(period_id, not_found_msg="Pay period not found"):
 def _resolve_owned_fks(specs):
     """Fetch and ownership-check a sequence of user-scoped FK ids.
 
-    Centralizes the IDOR probe shared by the transaction create routes
-    (:func:`create_inline`, :func:`create_transaction`) and the grid
-    form-partial routes (:func:`get_quick_create`,
-    :func:`get_full_create`, :func:`get_empty_cell`, which reach it through
-    their one shared ``_resolve_grid_cell``) and the PATCH door's own
+    Centralizes the IDOR probe shared by the door that adds a transaction
+    (:mod:`.create`), what its forms are drawn from (:mod:`.add_window`, and an
+    empty cell's two fragments in :mod:`.forms`) and the PATCH door's own
     :func:`_verify_owned_fks_in_update`.  **No ``PayPeriod`` spec arrives here
     any more**: plan step C2-f3e answered the period from the owner's derived
     pay calendar on the three form-partial routes, and plan step
@@ -708,8 +710,7 @@ def _verify_owned_fks_in_update(data):
 
     Audit reference: F-029 / commit C-29 of the 2026-04-15
     security remediation plan.  Mirrors the route-boundary FK
-    probes already in :func:`create_inline` and
-    :func:`create_transaction`; ``status_id`` is a reference table
+    probes already in :func:`create_transaction`; ``status_id`` is a reference table
     FK (not user-scoped) and so does not need an ownership check.
     The 404 strings deliberately match the messages used by the
     create routes so the client cannot tell whether the row does

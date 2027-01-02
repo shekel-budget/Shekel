@@ -3,6 +3,7 @@
 import re
 from datetime import timedelta
 from decimal import Decimal
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -20,6 +21,7 @@ from tests._test_helpers import (
     one_off_row_of,
 )
 from tests._cards import add_card_by_its_door
+from tests.figures.page import parsed
 
 
 class TestTransactionNameRows:
@@ -157,17 +159,15 @@ class TestTransactionNameRows:
             assert "Savings" in th_labels
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_grid_empty_cell_has_correct_category_id(self, app, auth_client, seed_user):
-        """Empty cells pass the correct category_id for quick create,
-        matching the row key's category.
-        """
+    def test_an_empty_cell_adds_to_its_own_row(self, app, auth_client, seed_user):
+        """An empty cell names its row's item, which says the category and all else of it."""
         with app.app_context():
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
             current = self._get_current_period(seed_user)
 
             # Create a transaction only in the current period so adjacent
             # periods have empty cells for this row key.
-            one_off_row_of(
+            bill = one_off_row_of(
                 current,
                 name="Electric Bill",
                 amount=Decimal("120.00"),
@@ -181,11 +181,11 @@ class TestTransactionNameRows:
 
             resp = auth_client.get("/grid?periods=3")
             assert resp.status_code == 200
-            html = resp.data.decode()
-
-            # The empty cell's hx-get URL should contain the correct category_id.
-            cat_id = seed_user["categories"]["Rent"].id
-            assert f"category_id={cat_id}" in html
+            opened = [
+                parse_qs(urlsplit(cell.attributes["hx-get"]).query)["item_id"]
+                for cell in parsed(resp.data.decode()).inside("txn-empty-cell")
+            ]
+            assert opened == [[str(bill.template_id)]] * 2
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_grid_group_headers_appear(self, app, auth_client, seed_user):
@@ -276,7 +276,7 @@ class TestTransactionNameRows:
 
             # Create a transaction so a row key exists with empty cells
             # in adjacent periods.
-            one_off_row_of(
+            bill = one_off_row_of(
                 current,
                 name="Internet Bill",
                 amount=Decimal("60.00"),
@@ -292,12 +292,11 @@ class TestTransactionNameRows:
             resp = auth_client.get("/grid?periods=3")
             html = resp.data.decode()
 
-            # Find quick-create hx-get URLs for the Rent category.
+            # Find the quick-create hx-get URLs of the bill's row.
             # The route URL is /transactions/new/quick; HTML encodes & as &amp;.
-            cat_id = seed_user["categories"]["Rent"].id
-            pattern = rf'hx-get="(/transactions/new/quick\?[^"]*category_id={cat_id}[^"]*)"'
+            pattern = rf'hx-get="(/transactions/new/quick\?item_id={bill.template_id}&amp;[^"]*)"'
             urls = re.findall(pattern, html)
-            assert urls, "No quick-create URL found for the Rent category"
+            assert urls, "No quick-create URL found for Internet Bill"
 
             # Decode HTML entities so the test client can use the URL.
             url = urls[0].replace("&amp;", "&")

@@ -428,29 +428,13 @@ class TestLoanAccountTransactionGuard:
                 .filter_by(account_id=loan.id).count() == 0
             )
 
-    def test_inline_create_on_loan_is_refused(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """POST /transactions/inline onto a loan returns 422 and writes nothing."""
-        with app.app_context():
-            loan = self._loan_account(seed_user)
-            db.session.commit()
-            form = self._expense_form(seed_user, seed_periods_today, loan.id)
-            del form["name"]  # the inline form's name field is optional
-            resp = auth_client.post("/transactions/inline", data=form)
-            assert resp.status_code == 422
-            assert (
-                db.session.query(Transaction)
-                .filter_by(account_id=loan.id).count() == 0
-            )
-
-    def test_inline_create_on_plain_account_still_succeeds(
+    def test_a_create_on_a_plain_account_still_succeeds(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Negative control: the SAME request on a non-loan account is accepted.
 
         Proves the 422 is attributable to the loan KIND, not the form.  The
-        seeded checking account is non-amortizing, so the identical inline
+        seeded checking account is non-amortizing, so the identical
         create succeeds (201) and adds exactly one transaction -- if the
         guard rejected on anything but the loan kind, this control would
         fail.
@@ -462,8 +446,7 @@ class TestLoanAccountTransactionGuard:
                 .filter_by(account_id=plain.id).count()
             )
             form = self._expense_form(seed_user, seed_periods_today, plain.id)
-            del form["name"]
-            resp = auth_client.post("/transactions/inline", data=form)
+            resp = auth_client.post("/transactions", data=form)
             assert resp.status_code == 201
             after = (
                 db.session.query(Transaction)
@@ -471,7 +454,7 @@ class TestLoanAccountTransactionGuard:
             )
             assert after == before + 1
 
-    def test_direct_income_on_a_credit_card_is_accepted_at_both_doors(
+    def test_direct_income_on_a_credit_card_is_accepted(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Second negative control: direct income on a CARD passes this guard.
@@ -480,8 +463,7 @@ class TestLoanAccountTransactionGuard:
         transfer doors and leaves direct income on the card -- a refund planned
         as money coming in -- allowed (design 3.8).  A card classifies PLAIN, not
         AMORTIZING, and the guard never reads the transaction TYPE, so an
-        income POST onto a card lands with 201 at BOTH create doors, one new
-        transaction each, where the loan cases above get a 422.  Pinned so a
+        income POST onto a card lands with 201, where the loan case above gets a 422.  Pinned so a
         widening of this guard to "any liability" cannot pass unnoticed.
         """
         with app.app_context():
@@ -499,14 +481,10 @@ class TestLoanAccountTransactionGuard:
             resp = auth_client.post("/transactions", data=form)
             assert resp.status_code == 201
 
-            del form["name"]  # the inline form's name field is optional
-            resp = auth_client.post("/transactions/inline", data=form)
-            assert resp.status_code == 201
-
             rows = (
                 db.session.query(Transaction)
                 .filter_by(account_id=card.id)
                 .order_by(Transaction.id).all()
             )
-            assert [r.transaction_type_id for r in rows] == [income.id] * 2
+            assert [r.transaction_type_id for r in rows] == [income.id]
             assert rows[0].name == "Refund On Card"

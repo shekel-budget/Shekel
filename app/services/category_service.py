@@ -16,9 +16,8 @@ def list_active_categories(user_id: int) -> list[Category]:
     """Return a user's active categories, in no order.
 
     Read by the routes that render a category picker, directly or through
-    :func:`list_categories_for_edit` (the grid's Add Transaction modal is the
-    exception: ``grid.page`` filters its own list of every category).  Each
-    loop that draws them sorts them, as every dropdown of names is sorted
+    :func:`list_categories_for_edit`.  Each loop that draws them sorts them, as
+    every dropdown of names is sorted
     (``tests/test_arch/test_every_dropdown_is_drawn_a_to_z.py``): the database
     compares text by byte, so no order it gave would be A to Z.
     Archived categories (``is_active = False``) are excluded because

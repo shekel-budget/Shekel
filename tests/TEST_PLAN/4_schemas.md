@@ -15,7 +15,7 @@ and @validates_schema cross-field rules.
 | ------------------------------- | -------------------------------------------------------- |
 | `TransactionCreateSchema` (3)   | Required fields; `estimated_amount >= 0`                 |
 | `TransactionUpdateSchema` (3)   | @pre_load strips; partial update; invalid amount         |
-| `InlineTransactionCreateSchema` (2) | Required fields; no name required                    |
+| `AddToRowSchema` (2)            | Required fields; a blank `takes_from_id` is said         |
 | `TemplateCreateSchema` (5)      | Required fields; OneOf pattern; day_of_month range; @pre_load |
 | `TemplateUpdateSchema` (3)      | All optional; Date parsing; invalid date                 |
 | `TransferTemplateCreateSchema` (5) | `from != to` validator; `amount > 0`, a cent accepted  |

@@ -255,43 +255,6 @@ class TestCreateOwnership:
     """Verify that transaction creation rejects foreign pay_period_id / category_id."""
 
     @pytest.mark.usefixtures("auth_client", "seed_periods_today")
-    def test_inline_create_with_other_users_period(self, app, auth_client, seed_user):
-        """POST /transactions/inline rejects another user's pay_period_id."""
-        with app.app_context():
-            other = _create_other_user_with_txn()
-            expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
-
-            resp = auth_client.post("/transactions/inline", data={
-                "estimated_amount": "50.00",
-                "category_id": seed_user["categories"]["Groceries"].id,
-                "pay_period_id": other["period"].id,  # Other user's period
-                "transaction_type_id": expense_type.id,
-                "leftover_answer_id": leftover_answer_for(),
-                "scenario_id": seed_user["scenario"].id,
-                "account_id": str(seed_user["account"].id),
-            })
-            assert resp.status_code == 404
-
-    def test_inline_create_with_other_users_category(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """POST /transactions/inline rejects another user's category_id."""
-        with app.app_context():
-            other = _create_other_user_with_txn()
-            expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
-
-            resp = auth_client.post("/transactions/inline", data={
-                "estimated_amount": "50.00",
-                "category_id": other["category"].id,  # Other user's category
-                "pay_period_id": seed_periods_today[0].id,
-                "transaction_type_id": expense_type.id,
-                "leftover_answer_id": leftover_answer_for(),
-                "scenario_id": seed_user["scenario"].id,
-                "account_id": str(seed_user["account"].id),
-            })
-            assert resp.status_code == 404
-
-    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
     def test_create_with_other_users_period(self, app, auth_client, seed_user):
         """POST /transactions rejects another user's pay_period_id."""
         with app.app_context():
@@ -315,11 +278,10 @@ class TestCreateOwnership:
     ):
         """POST /transactions rejects another user's category_id.
 
-        ``category_id`` is required on TransactionCreateSchema and is
-        persisted via ``Transaction(**data)``, so the ad-hoc create must
-        ownership-check it (mirroring create_inline): a foreign category
+        ``category_id`` is required on TransactionCreateSchema and lands on the new
+        row's item, so the create must ownership-check it: a foreign category
         otherwise satisfies the FK constraint (the row exists) and links
-        the victim's category onto the attacker's transaction.
+        the victim's category onto the attacker's item.
         """
         with app.app_context():
             other = _create_other_user_with_txn()
@@ -371,35 +333,6 @@ class TestCreateOwnership:
             # No transaction should have been created.
             txn = db.session.query(Transaction).filter_by(
                 name="Sneaky Scenario"
-            ).first()
-            assert txn is None
-
-    def test_inline_create_with_other_users_scenario_id(
-        self, app, auth_client, seed_user, seed_periods_today
-    ):
-        """POST /transactions/inline with another user's scenario_id returns 404."""
-        with app.app_context():
-            other = _create_other_user_with_txn()
-            expense_type = db.session.query(TransactionType).filter_by(
-                name="Expense"
-            ).one()
-
-            resp = auth_client.post("/transactions/inline", data={
-                "estimated_amount": "75.00",
-                "category_id": seed_user["categories"]["Groceries"].id,
-                "pay_period_id": seed_periods_today[0].id,
-                "transaction_type_id": expense_type.id,
-                "leftover_answer_id": leftover_answer_for(),
-                "scenario_id": other["scenario"].id,  # Other user's scenario
-                "account_id": str(seed_user["account"].id),
-            })
-            assert resp.status_code == 404
-
-            # No transaction should have been created under the other
-            # user's scenario.
-            txn = db.session.query(Transaction).filter_by(
-                scenario_id=other["scenario"].id,
-                estimated_amount=Decimal("75.00"),
             ).first()
             assert txn is None
 
@@ -461,9 +394,9 @@ class TestCreateOwnership:
         ``_resolve_owned_fks`` IDOR probe as the other user-scoped FKs, so
         a nonexistent (or foreign) category returns 404 -- the security
         rule's "404 for both not-found and not-yours" -- consistent with
-        the scenario_id / pay_period_id / account_id cases above and with
-        create_inline.  (Previously it fell through to the IntegrityError
-        handler and returned 400, a side effect of the missing check.)
+        the scenario_id / pay_period_id / account_id cases above.  (Previously
+        it fell through to the IntegrityError handler and returned 400, a side
+        effect of the missing check.)
         """
         with app.app_context():
             expense_type = db.session.query(TransactionType).filter_by(
@@ -488,182 +421,41 @@ class TestCreateOwnership:
             ).count()
             assert count == 0
 
-    @pytest.mark.usefixtures("seed_periods_today")
-    def test_inline_create_with_nonexistent_period(self, app, auth_client, seed_user):
-        """POST /transactions/inline with nonexistent pay_period_id returns 404."""
-        with app.app_context():
-            expense_type = db.session.query(TransactionType).filter_by(
-                name="Expense"
-            ).one()
 
-            resp = auth_client.post("/transactions/inline", data={
-                "estimated_amount": "50.00",
-                "category_id": seed_user["categories"]["Groceries"].id,
-                "pay_period_id": 999999,
-                "transaction_type_id": expense_type.id,
-                "leftover_answer_id": leftover_answer_for(),
-                "scenario_id": seed_user["scenario"].id,
-                "account_id": str(seed_user["account"].id),
-            })
-            # Inline route checks category first (passes), then period (404).
-            assert resp.status_code == 404
+@pytest.mark.parametrize("theirs", [
+    ("item_id",), ("period_id",), ("account_id",), ("item_id", "period_id"),
+])
+@pytest.mark.parametrize("path", ["/transactions/new/quick", "/transactions/empty-cell"])
+def test_an_empty_cells_fragments_reject_another_users_resources(
+    auth_client, seed_user, seed_periods_today, path, theirs,
+):
+    """404 for an item, a paycheck or an account of theirs, and 200 with all three his.
 
-            count = db.session.query(Transaction).filter_by(
-                pay_period_id=999999
-            ).count()
-            assert count == 0
-
-
-class TestFormRenderingOwnership:
-    """Verify form-rendering GET endpoints reject other users' resources.
-
-    These endpoints load Category and PayPeriod by ID from query params.
-    Without ownership checks, an attacker could enumerate IDs to discover
-    another user's category names and pay period dates.
+    Both load the three by ID from query params.  Without ownership checks, an attacker could
+    enumerate IDs to discover another user's item names and pay period dates.
     """
+    other = _create_other_user_with_txn()
+    water = one_off_row_of(
+        seed_periods_today[0], name="Water", amount=Decimal("60.00"),
+        user_id=seed_user["user"].id, account_id=seed_user["account"].id,
+        scenario_id=seed_user["scenario"].id,
+        transaction_type_id=other["transaction"].template.transaction_type_id,
+        category_id=seed_user["categories"]["Rent"].id,
+    )
+    db.session.commit()
+    his = {
+        "item_id": water.template_id, "period_id": seed_periods_today[0].id,
+        "account_id": seed_user["account"].id,
+    }
+    foreign = {
+        "item_id": other["transaction"].template_id, "period_id": other["period"].id,
+        "account_id": other["account"].id,
+    }
 
-    def test_quick_create_rejects_other_users_category(
-        self, app, auth_client, seed_user, seed_periods_today
-    ):
-        """GET /transactions/new/quick returns 404 for another user's category."""
-        with app.app_context():
-            other = _create_other_user_with_txn()
-            expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
-            resp = auth_client.get("/transactions/new/quick", query_string={
-                "category_id": other["category"].id,
-                "period_id": seed_periods_today[0].id,
-                "transaction_type_id": expense_type.id,
-                "account_id": seed_user["account"].id,
-            })
-            assert resp.status_code == 404
-
-    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
-    def test_quick_create_rejects_other_users_period(self, app, auth_client, seed_user):
-        """GET /transactions/new/quick returns 404 for another user's period."""
-        with app.app_context():
-            other = _create_other_user_with_txn()
-            expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
-            resp = auth_client.get("/transactions/new/quick", query_string={
-                "category_id": seed_user["categories"]["Groceries"].id,
-                "period_id": other["period"].id,
-                "transaction_type_id": expense_type.id,
-                "account_id": seed_user["account"].id,
-            })
-            assert resp.status_code == 404
-
-    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
-    def test_quick_create_rejects_mixed_ownership(self, app, auth_client, seed_user):
-        """GET /transactions/new/quick returns 404 when both resources are foreign."""
-        with app.app_context():
-            other = _create_other_user_with_txn()
-            expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
-            resp = auth_client.get("/transactions/new/quick", query_string={
-                "category_id": other["category"].id,
-                "period_id": other["period"].id,
-                "transaction_type_id": expense_type.id,
-                "account_id": seed_user["account"].id,
-            })
-            assert resp.status_code == 404
-
-    def test_full_create_rejects_other_users_category(
-        self, app, auth_client, seed_user, seed_periods_today
-    ):
-        """GET /transactions/new/full returns 404 for another user's category."""
-        with app.app_context():
-            other = _create_other_user_with_txn()
-            expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
-            resp = auth_client.get("/transactions/new/full", query_string={
-                "category_id": other["category"].id,
-                "period_id": seed_periods_today[0].id,
-                "transaction_type_id": expense_type.id,
-                "account_id": seed_user["account"].id,
-            })
-            assert resp.status_code == 404
-
-    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
-    def test_full_create_rejects_other_users_period(self, app, auth_client, seed_user):
-        """GET /transactions/new/full returns 404 for another user's period."""
-        with app.app_context():
-            other = _create_other_user_with_txn()
-            expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
-            resp = auth_client.get("/transactions/new/full", query_string={
-                "category_id": seed_user["categories"]["Groceries"].id,
-                "period_id": other["period"].id,
-                "transaction_type_id": expense_type.id,
-                "account_id": seed_user["account"].id,
-            })
-            assert resp.status_code == 404
-
-    def test_empty_cell_rejects_other_users_category(
-        self, app, auth_client, seed_user, seed_periods_today
-    ):
-        """GET /transactions/empty-cell returns 404 for another user's category."""
-        with app.app_context():
-            other = _create_other_user_with_txn()
-            expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
-            resp = auth_client.get("/transactions/empty-cell", query_string={
-                "category_id": other["category"].id,
-                "period_id": seed_periods_today[0].id,
-                "transaction_type_id": expense_type.id,
-                "account_id": seed_user["account"].id,
-            })
-            assert resp.status_code == 404
-
-    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
-    def test_empty_cell_rejects_other_users_period(self, app, auth_client, seed_user):
-        """GET /transactions/empty-cell returns 404 for another user's period."""
-        with app.app_context():
-            other = _create_other_user_with_txn()
-            expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
-            resp = auth_client.get("/transactions/empty-cell", query_string={
-                "category_id": seed_user["categories"]["Groceries"].id,
-                "period_id": other["period"].id,
-                "transaction_type_id": expense_type.id,
-                "account_id": seed_user["account"].id,
-            })
-            assert resp.status_code == 404
-
-    def test_quick_create_allows_own_resources(
-        self, app, auth_client, seed_user, seed_periods_today
-    ):
-        """GET /transactions/new/quick returns 200 for the user's own resources."""
-        with app.app_context():
-            expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
-            resp = auth_client.get("/transactions/new/quick", query_string={
-                "category_id": seed_user["categories"]["Groceries"].id,
-                "period_id": seed_periods_today[0].id,
-                "transaction_type_id": expense_type.id,
-                "account_id": seed_user["account"].id,
-            })
-            assert resp.status_code == 200
-
-    def test_full_create_allows_own_resources(
-        self, app, auth_client, seed_user, seed_periods_today
-    ):
-        """GET /transactions/new/full returns 200 for the user's own resources."""
-        with app.app_context():
-            expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
-            resp = auth_client.get("/transactions/new/full", query_string={
-                "category_id": seed_user["categories"]["Groceries"].id,
-                "period_id": seed_periods_today[0].id,
-                "transaction_type_id": expense_type.id,
-                "account_id": seed_user["account"].id,
-            })
-            assert resp.status_code == 200
-
-    def test_empty_cell_allows_own_resources(
-        self, app, auth_client, seed_user, seed_periods_today
-    ):
-        """GET /transactions/empty-cell returns 200 for the user's own resources."""
-        with app.app_context():
-            expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
-            resp = auth_client.get("/transactions/empty-cell", query_string={
-                "category_id": seed_user["categories"]["Groceries"].id,
-                "period_id": seed_periods_today[0].id,
-                "transaction_type_id": expense_type.id,
-                "account_id": seed_user["account"].id,
-            })
-            assert resp.status_code == 200
+    assert auth_client.get(path, query_string=his).status_code == 200
+    assert auth_client.get(path, query_string={
+        **his, **{name: foreign[name] for name in theirs},
+    }).status_code == 404
 
 
 class TestCarryForwardOwnership:

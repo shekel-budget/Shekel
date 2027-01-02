@@ -209,7 +209,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
 {%- if sums.is_finished %}, all {{ 'received' if box.row.is_income else 'paid' }}{% endif %}{% endif -%}
 {%- endmacro %}
 
-{% macro render_row_cells(rk, periods, boxes, entry_sums, budgets, credit_opens_popover, figure_notes, bill_marks, box_sums, txn_type_id, account, today, current_period_id=none, band=none) -%}
+{% macro render_row_cells(rk, periods, boxes, entry_sums, budgets, credit_opens_popover, figure_notes, bill_marks, box_sums, takes_one, account, today, current_period_id=none, band=none) -%}
 {#- Desktop grid row.  Emits one <tr> containing the sticky row
     label (<th scope="row">) followed by one <td class="text-end
     cell"> per visible period.  Group-header rows are emitted by
@@ -244,7 +244,11 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
 
     `box_sums` is a fifth: what each box with a total comes to.
 
-    `account` is the account the grid shows: an empty cell's create URL
+    `takes_one` is a sixth: the boxes an amount can be added to
+    (`adding_to_a_row.boxes_that_take_one`).  An empty cell that is none of
+    them is blank and does nothing.
+
+    `account` is the account the grid shows: what an empty cell opens
     names it.
 
     `today` is accepted for caller-shape parity with the grid
@@ -279,19 +283,10 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
           {% set shown_in = box.paycheck.period_id %}
           {% include "grid/_cell.html" with context %}
         {% endfor %}
-      {% else %}
-        {% set category = rk.category %}
-        {#- The partial takes IDS, not objects: it builds one URL and reads
-            nothing else off either row (plan steps C2-f2b for the period,
-            C2-f3e for the account).  Both render entries hold a
-            `DerivedPeriod` since C2-f3e moved `transactions.get_empty_cell`
-            onto the owner's own derived calendar -- the same value this macro
-            is iterating -- so the scalar is now what they have in common
-            rather than the least they have in common.  Whitespace-controlled
-            (the dash-suffixed block tag): this row renders once per
-            EMPTY cell, 226 of them on the real 6-period grid and ~1,200 at
-            `?periods=52`, so an uncontrolled tag costs 29 KB of blank lines on
-            the widest window -- measured before it was controlled. -#}
+      {% elif (rk.row, period.period_id) in takes_one %}
+        {#- Whitespace-controlled: this is drawn once for each empty cell, over a thousand of
+            them on a year's grid. -#}
+        {%- set item = rk.item %}
         {%- set period_id = period.period_id %}
         {%- set account_id = account.id %}
         {% include "grid/_transaction_empty_cell.html" with context %}

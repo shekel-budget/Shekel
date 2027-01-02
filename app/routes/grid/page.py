@@ -20,12 +20,13 @@ from flask_login import current_user
 from app.db_transaction import write_transaction
 from app.extensions import db
 from app.models.account import Account
-from app.models.ref import Status, TransactionType
+from app.models.ref import Status
 from app.services import baseline_service, pay_period_rolling
 from app.services.account_resolver import (
     holds_anchored_cash,
     resolve_cash_flow_set,
 )
+from app.services.adding_to_a_row import boxes_that_take_one
 from app.services.balance_at import BalanceContext
 from app.services.bank_check import bank_check
 from app.services.cash_flow_set import CashFlowSet
@@ -186,21 +187,15 @@ class _GridContext(NamedTuple):
         """The BALANCE line's account (the set's primary, or the override).
 
         What every single-account surface on this page reads -- the header,
-        the anchor, the bank control, the accrual label, the create form's
-        default -- so it is named once rather than spelled
+        the anchor, the bank control, the accrual label, what the Add window
+        opens on -- so it is named once rather than spelled
         ``ctx.cash_flow.balance if ctx.cash_flow else None`` at each.
         """
         return self.cash_flow.balance if self.cash_flow is not None else None
 
     @property
     def members(self) -> tuple[Account, ...]:
-        """The set's members, the primary first; empty for the no-account owner.
-
-        What the Add Transaction modal's account picker offers (plan step
-        ``credit_card:CC-4-2``): every account a paycheck's plan item may live
-        on, the balance line's among them.  ONE member is the pre-card grid,
-        and the template renders the hidden input it always did for that case.
-        """
+        """The set's members, the primary first; empty for the no-account owner."""
         return self.cash_flow.members if self.cash_flow is not None else ()
 
 
@@ -427,18 +422,6 @@ def index():
         # decoupled from ctx.periods so a `?periods=1&offset=N` URL (driven by
         # the This Period arrow nav) does not starve it of forward visibility.
         **_phone_figures(figures, ctx.current_period, ctx.periods[0]),
-        # The ID, not the Scenario ROW (plan step X-v2): the template needs
-        # exactly the id for its hidden create-form field, and the two sibling
-        # create fragments already take ``scenario_id``.  Passing the nullable
-        # model handed a template an object it dereferenced as
-        # ``{{ scenario.id }}`` -- a Jinja ``UndefinedError`` waiting on a state
-        # the seam now answers before the render, and one more reader of the
-        # nullable this step exists to stop handing out.
-        scenario_id=ctx.balance_ctx.scenario_id,
-        # The set's members, for the Add Transaction modal's account picker
-        # (plan step CC-4-2): a picker over more than one, the hidden input
-        # as before over one.
-        accounts=ctx.members,
         # The door into what the BANK said, beside the anchor it agrees
         # with: both answer "what did this account really do", and the
         # import is how the anchor stops being typed from memory.
@@ -446,13 +429,9 @@ def index():
         periods=ctx.periods,
         current_period=ctx.current_period,
         row_flags=figures.view.row_flags(ctx.periods),
-        # Active only: these are the Add Transaction modal's choices, where the
-        # rows above draw an item under an archived category too.
-        categories=[c for c in figures.categories if c.is_active],
         income_row_keys=row_data.income_row_keys,
         expense_row_keys=row_data.expense_row_keys,
         statuses=db.session.query(Status).all(),
-        transaction_types=db.session.query(TransactionType).all(),
         num_periods=ctx.num_periods,
         # What the list between the arrows offers, resolved from the OWNER's
         # cadence (plan step R-F17, ruling R-R31): a template cannot ask a value
@@ -495,6 +474,11 @@ def index():
         today=display_today(),
         all_periods=ctx.all_periods,
         boxes=row_data.boxes,
+        # Which of the empty cells a press adds to (step#6532).
+        takes_one=boxes_that_take_one(
+            [*row_data.income_row_keys, *row_data.expense_row_keys], ctx.periods,
+            frozenset(member.id for member in ctx.members),
+        ),
         # What the C key and the palette's Credit do on each cell drawn (
         # task#3114, ruling#3112): press at once, or open the
         # popover.  The producer the cell fragment asks too

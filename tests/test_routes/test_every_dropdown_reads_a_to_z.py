@@ -39,6 +39,8 @@ _ACCOUNTS = [
     ("Checking", "Checking"), ("Visa", "Credit Card"), ("zelda savings", "Savings"),
 ]
 _NAMES = [name for name, _type in _ACCOUNTS]
+#: What Add Transaction asks of a new row.
+_A_NEW_ROW = "/transactions/add/row?is_new=true&name=Lamp"
 
 
 @pytest.fixture(name="ids")
@@ -164,7 +166,7 @@ def test_a_merchants_answer_no_longer_offered_stands_among_the_names(auth_client
         "employer_contribution_type_id": "None",
         "salary_profile_id": "-- Not set --",
     }),
-    ("/grid", {"transaction_type_id": "Expense", "account_id": "Checking"}),
+    (_A_NEW_ROW, {"transaction_type_id": "Expense", "account_id": "Checking"}),
     ("/retirement/pension", {"salary_profile_id": "-- None --"}),
     ("/salary/new", {
         "filing_status_id": "Single",
@@ -302,7 +304,7 @@ class TestTheOwnersCategories:
         ("/templates/new", "category_id"),
         ("/templates/unplanned/new", "category_id"),
         ("/transfers/new", "category_id"),
-        ("/grid", "category_id"),
+        (_A_NEW_ROW, "category_id"),
         ("/transactions/{expense}/full-edit", "category_id"),
         ("/transfers/{transfer}/full-edit", "category_id"),
         ("/accounts/{account}/statements/reconcile", "category_id-{line}"),

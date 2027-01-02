@@ -1,81 +1,40 @@
-{# Quick create -- name (optional) + amount inputs for creating a
-   transaction in an empty cell.  Replaces the blank cell on click.
-   Enter saves (POST), Escape puts the blank cell back.  Expand button or F2
-   opens the full create popover.
+{# The small box an empty cell opens: the amount alone, since its row says the rest (a Decision on
+   step#6532).  Enter saves it, Escape or a press elsewhere puts the blank cell back, and its
+   three dots, or F2, open Add Transaction on this row and paycheck, with the amount typed.
 
-   The name input (grid audit A5, closeout plan session 4) sits above
-   the amount so ad-hoc rows are nameable at the Tier-1 entry point;
-   left blank, the route derives the name from the category (the
-   placeholder shows that default).  Autofocus is on the amount, so an
-   INCOME cell is saved by typing the amount and pressing Enter.
+   It says that it takes from nothing set aside (`takes_from_id`, blank), as an empty cell has
+   nothing in it: where something came since, the door adds nothing and says so.
 
-   An EXPENSE cell also asks what happens to money left over, nothing
-   picked (ruling#6635, ruling#6825): the amount, a pick, then
-   Enter, from the dropdown too (grid_edit.js).  With none picked it is
-   stopped by the browser, and by the schema besides.
-
-   Expected context:
-     category            -- Category object
-     period_id           -- int; budget.pay_periods.id of this column's paycheck
-     account_id          -- Account ID for the viewed account
-     scenario_id         -- baseline scenario ID
-     transaction_type_id -- income or expense type ID
-
-   It took the whole `period` object until plan step C2-f3e and read one
-   scalar off it, twice, which left this family of three create partials
-   stating its period contract two ways -- `_transaction_empty_cell.html`
-   had taken the id at C2-f2b (ledger row `P51`).  The route still HOLDS a
-   whole `DerivedPeriod` at that point; what changed is that it hands over
-   the one value this markup uses, so a later reader cannot mistake the
-   contract for "a period row" and start reading dates off it.
+   Context: `_transaction_empty_cell.html`'s, which this takes the place of.
 #}
-{% from "_leftover_macros.html" import leftover_select with context %}
-<form class="txn-quick-edit d-flex flex-column gap-1"
+<form class="txn-quick-edit"
       data-mode="create"
-      hx-post="{{ url_for('transactions.create_inline') }}"
+      data-blank="{{ url_for('transactions.get_empty_cell', item_id=item.id, period_id=period_id, account_id=account_id) }}"
+      hx-post="{{ url_for('transactions.create_transaction') }}"
       hx-target="closest td"
       hx-swap="innerHTML"
       hx-disabled-elt="find input">
-  <input type="hidden" name="account_id" value="{{ account_id }}">
-  <input type="hidden" name="category_id" value="{{ category.id }}">
+  <input type="hidden" name="item_id" value="{{ item.id }}">
   <input type="hidden" name="pay_period_id" value="{{ period_id }}">
-  <input type="hidden" name="scenario_id" value="{{ scenario_id }}">
-  <input type="hidden" name="transaction_type_id" value="{{ transaction_type_id }}">
-  {# Hidden default submit button: with TWO text-entry fields and no
-     submit control, the browser's implicit-submission rule stops
-     firing on Enter (it only applies to single-field forms), so this
-     button restores Enter-to-save from either input.  display:none is
-     fine -- implicit submission clicks the default button even when
-     it is not rendered. #}
-  <button type="submit" class="d-none" aria-hidden="true" tabindex="-1"></button>
-  <input type="text"
-         name="name"
-         maxlength="200"
-         placeholder="{{ category.item_name }}"
-         class="form-control form-control-sm txn-quick-name"
-         title="Optional name -- defaults to {{ category.item_name }}"
-         aria-label="Optional name for the new {{ category.item_name }} transaction">
+  <input type="hidden" name="takes_from_id" value="">
   <div class="d-flex align-items-center gap-1">
     <input type="number"
            step="0.01"
+           min="0"
            inputmode="decimal"
            name="estimated_amount"
            placeholder="0.00"
            class="form-control form-control-sm txn-quick-input flex-1-min-0"
-           aria-label="Transaction amount for {{ category.item_name }}"
+           aria-label="Amount to add to {{ item.name }}"
+           required
            autofocus>
     <button type="button"
             class="btn btn-sm btn-link p-0 txn-expand-btn"
-            title="More options (F2)"
-            aria-label="More options"
-            data-category-id="{{ category.id }}"
-            data-period-id="{{ period_id }}"
-            data-transaction-type-id="{{ transaction_type_id }}"
-            data-account-id="{{ account_id }}">
+            title="Add with more (F2)"
+            aria-label="Add to {{ item.name }} with more"
+            hx-get="{{ url_for('transactions.get_add_window', item_id=item.id, pay_period_id=period_id, grid_account_id=account_id) }}"
+            hx-params="none" hx-target="#modal-mount" hx-swap="innerHTML" hx-disabled-elt="unset">
       <i class="bi bi-three-dots"></i>
     </button>
   </div>
-  {% if transaction_type_id == TXN_TYPE_EXPENSE %}
-  {{ leftover_select('quick-leftover-' ~ category.id ~ '-' ~ period_id, small=true, explained=false, class='') }}
-  {% endif %}
 </form>

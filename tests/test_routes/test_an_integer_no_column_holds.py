@@ -79,12 +79,12 @@ QUERY_SITES = (
         id="analytics-income-statement",
     ),
     pytest.param(
-        "/transactions/new/quick?category_id={v}&period_id={period}"
+        "/transactions/new/quick?item_id={v}&period_id={period}"
         "&account_id={account}",
-        {}, id="quick-create-category",
+        {}, id="quick-create-item",
     ),
     pytest.param(
-        "/transactions/new/quick?category_id={category}&period_id={period}"
+        "/transactions/new/quick?item_id={item}&period_id={period}"
         "&account_id={v}",
         {}, id="quick-create-account",
     ),
@@ -107,14 +107,14 @@ def _world(app, seed_user, seed_periods_today):
 
     The salary cockpit reads ``?profile`` only once a profile exists, the
     transfer cell needs a transfer to draw, and the quick-create form
-    reads ``account_id`` only after its category resolves.
+    reads ``account_id`` only after its item resolves.
 
     Returns:
         The ids :data:`QUERY_SITES` is formatted with, beside the
         ``cadence`` query a previewable recurrence carries.
     """
     with app.app_context():
-        make_salary_profile(seed_user, db.session)
+        profile = make_salary_profile(seed_user, db.session)
         xfer = create_transfer(
             seed_user, seed_user["account"],
             create_account_of_type(seed_user, db.session, "Savings", "Rainy Day"),
@@ -129,7 +129,7 @@ def _world(app, seed_user, seed_periods_today):
             "xfer": xfer.id,
             "period": seed_periods_today[3].id,
             "account": seed_user["account"].id,
-            "category": next(iter(seed_user["categories"].values())).id,
+            "item": profile.template_id,
             "cadence": "&".join(f"{k}={val}" for k, val in cadence.items()),
         }
 

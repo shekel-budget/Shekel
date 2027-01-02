@@ -537,11 +537,11 @@ def _is_answered_by_its_own_row(rule):
       clause reddens all 67, which is the mutation that keeps it from being
       decorative;
     * a rule carrying NO converter, because such a route is addressed by its
-      QUERY STRING and this predicate cannot see one.  The three that 404 today
-      are the empty-cell family (``/transactions/empty-cell``, ``/new/full``,
-      ``/new/quick``), whose coordinate is four ``request.args`` ids
-      (``forms._resolve_grid_cell``); with none supplied the 404 is the correct
-      answer, not a missing row.  The 19 rules left are exactly the ones this
+      QUERY STRING and this predicate cannot see one.  The two that 404 today
+      are an empty cell's (``/transactions/empty-cell``, ``/new/quick``), whose
+      coordinate is ``request.args`` ids (``forms._empty_cell_asked``); with none
+      supplied the 404 is the correct answer, not a missing row.  The 19 rules
+      left are exactly the ones this
       world addresses by id, and none answers 404 on either shape.
 
     Args:

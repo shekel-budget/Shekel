@@ -1,0 +1,90 @@
+{# The Add Transaction window (ruling#8002, 2A; step#6532): the name first, with the rows he has
+   under it as it is typed, then the amount, the paycheck, and what the row settled asks.
+
+   Swapped into `#modal-mount` by `GET /transactions/add` and shown by `static/js/app.js`.  Its
+   Add button is the page's; an empty cell's three dots open it on that cell's row and paycheck.
+
+   `#add-name` and `#add-rest` are redrawn as the row is settled or changed
+   (`routes/transactions/add_window.py`), and the amount and the paycheck between them never
+   are, so nothing typed there is lost.  The amount is left out of what those reads send, and
+   `static/js/add_transaction.js` keeps Add from saving until a row is settled.
+
+   Context:
+     grid_account_id -- the account the page shows, or none for an owner with no account.
+     scenario_id     -- the baseline's.
+     paychecks       -- the owner's saved paychecks.
+     paycheck        -- the one the window opens on.
+     adding          -- what adding does, where it opens on a row (`_add_rest.html` has the
+                        rest of what it then takes); undefined where it opens blank.
+#}
+{#- What every read made inside the two redrawn parts sends, and where it lands.  One overtaken
+    by a newer is dropped, and none turns Add off. -#}
+{% macro sends_the_form() -%}
+hx-include="closest form" hx-params="not estimated_amount" hx-target="#add-name" hx-swap="innerHTML" hx-sync="#add-name:replace" hx-disabled-elt="unset"
+{%- endmacro %}
+<div class="modal fade" id="addTransactionModal" tabindex="-1" data-modal-auto-show
+     aria-labelledby="addTransactionModalLabel">
+  <div class="modal-dialog modal-fullscreen-sm-down">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="addTransactionModalLabel">Add Transaction</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      {% if grid_account_id %}
+      {#- Nothing is swapped when it saves: the page is loaded again (`data-modal-auto-close`).
+          A refusal is said where `hx-target` names. -#}
+      <form id="add-transaction" hx-post="{{ url_for('transactions.create_transaction') }}"
+            hx-target="#add-refusal" hx-swap="none" data-modal-auto-close
+            hx-disabled-elt="find button[type=submit]">
+        <div class="modal-body">
+          <input type="hidden" name="scenario_id" value="{{ scenario_id }}">
+          <input type="hidden" name="grid_account_id" value="{{ grid_account_id }}">
+          <div id="add-name" {{ sends_the_form() }}>
+            {% if adding %}
+            {% include "grid/_add_settled_name.html" %}
+            {% else %}
+            {% with name = "", rows = [], which = false, says_account = false %}
+            {% include "grid/_add_name.html" %}
+            {% endwith %}
+            {% endif %}
+          </div>
+          <div class="mb-3">
+            <label class="form-label" for="add_txn_amount">Amount</label>
+            <input type="number" step="0.01" min="0" inputmode="decimal" id="add_txn_amount"
+                   name="estimated_amount" class="form-control" required{{ ' autofocus' if adding }}>
+          </div>
+          <div class="mb-3">
+            <label class="form-label" for="add_txn_period">Pay Period</label>
+            <select id="add_txn_period" name="pay_period_id" class="form-select" required>
+              {% for p in paychecks %}
+              <option value="{{ p.period_id }}"{{ ' selected' if p.period_id == paycheck.period_id }}>
+                {{- p.label -}}
+              </option>
+              {% endfor %}
+            </select>
+          </div>
+          <div id="add-rest" {{ sends_the_form() }}>
+            {% if adding %}{% include "grid/_add_rest.html" %}{% endif %}
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Add</button>
+        </div>
+      </form>
+      {% else %}
+      {# An owner with no account has nowhere to add to, so the window says what to do first. #}
+      <div class="modal-body">
+        <p class="text-muted mb-0">
+          No account is configured yet.
+          <a href="{{ url_for('accounts.new_account') }}">Add an account</a>
+          before creating transactions.
+        </p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>

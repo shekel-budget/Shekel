@@ -28,7 +28,9 @@ Module map:
   opens (step#6532).
 * :mod:`app.routes.transactions.answer_to_add` -- what an expense being added will
   say of Unplanned money, asked again as its form changes (step#6129).
-* :mod:`app.routes.transactions.create` -- create handlers.
+* :mod:`app.routes.transactions.add_window` -- the Add Transaction window, drawn as it is
+  filled in (step#6532).
+* :mod:`app.routes.transactions.create` -- the one door that adds a transaction.
 * :mod:`app.routes.transactions.mutations` -- PATCH/DELETE edit + the
   mark-done / cancel status workflow (co-located so their shared
   apply / commit / error-tail parallel code stays intra-file).  The three
@@ -60,6 +62,7 @@ from app.routes.transactions._item_window import PurchaseNotice, render_window, 
 # fire on what is, by design, a deferred-import side-effect registration.
 from app.routes.transactions import forms  # noqa: F401, E402
 from app.routes.transactions import answer_to_add  # noqa: F401, E402
+from app.routes.transactions import add_window  # noqa: F401, E402
 from app.routes.transactions import create  # noqa: F401, E402
 from app.routes.transactions import mutations  # noqa: F401, E402
 from app.routes.transactions import credit  # noqa: F401, E402

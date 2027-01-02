@@ -17,10 +17,7 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.models.transfer_template import TransferTemplate
-from app.schemas.validation import (
-    InlineTransactionCreateSchema,
-    TransactionCreateSchema,
-)
+from app.schemas.validation import AddToRowSchema, TransactionCreateSchema
 from app.services import transfer_service
 from tests._test_helpers import leftover_answer_for, create_transfer
 
@@ -126,16 +123,13 @@ class TestTransferIdNotInTransactionSchemas:
         })
         assert "transfer_id" not in data
 
-    def test_transfer_id_not_in_inline_create_schema(self):
-        """InlineTransactionCreateSchema strips transfer_id (EXCLUDE mode)."""
-        data = InlineTransactionCreateSchema().load({
+    def test_transfer_id_not_in_add_to_row_schema(self):
+        """AddToRowSchema strips transfer_id (EXCLUDE mode)."""
+        data = AddToRowSchema().load({
             "estimated_amount": "50.00",
-            "account_id": "1",
-            "category_id": "1",
+            "item_id": "1",
             "pay_period_id": "1",
-            "transaction_type_id": "1",
-            "leftover_answer_id": leftover_answer_for(),
-            "scenario_id": "1",
+            "takes_from_id": "",
             "transfer_id": "999",
         })
         assert "transfer_id" not in data

@@ -1,58 +1,83 @@
 """
-Shekel Budget App -- Transaction route package: create handlers.
+Shekel Budget App -- Transaction route package: the door that adds a transaction.
 
-The POST routes that add a purchase by itself: the inline grid-cell create and the
-Add Transaction modal's full create.  Both verify every user-scoped FK
-through the shared :func:`_resolve_owned_fks` IDOR probe, then put it in the item its
-owner has by that name, or a new one (:func:`app.services.one_off.item_for`,
-step#6532), and place its row in the submitted paycheck
-(:func:`app.services.one_off.place_row_of`, plan step ``balance:X-bi-7b``).  Neither
-route constructs a ``Transaction`` any more -- a bare ``Transaction(**data)`` was how a
-link-less row came to carry its own flags and figure (ruling **R-BAL20**).
+``POST /transactions``, for the Add Transaction window and an empty cell's small box alike
+(step#6532).  ruling#7985: "I would like to use the Add Transaction button to add an ad-hoc
+transaction to an existing row or create a new row".
+
+* **With an ``item_id`` it adds to a row its owner has.**  What the amount is there is
+  :func:`app.services.adding_to_a_row.what_adding_does`'s, which the window was drawn from: a
+  purchase from the money set aside, or a plan of its own.  Where that is no longer what the
+  form said, nothing is saved and the window is drawn again.
+* **Without one it makes a new row**, its item and that item's first plan, and where its name,
+  category, account and type are a row he has, the window turns to that one.
+
+Every user-scoped id is checked through the shared :func:`_resolve_owned_fks` probe.  The plan
+is placed by :func:`app.services.one_off.place_row_of`: no route constructs a ``Transaction``,
+as a bare ``Transaction(**data)`` was how a link-less row came to carry its own flags and figure
+(ruling **R-BAL20**).
+
+**Two alike are two** (F-102 / C-22): two $4.00 coffees on one day are both real, so no rule
+refuses the second.  What stops one press from adding twice is the page, which turns the form's
+controls off while it is being saved (``hx-disabled-elt``).
 """
 
 import logging
+from collections.abc import Callable, Mapping
+from functools import partial
+from typing import Any
 
 from flask import request, jsonify
+from flask.typing import ResponseReturnValue
 from flask_login import current_user
 from sqlalchemy.exc import IntegrityError
 
-from app import ref_cache
-from app.exceptions import ValidationError
+from app.exceptions import NotFoundError, ValidationError
 from app.extensions import db
 from app.models.account import Account
 from app.models.category import Category
 from app.models.scenario import Scenario
+from app.models.transaction import Transaction
+from app.models.transaction_template import TransactionTemplate
+from app.routes._authored_figure import take_a_pick
+from app.routes._grid_cells import render_transaction_cell
+from app.routes._purchase_list import buy_by_hand
+from app.routes.transactions._bp import transactions_bp
+from app.routes.transactions._helpers import (
+    _add_to_row_schema,
+    _create_schema,
+    _resolve_owned_fks,
+    _resolve_owned_period,
+)
+from app.routes.transactions.add_window import HE_HAS_IT, IT_CHANGED, refused_add, turned_to
 from app.schemas.validation import ONE_TIME_ANSWER_KEY
+from app.services import entry_service, transaction_service
 from app.services.account_projection import (
     AccountProjectionKind,
     classify_account,
 )
-from app.services import transaction_service
+from app.services.adding_to_a_row import what_adding_does
+from app.services.balance_at import BalanceContext
 from app.services.card_today import today_on_a_card
+from app.services.item_of_a_name import item_named
 from app.services.one_off import (
     OneOffToPlace,
     PlacedDates,
     RowToPlace,
-    item_for,
-    meets_an_open_pot_in,
+    make_item,
     place_row_of,
 )
 from app.services.one_time_answer import terms_as_picked, terms_when_added
+from app.services.pay_calendar import DerivedPeriod
 from app.utils.auth_helpers import require_owner
 from app.utils.dates import display_today
-from app.utils.error_fragments import INVALID_REFERENCE_MSG, refused_with_a_message
-from app.routes._authored_figure import take_a_pick
-from app.routes._grid_cells import render_transaction_cell
-from app.routes.transactions._bp import transactions_bp
-from app.routes.transactions._helpers import (
-    _create_schema,
-    _inline_create_schema,
-    _resolve_owned_fks,
-    _resolve_owned_period,
-)
+from app.utils.error_fragments import INVALID_REFERENCE_MSG
 
 logger = logging.getLogger(__name__)
+
+#: What an add came to before it is committed: the plan added, or the one a purchase was taken
+#: from; or, where nothing was added, the answer that says so.
+_Came = tuple[Transaction | None, ResponseReturnValue | None]
 
 # The refusal body for a raw transaction typed onto an amortizing loan
 # account (ruling D4 / finding N-11): a loan's balance is ledger-derived,
@@ -65,7 +90,7 @@ _LOAN_TRANSACTION_REFUSAL = (
 )
 
 
-def _reject_transaction_on_loan(account: Account) -> tuple[str, int] | None:
+def _reject_transaction_on_loan(account: Account) -> ResponseReturnValue | None:
     """Refuse a raw transaction typed onto an amortizing loan account.
 
     A loan's balance is ledger-derived, not a transaction sum (ruling D4).
@@ -78,108 +103,61 @@ def _reject_transaction_on_loan(account: Account) -> tuple[str, int] | None:
     chokepoint
     (:func:`app.services.transfer_service._validation._reject_transfer_out_of_loan`,
     review R6).  The grid picker already refuses a loan account (step A1);
-    this closes the ad-hoc and inline create endpoints the picker does not
-    gate.
+    this closes the door that adds one, which the picker does not gate.
 
     Args:
         account: The resolved, ownership-checked destination
             :class:`~app.models.account.Account` for the new transaction.
 
     Returns:
-        A ready-to-return ``(message, 422)`` Flask response tuple when
-        *account* is an amortizing loan, else ``None``.
+        The refusal, at 422, when *account* is an amortizing loan, else ``None``.
     """
     if classify_account(account) is AccountProjectionKind.AMORTIZING:
-        return _LOAN_TRANSACTION_REFUSAL, 422
+        return refused_add(_LOAN_TRANSACTION_REFUSAL, 422)
     return None
 
 
-def _item_submitted(data, period):
-    """Return the item the validated form *data* puts its purchase in.
+def _plan_added(
+    item: TransactionTemplate, period: DerivedPeriod, account: Account,
+    data: dict[str, Any], *, scenario_id: int,
+) -> _Came:
+    """Place the plan the validated form *data* describes in *item*'s row, in *period*.
 
-    The one its owner has by that name, in that account and category, whose own settings
-    stand, or a new one that takes the form's: what happens to money left over and whether a
-    companion sees it (**R-BAL20**, step#6532).  The owner is the SESSION's: it is not the
-    submitter's to state, and ``_resolve_owned_fks`` has already proved the account, the
-    category and the scenario are ``current_user``'s (the paycheck through the owner's derived
-    calendar), so this is the value all of them carry -- were it not, the two composite keys
-    would refuse the INSERT.
+    The one body of both ways in: an amount added to a row he has, and a new row's first.
 
-    Args:
-        data: The schema-loaded POST payload.
-        period: The submitted paycheck.
+    **Born Projected** (the producer assigns it; neither schema loads a ``status_id``, so one
+    submitted is dropped): the sole path to a settled status is the status seam.  **The
+    submitted figure is the plan's own** (step#6532), so what one purchase was planned to cost
+    is changed on it alone.
 
-    Returns:
-        The :class:`~app.models.transaction_template.TransactionTemplate`, flushed.
+    **No form offers a due date**, so a plan added here states none and is due on its paycheck's
+    first day (step#6536).  On a card it came on today, and is due today once its paycheck has
+    started (**ruling#2965**), but for money set aside, whose date no card counts from.
 
-    Raises:
-        ValidationError: Where Shekel runs that item itself, where its bills of that day are on
-            another account, or where that paycheck has money set aside in it, still open.
-    """
-    due = data.get("due_date")
-    item = item_for(
-        OneOffToPlace(
-            user_id=current_user.id,
-            account_id=data["account_id"],
-            transaction_type_id=data["transaction_type_id"],
-            name=data["name"],
-            category_id=data["category_id"],
-            leftover_answer_id=data["leftover_answer_id"],
-            companion_visible=data["companion_visible"],
-        ),
-        period.start_date if due is None else due,
-    )
-    if item.leftover_setting.is_envelope_on(
-        period.start_date,
-    ) and meets_an_open_pot_in(
-        item, period.period_id, scenario_id=data["scenario_id"],
-    ):
-        raise ValidationError(
-            f"That paycheck already has money set aside for {item.name}. Add the purchase "
-            "in its box, or change the amount there."
-        )
-    return item
+    **An expense comes out of its paycheck's Unplanned money, or is on top of it where that
+    paycheck has not begun**, unless its owner picked an answer on the form (step#6129,
+    :func:`~app.services.one_time_answer.terms_when_added`).
 
-
-def _place_submitted_one_off(data, period, account):
-    """Add the purchase the validated form *data* describes, in *period*.
-
-    The one body both create doors share once their IDOR probes have run:
-    what the form said about the plan item finds or makes its item
-    (:func:`_item_submitted`), and what it said about the
-    row -- the paycheck, the scenario, a due date if the form offered one, a
-    note -- is placed beside it.
-
-    **Born Projected** (the producer assigns it; ``status_id`` is not a
-    schema field on either create schema, so a submitted value was already
-    dropped): the sole path to a settled status is the status seam.  **The
-    submitted figure is the row's own** (step#6532), so what one purchase was planned
-    to cost is changed on it alone.
-
-    **Neither form offers a due date**, so a row these doors add states none and is
-    due on its paycheck's first day (step#6536).  On a card it came on today, and is
-    due today once its paycheck has started (**ruling#2965**), but for an
-    envelope, whose date no card counts from.
-
-    **An expense comes out of its paycheck's Unplanned money, or is on top of it
-    where that paycheck has not begun**, unless its owner picked an answer on the form
-    (step#6129, :func:`~app.services.one_time_answer.terms_when_added`).
+    **A bill added to a card the day the card is opened is refused** (finding#5971,
+    ruling#4879): it would be dated that day, which the balance typed for the opening already
+    includes, so the card would count it nowhere.
 
     Args:
-        data: The schema-loaded POST payload.  ``name`` is present -- the
-            inline door has already defaulted it -- and ``estimated_amount``
-            is required on both schemas.
-        period: The submitted paycheck, as ``_resolve_owned_period`` derived
-            it from the owner's calendar.
-        account: The submitted account, ownership-checked by the caller.
+        item: The item the plan is of.
+        period: The paycheck, as the owner's calendar derived it.
+        account: The account the item is on then.
+        data: The schema-loaded payload.
+        scenario_id: The scenario the plan is in.
 
     Returns:
-        The placed, flushed :class:`~app.models.transaction.Transaction`.
+        The placed, flushed plan, or the refusal of one on a loan.
 
     Raises:
-        ValidationError: Where that row takes nothing there (:func:`_item_submitted`).
+        ValidationError: Where the card's opening already holds it.
     """
-    item = _item_submitted(data, period)
+    loan_refusal = _reject_transaction_on_loan(account)
+    if loan_refusal is not None:
+        return None, loan_refusal
     txn = place_row_of(
         item,
         period,
@@ -187,11 +165,7 @@ def _place_submitted_one_off(data, period, account):
             data["estimated_amount"],
             terms_as_picked(
                 terms_when_added(
-                    is_income=ref_cache.transaction_type_is_income(
-                        data["transaction_type_id"],
-                    ),
-                    payday=period.start_date,
-                    today=display_today(),
+                    is_income=item.is_income, payday=period.start_date, today=display_today(),
                 ),
                 take_a_pick(data, ONE_TIME_ANSWER_KEY),
             ),
@@ -199,102 +173,150 @@ def _place_submitted_one_off(data, period, account):
                 data.get("due_date"),
                 today_on_a_card(
                     account,
-                    is_envelope=item.leftover_setting.is_envelope_on(
-                        period.start_date,
-                    ),
+                    is_envelope=item.leftover_setting.is_envelope_on(period.start_date),
                 ),
             ),
         ),
-        scenario_id=data["scenario_id"],
+        scenario_id=scenario_id,
     )
-    # A note is the ROW's -- the popover edits it there -- and the one field
-    # the producer does not state.
-    txn.notes = data.get("notes")
-    return txn
-
-
-def _save_submitted_one_off(data, period, account):
-    """Place the one-off *data* describes and commit it, or say why it was refused.
-
-    The one unit of work both create doors press.  **The producer is INSIDE the net
-    because it FLUSHES**: a foreign-key refusal surfaces at the definition's or the
-    row's flush, not at the commit, and both must answer the same 400.
-
-    **A bill added to a card the day the card is opened is refused** (finding#5971,
-    ruling#4879): it would be dated that day, which the balance typed for the opening
-    already includes, so the card would count it nowhere.
-
-    Args:
-        data: The schema-loaded POST payload (:func:`_place_submitted_one_off`).
-        period: The submitted paycheck, as the owner's calendar derived it.
-        account: The submitted account, ownership-checked by the caller.
-
-    Returns:
-        ``(txn, None)`` once committed, else ``(None, response)`` with everything the
-        save wrote rolled back.
-    """
-    try:
-        txn = _place_submitted_one_off(data, period, account)
-        transaction_service.reject_a_new_row_the_opening_holds(txn)
-        db.session.commit()
-    except IntegrityError:
-        db.session.rollback()
-        return None, (INVALID_REFERENCE_MSG, 400)
-    except ValidationError as exc:
-        db.session.rollback()
-        return None, refused_with_a_message(str(exc))
+    transaction_service.reject_a_new_row_the_opening_holds(txn)
     return txn, None
 
 
-@transactions_bp.route("/transactions/inline", methods=["POST"])
-@require_owner
-def create_inline():
-    """Create a transaction from inline grid interaction.
+def _purchase_added(envelope: Transaction, data: Mapping[str, Any]) -> None:
+    """Record what the validated form *data* describes as a purchase from *envelope*.
 
-    The quick-create form's optional name field wins when provided
-    (grid audit A5: ad-hoc rows are nameable at the Tier-1 entry
-    point); otherwise the name is auto-derived from the category.
-    Returns the new transaction cell wrapped in a div with a unique ID
-    for HTMX targeting.
+    With no store typed it is called by its row's name, and with no account picked it is on
+    the envelope's own (ruling **R-CC34**).
 
-    Double-submit handling (F-102 / C-22): no database-level uniqueness
-    constraint is enforced here.  Two transactions with identical
-    (account_id, category_id, amount, pay_period_id) are a
-    legitimate use case -- two $4 coffees on the same day, two
-    identical fast-food charges, the user genuinely buying the
-    same thing twice -- and rejecting them at the database layer
-    would force the user to artificially differentiate amounts
-    that match real-world receipts.  The mitigation is the
-    client-side ``hx-disabled-elt`` HTMX directive on every
-    transaction-create form (``_transaction_quick_create.html``,
-    ``_transaction_full_create.html``,
-    ``grid.html#addTransactionModal``): the submit control is
-    disabled while the request is in flight, preventing accidental
-    re-submits from a double-click or network retry.  The residual
-    risk -- a user clicks rapidly enough to bypass the disable
-    state, or replays the request via the back button -- is
-    accepted as operator UX rather than a financial-correctness
-    concern.
+    Args:
+        envelope: The plan whose money takes it.
+        data: The schema-loaded payload.
+
+    Raises:
+        ValidationError: Where the envelope takes none, or the purchase itself is refused.
+        NotFoundError: Where the account named is not the owner's.
     """
-    errors = _inline_create_schema.validate(request.form)
+    buy_by_hand(envelope, entry_service.EntryDetails(
+        figure=entry_service.purchase_amount(
+            data["estimated_amount"], records_a_refund=False,
+        ),
+        description=data.get("description", envelope.name),
+        purchased_on=data.get("purchased_on", display_today()),
+        account_id=data.get("account_id"),
+    ))
+
+
+def _save(add: Callable[[], _Came]) -> ResponseReturnValue:
+    """Run *add* and commit it, or answer why nothing was added, with all it wrote taken back.
+
+    The one unit of work of both ways in.  **What adds is INSIDE the net because it FLUSHES**: a
+    foreign key's refusal surfaces at the item's or the plan's flush and not at the commit, and
+    both answer the same 400.
+
+    Args:
+        add: What adds, which does not commit.
+
+    Returns:
+        The cell it is drawn in, which an empty cell takes; the window takes none, and loads the
+        page again.
+    """
+    try:
+        txn, instead = add()
+        if instead is not None:
+            db.session.rollback()
+            return instead
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return INVALID_REFERENCE_MSG, 400
+    except (NotFoundError, ValidationError) as exc:
+        db.session.rollback()
+        return refused_add(str(exc), 404 if isinstance(exc, NotFoundError) else 400)
+    logger.info("user_id=%d added to %s (id=%d)", current_user.id, txn.name, txn.id)
+    return render_transaction_cell(txn, wrap_div=True), 201, {"HX-Trigger": "balanceChanged"}
+
+
+def _as_adding_does_now(
+    item: TransactionTemplate, period: DerivedPeriod, data: dict[str, Any],
+    read_pass: BalanceContext,
+) -> _Came:
+    """Add to *item*'s row in *period*, where that still does what the form said.
+
+    Args:
+        item: The requester's own item.
+        period: The paycheck, as the owner's calendar derived it.
+        data: The schema-loaded payload.
+        read_pass: The owner's pass, which nothing has been written under.
+
+    Returns:
+        What it came to: the window on what adding would do now, where the plan it would be a
+        purchase from is not the one the form named.
+    """
+    adding = what_adding_does(item, period, read_pass)
+    takes = adding.bought_from
+    if data["takes_from_id"] != (None if takes is None else takes.id):
+        return None, turned_to(adding, data, read_pass, IT_CHANGED)
+    if takes is not None:
+        _purchase_added(takes, data)
+        return takes, None
+    return _plan_added(item, period, adding.account, data, scenario_id=read_pass.scenario_id)
+
+
+def _as_a_new_row(
+    wanted: OneOffToPlace, period: DerivedPeriod, account: Account, data: dict[str, Any],
+) -> _Came:
+    """Make the item *wanted* says, with its first plan, where its owner has no row of that name.
+
+    Args:
+        wanted: The item.
+        period: The paycheck, as the owner's calendar derived it.
+        account: The account it is on, the requester's own.
+        data: The schema-loaded payload.
+
+    Returns:
+        What it came to: the window on the row they have, where there is one.
+    """
+    his = item_named(wanted.called)
+    if his is not None:
+        read_pass = BalanceContext.build(current_user.id, as_of=display_today())
+        return None, turned_to(
+            what_adding_does(his, period, read_pass), data, read_pass, HE_HAS_IT,
+        )
+    return _plan_added(
+        make_item(wanted), period, account, data, scenario_id=data["scenario_id"],
+    )
+
+
+def _add_to_a_row() -> ResponseReturnValue:
+    """Answer a save that names the row it adds to."""
+    errors = _add_to_row_schema.validate(request.form)
     if errors:
         return jsonify(errors=errors), 422
+    data = _add_to_row_schema.load(request.form)
+    objs, err = _resolve_owned_fks([(TransactionTemplate, data["item_id"], "Not found")])
+    if err is not None:
+        return err
+    read_pass = BalanceContext.build(current_user.id, as_of=display_today())
+    period, err = _resolve_owned_period(data["pay_period_id"], calendar=read_pass.calendar())
+    if err is not None:
+        return err
+    return _save(
+        partial(_as_adding_does_now, objs[TransactionTemplate], period, data, read_pass),
+    )
 
-    data = _inline_create_schema.load(request.form)
 
-    # Verify every user-scoped FK belongs to the current user before any
-    # write.  Order matches the historical per-FK checks so the first
-    # invalid id returns the same 404 body as before; the resolved
-    # Category drives the derived transaction name below.
-    #
-    # **The pay period is NOT one of these specs** since plan step
-    # ``pay_calendar:C13-b``: it goes to :func:`._helpers._resolve_owned_period`
-    # below, which asks the owner's derived CALENDAR.  Ordered AFTER the three
-    # table-backed probes, the way ``_resolve_grid_cell`` orders its two, so a
-    # request naming a foreign account, category or scenario is refused before
-    # a derivation runs.  The only message order this moves is the period
-    # against the SCENARIO -- account and category already preceded it -- and a
-    # payload with one bad id reads exactly as before.
+def _add_a_new_row() -> ResponseReturnValue:
+    """Answer a save that describes a row."""
+    errors = _create_schema.validate(request.form)
+    if errors:
+        return jsonify(errors=errors), 422
+    data = _create_schema.load(request.form)
+
+    # The category lands on the ITEM, so a foreign one that satisfies its key would link
+    # another owner's category onto this one's.  The paycheck is asked of the owner's calendar
+    # (plan step ``pay_calendar:C13-b``), after the three table-backed probes, so a request
+    # naming a foreign id is refused before a derivation runs.
     objs, err = _resolve_owned_fks([
         (Account, data["account_id"], "Not found"),
         (Category, data["category_id"], "Category not found"),
@@ -305,82 +327,22 @@ def create_inline():
     period, err = _resolve_owned_period(data["pay_period_id"])
     if err is not None:
         return err
-    loan_refusal = _reject_transaction_on_loan(objs[Account])
-    if loan_refusal is not None:
-        return loan_refusal
-    category = objs[Category]
-
-    # A typed name wins; an omitted or blank one (the pre_load hook
-    # drops empty submits) falls back to the category display name.
-    data.setdefault("name", category.display_name)
-
-    txn, err = _save_submitted_one_off(data, period, objs[Account])
-    if err is not None:
-        return err
-    logger.info(
-        "user_id=%d created inline transaction: %s (id=%d)",
-        current_user.id, txn.name, txn.id,
+    wanted = OneOffToPlace(
+        user_id=current_user.id,
+        account_id=data["account_id"],
+        transaction_type_id=data["transaction_type_id"],
+        name=data["name"],
+        category_id=data["category_id"],
+        leftover_answer_id=data["leftover_answer_id"],
+        companion_visible=data["companion_visible"],
     )
-
-    # Return the cell wrapped in a div with a unique ID, matching
-    # the pattern used in grid.html for existing transactions.
-    response = render_transaction_cell(txn, wrap_div=True)
-    return response, 201, {"HX-Trigger": "balanceChanged"}
+    return _save(partial(_as_a_new_row, wanted, period, objs[Account], data))
 
 
 @transactions_bp.route("/transactions", methods=["POST"])
 @require_owner
-def create_transaction():
-    """Create a one-off from the Add Transaction modal.
-
-    The full create: a name, a category and a paycheck the owner picks
-    rather than the grid cell's.  It adds the same purchase the inline door
-    does, through the same producer (:func:`_place_submitted_one_off`); the two
-    differ only in what the form offers.
-    """
-    errors = _create_schema.validate(request.form)
-    if errors:
-        return jsonify(errors=errors), 422
-
-    data = _create_schema.load(request.form)
-
-    # Verify every user-scoped FK belongs to the current user before any
-    # write (same IDOR probe as create_inline).  ``category_id`` is a
-    # required field on TransactionCreateSchema and lands on the DEFINITION
-    # the producer mints, so it must be ownership-checked here too: a foreign
-    # category_id otherwise satisfies the FK constraint (the row exists) and
-    # links another user's category onto this owner's plan item.  The
-    # resolved Account is checked for the loan-kind refusal below.
-    #
-    # **The pay period is NOT one of these specs** since plan step
-    # ``pay_calendar:C13-b``: it goes to :func:`._helpers._resolve_owned_period`
-    # below, which asks the owner's derived CALENDAR.  Ordered AFTER the three
-    # table-backed probes, the way ``_resolve_grid_cell`` orders its two, so a
-    # request naming a foreign account, category or scenario is refused before
-    # a derivation runs.  The only message order this moves is the period
-    # against the SCENARIO -- account and category already preceded it -- and a
-    # payload with one bad id reads exactly as before.
-    objs, err = _resolve_owned_fks([
-        (Account, data["account_id"], "Not found"),
-        (Category, data["category_id"], "Category not found"),
-        (Scenario, data["scenario_id"], "Not found"),
-    ])
-    if err is not None:
-        return err
-    period, err = _resolve_owned_period(data["pay_period_id"])
-    if err is not None:
-        return err
-    loan_refusal = _reject_transaction_on_loan(objs[Account])
-    if loan_refusal is not None:
-        return loan_refusal
-
-    txn, err = _save_submitted_one_off(data, period, objs[Account])
-    if err is not None:
-        return err
-    logger.info(
-        "user_id=%d created ad-hoc transaction: %s (id=%d)",
-        current_user.id, txn.name, txn.id,
-    )
-
-    response = render_transaction_cell(txn)
-    return response, 201, {"HX-Trigger": "balanceChanged"}
+def create_transaction() -> ResponseReturnValue:
+    """Add an amount to a row its owner has, or make a new row (the module docstring)."""
+    if "item_id" in request.form:
+        return _add_to_a_row()
+    return _add_a_new_row()

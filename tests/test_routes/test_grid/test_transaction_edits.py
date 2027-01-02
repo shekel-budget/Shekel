@@ -11,7 +11,6 @@ from app.models.transaction import Transaction
 from app.models.ref import Status, TransactionType
 from app import ref_cache
 from app.enums import StatusEnum
-from app.models.scenario import Scenario
 from app.services.pay_calendar import calendar_for
 from app.services.row_valuation import settled_contribution, settled_figure
 from tests._test_helpers import (
@@ -510,27 +509,3 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
             })
             assert inplace_resp.status_code == 200
             assert inplace_resp.headers.get("HX-Trigger") == "balanceChanged"
-
-    def test_create_inline_no_scenario(self, app, auth_client, seed_user, seed_periods_today):
-        """GET /transactions/new/quick with no baseline scenario returns 400.
-
-        The route returns the plain text error 'No baseline scenario' when
-        no baseline scenario exists for the user.
-        """
-        with app.app_context():
-            # Delete the baseline scenario.
-            db.session.query(Scenario).filter_by(
-                user_id=seed_user["user"].id,
-            ).delete()
-            db.session.commit()
-
-            expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
-            response = auth_client.get(
-                f"/transactions/new/quick"
-                f"?category_id={seed_user['categories']['Rent'].id}"
-                f"&period_id={seed_periods_today[0].id}"
-                f"&transaction_type_id={expense_type.id}"
-                f"&account_id={seed_user['account'].id}"
-            )
-            assert response.status_code == 400
-            assert b"No baseline scenario" in response.data

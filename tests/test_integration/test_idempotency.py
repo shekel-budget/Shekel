@@ -12,11 +12,14 @@ route test files: accounts, salary profiles, transfers, savings goals,
 categories, and pay periods. This file covers the remaining cases.
 """
 
+import re
 from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
 
+from app import ref_cache
+from app.enums import TxnTypeEnum
 from app.extensions import db
 from app.models.category import Category
 from app.models.pay_period import PayPeriod
@@ -269,20 +272,13 @@ class TestDeductionDoubleSubmit:
 class TestTransactionDoubleSubmit:
     """Double-submit on transaction creation is the most financially
     dangerous idempotency scenario: a duplicated $2000 rent payment
-    silently doubles the projected expense."""
+    would silently double the projected expense."""
 
-    def test_transaction_create_double_submit(self, app, auth_client, seed_user, seed_periods):
-        """POST /transactions twice with identical data creates two transactions.
+    def test_a_new_row_sent_twice_is_one(self, app, auth_client, seed_user, seed_periods):
+        """POST /transactions twice with identical data creates one transaction.
 
-        This is the most financially dangerous double-submit scenario in the
-        application. A one-off -- a rule-less definition and its row, since
-        plan step balance:X-bi-7b -- carries no dedupe key (each POST mints
-        its own definition, so the occurrence index never meets a twin), so
-        double-clicking 'Add Transaction' creates two identical rows.
-
-        # WARNING: No duplicate one-off prevention. Double-click creates two
-        # transactions. User's projected balance will be off by the
-        # duplicated amount. This is a real financial risk.
+        One name is one row (step#6532), so the second finds the row the first made: it adds
+        nothing, and Add Transaction turns to that row and says so.
         """
         with app.app_context():
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
@@ -304,31 +300,55 @@ class TestTransactionDoubleSubmit:
 
             # Second submit with identical data.
             resp2 = auth_client.post("/transactions", data=data)
-            assert resp2.status_code == 201
+            assert resp2.status_code == 409
+            assert "nothing was added" in resp2.get_data(as_text=True)
 
-            # Verify database state: two identical transactions exist.
+            # Verify database state: the first alone exists.
             db.session.expire_all()
-            count = db.session.query(Transaction).filter_by(
+            (txn,) = db.session.query(Transaction).filter_by(
                 pay_period_id=seed_periods[0].id,
                 scenario_id=seed_user["scenario"].id,
                 name="Rent",
-            ).filter(Transaction.is_deleted.is_(False)).count()
-            # WARNING: No duplicate transaction prevention. Double-click
-            # creates two transactions. User's projected balance will be
-            # off by $2000.00. This is a real financial risk.
-            assert count == 2
+            ).all()
+            assert resolved_amount(txn) == Decimal("2000.00")
 
-            # Both transactions have the correct amount.
-            txns = db.session.query(Transaction).filter_by(
-                pay_period_id=seed_periods[0].id,
-                scenario_id=seed_user["scenario"].id,
-                name="Rent",
-            ).filter(Transaction.is_deleted.is_(False)).all()
-            # Each row is priced by ITS OWN definition since plan step
-            # balance:X-bi-7b (R-BAL21) -- two one-offs are two definitions --
-            # so the figure is read through the one resolver.
-            for txn in txns:
-                assert resolved_amount(txn) == Decimal("2000.00")
+    def test_an_amount_sent_twice_to_a_row_is_two_and_the_page_sends_one(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """Two $4.00 coffees on one day are both real, so the door refuses neither (F-102).
+
+        What stops one press from adding twice is the page: each of its two forms turns off
+        what sends it while it is being saved.  Without that, a double press of a $2,000.00
+        amount would put the projected balance off by it.
+        """
+        coffee = one_off_row_of(
+            seed_periods[0], name="Coffee", amount="4.00", user_id=seed_user["user"].id,
+            account_id=seed_user["account"].id, scenario_id=seed_user["scenario"].id,
+            transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+            category_id=seed_user["categories"]["Groceries"].id,
+        )
+        db.session.commit()
+        item_id = coffee.template_id
+
+        for _press in range(2):
+            assert auth_client.post("/transactions", data={
+                "item_id": item_id, "pay_period_id": seed_periods[0].id,
+                "takes_from_id": "", "estimated_amount": "4.00",
+            }).status_code == 201
+
+        rows = db.session.query(Transaction).filter_by(template_id=item_id).all()
+        assert [resolved_amount(row) for row in rows] == [Decimal("4.00")] * 3
+        for drawn, turned_off in (
+            (f"/transactions/add?item_id={item_id}&pay_period_id={seed_periods[0].id}",
+             "find button[type=submit]"),
+            (f"/transactions/new/quick?item_id={item_id}&period_id={seed_periods[0].id}"
+             f"&account_id={seed_user['account'].id}", "find input"),
+        ):
+            (form,) = re.findall(
+                r'<form[^>]*hx-post="/transactions"[^>]*>',
+                auth_client.get(drawn).get_data(as_text=True),
+            )
+            assert f'hx-disabled-elt="{turned_off}"' in form
 
     def test_transaction_create_first_valid_second_invalid(
         self, app, auth_client, seed_user, seed_periods,

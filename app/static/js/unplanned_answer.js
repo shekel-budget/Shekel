@@ -4,8 +4,7 @@
 // is templates/grid/_unplanned_answer.html.
 //
 // Listeners are on the document, so a popup swapped in needs no setup.  Nothing is put right
-// at `pageshow`: a popup is gone after the browser's Back, and the Add Transaction window
-// asks for its line again each time it opens.
+// at `pageshow`: a popup, the Add Transaction window too, is gone after the browser's Back.
 (function() {
   "use strict";
 

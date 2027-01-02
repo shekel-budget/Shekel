@@ -58,16 +58,6 @@ document.body.addEventListener("gridRefresh", function() {
   window.location.reload();
 });
 
-// Reset the Add Transaction form whenever its modal opens.
-var addModal = document.getElementById("addTransactionModal");
-
-if (addModal) {
-  addModal.addEventListener("show.bs.modal", function() {
-    var form = addModal.querySelector("form");
-    if (form) form.reset();
-  });
-}
-
 // Inject CSRF token into all HTMX requests.
 document.body.addEventListener("htmx:configRequest", function(event) {
   var token = document.querySelector('meta[name="csrf-token"]');
@@ -308,9 +298,10 @@ document.body.addEventListener("htmx:responseError", function(event) {
   alertBox.classList.remove("d-none");
 });
 
-// Close Add Transaction modal and reload after successful creation.
+// Close Add Transaction and reload once it has saved.  A 409 saved nothing and is drawn in the
+// window, and htmx calls one a success because the page has it swap one in.
 document.body.addEventListener("htmx:afterRequest", function(event) {
-    if (!event.detail.successful) return;
+    if (!event.detail.successful || event.detail.xhr.status === 409) return;
     var form = event.detail.elt;
     if (form && form.hasAttribute('data-modal-auto-close')) {
         const modal = bootstrap.Modal.getInstance(

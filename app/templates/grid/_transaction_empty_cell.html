@@ -1,37 +1,21 @@
-{# An empty cell of the grid: blank, and a press anywhere in it opens the small box that adds
-   an item there (ruling#7757).  The plus that says so, and the press area, which is the whole
-   cell, are the stylesheet's (`.txn-empty-cell`, grid.css), so the cell holds no words.
+{# An empty cell of the grid: blank, and a press anywhere in it opens the small box that adds to
+   its row there (ruling#7757, step#6532).  The plus that says so, and the press area, which is
+   the whole cell, are the stylesheet's (`.txn-empty-cell`, grid.css), so the cell holds no words.
 
-   Expected context:
-     category      -- Category object for this row, or None.  A row with no category adds
-                      nothing, since the address of the small box names one: its empty cells
-                      hold nothing at all.
-     period_id     -- int; budget.pay_periods.id of this column's paycheck
-     account_id    -- int; budget.accounts.id of the viewed account
-     txn_type_id   -- integer transaction type ID (TXN_TYPE_INCOME or TXN_TYPE_EXPENSE)
+   Drawn only where an amount can be added (`adding_to_a_row.boxes_that_take_one`): any other
+   empty cell is blank and does nothing.
 
-   `category` is the one object here, and it is one because the markup reads
-   two fields off it (`id` and `item_name`).  Everything else is a SCALAR,
-   which is the whole of what this partial builds: one URL.
-
-   It took a whole ORM `PayPeriod` until plan step C2-f2b and a whole ORM
-   `Account` until C2-f3e, reading exactly one integer off each.  This partial
-   has TWO render entries -- the desktop grid macro
-   (`grid/_grid_row_macros.html`), which iterates the read pass's derived
-   calendar, and `transactions.get_empty_cell`, which resolves a submitted id
-   against the owner's own derived calendar since C2-f3e -- and its two
-   sibling create partials (`_transaction_quick_create`,
-   `_transaction_full_create`) now name the same two scalars, so the family
-   states one contract rather than two.
+   Context:
+     item       -- the row's item, for its id and its name.
+     period_id  -- int; the paycheck of this column.
+     account_id -- int; the account the page shows, which the full window adds to.
 #}
-{% if category %}
 <div class="txn-empty-cell"
-     hx-get="{{ url_for('transactions.get_quick_create', category_id=category.id, period_id=period_id, transaction_type_id=txn_type_id, account_id=account_id) }}"
+     hx-get="{{ url_for('transactions.get_quick_create', item_id=item.id, period_id=period_id, account_id=account_id) }}"
      hx-trigger="click"
      hx-target="closest td"
      hx-swap="innerHTML"
      role="button"
      tabindex="0"
-     aria-label="Add transaction for {{ category.item_name }}"
-     title="Click to add a transaction"></div>
-{% endif %}
+     aria-label="Add to {{ item.name }}"
+     title="Add to {{ item.name }}"></div>

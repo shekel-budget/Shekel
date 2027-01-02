@@ -69,6 +69,7 @@ from app.schemas.validation._helpers import (
     PopupAct,
     form_payload,
 )
+from app.schemas.validation._adding import AddToRowSchema, AddWindowSchema
 from app.schemas.validation._leftover import (
     LEFTOVER_ANSWER_KEY,
     LEFTOVER_START_KEY,
@@ -199,7 +200,6 @@ from app.schemas.validation.templates import (
     UnplannedCreateSchema,
 )
 from app.schemas.validation.transactions import (
-    InlineTransactionCreateSchema,
     EnvelopeCloseSchema,
     MarkDoneSchema,
     TransactionCreateSchema,
@@ -261,7 +261,6 @@ __all__ = [
     "EscrowLineMergeSchema",
     "EscrowLineRenameSchema",
     "EscrowVersionSchema",
-    "InlineTransactionCreateSchema",
     "InterestParamsCreateSchema",
     "InterestParamsUpdateSchema",
     "InvestmentContributionTransferSchema",

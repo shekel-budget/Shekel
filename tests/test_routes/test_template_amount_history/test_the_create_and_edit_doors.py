@@ -194,8 +194,7 @@ class TestOpeningTheSeriesBumpsNoCounter:
     ):
         """POST /transactions: a $162.25 one-off's definition, counter 1, no UPDATE.
 
-        The modal and the grid cell share ``one_off.place_one_off``, which
-        mints the definition this grades.
+        ``one_off.make_item`` mints the definition this grades.
         """
         with app.app_context():
             resp = auth_client.post("/transactions", data={

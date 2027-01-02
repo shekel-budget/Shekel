@@ -104,14 +104,16 @@ class TestTheWaysOn:
     """Add, and the button for the list of commands."""
 
     def test_add_holds_the_item_form_and_the_transfer_form(self, auth_client):
-        """Both ways to add, and each opens: the item form's window is on the page."""
+        """Both ways to add, and each opens: the item form's window in the page's own place."""
         html = _page(auth_client)
         ways = _menu(html, "grid-add")
 
         assert list(ways) == ["Bill, envelope or income", "Transfer"]
         item = ways["Bill, envelope or income"]
-        assert item["data-bs-toggle"] == "modal"
-        assert f'id="{item["data-bs-target"].removeprefix("#")}"' in html
+        window = auth_client.get(item["hx-get"])
+        assert window.status_code == 200
+        assert 'id="addTransactionModal"' in window.get_data(as_text=True)
+        assert f'id="{item["hx-target"].removeprefix("#")}"' in html
         assert auth_client.get(ways["Transfer"]["href"]).status_code == 200
 
     def test_ctrl_k_is_a_button_on_this_page_and_on_no_other(self, auth_client):

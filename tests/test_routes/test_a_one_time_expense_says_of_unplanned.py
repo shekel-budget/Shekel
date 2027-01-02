@@ -1,7 +1,7 @@
 """Every door that makes or moves a one-time expense says what it says of Unplanned (step#6129).
 
 The rule is :mod:`app.services.one_time_answer`'s and is graded there, on named days.  Here
-each door is driven and the row it leaves is read: the grid's two add forms, a bank line's
+each door is driven and the row it leaves is read: the grid's Add Transaction, a bank line's
 expense and its deposit, a card's own item, Carry Forward, and the paycheck picked on the
 item's own form.
 
@@ -81,7 +81,6 @@ def _made_to_say(row, terms):
     return row
 
 
-@pytest.mark.parametrize("door", ["/transactions/inline", "/transactions"])
 @pytest.mark.parametrize("added", [
     pytest.param((2, TxnTypeEnum.EXPENSE, COMES_OUT), id="an ended paycheck"),
     pytest.param((4, TxnTypeEnum.EXPENSE, COMES_OUT), id="the running one"),
@@ -89,13 +88,13 @@ def _made_to_say(row, terms):
     pytest.param((4, TxnTypeEnum.INCOME, NOT_ASKED), id="income"),
     pytest.param((5, TxnTypeEnum.INCOME, NOT_ASKED), id="income ahead"),
 ])
-def test_added_by_hand(auth_client, seed_user, seed_periods_today, door, added):
-    """The grid's quick create and its Add Transaction form, by the paycheck it is added to.
+def test_added_by_hand(auth_client, seed_user, seed_periods_today, added):
+    """A new row of the grid's, by the paycheck it is added to.
 
     An expense comes out of a begun paycheck's money and is on top of a later one's.
     """
     paycheck, kind, says = added
-    answer = auth_client.post(door, data={
+    answer = auth_client.post("/transactions", data={
         "name": "Tire",
         "estimated_amount": "140.00",
         "account_id": seed_user["account"].id,

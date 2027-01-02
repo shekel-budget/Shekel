@@ -18,16 +18,12 @@ one-off, one per paycheck for a bank-born envelope once ``X-f6c`` names the
 definition from a merchant rule (**R-BAL24**).  The row holds what is the
 row's: its paycheck, its status, its due date and its amount.
 
-Four writers made a link-less plan item, and all four call
-:func:`place_one_off` since the family's third leaf: the grid's two create
-doors (``routes/transactions/create.py``), the row a bank line's money
-requires (``statement_match._uncategorized.mint_uncategorized``) and the
-envelope a NEW-ENVELOPE merchant answer mints the first time it fires
-(``statement_match._container._create_envelope``, ``X-f6c``'s shape).  They
-differ in what they put in :class:`OneOffToPlace`; the grid's two and the bank's envelope ask
-:func:`item_for` themselves, to refuse what its item there cannot take.  :func:`place_row_of`
-has three callers of its own: that producer, the bank door placing a row of
-an existing definition where a paycheck holds none, and carry-forward
+**Who places one.**  The row a bank line's money requires
+(``statement_match._uncategorized.mint_uncategorized``) is :func:`place_one_off`'s, item and
+row together.  Three find their item first and then ask :func:`place_row_of`: the grid's Add
+(``routes/transactions/create.py``), which adds to a row there as it takes an amount
+(:mod:`app.services.adding_to_a_row`); the envelope a merchant's answer makes the first time it
+fires, and its row in each later paycheck (``statement_match._container``); and carry-forward,
 placing the row a rule-less envelope's leftover rolls into (**R-BAL44**).
 
 **What the producer states, and the ruling each clause is.**
@@ -97,7 +93,7 @@ from decimal import Decimal
 from sqlalchemy.dialects.postgresql import distinct_on
 
 from app import ref_cache
-from app.enums import StatusEnum
+from app.enums import CardItemKindEnum, StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account
@@ -105,7 +101,7 @@ from app.models.amount_ownership import AmountOwnership
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
-from app.services.card_item import CARD_ITEM_WORDS, item_kind_of
+from app.services.card_item import CARD_ITEM_WORDS, item_kinds_of
 from app.services.card_row_dates import RowDates
 from app.services.definition_accounts import accounts_of
 from app.services.item_of_a_name import ItemName, item_named
@@ -553,6 +549,46 @@ def place_row_of(
     return row
 
 
+def _what_it_runs(
+    item: TransactionTemplate, card_kind: "CardItemKindEnum | None",
+) -> "str | None":
+    """Return what *item* holds, where Shekel makes its rows itself and says what each is worth.
+
+    Args:
+        item: The item.
+        card_kind: Which of a card's own items it is, or ``None`` for no card's.
+
+    Returns:
+        What its name is the start of a sentence about, or ``None`` for one its owner adds to.
+    """
+    if card_kind is not None:
+        words = CARD_ITEM_WORDS[card_kind]
+        return f"holds the {words.money} your card has {words.done}"
+    if is_tax_return_template(item):
+        return "is worked out from your taxes"
+    if is_salary_linked_template(item):
+        return "is your paycheck"
+    if item.takes_one_time_expenses:
+        return "is the money set aside for one-time expenses"
+    return None
+
+
+def those_it_runs(items: Collection[TransactionTemplate]) -> frozenset[int]:
+    """Return the ids of those of *items* Shekel runs itself, to which nothing is added by hand.
+
+    A card's own Cash back, Interest and Fees, a tax return's, a paycheck's, and the money set
+    aside for one-time expenses.  One read for all of them.
+
+    Args:
+        items: Any items of one owner's.
+    """
+    card_kinds = item_kinds_of({item.id for item in items})
+    return frozenset(
+        item.id for item in items
+        if _what_it_runs(item, card_kinds.get(item.id)) is not None
+    )
+
+
 def refusal_of_one_it_runs(item: TransactionTemplate) -> "str | None":
     """Return why nothing can be added to *item* by its owner, or ``None`` where it can.
 
@@ -560,21 +596,10 @@ def refusal_of_one_it_runs(item: TransactionTemplate) -> "str | None":
         item: The item a name typed, or a bank's line, has found.
 
     Returns:
-        The sentence, where Shekel makes the item's rows itself and says what each is worth: a
-        card's own Cash back, Interest or Fees, a tax return's, a paycheck's, and the money set
-        aside for one-time expenses.
+        The sentence, where it is one of :func:`those_it_runs`.
     """
-    card_kind = item_kind_of(item.id)
-    if card_kind is not None:
-        words = CARD_ITEM_WORDS[card_kind]
-        what = f"holds the {words.money} your card has {words.done}"
-    elif is_tax_return_template(item):
-        what = "is worked out from your taxes"
-    elif is_salary_linked_template(item):
-        what = "is your paycheck"
-    elif item.takes_one_time_expenses:
-        what = "is the money set aside for one-time expenses"
-    else:
+    what = _what_it_runs(item, item_kinds_of({item.id}).get(item.id))
+    if what is None:
         return None
     return (
         f"{item.name} {what}, so nothing else can go in that row. Use another name, or "
@@ -632,6 +657,18 @@ def item_for(spec: OneOffToPlace, day: date) -> TransactionTemplate:
         if refusal is not None:
             raise ValidationError(refusal)
         return item
+    return make_item(spec)
+
+
+def make_item(spec: OneOffToPlace) -> TransactionTemplate:
+    """Return a new item, as *spec* says, where its owner has none of that name.
+
+    Does NOT commit.  FLUSHES, since its first row's key needs its id.
+
+    Args:
+        spec: What it is.  The caller has looked for one of that name
+            (:func:`~app.services.item_of_a_name.item_named`) and found none.
+    """
     item = TransactionTemplate(
         user_id=spec.user_id,
         newest_account_id=spec.account_id,
@@ -670,9 +707,8 @@ def place_one_off(
             the caller already resolved, so the paycheck's start is read off
             one derivation rather than re-resolved from an id.
         says: What the door says of the row, as :func:`place_row_of` takes it.
-        scenario_id: The scenario the ROW is placed in -- the submitted one
-            at the grid, the baseline for a bank-born row.  The definition
-            carries none (**R-BAL26**).
+        scenario_id: The scenario the ROW is placed in.  The definition carries none
+            (**R-BAL26**).
 
     Returns:
         The placed, flushed :class:`~app.models.transaction.Transaction`;
@@ -696,6 +732,7 @@ __all__ = [
     "dates_after_move",
     "day_kept_by_a_move",
     "item_for",
+    "make_item",
     "meets_an_open_pot_in",
     "place_one_off",
     "place_row_of",
@@ -703,4 +740,5 @@ __all__ = [
     "refusal_to_add_to",
     "state_dates",
     "state_the_days_shown",
+    "those_it_runs",
 ]

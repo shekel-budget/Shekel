@@ -1,0 +1,38 @@
+{# The Add Transaction window's name once its row is settled: one he has, or a new one.
+
+   Change goes back to the box with the name in it.  Where the row is his, another paycheck
+   asks again what adding does there.
+
+   Context:
+     adding -- what adding to a row he has does, or none for a new row.
+     name   -- what the new one is called.
+     said   -- what the window did that he did not press for, or none.
+#}
+{% if said %}
+<div class="alert alert-warning py-1 px-2 mb-2 small" role="alert">{{ said }}</div>
+{% endif %}
+{% set called = adding.item.name if adding else name %}
+<div class="mb-3">
+  <div class="form-label">Name</div>
+  <div class="row-picked">
+    <div>
+      <strong>{{ called }}</strong>
+      {% if adding %}
+      <small>Adds to the row you have. {{ adding.item.category.display_name if adding.item.category else 'Uncategorized' }}, {{ adding.account.name }}
+        {%- if adding.item.is_income %}, income{% endif %}
+        {%- if not adding.item.is_active %}, archived{% endif %}</small>
+      {% else %}
+      <small>A new row</small>
+      {% endif %}
+    </div>
+    <button type="button" class="btn btn-sm btn-link p-0" aria-label="Change the name, {{ called }}"
+            hx-get="{{ url_for('transactions.get_add_rows', name=called) }}"
+            hx-params="grid_account_id">Change</button>
+  </div>
+  {% if adding %}
+  <input type="hidden" name="item_id" value="{{ adding.item.id }}">
+  <div hx-get="{{ url_for('transactions.get_add_row') }}" hx-trigger="change from:#add_txn_period"></div>
+  {% else %}
+  <input type="hidden" name="name" value="{{ name }}">
+  {% endif %}
+</div>

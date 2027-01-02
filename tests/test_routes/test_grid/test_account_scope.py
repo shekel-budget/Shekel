@@ -16,6 +16,7 @@ from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from app.models.amount_ownership import AmountOwnership
 from tests._grid_reads import cell_id, grid_page, read_address, table_read
+from tests.test_routes._grid_rows import row_figures
 from tests._test_helpers import (
     current_pay_period,
     make_expense_template,
@@ -109,14 +110,15 @@ class TestAccountIdColumn:
         for txn in created:
             assert txn.account_id == template.newest_account_id
 
-    def test_inline_create_sets_account_id(self, auth_client, seed_user, seed_periods_today):
-        """POST /transactions/inline with account_id saves it on the transaction."""
+    def test_create_sets_account_id(self, auth_client, seed_user, seed_periods_today):
+        """POST /transactions with account_id saves it on the transaction."""
         account = seed_user["account"]
         category = seed_user["categories"]["Groceries"]
         scenario = seed_user["scenario"]
         expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
 
-        resp = auth_client.post("/transactions/inline", data={
+        resp = auth_client.post("/transactions", data={
+            "name": "Farmers market",
             "account_id": account.id,
             "category_id": category.id,
             "pay_period_id": seed_periods_today[0].id,
@@ -127,81 +129,20 @@ class TestAccountIdColumn:
         })
         assert resp.status_code == 201
 
-        txn = Transaction.query.filter_by(name=category.display_name).first()
+        txn = Transaction.query.filter_by(name="Farmers market").first()
         assert txn is not None
         assert txn.account_id == account.id
 
-    def test_inline_create_honors_typed_name(self, auth_client, seed_user, seed_periods_today):
-        """A typed quick-create name wins over the category default.
-
-        Grid audit A5 (closeout plan session 4): the Tier-1 entry point
-        accepts an optional name so a one-off does not need the full form
-        just to be named.
-        """
-        account = seed_user["account"]
-        category = seed_user["categories"]["Groceries"]
-        scenario = seed_user["scenario"]
-        expense_type = (
-            db.session.query(TransactionType).filter_by(name="Expense").one()
-        )
-
-        resp = auth_client.post("/transactions/inline", data={
-            "account_id": account.id,
-            "category_id": category.id,
-            "pay_period_id": seed_periods_today[0].id,
-            "scenario_id": scenario.id,
-            "transaction_type_id": expense_type.id,
-            "leftover_answer_id": leftover_answer_for(),
-            "estimated_amount": "12.50",
-            "name": "Farmers market",
-        })
-        assert resp.status_code == 201
-
-        txn = Transaction.query.filter_by(name="Farmers market").first()
-        assert txn is not None
-        assert resolved_amount(txn) == Decimal("12.50")
-
-    def test_inline_create_blank_name_falls_back_to_category(
+    def test_create_rejects_missing_account_id(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """An empty name submit keeps the category-derived default.
-
-        HTML forms submit every rendered input, so an untouched name
-        field arrives as "" -- the schema's strip_empty_strings hook
-        drops it and the route falls back to category.display_name.
-        """
-        account = seed_user["account"]
-        category = seed_user["categories"]["Groceries"]
-        scenario = seed_user["scenario"]
-        expense_type = (
-            db.session.query(TransactionType).filter_by(name="Expense").one()
-        )
-
-        resp = auth_client.post("/transactions/inline", data={
-            "account_id": account.id,
-            "category_id": category.id,
-            "pay_period_id": seed_periods_today[0].id,
-            "scenario_id": scenario.id,
-            "transaction_type_id": expense_type.id,
-            "leftover_answer_id": leftover_answer_for(),
-            "estimated_amount": "20.00",
-            "name": "",
-        })
-        assert resp.status_code == 201
-
-        txn = Transaction.query.filter_by(name=category.display_name).first()
-        assert txn is not None
-        assert resolved_amount(txn) == Decimal("20.00")
-
-    def test_inline_create_rejects_missing_account_id(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
-        """POST /transactions/inline without account_id returns validation error."""
+        """POST /transactions without account_id returns validation error."""
         category = seed_user["categories"]["Groceries"]
         scenario = seed_user["scenario"]
         expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
 
-        resp = auth_client.post("/transactions/inline", data={
+        resp = auth_client.post("/transactions", data={
+            "name": "Farmers market",
             "category_id": category.id,
             "pay_period_id": seed_periods_today[0].id,
             "scenario_id": scenario.id,
@@ -210,17 +151,19 @@ class TestAccountIdColumn:
             "estimated_amount": "50.00",
         })
         assert resp.status_code == 422
+        assert list(resp.get_json()["errors"]) == ["account_id"]
 
-    def test_inline_create_rejects_other_users_account_id(
+    def test_create_rejects_other_users_account_id(
         self, auth_client, seed_user, seed_periods_today, second_user,
     ):
-        """POST /transactions/inline with another user's account_id returns 404."""
+        """POST /transactions with another user's account_id returns 404."""
         other_account = second_user["account"]
         category = seed_user["categories"]["Groceries"]
         scenario = seed_user["scenario"]
         expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
 
-        resp = auth_client.post("/transactions/inline", data={
+        resp = auth_client.post("/transactions", data={
+            "name": "Farmers market",
             "account_id": other_account.id,
             "category_id": category.id,
             "pay_period_id": seed_periods_today[0].id,
@@ -281,17 +224,17 @@ class TestAccountScopedGrid:
 
     # --- Core filtering tests ---
 
-    def test_grid_shows_only_checking_transactions(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_grid_shows_only_checking_transactions(self, auth_client, seed_user):
         """Default grid (checking) shows only checking transactions, not savings."""
         checking = seed_user["account"]
         scenario = seed_user["scenario"]
         savings = self._create_savings_account(seed_user["user"])
 
-        self._create_txn(checking, seed_periods_today[0], scenario, "Rent", 1200,
+        current = current_pay_period(seed_user["user"].id)
+        self._create_txn(checking, current, scenario, "Rent", 1200,
                          category=seed_user["categories"]["Rent"])
-        self._create_txn(savings, seed_periods_today[0], scenario, "Savings Interest", 50,
+        self._create_txn(savings, current, scenario, "Savings Interest", 50,
                          txn_type_name="Income", category=seed_user["categories"]["Salary"])
         db.session.commit()
 
@@ -299,7 +242,7 @@ class TestAccountScopedGrid:
         assert resp.status_code == 200
         html = resp.data.decode()
 
-        assert "Rent" in html
+        assert "$1,200" in row_figures(html, ": Rent")
         assert "Savings Interest" not in html
 
     @pytest.mark.usefixtures("auth_client", "seed_periods_today")
@@ -467,37 +410,21 @@ class TestAccountScopedGrid:
         assert "EXPENSES" in html
         assert "$5,000" in html  # Anchor balance, no transactions.
 
-    def test_grid_hides_category_rows_without_account_transactions(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
-        """Categories with transactions only on checking should not render on savings grid.
-
-        Create a Rent expense on checking. The Rent category row should
-        appear on checking grid but not on savings grid.
-        """
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_grid_hides_category_rows_without_account_transactions(self, auth_client, seed_user):
+        """A row with transactions only on checking is on checking's grid and not on savings'."""
         checking = seed_user["account"]
         scenario = seed_user["scenario"]
         savings = self._create_savings_account(seed_user["user"])
 
-        self._create_txn(checking, seed_periods_today[0], scenario, "Rent", 1200,
-                         category=seed_user["categories"]["Rent"])
+        self._create_txn(
+            checking, current_pay_period(seed_user["user"].id), scenario, "Rent", 1200,
+            category=seed_user["categories"]["Rent"],
+        )
         db.session.commit()
 
-        # Checking grid: Rent row visible.
-        resp = auth_client.get("/grid")
-        html = resp.data.decode()
-        assert "Rent" in html
-
-        # Savings grid: no Rent row (no transactions for this category on savings).
-        resp = auth_client.get(f"/grid?account_id={savings.id}")
-        html = resp.data.decode()
-        # The category name "Rent" should not appear as a row label.
-        # It may appear in the "Add Transaction" modal dropdown, so check
-        # specifically for the row label pattern.
-        assert (
-            'class="sticky-col row-label"' not in html
-            or "Rent" not in html.split("EXPENSES")[0].split("INCOME")[-1]
-        )
+        assert "$1,200" in row_figures(grid_page(auth_client), ": Rent")
+        assert "Rent" not in grid_page(auth_client, f"?account_id={savings.id}")
 
     # NOTE: ``test_grid_account_with_no_anchor_balance`` and
     # ``test_grid_account_with_no_anchor_period`` previously exercised
@@ -630,19 +557,20 @@ class TestAccountScopedGrid:
         assert checking_after.pay_period_id == current_period.id
         assert savings_after.pay_period_id == current_period.id
 
-    # --- Inline create scoped to correct account ---
+    # --- A new row is on the account it says ---
 
-    def test_inline_create_on_savings_grid_saves_to_savings(
+    def test_create_on_savings_grid_saves_to_savings(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """Creating a transaction inline on the savings grid assigns it to the savings account."""
+        """A new row from the savings grid is on the savings account."""
         savings = self._create_savings_account(seed_user["user"])
         category = seed_user["categories"]["Salary"]
         scenario = seed_user["scenario"]
         income_type = db.session.query(TransactionType).filter_by(name="Income").one()
         db.session.commit()
 
-        resp = auth_client.post("/transactions/inline", data={
+        resp = auth_client.post("/transactions", data={
+            "name": "Farmers market",
             "account_id": savings.id,
             "category_id": category.id,
             "pay_period_id": seed_periods_today[0].id,

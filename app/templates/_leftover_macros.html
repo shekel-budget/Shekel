@@ -119,32 +119,25 @@
 {% endmacro %}
 
 {# The grid's: a dropdown, and under it what the one picked does.
-   `small` is the popover's size.  `explained=false` leaves the line out, for
-   the box in an empty cell, which has no room for it. #}
-{% macro leftover_select(id, selected=none, small=false, explained=true, class='mb-3', set_aside=false) %}
-{% call _setting(false, class) %}
-  <label class="{{ ('form-label mb-0 small' if small else 'form-label') if explained else 'visually-hidden' }}"
-         for="{{ id }}">Money left over</label>
-  <select id="{{ id }}" name="leftover_answer_id" required
-          class="form-select{{ ' form-select-sm' if small else '' }}"
-          {%- if explained %} aria-describedby="{{ id }}-says"{% endif %}>
+   `small` is the popover's size.  `off` draws it for a form that opens on
+   income, asking for nothing (`leftover_setting.js` turns it on with the type). #}
+{% macro leftover_select(id, selected=none, small=false, class='mb-3', set_aside=false, off=false) %}
+{% call _setting(off, class) %}
+  <label class="{{ 'form-label mb-0 small' if small else 'form-label' }}" for="{{ id }}">Money left over</label>
+  <select id="{{ id }}" name="leftover_answer_id"{{ '' if off else ' required' }}
+          class="form-select{{ ' form-select-sm' if small else '' }}" aria-describedby="{{ id }}-says">
     {% if selected is none %}
-    <option value="" selected disabled
-            data-says="{{ NOTHING_PICKED }}">
-      {{- 'Choose one' if explained else 'Money left over...' -}}
-    </option>
+    <option value="" selected disabled data-says="{{ NOTHING_PICKED }}">Choose one</option>
     {% endif %}
     {% for choice in LEFTOVER_CHOICES|sort(attribute='name') if choice.set_aside or not set_aside %}
     <option value="{{ choice.id }}" data-says="{{ choice.set_aside if set_aside else choice.says }}"
             {{- ' selected' if choice.id == selected else '' }}>{{ choice.name }}</option>
     {% endfor %}
   </select>
-  {% if explained %}
   <div class="form-text" id="{{ id }}-says" data-leftover-says>
     {%- if selected is none %}{{ NOTHING_PICKED }}{% endif %}
     {%- for choice in LEFTOVER_CHOICES if choice.id == selected %}{{ choice.set_aside if set_aside else choice.says }}{% endfor -%}
   </div>
-  {% endif %}
 {% endcall %}
 {% endmacro %}
 

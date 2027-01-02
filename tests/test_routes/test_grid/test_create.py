@@ -2,7 +2,6 @@
 projected, and the purchase form's clock.
 """
 
-import re
 from datetime import date
 from decimal import Decimal
 
@@ -18,12 +17,16 @@ from app.enums import StatusEnum, TxnTypeEnum
 from app.routes import _mobile_card
 
 from tests._events import events_of
+from tests._statement_forms import form_fields
 from tests._test_helpers import (
+    add_txn,
     current_pay_period,
     one_off_row_of,
     resolved_amount,
     leftover_answer_for,
 )
+from tests.figures.page import parsed
+from tests.test_routes._add_window import AddWindow, add_in_the_small_box
 from tests.test_routes._purchase_form import assert_the_day_is_empty_and_ends_on
 
 
@@ -122,7 +125,7 @@ class TestCreateBaseline:
 class TestBornProjected:
     """A transaction is always created Projected; status moves only via the seam.
 
-    The create schemas drop ``status_id`` and the create routes assign Projected
+    The create schemas drop ``status_id`` and the create route assigns Projected
     unconditionally, so a crafted request cannot mint a born-settled row (which
     would carry no settle day, bypass verify_transition, and post nothing to the
     ledger).  The "record an already-paid item" flow is the correct
@@ -159,62 +162,20 @@ class TestBornProjected:
             assert txn.closed_on is None
             assert not events_of(txn)
 
-    def test_inline_create_with_settled_status_yields_projected(
-        self, app, auth_client, seed_user, seed_periods_today
-    ):
-        """POST /transactions/inline carrying a settled status_id creates Projected."""
-        with app.app_context():
-            expense_type = db.session.query(TransactionType).filter_by(
-                name="Expense"
-            ).one()
-            received_id = ref_cache.status_id(StatusEnum.RECEIVED)
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_window_has_no_status_control(self, auth_client):
+        """Nothing it draws for a new row asks a status (born Projected)."""
+        window = AddWindow(auth_client).new_row("Snow Tires")
 
-            response = auth_client.post("/transactions/inline", data={
-                "estimated_amount": "33.33",
-                "account_id": str(seed_user["account"].id),
-                "category_id": seed_user["categories"]["Groceries"].id,
-                "pay_period_id": seed_periods_today[0].id,
-                "scenario_id": seed_user["scenario"].id,
-                "transaction_type_id": expense_type.id,
-                "leftover_answer_id": leftover_answer_for(),
-                "status_id": str(received_id),   # crafted: must be ignored
-            })
-            assert response.status_code == 201
-
-            txn = (
-                db.session.query(Transaction)
-                .order_by(Transaction.id.desc())
-                .first()
-            )
-            assert txn is not None
-            assert resolved_amount(txn) == Decimal("33.33")
-            assert txn.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-
-    def test_full_create_form_has_no_status_control(
-        self, app, auth_client, seed_user, seed_periods_today
-    ):
-        """GET /transactions/new/full renders no status selector (born Projected)."""
-        with app.app_context():
-            response = auth_client.get(
-                "/transactions/new/full",
-                query_string={
-                    "category_id": seed_user["categories"]["Groceries"].id,
-                    "period_id": seed_periods_today[0].id,
-                    "account_id": seed_user["account"].id,
-                },
-            )
-            assert response.status_code == 200
-            body = response.get_data(as_text=True)
-            assert 'name="status_id"' not in body
+        asked = {name for name, _value in window.sends()}
+        assert "category_id" in asked
+        assert "status_id" not in asked
 
 
 class TestCreateFragmentsCarryThePeriodId:
-    """The two create fragments state their period contract as an ID.
+    """The two fragments of an empty cell state their paycheck as an ID.
 
-    Plan step **C2-f3e**, closing ledger row **P51**.  Both partials took a
-    whole ORM ``PayPeriod`` and read ``period.id`` off it, where their
-    sibling ``_transaction_empty_cell.html`` had taken the scalar since plan
-    step C2-f2b -- one family of three partials stating one contract two ways.
+    Plan step **C2-f3e**, closing ledger row **P51**.
 
     **These assert the rendered VALUE, not merely that the route answers
     200**, and the reason is Jinja's default ``Undefined``: this application
@@ -226,133 +187,80 @@ class TestCreateFragmentsCarryThePeriodId:
     the Estimated field from a map rather than a scalar).
     """
 
-    def _cell_args(self, seed_user, seed_periods_today):
-        """Return the query string naming one real cell of the owner's grid."""
-        return {
-            "category_id": seed_user["categories"]["Groceries"].id,
-            "period_id": seed_periods_today[3].id,
-            "account_id": seed_user["account"].id,
-            "transaction_type_id": ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-        }
+    @pytest.fixture(name="water")
+    def _water(self, seed_user, seed_periods_today):
+        """A bill of this paycheck's, whose row's fourth cell is empty."""
+        row = add_txn(
+            db.session, seed_user, current_pay_period(seed_user["user"].id), "Water", "60.00",
+            category_key="Groceries",
+        )
+        db.session.commit()
+        assert row.pay_period_id != seed_periods_today[3].id
+        return row
 
-    def test_quick_create_posts_back_the_requested_period(
-        self, app, auth_client, seed_user, seed_periods_today,
+    def _cell(self, client, path, water, period):
+        """What *path* draws for *water*'s empty cell in *period*."""
+        response = client.get(path, query_string={
+            "item_id": water.template_id, "period_id": period.id,
+            "account_id": water.account_id,
+        })
+        assert response.status_code == 200
+        return parsed(response.get_data(as_text=True))
+
+    def test_the_dots_of_the_small_box_open_the_window_on_its_paycheck(
+        self, auth_client, water, seed_periods_today,
     ):
-        """The quick-create form's hidden pay_period_id is the cell's own."""
-        with app.app_context():
-            period_id = seed_periods_today[3].id
-            response = auth_client.get(
-                "/transactions/new/quick",
-                query_string=self._cell_args(seed_user, seed_periods_today),
-            )
-            assert response.status_code == 200
-            body = response.get_data(as_text=True)
-            assert (
-                f'name="pay_period_id" value="{period_id}"' in body
-            ), body
+        """The window they ask for is on the cell's own paycheck and row, each picked."""
+        box = self._cell(
+            auth_client, "/transactions/new/quick", water, seed_periods_today[3],
+        )
+        (dots,) = list(box.inside("txn-expand-btn"))
 
-    def test_quick_create_expand_button_carries_the_period(
-        self, app, auth_client, seed_user, seed_periods_today,
+        window = auth_client.get(dots.attributes["hx-get"]).get_data(as_text=True)
+
+        sent = dict(form_fields(window, "/transactions", attribute="hx-post"))
+        assert (sent["pay_period_id"], sent["item_id"]) == (
+            str(seed_periods_today[3].id), str(water.template_id),
+        )
+
+    def test_the_blank_cell_reopens_the_same_cell(
+        self, auth_client, water, seed_periods_today,
     ):
-        """The expand button's data-period-id is the cell's own.
+        """Its hx-get names the period it was rendered for.
 
-        ``grid_edit.js`` reads it back off the DOM to build the full-create
-        URL (``openFullCreate``), so a blank here breaks F2 / the three-dots
-        button rather than the save -- a second consumer of the same value,
-        and the reason the partial names the id twice.
-        """
-        with app.app_context():
-            period_id = seed_periods_today[3].id
-            response = auth_client.get(
-                "/transactions/new/quick",
-                query_string=self._cell_args(seed_user, seed_periods_today),
-            )
-            assert response.status_code == 200
-            body = response.get_data(as_text=True)
-            assert f'data-period-id="{period_id}"' in body, body
-
-    def test_full_create_posts_back_the_requested_period(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """The full-create form's hidden pay_period_id is the cell's own."""
-        with app.app_context():
-            period_id = seed_periods_today[3].id
-            response = auth_client.get(
-                "/transactions/new/full",
-                query_string=self._cell_args(seed_user, seed_periods_today),
-            )
-            assert response.status_code == 200
-            body = response.get_data(as_text=True)
-            assert (
-                f'name="pay_period_id" value="{period_id}"' in body
-            ), body
-
-    def test_empty_cell_reopens_the_same_cell(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """The dash's hx-get names the period it was rendered for.
-
-        Escape swaps the quick-create input back to this fragment, and its
+        Escape swaps the small box back to this fragment, and its
         ``hx-get`` is what a following click re-opens; a blank period there
-        would offer the create form for a cell in no paycheck at all.
+        would offer the box for a cell in no paycheck at all.
         """
-        with app.app_context():
-            period_id = seed_periods_today[3].id
-            response = auth_client.get(
-                "/transactions/empty-cell",
-                query_string=self._cell_args(seed_user, seed_periods_today),
-            )
-            assert response.status_code == 200
-            body = response.get_data(as_text=True)
-            assert f"period_id={period_id}" in body, body
+        (blank,) = list(self._cell(
+            auth_client, "/transactions/empty-cell", water, seed_periods_today[3],
+        ).inside("txn-empty-cell"))
+
+        assert f"period_id={seed_periods_today[3].id}" in blank.attributes["hx-get"]
 
     def test_created_row_lands_in_the_requested_period(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, auth_client, water, seed_periods_today,
     ):
         """The whole loop: the form the route renders files the row correctly.
 
-        The end-to-end statement the two field assertions above decompose --
-        it posts the create form's OWN hidden fields back, so the row's
+        It posts the small box's OWN hidden fields back, so the row's
         ``pay_period_id`` is whatever the fragment actually emitted rather
         than whatever the test would have typed.  A partial that rendered a
         blank id is caught here as a 422, and one that rendered the WRONG id
         as a row in the wrong paycheck.
         """
-        with app.app_context():
-            period_id = seed_periods_today[3].id
-            form = auth_client.get(
-                "/transactions/new/quick",
-                query_string=self._cell_args(seed_user, seed_periods_today),
-            ).get_data(as_text=True)
+        created = add_in_the_small_box(
+            auth_client, water.template, seed_periods_today[3].id, "42.00",
+        )
+        assert created.status_code == 201, created.get_data(as_text=True)
 
-            hidden = dict(
-                re.findall(
-                    r'<input type="hidden" name="([^"]+)" value="([^"]*)">',
-                    form,
-                ),
-            )
-            assert set(hidden) == {
-                "account_id", "category_id", "pay_period_id", "scenario_id",
-                "transaction_type_id",
-            }, hidden
-
-            created = auth_client.post(
-                "/transactions/inline",
-                data={
-                    **hidden, "estimated_amount": "42.00",
-                    "leftover_answer_id": leftover_answer_for(),
-                },
-            )
-            assert created.status_code == 201, created.get_data(as_text=True)
-
-            txn = (
-                db.session.query(Transaction)
-                .order_by(Transaction.id.desc())
-                .first()
-            )
-            assert txn is not None
-            assert resolved_amount(txn) == Decimal("42.00")
-            assert txn.pay_period_id == period_id
+        txn = (
+            db.session.query(Transaction)
+            .order_by(Transaction.id.desc())
+            .first()
+        )
+        assert resolved_amount(txn) == Decimal("42.00")
+        assert txn.pay_period_id == seed_periods_today[3].id
 
 
 class TestTheAddPurchaseFormReadsTheUsersClock:

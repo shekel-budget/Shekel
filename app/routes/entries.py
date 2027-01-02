@@ -26,7 +26,7 @@ from app.models.transaction import Transaction
 from app.routes._grid_cells import render_changed_cells
 from app.routes._mobile_card import render_mobile_card
 from app.routes._purchase_form import compose_the_amount, pair_the_posting_day
-from app.routes._purchase_list import purchase_controls_of, purchase_list_of
+from app.routes._purchase_list import buy_by_hand, purchase_list_of
 from app.routes._refused_press import answer_a_vanished_row
 from app.enums import CardItemKindEnum
 from app.routes._render_helpers import fragment_pass, refresh_after
@@ -559,16 +559,7 @@ def create_entry(txn_id):
         records_a_refund=data.pop("direction") == entry_service.REFUND,
     )
     try:
-        # The list draws no Add form where it has this to say, so only a stale page or a
-        # crafted post reaches it (step#1038).
-        refused = purchase_controls_of(txn).closed
-        if refused is not None:
-            raise ValidationError(refused)
-        entry_service.create_entry(
-            transaction_id=txn.id,
-            user_id=current_user.id,
-            details=entry_service.EntryDetails(**data),
-        )
+        buy_by_hand(txn, entry_service.EntryDetails(**data))
         db.session.commit()
     except IntegrityError:
         return _refused_reference_response(txn_id, host)

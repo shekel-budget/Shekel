@@ -32,8 +32,7 @@ exists at all:
 * it is a ONE-OFF -- **a rule-less DEFINITION plus its placed row** (plan
   step ``balance:X-bi-7b``, rulings **R-BAL20** and **R-BAL24**), minted
   through the one producer of a one-off
-  (:func:`app.services.one_off.place_one_off`; the grid's two create doors
-  call it too, and the envelope minter joins at the family's third leaf).
+  (:func:`app.services.one_off.place_one_off`).
   The definition carries the
   name and the type, and the row the figure (step#6532).  It was a link-less row
   until that step, which was a third meaning of ``template_id IS

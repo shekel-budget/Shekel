@@ -1,0 +1,111 @@
+/* Shekel -- the Add Transaction window (ruling#8002, step#6532): the rows under the name as it is
+   typed, the row once settled, and what a thumb presses on a phone.
+
+   The rest of the window is Bootstrap's.  Loaded after grid.css, which it ties with nowhere: no
+   rule there names anything of this window's. */
+
+/* While no row is settled nothing under the paycheck is asked.  What was there stays in the
+   form, unseen, so going back to the name loses no pick. */
+#add-name:has(#add_txn_name) ~ #add-rest {
+  display: none;
+}
+
+/* The rows he has, under the name as it is typed. */
+.row-pick ul {
+  list-style: none;
+  margin: 0.25rem 0 0;
+  padding: 0.25rem;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.4rem;
+  max-height: 15rem;
+  overflow: auto;
+}
+
+/* A new row is offered last, and stays in view however many rows are above it. */
+.row-pick li:last-child {
+  position: sticky;
+  bottom: 0;
+  background: var(--bs-modal-bg);
+}
+
+.row-pick li button {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 1rem;
+  width: 100%;
+  padding: 0.45rem 0.6rem;
+  background: none;
+  border: 0;
+  border-radius: 0.3rem;
+  color: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.row-pick li button:hover,
+.row-pick li button:focus-visible {
+  background: var(--bs-tertiary-bg);
+}
+
+.row-pick small,
+.row-picked small {
+  color: var(--bs-secondary-color);
+}
+
+/* The row settled, in the name's place. */
+.row-picked {
+  display: flex;
+  gap: 0.75rem;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.4rem;
+  overflow-wrap: anywhere;
+}
+
+.row-picked small {
+  display: block;
+}
+
+.row-picked .btn {
+  flex: none;
+}
+
+/* On a phone a row's category and account go under its name, and a thumb reaches each row,
+   box and button. */
+@media (max-width: 767.98px) {
+  .row-pick li button {
+    grid-template-columns: 1fr;
+    align-content: center;
+  }
+
+  .row-pick li button,
+  #addTransactionModal .form-control,
+  #addTransactionModal .form-select,
+  #addTransactionModal .btn,
+  #addTransactionModal .btn-close {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  #addTransactionModal .form-check {
+    display: flex;
+    align-items: center;
+  }
+
+  /* Its words reach under its box, so a tap anywhere on the line ticks it. */
+  #addTransactionModal .form-check-input {
+    position: relative;
+    z-index: 1;
+  }
+
+  #addTransactionModal .form-check-label {
+    margin-left: -1em;
+    padding: 0.625rem 0 0.625rem 1.5em;
+  }
+
+  .row-picked {
+    align-items: center;
+  }
+}

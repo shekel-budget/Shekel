@@ -20,7 +20,7 @@ cover:
 
   * F3 -- purchase tracking on a one-off: entry creation, the expense-only
     guard, settle-from-entries on mark-done, the Credit-status block, the
-    popover / create-form controls, and what a save that leaves them out
+    popover / Add Transaction controls, and what a save that leaves them out
     keeps.
   * F2 -- companion visibility of a one-off: the companion query and the
     entry-access check resolve the definition's flag.
@@ -47,6 +47,7 @@ from tests._test_helpers import (
     resolved_amount,
     is_an_envelope,
 )
+from tests.test_routes._add_window import AddWindow
 
 
 def _make_one_off(seed_user, period, *, is_envelope=False, companion_visible=False,
@@ -278,103 +279,50 @@ class TestOneOffFlagUI:
             assert f'hx-post="/transactions/{txn.id}/entries"'.encode() in resp.data
             assert f'id="entry-list-{txn.id}"'.encode() in resp.data
 
-    def test_full_create_form_renders_flag_controls(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """The one-off full-create popover opens with nothing picked (ruling#6635)."""
-        with app.app_context():
-            category = list(seed_user["categories"].values())[0]
-            expense_id = ref_cache.txn_type_id(TxnTypeEnum.EXPENSE)
-            resp = auth_client.get(
-                "/transactions/new/full"
-                f"?category_id={category.id}"
-                f"&period_id={seed_periods_today[0].id}"
-                f"&account_id={seed_user['account'].id}"
-                f"&transaction_type_id={expense_id}"
-            )
-            assert resp.status_code == 200
-            assert _dropdown(resp.data.decode()) == (list(LeftoverAnswerEnum), None)
-            assert b'name="companion_visible"' in resp.data
-
-    @pytest.mark.parametrize("size", ("quick", "full"))
-    def test_an_empty_cells_forms_ask_only_an_expense(
-        self, app, auth_client, seed_user, seed_periods_today, size,
-    ):
-        """The small box asks too (step#6530's Decision), and neither asks income."""
-        with app.app_context():
-            category = list(seed_user["categories"].values())[0]
-            url = (
-                f"/transactions/new/{size}?category_id={category.id}"
-                f"&period_id={seed_periods_today[0].id}"
-                f"&account_id={seed_user['account'].id}&transaction_type_id="
-            )
-            expense = auth_client.get(
-                f"{url}{ref_cache.txn_type_id(TxnTypeEnum.EXPENSE)}",
-            )
-            income = auth_client.get(
-                f"{url}{ref_cache.txn_type_id(TxnTypeEnum.INCOME)}",
-            )
-
-            assert _dropdown(expense.data.decode()) == (list(LeftoverAnswerEnum), None)
-            assert income.status_code == 200
-            assert b"leftover_answer_id" not in income.data
-
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_add_transaction_modal_renders_flag_controls(self, app, auth_client):
-        """The grid's Add Transaction modal opens with nothing picked.
+    def test_the_add_window_renders_flag_controls(self, auth_client):
+        """Add Transaction opens a new row with nothing picked (ruling#6635).
 
         Its fieldset carries what ``leftover_setting.js`` reads to turn it off
         when an income type is selected.
         """
-        with app.app_context():
-            resp = auth_client.get("/grid")
-            assert resp.status_code == 200
-            html = resp.data.decode()
-            assert _dropdown(html) == (list(LeftoverAnswerEnum), None)
-            assert b'name="companion_visible"' in resp.data
-            expense_id = ref_cache.txn_type_id(TxnTypeEnum.EXPENSE)
-            opening = re.search(r"<fieldset[^>]*data-leftover-setting[^>]*>", html)
-            assert f'data-expense-type-id="{expense_id}"' in opening.group(0)
+        html = AddWindow(auth_client).new_row("Snow Tires").html
+
+        assert _dropdown(html) == (list(LeftoverAnswerEnum), None)
+        assert 'name="companion_visible"' in html
+        expense_id = ref_cache.txn_type_id(TxnTypeEnum.EXPENSE)
+        opening = re.search(r"<fieldset[^>]*data-leftover-setting[^>]*>", html).group(0)
+        assert f'data-expense-type-id="{expense_id}"' in opening
+        assert "disabled" not in opening
+
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_add_window_asks_no_income_what_is_left_over(self, auth_client):
+        """Drawn again on income, which has no money left over, its dropdown is not seen.
+
+        It asks for nothing then, so the browser does not hold the press for it, and the
+        script turns it off (``leftover_setting.js``).
+        """
+        window = AddWindow(auth_client).new_row("Yard sale")
+
+        window.ask(
+            "/transactions/add/row", transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.INCOME),
+        )
+
+        opening = re.search(r"<fieldset[^>]*data-leftover-setting[^>]*>", window.html).group(0)
+        assert "d-none" in opening
+        assert not re.search(r'<select[^>]*name="leftover_answer_id"[^>]*required', window.html)
+        assert "leftover_answer_id" not in dict(window.sends())
 
 
 class TestOneOffFlagValidation:
     """Income guard and create-time flag handling."""
 
-    def test_inline_create_expense_sets_flags(
+    def test_an_expense_with_nothing_picked_is_refused(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """create_inline lands the answer and companion_visible on the definition."""
+        """The door fills no answer in, and writes no row (ruling#6635)."""
         with app.app_context():
-            category = list(seed_user["categories"].values())[0]
-            expense_id = ref_cache.txn_type_id(TxnTypeEnum.EXPENSE)
-            resp = auth_client.post("/transactions/inline", data={
-                "estimated_amount": "75.00",
-                "account_id": seed_user["account"].id,
-                "category_id": category.id,
-                "pay_period_id": seed_periods_today[0].id,
-                "transaction_type_id": expense_id,
-                "scenario_id": seed_user["scenario"].id,
-                "leftover_answer_id": leftover_answer_for(is_envelope=True),
-                "companion_visible": "true",
-            })
-            assert resp.status_code == 201
-            txn = (
-                db.session.query(Transaction)
-                .filter_by(pay_period_id=seed_periods_today[0].id)
-                .order_by(Transaction.id.desc()).first()
-            )
-            assert is_an_envelope(txn.template) is True
-            assert txn.template.companion_visible is True
-            assert txn.tracks_purchases is True
-            assert txn.visible_to_companion is True
-
-    @pytest.mark.parametrize("door", ("/transactions/inline", "/transactions"))
-    def test_an_expense_with_nothing_picked_is_refused(
-        self, app, auth_client, seed_user, seed_periods_today, door,
-    ):
-        """Neither door fills an answer in, and neither writes a row (ruling#6635)."""
-        with app.app_context():
-            resp = auth_client.post(door, data={
+            resp = auth_client.post("/transactions", data={
                 "name": "Unanswered",
                 "estimated_amount": "75.00",
                 "account_id": seed_user["account"].id,
@@ -389,14 +337,15 @@ class TestOneOffFlagValidation:
                 pay_period_id=seed_periods_today[0].id,
             ).count() == 0
 
-    def test_inline_create_defaults_flags_off(
+    def test_create_defaults_flags_off(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """A bill whose companion box sends nothing: no purchases, not visible."""
         with app.app_context():
             category = list(seed_user["categories"].values())[0]
             expense_id = ref_cache.txn_type_id(TxnTypeEnum.EXPENSE)
-            resp = auth_client.post("/transactions/inline", data={
+            resp = auth_client.post("/transactions", data={
+                "name": "Snow Tires",
                 "estimated_amount": "75.00",
                 "account_id": seed_user["account"].id,
                 "category_id": category.id,
@@ -416,14 +365,15 @@ class TestOneOffFlagValidation:
             assert txn.tracks_purchases is False
             assert txn.visible_to_companion is False
 
-    def test_inline_create_income_rejects_is_envelope(
+    def test_create_income_rejects_is_envelope(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """create_inline rejects an expense's answer on an income transaction (422)."""
+        """An expense's answer on an income transaction is rejected (422)."""
         with app.app_context():
             category = list(seed_user["categories"].values())[0]
             income_id = ref_cache.txn_type_id(TxnTypeEnum.INCOME)
-            resp = auth_client.post("/transactions/inline", data={
+            resp = auth_client.post("/transactions", data={
+                "name": "Snow Tires",
                 "estimated_amount": "75.00",
                 "account_id": seed_user["account"].id,
                 "category_id": category.id,
@@ -442,9 +392,7 @@ class TestOneOffFlagValidation:
     def test_create_transaction_expense_sets_flags(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """create_transaction (the Add Transaction modal endpoint) lands the flags on the
-        definition.
-        """
+        """create_transaction (Add Transaction's door) lands the flags on the definition."""
         with app.app_context():
             category = list(seed_user["categories"].values())[0]
             expense_id = ref_cache.txn_type_id(TxnTypeEnum.EXPENSE)

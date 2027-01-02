@@ -365,13 +365,13 @@ class TestCategoryArchiveDelete:
             assert "Rent" in html
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_archived_categories_hidden_from_grid_dropdown(self, app, auth_client, seed_user):
-        """C-5A.5-34: Archived categories do not appear in grid Add Transaction dropdown.
+    def test_archived_categories_hidden_from_the_add_window(self, app, auth_client, seed_user):
+        """C-5A.5-34: Archived categories do not appear in Add Transaction's dropdown.
 
-        Scopes the assertion to the ``category_id`` select in the
-        grid's add-transaction modal.  See
+        Scopes the assertion to the ``category_id`` select of a new
+        row's boxes.  See
         ``test_archived_categories_hidden_from_template_dropdown``
-        for the rationale -- the page renders ``value="N"`` for
+        for the rationale -- the window renders ``value="N"`` for
         many other dropdowns (transaction types, pay periods, etc.)
         and a whole-HTML substring check fails deterministically
         when ``rent.id`` collides with any of them.
@@ -382,7 +382,7 @@ class TestCategoryArchiveDelete:
             rent.is_active = False
             db.session.commit()
 
-            resp = auth_client.get("/grid")
+            resp = auth_client.get("/transactions/add/row?is_new=true&name=Lamp")
             assert resp.status_code == 200
             html = resp.data.decode()
 
@@ -392,14 +392,14 @@ class TestCategoryArchiveDelete:
             salary = seed_user["categories"]["Salary"]
             assert str(salary.id) in category_options, (
                 f"Active category {salary.id} ({salary.item_name}) "
-                f"is missing from /grid category dropdown; got "
+                f"is missing from the window's dropdown; got "
                 f"options {category_options!r}"
             )
 
             # Archived category NOT in the dropdown.
             assert str(rent.id) not in category_options, (
                 f"Archived category {rent.id} ({rent.item_name}) is "
-                f"still present in /grid category dropdown; got "
+                f"still present in the window's dropdown; got "
                 f"options {category_options!r}"
             )
 

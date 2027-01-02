@@ -110,8 +110,9 @@
       </button>
       <ul class="dropdown-menu dropdown-menu-end" id="grid-add">
         <li>
-          <button type="button" class="dropdown-item" data-bs-toggle="modal"
-                  data-bs-target="#addTransactionModal">Bill, envelope or income</button>
+          <button type="button" class="dropdown-item"
+                  hx-get="{{ url_for('transactions.get_add_window', grid_account_id=account.id if account else none) }}"
+                  hx-target="#modal-mount" hx-swap="innerHTML">Bill, envelope or income</button>
         </li>
         <li><a class="dropdown-item" href="{{ url_for('transfers.new_transfer_template') }}">Transfer</a></li>
       </ul>

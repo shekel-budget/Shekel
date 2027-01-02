@@ -112,6 +112,7 @@
   {# item_window.css was grid.css's pop-over (step#7758): it loads straight
      after it, so every tie between their rules resolves as it did. #}
   <link href="{{ url_for('static', filename='css/item_window.css') }}" rel="stylesheet">
+  <link href="{{ url_for('static', filename='css/add_transaction.css') }}" rel="stylesheet">
   {# to_pay.css follows grid.css: its marks tie with that file's chip rules
      and are to win (step#7066). #}
   <link href="{{ url_for('static', filename='css/to_pay.css') }}" rel="stylesheet">
@@ -434,6 +435,7 @@
   <script src="{{ url_for('static', filename='js/grid_keyboard.js') }}"></script>
   <script src="{{ url_for('static', filename='js/item_window.js') }}"></script>
   <script src="{{ url_for('static', filename='js/grid_edit.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/add_transaction.js') }}"></script>
   <script src="{{ url_for('static', filename='js/popup_form.js') }}"></script>
   <script src="{{ url_for('static', filename='js/payday_window.js') }}"></script>
   <script src="{{ url_for('static', filename='js/unplanned_answer.js') }}"></script>

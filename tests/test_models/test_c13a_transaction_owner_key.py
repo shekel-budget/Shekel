@@ -564,11 +564,11 @@ class TestTheOwnerTravelsWithTheRowThroughItsWriters:
         a door that has no rule at all if the field were never sent.
         """
         with app.app_context():
-            category = seed_user["categories"]["Groceries"]
-            resp = auth_client.post("/transactions/inline", data={
+            resp = auth_client.post("/transactions", data={
+                "name": "Snow Tires",
                 "estimated_amount": "31.00",
                 "account_id": seed_user["account"].id,
-                "category_id": category.id,
+                "category_id": seed_user["categories"]["Groceries"].id,
                 "pay_period_id": seed_periods_today[0].id,
                 "transaction_type_id": ref_cache.txn_type_id(
                     TxnTypeEnum.EXPENSE,
@@ -579,12 +579,8 @@ class TestTheOwnerTravelsWithTheRowThroughItsWriters:
             })
             assert resp.status_code == 201, resp.data[:400]
 
-            # Found by the NAME the door defaulted, not by a figure: the row
-            # states none since plan step balance:X-bi-7b (its definition
-            # prices it, R-BAL21).  The definition takes the same owner.
-            row = db.session.query(Transaction).filter_by(
-                name=category.display_name,
-            ).one()
+            # The definition takes the same owner.
+            row = db.session.query(Transaction).filter_by(name="Snow Tires").one()
             assert row.user_id == seed_user["user"].id
             assert row.template.user_id == seed_user["user"].id
 

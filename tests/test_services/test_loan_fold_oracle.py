@@ -528,7 +528,8 @@ class TestRawLoanTransactionIsTheOnlyDivergence:
                 name="Expense",
             ).one()
             category = list(seed_user["categories"].values())[0]
-            resp = auth_client.post("/transactions/inline", data={
+            resp = auth_client.post("/transactions", data={
+                "name": "Typed On Loan",
                 "estimated_amount": "300.00",
                 "account_id": loan.id,
                 "category_id": category.id,

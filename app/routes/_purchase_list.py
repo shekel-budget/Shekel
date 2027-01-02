@@ -8,11 +8,13 @@ cannot open on one list and be answered with another.
 
 from flask_login import current_user
 
+from app.exceptions import ValidationError
 from app.models.transaction import Transaction
 from app.routes._render_helpers import fragment_pass, what_is_drawn
 from app.services import entry_service, transaction_service
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import money_by_key
+from app.services.money_moved import Share
 from app.services.movement_account import owner_accounts, purchase_choices
 from app.services.planned_and_spent import PlannedAndSpent
 
@@ -61,4 +63,27 @@ def purchase_list_of(
         read_pass.calendar(),
         purchase_choices(txn, owner_accounts(txn.user_id)),
         purchase_controls_of(txn, money),
+    )
+
+
+def buy_by_hand(txn: Transaction, details: entry_service.EntryDetails) -> Share:
+    """Record a purchase somebody typed under *txn*, or refuse it where its list takes none.
+
+    The one act of both doors a purchase is typed at, an envelope's own list and Add
+    Transaction, so neither takes one the other refuses.  Does NOT commit.
+
+    Args:
+        txn: The envelope, on a request whose door has checked who asks.
+        details: What was bought.
+
+    Raises:
+        ValidationError: Where the list says why it takes none (:func:`purchase_controls_of`),
+            or the purchase itself is refused (:func:`~app.services.entry_service.create_entry`).
+        NotFoundError: Where the account named is not the row's owner's.
+    """
+    refused = purchase_controls_of(txn).closed
+    if refused is not None:
+        raise ValidationError(refused)
+    return entry_service.create_entry(
+        transaction_id=txn.id, user_id=current_user.id, details=details,
     )

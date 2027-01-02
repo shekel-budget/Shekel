@@ -152,6 +152,7 @@ class ReconcileFormReader(HTMLParser):
         self._select = None
         self._first = None
         self._chosen = None
+        self._opens_on_none = False
 
     def handle_starttag(self, tag, attrs):
         """Record every control this page would submit."""
@@ -163,6 +164,10 @@ class ReconcileFormReader(HTMLParser):
         if tag == "option":
             if self._select is not None:
                 value = attributes.get("value", "")
+                if "disabled" in attributes:
+                    # Offered to nobody.  A list that opens on one, "Choose one", sends nothing.
+                    self._opens_on_none = self._opens_on_none or "selected" in attributes
+                    return
                 if self._first is None:
                     self._first = value
                 if "selected" in attributes:
@@ -202,10 +207,12 @@ class ReconcileFormReader(HTMLParser):
             self._fieldsets.pop()
         if tag == "select" and self._select is not None:
             chosen = self._chosen
-            self.fields.append(
-                (self._select, self._first or "" if chosen is None else chosen),
-            )
+            if chosen is not None or not self._opens_on_none:
+                self.fields.append(
+                    (self._select, self._first or "" if chosen is None else chosen),
+                )
             self._select = self._first = self._chosen = None
+            self._opens_on_none = False
 
 
 #: Tags that never carry an end tag, so a reader counting open elements must not

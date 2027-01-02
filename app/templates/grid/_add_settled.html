@@ -1,0 +1,6 @@
+{# What settling the Add Transaction window's row draws: its name, in the place asked from, and
+   the boxes after the paycheck, out of band.  Neither holds the amount or the paycheck.
+
+   Context: `_add_settled_name.html`'s and `_add_rest.html`'s. #}
+{% include "grid/_add_settled_name.html" %}
+<div id="add-rest" hx-swap-oob="innerHTML">{% include "grid/_add_rest.html" %}</div>

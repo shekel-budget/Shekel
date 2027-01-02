@@ -10,7 +10,7 @@ from app.models.user import User, UserSettings
 from app.models.transaction import Transaction
 from app.models.ref import TransactionType
 from app.schemas.validation import (
-    InlineTransactionCreateSchema,
+    AddToRowSchema,
     TransactionCreateSchema,
     TransactionUpdateSchema,
 )
@@ -515,7 +515,7 @@ class TestSchemaValidation:
             assert loaded == {"settled_on": date(2026, 4, 15)}
 
             for create_schema in (
-                TransactionCreateSchema(), InlineTransactionCreateSchema(),
+                TransactionCreateSchema(), AddToRowSchema(),
             ):
                 assert "settled_on" not in create_schema.fields, (
                     f"{type(create_schema).__name__} declares settled_on: a "

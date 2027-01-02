@@ -14,8 +14,6 @@
 
 {% block content %}
 {% from "grid/_grid_row_macros.html" import render_row_cells, mstart %}
-{% from "_leftover_macros.html" import leftover_select with context %}
-{% from "grid/_unplanned_answer_macros.html" import asked_again %}
 {% from "grid/_to_pay_macros.html" import to_pay_line %}
 {% from "pay_periods/_payday_macros.html" import payday_button %}
 {# --- Scenario Controls (Phase 7) --- #}
@@ -179,7 +177,7 @@
         {{ render_row_cells(rk, periods, boxes,
                              entry_sums, budgets,
                              credit_opens_popover, figure_notes, bill_marks, box_sums,
-                             TXN_TYPE_INCOME, account, today,
+                             takes_one, account, today,
                              current_period_id=current_period.period_id,
                              band=ns.band % 2) }}
         {% set ns.band = ns.band + 1 %}
@@ -244,7 +242,7 @@
         {{ render_row_cells(rk, periods, boxes,
                              entry_sums, budgets,
                              credit_opens_popover, figure_notes, bill_marks, box_sums,
-                             TXN_TYPE_EXPENSE, account, today,
+                             takes_one, account, today,
                              current_period_id=current_period.period_id,
                              band=ns2.band % 2) }}
         {% set ns2.band = ns2.band + 1 %}
@@ -305,120 +303,6 @@
   <div class="cmdk-foot">
     <span><kbd>&#8593;&#8595;</kbd> select &middot; <kbd>&#9166;</kbd> run &middot; <kbd>Esc</kbd> close</span>
     <span id="cmdk-count" aria-live="polite"></span>
-  </div>
-</div>
-
-{# --- Add Transaction Modal --- #}
-<div class="modal fade" id="addTransactionModal" tabindex="-1" aria-labelledby="addTransactionModalLabel">
-  <div class="modal-dialog modal-fullscreen-sm-down">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title" id="addTransactionModalLabel">Add Transaction</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-      </div>
-      {% if account %}
-      <form hx-post="{{ url_for('transactions.create_transaction') }}"
-            hx-swap="none" data-modal-auto-close
-            hx-disabled-elt="find button[type=submit]">
-        <div class="modal-body">
-          <input type="hidden" name="scenario_id" value="{{ scenario_id }}">
-          {#- The account the new row lives on (plan step credit_card:CC-4-2,
-              ruling R-CC16): the hidden input it always was when the set is
-              one account, else the picker below the paycheck field.  The
-              create door refuses a foreign or loan account as it always has;
-              no refusal is added here.  Whitespace-controlled so the
-              one-member form is byte-identical to the pre-card one. -#}
-          {%- if accounts|length <= 1 %}
-          <input type="hidden" name="account_id" value="{{ account.id }}">
-          {%- endif %}
-
-          <div class="mb-3">
-            <label class="form-label" for="add_txn_name">Name</label>
-            <input type="text" id="add_txn_name" name="name" class="form-control" required autofocus>
-          </div>
-          <div class="mb-3">
-            <label class="form-label" for="add_txn_amount">Amount</label>
-            <input type="number" step="0.01" inputmode="decimal" id="add_txn_amount" name="estimated_amount"
-                   class="form-control" required>
-          </div>
-          <div class="mb-3">
-            <label class="form-label" for="add_txn_type">Type</label>
-            <select id="add_txn_type" name="transaction_type_id" class="form-select" required>
-              {% for tt in transaction_types|sort(attribute='name') %}
-              <option value="{{ tt.id }}" {{ 'selected' if tt.id == TXN_TYPE_EXPENSE else '' }}>{{ tt.name }}</option>
-              {% endfor %}
-            </select>
-          </div>
-          <div class="mb-3">
-            <label class="form-label" for="add_txn_category">Category</label>
-            <select id="add_txn_category" name="category_id" class="form-select" required>
-              {% for cat in categories|sort(attribute='display_name') %}
-              <option value="{{ cat.id }}">{{ cat.display_name }}</option>
-              {% endfor %}
-            </select>
-          </div>
-          <div class="mb-3">
-            <label class="form-label" for="add_txn_period">Pay Period</label>
-            <select id="add_txn_period" name="pay_period_id" class="form-select" required>
-              {% for p in all_periods %}
-              <option value="{{ p.period_id }}"
-                {{ 'selected' if p.period_id == current_period.period_id else '' }}>
-                {{ p.label }}
-              </option>
-              {% endfor %}
-            </select>
-          </div>
-          {#- The account picker over the set's members -- checking and its
-              cards -- defaulting to the balance line's (plan step
-              credit_card:CC-4-2).  Rendered only when there is a choice to
-              make; the hidden input above carries the one member otherwise. -#}
-          {%- if accounts|length > 1 %}
-          <div class="mb-3">
-            <label class="form-label" for="add_txn_account">Account</label>
-            <select id="add_txn_account" name="account_id" class="form-select" required>
-              {% for acct in accounts|sort(attribute='name') %}
-              <option value="{{ acct.id }}" {{ 'selected' if acct.id == account.id else '' }}>{{ acct.name }}</option>
-              {% endfor %}
-            </select>
-          </div>
-          {%- endif %}
-
-          {# Whether it comes out of its paycheck's Unplanned money, asked for as the
-             window opens and again when what it depends on is changed. #}
-          {% call asked_again('show.bs.modal from:#addTransactionModal, change from:#add_txn_type, change from:#add_txn_period, change from:#add_txn_account') %}{% endcall %}
-
-          {# What happens to money left over (step#6530): nothing picked, so
-             the owner chooses each time (ruling#6635). #}
-          {{ leftover_select('add_txn_leftover') }}
-          <div class="form-check mb-3">
-            <input type="checkbox" class="form-check-input"
-                   id="add_companion_visible" name="companion_visible" value="true">
-            <label class="form-check-label" for="add_companion_visible">
-              Visible to companion
-            </label>
-          </div>
-        </div>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-          <button type="submit" class="btn btn-primary">Add</button>
-        </div>
-      </form>
-      {% else %}
-      {# A user with zero accounts has no account_id to post, so the form
-         could only fail schema validation.  Guide them to create an account
-         first, mirroring the "No account configured" anchor state above. #}
-      <div class="modal-body">
-        <p class="text-muted mb-0">
-          No account is configured yet.
-          <a href="{{ url_for('accounts.new_account') }}">Add an account</a>
-          before creating transactions.
-        </p>
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
-      </div>
-      {% endif %}
-    </div>
   </div>
 </div>
 {% endblock content %}

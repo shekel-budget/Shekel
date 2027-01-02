@@ -212,7 +212,7 @@ def test_renaming_the_accounts_changes_no_items_markup(world):
 
 
 def _answers(world, name):
-    """What the grid's presses answer: Mark Paid refused, then taken, and a bill made in a cell.
+    """What the grid's presses answer: Mark Paid refused, then taken, and a bill added.
 
     The bill is $20.00 on the card, called *name*.  Each answer names the item it drew, so its
     name and ids are taken out: two alike in all else answer alike.
@@ -224,7 +224,7 @@ def _answers(world, name):
         door, data={**form, "settled_amount": "not money"},
     ), 422))
     paid = _phone_rows(_body(world.client.post(door, data=form)))
-    made = _body(world.client.post("/transactions/inline", data={
+    made = _body(world.client.post("/transactions", data={
         "name": f"{name} towel", "estimated_amount": "33.00", "account_id": str(world.card.id),
         "category_id": world.seed_user["categories"]["Groceries"].id,
         "pay_period_id": world.period.id,

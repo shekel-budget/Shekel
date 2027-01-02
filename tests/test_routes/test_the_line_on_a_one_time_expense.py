@@ -1,7 +1,7 @@
 """A one-time expense says whether it comes out of Unplanned, and takes another answer (step#6129).
 
 ruling#7574: one line of words on its popup, with the other answers behind Change, and the same
-line on the grid's two forms that add one.  $350.00 is set aside in the running paycheck, and
+line in Add Transaction.  $350.00 is set aside in the running paycheck, and
 each amount in the words is worked by hand from what the case records.  Which figures the words
 are made of is :mod:`tests.test_services.test_unplanned_answer`'s.
 
@@ -26,12 +26,13 @@ from app.services.one_time_answer import (
 from tests._cards import add_card, add_savings
 from tests._events import paid
 from tests._form_controls import press
-from tests._grid_reads import by_id, grid_page
+from tests._grid_reads import by_id
 from tests._popups import bills_popup
 from tests._statement_forms import form_fields
-from tests._test_helpers import leftover_answer_for
+from tests._test_helpers import add_txn, leftover_answer_for
 from tests._unplanned import bought_once, set_aside
 from tests.figures.page import parsed
+from tests.test_routes._add_window import AddWindow
 
 _RUNNING = 4
 _ON_TOP = OneTimeTerms(OneTimeAnswerEnum.ON_TOP)
@@ -488,31 +489,31 @@ class TestPickedOnItsPopup:
 
 @dataclass(frozen=True)
 class _AddForm:
-    """One of the grid's two forms that add an expense, as its page draws it.
+    """Add Transaction on a new row, with the part of it that asks for its line again.
 
     Attributes:
         client: The owner's client.
-        page: The page that holds the form.
-        door: Where the form posts.
+        window: The window.
     """
 
     client: FlaskClient
-    page: str
-    door: str
+    window: AddWindow
 
     @property
     def asker(self):
         """The part of the form that asks for its line again."""
         (asker,) = [
-            e for e in _all(parsed(self.page))
+            e for e in _all(parsed(self.window.html))
             if (e.attributes.get("hx-get") or "").endswith("/transactions/new/unplanned")
         ]
         return asker
 
     def holds(self, line=None, **typed):
-        """What the form holds with *line* drawn in it and *typed* typed: ``{name: value}``."""
-        fields = dict(form_fields(self.page, self.door, attribute="hx-post"))
+        """What the form holds, *line* in the place of its own and *typed* typed."""
+        fields = dict(self.window.sends())
         if line is not None:
+            for name in (_ANSWER, _DRAWN):
+                fields.pop(name, None)
             fields.update(form_fields(f"<form action='line'>{line}</form>", "line"))
         return {**fields, **typed}
 
@@ -525,81 +526,65 @@ class _AddForm:
         assert answer.status_code == 200, answer.get_data(as_text=True)[:400]
         return answer.get_data(as_text=True)
 
-    def adds(self, line=None, **typed):
-        """The row its Add button makes, an expense of $41.00."""
-        added = self.client.post(self.door, data=self.holds(line, **{
-            "name": "Cake", "estimated_amount": "41.00",
-            "leftover_answer_id": str(leftover_answer_for()), **typed,
-        }))
-        assert added.status_code == 201, added.get_data(as_text=True)[:400]
-        return db.session.query(Transaction).order_by(Transaction.id.desc()).first()
+
+def _added(window, **typed):
+    """The row that Add makes of *window*, of $41.00."""
+    answer = window.add(estimated_amount="41.00", **typed)
+    assert answer.status_code == 201, answer.get_data(as_text=True)[:400]
+    return db.session.query(Transaction).order_by(Transaction.id.desc()).first()
 
 
-@pytest.fixture(name="window")
-def _window(request, auth_client):
-    """The Add Transaction window, opened, with $350.00 set aside in the running paycheck."""
+@pytest.fixture(name="form")
+def _form(request, auth_client):
+    """Add Transaction on a new "Cake", with $350.00 set aside in the running paycheck."""
     request.getfixturevalue("unplanned")
-    return _AddForm(auth_client, grid_page(auth_client), "/transactions")
-
-
-def _empty_cells_form(client, seed_user, period, **query):
-    """The form an empty cell of *period* opens."""
-    drawn = client.get("/transactions/new/full", query_string={
-        "category_id": seed_user["categories"]["Groceries"].id,
-        "period_id": period.id,
-        "account_id": seed_user["account"].id,
-        **query,
-    })
-    assert drawn.status_code == 200
-    return _AddForm(client, drawn.get_data(as_text=True), "/transactions/inline")
+    return _AddForm(auth_client, AddWindow(auth_client).new_row("Cake"))
 
 
 class TestTheAddTransactionWindow:
-    """Its line is asked for as it opens, and again as what it depends on is changed."""
+    """A new row's line is there once it is one, and again as what it depends on is changed."""
 
     @pytest.mark.usefixtures("unplanned")
     def test_when_it_asks(self, auth_client, seed_user):
-        """As the window opens, and on each control the answer turns on, all of them there."""
+        """On each control the answer turns on, all of them there."""
         add_card(seed_user)
         db.session.commit()
-        page = grid_page(auth_client)
 
-        window = _AddForm(auth_client, page, "/transactions")
+        form = _AddForm(auth_client, AddWindow(auth_client).new_row("Cake"))
 
         asked_on = [
             each.strip().split(" from:#")
-            for each in window.asker.attributes["hx-trigger"].split(",")
+            for each in form.asker.attributes["hx-trigger"].split(",")
         ]
-        there = dict(by_id(parsed(page)))
+        there = dict(by_id(parsed(form.window.html)))
         assert {
             (event, there[control].attributes.get("name")) for event, control in asked_on
         } == {
-            ("show.bs.modal", None), ("change", "transaction_type_id"),
-            ("change", "pay_period_id"), ("change", "account_id"),
+            ("change", "transaction_type_id"), ("change", "pay_period_id"),
+            ("change", "account_id"),
         }
-        assert there["addTransactionModal"].tag == "div"
 
-    def test_it_follows_the_paycheck(self, seed_user, seed_periods_today, window, unplanned):
+    def test_it_follows_the_paycheck(self, seed_user, seed_periods_today, form, unplanned):
         """Running, it comes out, and $300.00 of the $350.00 is spoken for; ahead, on top."""
         ahead = seed_periods_today[_RUNNING + 1]
         bought_once(seed_user, unplanned.pay_period, "Order", planned="300.00")
 
-        assert _line(window.asks()).in_view == (
+        assert _line(form.asks()).in_view == (
             "Comes out of Unplanned Later balances fall only by what the $50.00 left of "
             f"{_day(unplanned)}'s $350.00 doesn't cover."
         )
-        assert _line(window.asks(pay_period_id=str(ahead.id))).in_view == (
+        assert _line(form.asks(pay_period_id=str(ahead.id))).in_view == (
             "On top of Unplanned Its paycheck hasn't begun. There is no Unplanned money in "
             f"{_named(ahead)}'s paycheck for it to be on top of."
         )
 
-    def test_it_says_when_none_is_left_or_it_is_closed(self, seed_user, window, unplanned):
+    def test_it_says_when_none_is_left_or_it_is_closed(self, seed_user, form, unplanned):
         """$350.00 spoken for; then the $350.00 closed."""
         bought_once(seed_user, unplanned.pay_period, "Order", planned="350.00")
-        used = _line(window.asks())
+        used = _line(form.asks())
         paid(unplanned)
         db.session.commit()
-        closed = _line(window.asks())
+        closed = _line(form.asks())
 
         day = _day(unplanned)
         assert used.offers[OneTimeAnswerEnum.COMES_OUT] == (
@@ -617,89 +602,97 @@ class TestTheAddTransactionWindow:
             f"On top of Unplanned {day}'s $350.00 is left for everything else."
         )
 
-    def test_income_and_savings_draw_none(self, seed_user, window):
+    def test_income_and_savings_draw_none(self, seed_user, form):
         """Neither takes from it, and the window goes on as it was."""
         savings = add_savings(seed_user)
         db.session.commit()
 
-        assert _line(window.asks(
+        assert _line(form.asks(
             transaction_type_id=str(ref_cache.txn_type_id(TxnTypeEnum.INCOME)),
         )) is None
-        assert _line(window.asks(account_id=str(savings.id))) is None
+        assert _line(form.asks(account_id=str(savings.id))) is None
 
-    def test_a_pick_is_kept_as_the_paycheck_changes(self, seed_periods_today, window):
+    def test_a_pick_is_kept_as_the_paycheck_changes(self, seed_periods_today, form):
         """Left out of his average, then put in the next paycheck; one left alone follows it."""
         ahead = str(seed_periods_today[_RUNNING + 1].id)
-        opened = window.asks()
+        opened = form.asks()
         picked = _id_of(OneTimeAnswerEnum.LEFT_OUT)
 
-        kept = window.asks(opened, one_time_answer_id=picked, pay_period_id=ahead)
+        kept = form.asks(opened, one_time_answer_id=picked, pay_period_id=ahead)
 
         assert _line(kept).in_view.startswith("On top, and not in my average ")
-        assert window.holds(kept)[_DRAWN] == _id_of(OneTimeAnswerEnum.ON_TOP)
-        assert _line(window.asks(opened, pay_period_id=ahead)).in_view.startswith(
+        assert form.holds(kept)[_DRAWN] == _id_of(OneTimeAnswerEnum.ON_TOP)
+        assert _line(form.asks(opened, pay_period_id=ahead)).in_view.startswith(
             "On top of Unplanned ",
         )
 
-    def test_what_it_adds(self, window):
+    def test_what_it_adds(self, form):
         """As drawn it comes out, and one he picks on top is on top."""
-        opened = window.asks()
+        bill = {"leftover_answer_id": leftover_answer_for()}
 
-        assert _stored(window.adds(opened)) == COMES_OUT
-        assert _stored(window.adds(
-            opened, one_time_answer_id=_id_of(OneTimeAnswerEnum.ON_TOP),
+        assert _stored(_added(form.window, **bill)) == COMES_OUT
+        assert _stored(_added(
+            form.window.new_row("Lamp"), **bill,
+            one_time_answer_id=_id_of(OneTimeAnswerEnum.ON_TOP),
         )) == _ON_TOP
 
-    def test_income_added_with_a_line_still_drawn_says_nothing(self, window):
+    def test_income_added_with_a_line_still_drawn_says_nothing(self, form):
         """The type was changed and Add pressed before the line went."""
-        cheque = window.adds(
-            window.asks(), one_time_answer_id=_id_of(OneTimeAnswerEnum.ON_TOP),
-            transaction_type_id=str(ref_cache.txn_type_id(TxnTypeEnum.INCOME)),
+        cheque = _added(
+            form.window, one_time_answer_id=_id_of(OneTimeAnswerEnum.ON_TOP),
+            transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.INCOME),
+            leftover_answer_id=leftover_answer_for(),
         )
 
         assert _stored(cheque) == NOT_ASKED
 
 
-class TestAnEmptyCellsForm:
-    """Its paycheck is the cell's, so its line is there as it opens."""
+class TestAddingToARow:
+    """A bill he has: its line is there as the window turns to it."""
 
-    def test_its_line(self, auth_client, seed_user, seed_periods_today, unplanned):
+    @pytest.fixture(name="opened")
+    def _opened(self, auth_client, seed_user, seed_periods_today):
+        """What opens the window on a row in a paycheck, as an empty cell's three dots do.
+
+        The row's own plan is in the first paycheck, which ended long ago.
+        """
+        def on(period, *, is_income=False):
+            row = add_txn(
+                db.session, seed_user, seed_periods_today[0], "Tires", "80.00",
+                category_key="Groceries", is_income=is_income,
+            )
+            db.session.commit()
+            return AddWindow(auth_client, item_id=row.template_id, pay_period_id=period.id)
+        return on
+
+    def test_its_line(self, seed_periods_today, unplanned, opened):
         """The running paycheck's, and one not begun."""
-        running = _empty_cells_form(auth_client, seed_user, unplanned.pay_period)
-        ahead = _empty_cells_form(auth_client, seed_user, seed_periods_today[_RUNNING + 1])
-
-        assert _line(running.page).in_view == (
+        assert _line(opened(unplanned.pay_period).html).in_view == (
             "Comes out of Unplanned Later balances fall only by what "
             f"{_day(unplanned)}'s $350.00 doesn't cover."
         )
-        assert _line(ahead.page).in_view.startswith(
+        assert _line(opened(seed_periods_today[_RUNNING + 1]).html).in_view.startswith(
             "On top of Unplanned Its paycheck hasn't begun. ",
         )
 
-    def test_income_and_nothing_set_aside(self, auth_client, seed_user, seed_periods_today):
-        """An income cell's form, and an owner who sets nothing aside."""
+    def test_income_and_nothing_set_aside(self, seed_user, seed_periods_today, opened):
+        """A bill of an owner who sets nothing aside, and a row of income."""
         period = seed_periods_today[_RUNNING]
-        assert _line(_empty_cells_form(auth_client, seed_user, period).page) is None
+        assert _line(opened(period).html) is None
 
         set_aside(seed_user, period)
-        income = _empty_cells_form(
-            auth_client, seed_user, period,
-            transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.INCOME),
-        )
-        assert _line(income.page) is None
+        assert _line(opened(period, is_income=True).html) is None
 
-    def test_what_it_adds(self, auth_client, seed_user, unplanned):
+    def test_what_it_adds(self, unplanned, opened):
         """As drawn it comes out, and one he picks is what he picked."""
-        form = _empty_cells_form(auth_client, seed_user, unplanned.pay_period)
-
-        assert _stored(form.adds()) == COMES_OUT
-        assert _stored(form.adds(
-            one_time_answer_id=_id_of(OneTimeAnswerEnum.LEFT_OUT),
+        assert _stored(_added(opened(unplanned.pay_period))) == COMES_OUT
+        assert _stored(_added(
+            opened(unplanned.pay_period), one_time_answer_id=_id_of(OneTimeAnswerEnum.LEFT_OUT),
         )) == _LEFT_OUT
 
 
 class TestWhoseLineItIs:
-    """The read behind the two forms answers their owner alone."""
+    """The read behind the window answers its owner alone."""
 
     @staticmethod
     def _query(seed_user, period, **more):

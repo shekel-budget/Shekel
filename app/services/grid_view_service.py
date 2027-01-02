@@ -115,7 +115,7 @@ RowKey = namedtuple("RowKey", [
     "group_name",     # str -- category group for section headers
     "item_name",      # str -- category item (used for sort tiebreaker)
     "display_name",   # str -- label shown in the row <th>
-    "category",       # Category -- full ORM object for empty-cell rendering
+    "item",           # TransactionTemplate | None -- the item; None for a transfer side
 ])
 
 
@@ -386,8 +386,7 @@ def build_row_keys(
             ``companion_service.get_visible_transactions``) to avoid a fetch
             for each.
         categories: list of Category objects, in any order.  Used to map
-            category_id -> Category for sort keys and for the empty-cell
-            template.
+            category_id -> Category for the headings and the sort keys.
         is_income_section: bool -- True to collect income transactions,
             False for expense transactions.
 
@@ -421,7 +420,7 @@ def build_row_keys(
             group_name=cat.group_name if cat else "Uncategorized",
             item_name=cat.item_name if cat else "",
             display_name=_short_display_name(label),
-            category=cat,
+            item=txn.template if row.name is None else None,
         )
 
     return sorted(

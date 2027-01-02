@@ -51,7 +51,12 @@ from tests._test_helpers import (
 from tests._typed_balances import true_up_card
 from tests.test_routes.test_card_books_open_inside_a_paycheck import _card_opened
 from tests.test_routes.test_card_repeating_row_moved import _move, _save
-from tests.test_routes.test_card_row_with_no_date import _add_bill, _THE_ADD_FORM, _THE_CELL
+from tests.test_routes.test_card_row_with_no_date import (
+    _THE_ADD_FORM,
+    _THE_CELL,
+    _add_bill,
+    _ready_to_add,
+)
 
 _ZERO = Decimal("0.00")
 _DEC_20 = date(2025, 12, 20)
@@ -84,7 +89,7 @@ def _due(row):
 
 
 def _form(seed_user, account, period, *, income=False, envelope=False):
-    """What either create form posts for $50.00 on *account* in *period*."""
+    """What Add Transaction posts for a new row of $50.00 on *account* in *period*."""
     kind = TxnTypeEnum.INCOME if income else TxnTypeEnum.EXPENSE
     form = {
         "name": "Added today",
@@ -329,11 +334,12 @@ class TestAddedTheDayTheCardIsOpened:
         what was typed.  A bare 400 reached the browser and was never drawn.
         """
         card = _card_opened(seed_user, _JAN_22)
+        add = _ready_to_add(
+            auth_client, door, _form(seed_user, card, seed_periods[1], income=income),
+        )
         definitions = db.session.query(TransactionTemplate).count()
 
-        response = auth_client.post(
-            door, data=_form(seed_user, card, seed_periods[1], income=income),
-        )
+        response = add()
 
         assert response.status_code == 400
         assert (
@@ -352,7 +358,9 @@ class TestAddedTheDayTheCardIsOpened:
     def test_the_message_is_shown_once(self, auth_client, seed_user, seed_periods, door):
         """The next page he opens does not say it again."""
         card = _card_opened(seed_user, _JAN_22)
-        auth_client.post(door, data=_form(seed_user, card, seed_periods[1]))
+        assert _ready_to_add(
+            auth_client, door, _form(seed_user, card, seed_periods[1]),
+        )().status_code == 400
 
         assert "Nothing was saved" not in _said(auth_client.get("/grid"))
 
@@ -362,7 +370,9 @@ class TestAddedTheDayTheCardIsOpened:
         """Opened Jan 21 and added Jan 22: due Jan 22, and the card owes $50.00."""
         card = _card_opened(seed_user, _JAN_21)
 
-        response = auth_client.post(door, data=_form(seed_user, card, seed_periods[1]))
+        response = _ready_to_add(
+            auth_client, door, _form(seed_user, card, seed_periods[1]),
+        )()
 
         assert response.status_code == 201, response.data[:400]
         row = db.session.query(Transaction).filter_by(name="Added today").one()
@@ -375,7 +385,9 @@ class TestAddedTheDayTheCardIsOpened:
         """Added to Jan 30's paycheck it is due that payday, which no opening holds."""
         card = _card_opened(seed_user, _JAN_22)
 
-        response = auth_client.post(door, data=_form(seed_user, card, seed_periods[2]))
+        response = _ready_to_add(
+            auth_client, door, _form(seed_user, card, seed_periods[2]),
+        )()
 
         assert response.status_code == 201, response.data[:400]
         row = db.session.query(Transaction).filter_by(name="Added today").one()
@@ -387,8 +399,8 @@ class TestAddedTheDayTheCardIsOpened:
         """A budget still to spend counts from tomorrow, whatever its row's date."""
         card = _card_opened(seed_user, _JAN_22)
 
-        response = auth_client.post(
-            door, data=_form(seed_user, card, seed_periods[1], envelope=True),
-        )
+        response = _ready_to_add(
+            auth_client, door, _form(seed_user, card, seed_periods[1], envelope=True),
+        )()
 
         assert response.status_code == 201, response.data[:400]

@@ -24,7 +24,7 @@ between them with ``{% if %}``/``{% elif %}`` -- the shape
 written into: *a template restating a partition is a second place for it to be
 wrong*.  Found by adversarial design review 2026-08-27.
 
-**Two reasons withhold a filing, and they are not the same kind of fact.**
+**Four reasons withhold a filing, and they are not the same kind of fact.**
 
 * **The pass did not finish LOOKING** (:func:`~._gaps.search_gap`, developer
   ruling 2026-08-26).  Membership of :attr:`~._reads.ReviewSet.creatable` is a
@@ -37,6 +37,14 @@ wrong*.  Found by adversarial design review 2026-08-27.
   items collide over one envelope the PROPOSAL wins; auto-apply files at import
   and the proposal is ticked afterwards, so the same rule is applied from the
   other side.
+* **The books may already hold the line** (:class:`~._already_held.AlreadyHeld`,
+  ruling **R-BI19**).
+* **The line is exactly what was left of a paid bill** (step#8039,
+  :attr:`~._leftovers.CreatableLine.finishes`).  Electric is planned at
+  ``$120.00`` and the bank takes ``$70.00``, then ``$50.00``: filed by its
+  store's rule, the ``$50.00`` is a purchase nobody planned and comes out of
+  Unplanned.  An import that is sure adds it to the bill instead
+  (:mod:`._certain`); where it is not, the owner says which it is.
 
 **What that second collision actually costs, measured rather than asserted.**
 It does NOT double-count, in either order, and a first version of this header
@@ -120,6 +128,7 @@ from ._creations import PurchaseCreation
 from ._gaps import SearchGap, search_gap
 from ._leftovers import CreatableLine
 from ._offers import MatchProposal
+from ._words import listed
 
 #: What the screen and the receipt both say about a rule whose destination this
 #: statement already explains on its own.  One spelling, because the door that
@@ -133,14 +142,17 @@ _ALREADY_EXPLAINED = (
 
 #: What the SCREEN adds where a proposal explains the rule's destination: a
 #: reason to accept that proposal first.  Each withholding ends with the ACT that
-#: resolves it, and the other two are worded by the value that knows it: what the
+#: resolves it, and two are worded by the value that knows it: what the
 #: pass did not look at (:attr:`~._gaps.SearchGap.do_first`), and the rows the
 #: line could already be (:attr:`~._already_held.AlreadyHeld.check_first`).
 #:
-#: **None of the three names a POSITION on a page** (ruling bank_import:R-HC): a
+#: **None of the four names a POSITION on a page** (ruling bank_import:R-HC): a
 #: service cannot see the layout, and eight sentences that did all went false in
 #: one step when a form moved.
 _ACCEPT_FIRST = "Answer that line first, or put this one somewhere else."
+
+#: What the screen adds where the line is exactly what was left of a paid bill.
+_SAY_WHICH_BILL = "Say first whether it is part of a bill."
 
 
 @dataclass(frozen=True)
@@ -242,6 +254,26 @@ def look_first(gap: SearchGap) -> str:
     return f"Before you add this, {gap.do_first}: {gap.said}."
 
 
+def _what_it_finishes(item: CreatableLine) -> str:
+    """Return why a rule was held back from a line that is exactly the rest of a paid bill.
+
+    Args:
+        item: The line, which finishes at least one (:attr:`~._leftovers.CreatableLine
+            .finishes`).
+
+    Returns:
+        *it is exactly what was left of Electric, a bill you paid*.  Of several it says that
+        the line is the rest of one of them, since each is what it could be and not their sum.
+    """
+    bills = item.finishes
+    if len(bills) == 1:
+        return f"it is exactly what was left of {bills[0].name}, a bill you paid"
+    names = list(dict.fromkeys(bill.name for bill in bills))
+    return (
+        f"it is exactly what was left of one of {len(bills)} bills you paid: {listed(names)}"
+    )
+
+
 def ruled(
     creatable: "tuple[CreatableLine, ...]",
     proposals: "tuple[MatchProposal, ...]",
@@ -339,6 +371,8 @@ def ruled(
             # which rows, and the person decides.
             withheld, advice = held.why_it_could_double_count, held.check_first
             said_once = held.said_once
+        elif item.finishes:
+            withheld, advice = _what_it_finishes(item), _SAY_WHICH_BILL
         else:
             withheld, advice = None, None
         lines.append(replace(

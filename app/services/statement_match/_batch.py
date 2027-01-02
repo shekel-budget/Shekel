@@ -1,7 +1,8 @@
 """Apply every act of one press or one import, and say what each one did.
 
 One press answers one line, or every line under *Yes, all* (step#7759); an import makes the
-matches it is sure of (step#7760), and then files every new line a standing rule answers for.
+matches it is sure of (step#7760), and then files the new lines that are the rest of a paid bill
+(step#8039) and every one a standing rule answers for.
 Each of them is a :class:`ReviewedBatch`, and one derivation of the account serves the whole of
 it: re-derived for each act, the 215 acts of one statement took 12.88 minutes on 2026-08-19,
 against 5.80 s through this door (finding **N-306**).
@@ -145,7 +146,7 @@ class Consent(enum.Enum):
     Plan step ``bank_import:X-ge``.  A pass through this door is one of exactly
     two things and never a mixture: a person read a screen and pressed, or an
     import acted on lines it had just recorded, on consent that stood before it
-    ran.  **Three things are that standing consent** (:attr:`STANDING`):
+    ran.  **Four things are that standing consent** (:attr:`STANDING`):
 
     * **a rule the owner gave a store** (ruling **R-GH**);
     * **ruling#5675, for a card's cash back** (step#1038, Josh 2026-12-21:
@@ -154,7 +155,9 @@ class Consent(enum.Enum):
       :meth:`~._adding.AddPass.reject_unreviewed` still refuses it where the
       app suggests a row for the line or the books may hold it;
     * **ruling#7756, for a match that changes nothing of his** and could be
-      nothing else (step#7760, :mod:`._certain`).
+      nothing else (step#7760, :mod:`._certain`);
+    * **ruling#8048, for a charge that is exactly the rest of a paid bill** and
+      could be nothing else (step#8039, the same module).
 
     **It is an enum rather than the boolean the column holds**, and the reason
     is that the two are not the same fact at the same grain.
@@ -642,7 +645,7 @@ def _apply_bill_charges(tally, batch: ReviewedBatch, adds: AddPass) -> None:
 
     Args:
         tally: The running count.
-        batch: What the owner ticked.
+        batch: What the owner ticked, or an import is sure of.
         adds: What the creation arm was given.
     """
     for charge in batch.bill_charges:

@@ -36,7 +36,7 @@ from ._creations import (
 )
 from ._leftovers import CreatableLine, RecordableInflow
 from ._same_name import asked_again
-from ._short_bills import ShortBills, short_bills
+from ._short_bills import suggested_rests
 from ._suggested import SuggestedMatch, suggested_matches
 from ._transfer import transfers_came_back
 from ._words import Words, by_your_rule, rest_of
@@ -194,7 +194,7 @@ class _ReadOnce:
         matches: The match suggested for each line, by the line's id.
         transfers: The refused TRANSFERs, each as it is drawn again, by its line's id.
         left: What is left in each open envelope (:func:`~._choices.left_in`).
-        bills: The paid bills the lines could be more of.
+        rests: The paid bill each line is suggested as the rest of, by the line's id.
         asked: The paid bills each refused ADD is asked about, by its line's id
             (:func:`~._same_name.asked_again`).
     """
@@ -204,7 +204,7 @@ class _ReadOnce:
     matches: "Mapping[int, SuggestedMatch]"
     transfers: "Mapping[int, CameBackTransfer]"
     left: "Mapping[int, Decimal | None]"
-    bills: ShortBills
+    rests: "Mapping[int, TakenBill]"
     asked: "Mapping[int, tuple[TakenBill, ...]]"
 
 
@@ -238,7 +238,7 @@ def waiting_lines(
         ),
         transfers=transfers_came_back(scope, review, echo.refused_transfers),
         left=left_in(scope, items),
-        bills=short_bills(scope, review),
+        rests=suggested_rests(review),
         asked=asked_again(scope, review, echo.refused_adds),
     )
     lines = [_waiting_line(item, page) for item in items]
@@ -257,7 +257,7 @@ def _waiting_line(item: "Leftover", page: _ReadOnce) -> WaitingLine:
     """
     line_id = item.line.line_id
     suggested = page.matches.get(line_id)
-    rest = _rest_of_a_bill(item, page)
+    rest = page.rests.get(line_id)
     choices = choices_for(
         page.review, item, page.left,
         Refused(
@@ -266,7 +266,10 @@ def _waiting_line(item: "Leftover", page: _ReadOnce) -> WaitingLine:
             asked=tuple(bill for bill in page.asked.get(line_id, ()) if bill != rest),
         ),
         # The bill he is asked about is no second choice once he has said No to it.
-        tuple(bill for bill in page.bills.for_line(line_id) if bill != rest),
+        tuple(
+            bill for bill in (item.more_of if isinstance(item, CreatableLine) else ())
+            if bill != rest
+        ),
     )
     suggested_add = None
     if rest is not None:
@@ -318,24 +321,6 @@ def _refused_add(
     return None
 
 
-def _rest_of_a_bill(item: "Leftover", page: _ReadOnce) -> "TakenBill | None":
-    """Return the paid bill one line is suggested as the rest of, or ``None`` (step#8039).
-
-    Args:
-        item: The line.
-        page: What the page read for every line.
-
-    Returns:
-        The bill the line is exactly the rest of, held back as a store's rule is
-        (:func:`_by_rule`): where an item of his could already be this money, and where the
-        search for one was not finished.
-    """
-    rest = page.bills.rest_for(item.line.line_id)
-    if rest is None or item.already_held is not None:
-        return None
-    return rest if page.review.search_gap_for(item.line) is None else None
-
-
 def _by_rule(item: "Leftover", choices: Choices) -> "SuggestedAdd | None":
     """Return what a store's rule suggests one line be added as, or ``None``.
 
@@ -345,8 +330,8 @@ def _by_rule(item: "Leftover", choices: Choices) -> "SuggestedAdd | None":
 
     Returns:
         The :class:`SuggestedAdd`, where a rule has a place for the line and nothing holds it
-        back: no item of his that could already be this money, no search left unfinished, and
-        no reason it cannot be added.
+        back: no item of his that could already be this money, no search left unfinished, no
+        paid bill it is exactly the rest of, and no reason it cannot be added.
     """
     if not isinstance(item, CreatableLine | RecordableInflow) or choices.reasons:
         return None

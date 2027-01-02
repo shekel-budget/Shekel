@@ -50,6 +50,7 @@ from ._gaps import ReviewBounds, search_gap
 from ._homes import EnvelopeHome, IncomeHome, RedemptionHome
 from ._leftovers import CreatableLine, Leftovers, RecordableInflow, leftovers
 from ._scope import ReviewScope
+from ._short_bills import with_their_bills
 from ._transfer_ends import TransferEnds
 from ._undisposed import HoldingTest, inbox_partition
 from ._verdict import ruled
@@ -766,6 +767,32 @@ def _with_what_is_held(parts: Leftovers, held_rows: HeldRows) -> Leftovers:
     )
 
 
+def _what_each_could_be(
+    scope: ReviewScope, unmatched: "list[BankLine]", proposals: "tuple[MatchProposal, ...]",
+    answers: MerchantAnswers,
+) -> "tuple[Leftovers, ...]":
+    """Return what each waiting line could be recorded as, with the paid bills it could be more of.
+
+    Args:
+        scope: The pass.
+        unmatched: The lines no suggestion explains.
+        proposals: The suggested matches, whose lines are asked about too, for once their owner
+            says No.
+        answers: What the owner has said about this account's merchants.
+
+    Returns:
+        Two :class:`~._leftovers.Leftovers`: of the unmatched lines, and of the suggested ones.
+    """
+    destinations = current_destinations(scope.destinations)
+    return with_their_bills(
+        scope,
+        leftovers(scope, unmatched, destinations, answers),
+        leftovers(
+            scope, [proposal.line for proposal in proposals], destinations, answers,
+        ),
+    )
+
+
 def review_set(
     scope: ReviewScope, answers: "MerchantAnswers | None" = None,
 ) -> ReviewSet:
@@ -851,8 +878,7 @@ def review_set(
         + [as_bank_line(line) for line in lines.parked],
         key=lambda line: (line.posted_on, line.line_id),
     )
-    destinations = current_destinations(scope.destinations)
-    parts = leftovers(scope, unmatched, destinations, answers)
+    parts, turned_down = _what_each_could_be(scope, unmatched, proposals, answers)
     bounds = ReviewBounds(
         before_calendar_count=len(lines.before_calendar),
         before_calendar_last_day=(
@@ -901,13 +927,7 @@ def review_set(
             *unmatched,
             *(proposal.line for proposal in proposals),
         )),
-        if_turned_down=_with_what_is_held(
-            leftovers(
-                scope, [proposal.line for proposal in proposals],
-                destinations, answers,
-            ),
-            held_rows,
-        ),
+        if_turned_down=_with_what_is_held(turned_down, held_rows),
         # **The near tier's own bound, published by the pass that applied it**,
         # for the reason the crowded days beside it are: a reader re-deriving
         # it would be scoring a different population.  It sits on the SET

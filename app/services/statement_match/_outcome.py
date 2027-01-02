@@ -273,13 +273,20 @@ class BatchOutcome:  # pylint: disable=too-many-instance-attributes
         return sum(count for _, count in self.charged_under)
 
     @property
-    def bill_charge_count(self) -> int:
-        """Return how many bank lines became another charge of a bill already Paid (step#8039).
+    def bill_charges(self) -> "tuple[AppliedItem, ...]":
+        """Return the acts that added a charge to a bill already Paid, in applied order.
 
-        In no other count: it is no purchase, and the bill was Paid before.  Read off the
-        applied items, for :attr:`redemptions`' reason.
+        Step#8039.  Read off the applied items, for :attr:`redemptions`' reason.
         """
-        return sum(1 for item in self.applied if item.charged_bill is not None)
+        return tuple(item for item in self.applied if item.charged_bill is not None)
+
+    @property
+    def bill_charge_count(self) -> int:
+        """Return how many bank lines became another charge of a bill already Paid.
+
+        In no other count: it is no purchase, and the bill was Paid before.
+        """
+        return len(self.bill_charges)
 
 
 @dataclass

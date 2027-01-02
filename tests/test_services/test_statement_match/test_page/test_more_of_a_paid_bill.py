@@ -317,6 +317,16 @@ class TestWhichBillsHaveAButton:
 
         assert (line.suggested_add, line.choices.adding.bills) == (None, EMPTY_TUPLE)
 
+    def test_none_for_a_line_that_cannot_be_added(self, books):
+        """The bank says it was bought the day after it took the money, and no press adds it."""
+        taken_short(books)
+        a_line(books, transaction_on=JAN_20)
+
+        line = only_line(books.seed_user)
+
+        assert (line.suggested_add, line.choices.adding) == (None, None)
+        assert line.choices.reasons != EMPTY_TUPLE
+
     def test_none_for_a_refund_on_the_card(self, seed_user, seed_periods, monkeypatch):
         """$50.00 back goes where a purchase does, and the charge of $50.00 is still the rest."""
         freeze_today(monkeypatch, JAN_20)

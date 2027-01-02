@@ -653,7 +653,9 @@ EVT_STATEMENT_RULES_FILED = _register(
     "statement_rules_filed", BUSINESS,
     "An import matched or filed NEW lines with no press: to an item already "
     "there, where that changes nothing the owner gave (step#7760, "
-    "ruling#7756), by what the owner's own standing merchant rules answer for "
+    "ruling#7756), as another charge of a bill already paid, where it is "
+    "exactly what was left of it (step#8039, ruling#8048), by what the "
+    "owner's own standing merchant rules answer for "
     "(ruling R-GH, plan step bank_import:X-ge), and as a card's cash back, "
     "which no rule files (step#1038, ruling#5675).  ``matched_count`` and "
     "``matched_total`` are the matches, ``newly_paid_count`` the bills, "
@@ -662,9 +664,10 @@ EVT_STATEMENT_RULES_FILED = _register(
     "``filed_count`` and ``filed_total`` are everything it filed, no match "
     "among them, and "
     "``redeemed_count`` and ``redeemed_total`` the card's cash back among "
-    "them.  It MOVES MONEY, and it is the only door in the app that does so "
-    "without an act in the same request: the consent was given when the rule "
-    "was stated, and for a match and cash back by the rulings.  Its own event "
+    "them, and ``bill_charge_count`` and ``bill_charges_total`` the charges "
+    "of bills.  It MOVES MONEY, and it is the only door in the app that does "
+    "so without an act in the same request: the consent was given when the "
+    "rule was stated, and for the other three by the rulings.  Its own event "
     "beside "
     "statement_imported, "
     "because recording what the bank said and filing it into the budget are "
@@ -673,8 +676,10 @@ EVT_STATEMENT_RULES_FILED = _register(
     "one does.  ``withheld_count`` is the half a count of what "
     "landed cannot report: lines a rule answers for, or cash back, that this "
     "pass held back, because it could not finish searching for a counterpart, "
-    "because the books may already hold the money, or because the destination "
-    "is one the same statement already explains whole.",
+    "because the books may already hold the money, because the destination "
+    "is one the same statement already explains whole, or because the line is "
+    "exactly what was left of a bill already paid and the import could not be "
+    "sure it is part of it.",
 )
 
 EVT_MERCHANT_RULE_STATED = _register(

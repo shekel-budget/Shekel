@@ -35,8 +35,10 @@ The last row is the arc's shape in one number: **the bank speaks in purchases**,
 rule-covered NEW swipe files itself (**R-GH**). It moved again on 2026-12-31 (ruling#7756,
 step#7760): an import also matches a NEW line to the item it is where that changes nothing the owner
 typed and nothing else fits, and any amount or day they typed still changes only under their Yes.
-`settled_on` stays the record that money moved and the clearing link the record that it was seen; an
-owner who states no rules keeps exactly the old workflow.
+And on 2027-01-01 (ruling#8048, step#8039): it adds a NEW charge that is exactly what was left of a
+bill already paid to that bill, as surely. `settled_on` stays the record that money moved and the
+clearing link the record that it was seen; an owner who states no rules keeps exactly the old
+workflow.
 
 ## The match predicate
 

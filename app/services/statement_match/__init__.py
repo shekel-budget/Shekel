@@ -80,7 +80,9 @@ The public surface, and what each piece is for:
   app that MOVES MONEY without a press (ruling **R-GH**, plan step
   ``bank_import:X-ge``).  It makes the matches it is sure of (step#7760,
   ruling#7756): a NEW line whose item is written down already, where a Yes
-  would change nothing of the owner's and nothing else fits.  Then a standing
+  would change nothing of the owner's and nothing else fits.  It adds a NEW line
+  that is exactly the rest of a paid bill to that bill, as surely (step#8039,
+  ruling#8048).  Then a standing
   merchant rule, which is the owner saying once where that merchant's money
   goes, turns a NEW line it answers for into a purchase.  Every match that
   would move an amount or a day they typed waits for its Yes.  The rules file a

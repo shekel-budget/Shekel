@@ -33,8 +33,8 @@ def repeating_and_paid_in_full(seed_user, period, *, on_a_card=False):
         on_a_card: Whether it was paid on a card, whose statement the lines are then on.
 
     Returns:
-        ``seed_user``, ``bill``, ``unplanned``, ``account``, ``first`` and ``second``, the
-        lines.  Committed, with neither line answered.
+        ``seed_user``, ``bill``, ``unplanned``, ``account``, ``statement``, the import, and
+        ``first`` and ``second``, its lines.  Committed, with neither line answered.
     """
     _item, (unplanned,) = set_aside(seed_user, period)
     bill = generate_row_of(
@@ -57,7 +57,7 @@ def repeating_and_paid_in_full(seed_user, period, *, on_a_card=False):
     db.session.commit()
     return SimpleNamespace(
         seed_user=seed_user, bill=bill, unplanned=unplanned, account=account,
-        first=first, second=second,
+        statement=statement, first=first, second=second,
     )
 
 
@@ -83,12 +83,19 @@ def a_line(books, amount="-50.00", on=JAN_19, **said):
     return line
 
 
-def taken_short(books):
-    """Mark Electric Paid at the $70.00 of a line of Jan 17, matched to it; Electric."""
-    paid(books.bill, on=JAN_17, amount=SEVENTY)
-    matched(a_line(books, "-70.00", JAN_17), payment_of(books.bill))
+def taken_short(books, bill=None, **said):
+    """Mark a $120.00 bill Paid at the $70.00 of a line of Jan 17, matched to it; the bill.
+
+    Args:
+        books: :func:`electric_and_a_statement`'s.
+        bill: The bill; Electric by default.
+        **said: What else its line states, such as its ``merchant``.
+    """
+    bill = books.bill if bill is None else bill
+    paid(bill, on=JAN_17, amount=SEVENTY)
+    matched(a_line(books, "-70.00", JAN_17, **said), payment_of(bill))
     db.session.commit()
-    return books.bill
+    return bill
 
 
 def add_charge(seed_user, line, bill, account=None, *, at_import=False):

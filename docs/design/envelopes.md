@@ -495,6 +495,13 @@ planned, the plan's own in bold:
 | the ledger's lines, the link to a payment already counted | where the money counts |
 | what is still due, on the dashboard | where the unpaid item is |
 | the reconcile list's headings | where the unpaid item is, or where a leftover purchase counts |
+| changing one payday, which lists what moves | where the unpaid item is, and where the money counts |
+| removing paychecks | the days the money was paid, bought and seen by the bank |
+
+**A press can send an item to another paycheck** (step#6537): paying it, undoing a payment, buying
+on it. The page loads again where the cell pressed can no longer say all that changed, and the
+message after the press names the paycheck the item went to. Only the page as it was drawn knows
+whether another cell shows the item too, so each cell hands that on with its press.
 
 **These do not ask it:**
 

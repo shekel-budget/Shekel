@@ -313,7 +313,7 @@ def remove_earlier_pay_periods(user_id: int, start_from_period_id: int) -> int:
             start_from_period_id, "the paycheck to start from",
         )
     doomed = pay_period_gates.gate_removable_head(
-        user_id, calendar.saved(), first_kept, display_today(),
+        calendar, first_kept, display_today(),
     )
     if not doomed:
         return 0
@@ -430,7 +430,7 @@ def truncate_pay_periods(
             keep_through_period_id, "the period to keep through",
         )
     doomed = pay_period_gates.gate_unlocked_tail(
-        calendar.saved(), kept,
+        calendar, kept,
         classify_schedule_locks(calendar, as_of=display_today()),
     )
     pay_period_gates.gate_lost_items(calendar, doomed, confirm_discard)
@@ -561,7 +561,7 @@ def regenerate_pay_periods(
     # LOST, are asked of the finished plan after those refusals, since only the plan knows
     # them.  The one no owner can agree to comes first, so nobody confirms a loss and is
     # then refused.
-    doomed = pay_period_gates.gate_unlocked_tail(saved, kept, locks)
+    doomed = pay_period_gates.gate_unlocked_tail(calendar, kept, locks)
 
     def _approve(lines: LinesPlan) -> None:
         """Refuse *lines*, or raise to ask the owner."""

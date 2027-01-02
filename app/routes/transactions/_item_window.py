@@ -30,7 +30,7 @@ from app.routes._period_options import near_paychecks, period_move_options
 from app.routes._popup_act import changed_day_records_nothing
 from app.routes._purchase_list import purchase_list_of
 from app.routes._refused_press import RedrawnCard
-from app.routes._render_helpers import amounts_against, paycheck_shown
+from app.routes._render_helpers import amounts_against, cell_shown
 from app.routes.transactions._field_updates import the_date_must_stay
 from app.routes.transactions._helpers import _get_owned_transaction
 from app.services import (
@@ -158,8 +158,8 @@ def render_window(
         purchase_notice=purchase_notice,
         # No purchase is open in a window just drawn (`routes.entries.list_entries` opens one).
         editing_id=None,
-        # The paycheck whose cell opened the window, so its Save lands there.
-        shown_in=paycheck_shown(txn, ctx),
+        # The cell that opened the window, so its Save lands there.
+        cell=cell_shown(txn, ctx),
         acts=item_acts.row_acts(txn, reads),
         purchase_list=reads.purchases, unplanned=reads.unplanned, undo=undo,
         figures=reads.money, budgets=amounts.budgets, settled=amounts.settled,

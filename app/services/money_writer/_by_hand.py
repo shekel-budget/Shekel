@@ -173,8 +173,8 @@ def _is_alone(plan: Transaction | Transfer) -> bool:
 def _holds(plan: Transaction | Transfer, alone: bool) -> tuple:
     """Return everything *plan* holds that a person can change, to compare around a save.
 
-    Its own columns; what is said of the day its money moved, for a transfer, whose two sides
-    carry it; and its item, where *plan* is all the item holds.  An item counts a change of its
+    Its own columns; what is said of the days its money was paid and moved, which its payments
+    carry; and its item, where *plan* is all the item holds.  An item counts a change of its
     price, its accounts and its answers in its version, and one to its repeat in ``recurs``.
 
     Args:
@@ -185,8 +185,14 @@ def _holds(plan: Transaction | Transfer, alone: bool) -> tuple:
     if not alone and plan.is_placed:
         left_out = left_out | _THE_ITEMS
     own = stored_fields(plan, left_out=left_out)
-    event = None if isinstance(plan, Transaction) else plan.event
-    said = () if event is None else (event.occurred_on, *(
-        (side.id, side.stated_bank_day, side.in_balance_id) for side in event.sides
-    ))
+    if isinstance(plan, Transaction):
+        paid = [share.event for share in plan.payments]
+    else:
+        paid = [] if plan.event is None else [plan.event]
+    said = tuple(
+        (event.occurred_on, *(
+            (side.id, side.stated_bank_day, side.in_balance_id) for side in event.sides
+        ))
+        for event in paid
+    )
     return own, said, (plan.template.version_id, plan.template.recurs) if alone else None

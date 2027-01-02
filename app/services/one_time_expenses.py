@@ -144,7 +144,8 @@ def is_spent_from(filed_on: Account, account_id: int) -> bool:
 def days_shown(rows: Sequence[Transaction]) -> dict[int, date]:
     """Return the day a list shows beside each of some one-time expenses, by the row's id.
 
-    The last day money moved for it, or the day it is due while none has.
+    The last day something was bought or paid for it, or the day it is due while nothing
+    was.
 
     Args:
         rows: One-time expenses, what was recorded for each loaded.

@@ -1,5 +1,8 @@
-{#- **What was bought from an envelope in this paycheck, each purchase pressed whole to change
-    or delete it** (step#7758, ruling#7757), the newest first, under the form that adds one.
+{#- **What was bought from an envelope, each purchase pressed whole to change or delete it**
+    (step#7758, ruling#7757), the newest first, under the form that adds one.
+
+    **Bought from in several paychecks, each has a heading with what was spent in it**
+    (ruling#8058), whichever of them the list was opened from.
 
     A press draws this list again with that purchase open in its place, by itself: nothing
     around it changed, and what is being typed above it stays.  A purchase saved or deleted
@@ -20,11 +23,21 @@
 {% set list_id = "entry-list-" ~ txn.id %}
 <div id="{{ list_id }}">
   {% if purchase_list.lines %}
+  {% set divided = purchase_list.paychecks | length > 1 %}
+  {% if not divided %}
   <h3 class="item-window__heading item-window__heading--total">
     {{ card_item.entries | capitalize if card_item else 'Bought so far' }}
     {% if not card_item %}<span class="font-mono">{{ money(purchase_list.money.spent) }}</span>{% endif %}
   </h3>
-  {% for line in purchase_list.lines | reverse %}
+  {% endif %}
+  {% for bought in purchase_list.paychecks | reverse %}
+  {% if divided %}
+  <h3 class="item-window__heading item-window__heading--total">
+    {{ bought.paycheck.start_date.strftime('%b %-d') }} paycheck
+    <span class="font-mono">{{ money(bought.spent) }}</span>
+  </h3>
+  {% endif %}
+  {% for line in bought.lines | reverse %}
   {% set is_open = line.id == editing_id %}
   {% set names_account = purchase_list.tick_cards | length > 1 if line.on_a_card else line.account_id != txn.account_id %}
   <button type="button" class="item-window__purchase" id="purchase-{{ line.id }}"
@@ -41,13 +54,11 @@
     {% set posted = 'Marked as posted' if line.account_is_card else 'Posted ' ~ line.posted_on.strftime('%b %-d') -%}
     <i class="bi bi-check2 item-window__posted" role="img" title="{{ posted }}" aria-label="{{ posted }}"></i>
     {%- endif %}
-    {% if line.out_of_period -%}
-    <i class="bi bi-exclamation-circle text-info" role="img" title="Bought outside this paycheck's days" aria-label="Bought outside this paycheck's days"></i>
-    {%- endif %}
     <span class="item-window__day">{{ line.bought_on.strftime('%b %-d') }}</span>
     <span class="font-mono">{{ money(line.amount) }}</span>
   </button>
   {% if is_open %}{% include "item_window/_purchase_edit.html" %}{% endif %}
+  {% endfor %}
   {% endfor %}
   {% elif card_item %}
   <h3 class="item-window__heading">{{ card_item.entries | capitalize }}</h3>

@@ -137,20 +137,18 @@ class TestAPurchasesLine:
         assert not [name for name in store.classes if name.startswith(("text-truncate", "w-"))]
 
     def test_it_says_what_is_not_the_usual(self, auth_client, seed_user, groceries, payday):
-        """On the card, posted, and bought the day before the payday; Aldi has none of them."""
+        """On the card and posted; Aldi, bought the next day on checking, has neither."""
         visa = add_card(seed_user, "Visa")
         bought(
-            groceries, Decimal("8.00"), payday - timedelta(days=1), account=visa,
-            bank_day=payday, description="Kroger",
+            groceries, Decimal("8.00"), payday, account=visa, bank_day=payday,
+            description="Kroger",
         )
-        bought(groceries, Decimal("5.00"), payday, description="Aldi")
+        bought(groceries, Decimal("5.00"), payday + timedelta(days=1), description="Aldi")
 
         aldi, kroger = _purchases(auth_client, groceries)
 
         assert not _marks(aldi)
-        assert _marks(kroger) == [
-            "On Visa", "Marked as posted", "Bought outside this paycheck's days",
-        ]
+        assert _marks(kroger) == ["On Visa", "Marked as posted"]
 
     def test_an_account_is_named_where_no_mark_says_which(
         self, auth_client, seed_user, groceries, payday,

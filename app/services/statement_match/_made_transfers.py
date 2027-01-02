@@ -3,8 +3,8 @@
 step#5047.  The button's act records the transfer it made
 (``budget.statement_match_creations``, task#5267), and matching the transfer's OTHER side, the
 other account's line, reads that record (:func:`made_transfers`).  It stores nothing of that
-line's (step#7252), but where the line is the paying account's it moves the transfer to the
-line's paycheck (ruling#5260, :mod:`._paying_day`).  That is the app's own write and no change of
+line's (step#7252), but where the line is the paying account's it makes the transfer due on the
+line's day (ruling#5260, :mod:`._paying_day`).  That is the app's own write and no change of
 the owner's, so it leaves the record as it was: only a person's save dates it
 (``money_writer.HandEdit``, step#7253).
 

@@ -343,6 +343,20 @@ class TestTheInterestItIsCharged:
         )
 
 
+def test_a_bill_he_said_he_paid_earlier_is_charged_from_then(seed_user, seed_periods):
+    """$5,500.00 he put on the card on Feb 1, by his word, and its line posted on Feb 3.
+
+    From Feb 1, 5 days: ``5500 * 0.003978922 = 21.884``, over the $800.00's 19.941.
+    """
+    card = _unpaid_800(seed_user, seed_periods)
+    money = press_credit(
+        pharmacy_row(seed_user, seed_periods[2], _FEB_3, amount="5500.00"), day=_FEB_1,
+    )
+    _line(seed_user, card, money, "-5500.00", _FEB_3)
+
+    assert _charge(card, _FEB_5, as_of=_FEB_10) == Decimal("41.82")
+
+
 def test_interest_is_asked_for_once(seed_user, seed_periods):
     """$19.94 of interest in the $819.94 of Feb 10: Feb 13's payment asks $19.94 for it, once.
 

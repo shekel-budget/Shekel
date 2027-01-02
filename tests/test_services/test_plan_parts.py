@@ -1,8 +1,8 @@
 """What a plan has in each paycheck (step#6533), the one value every screen draws.
 
-A plan is one part today: the paycheck it is in while unpaid is the one it was planned for, and so
-is the one its recorded money counts in.  So a case about two parts moves one of those rules a
-paycheck on (:mod:`tests._another_paycheck`) and leaves the other.
+The plans here are paid and bought from in the paycheck they were planned for, and wait there
+while unpaid, so each is one part.  A case about two parts moves one of those rules a paycheck on
+(:mod:`tests._another_paycheck`), or says where each purchase counts, and leaves the other.
 """
 
 from datetime import timedelta
@@ -17,7 +17,7 @@ from app.models.transaction import Transaction
 from app.services import transaction_service
 from app.services.balance_at import BalanceContext
 from app.services.money_moved import Share, recorded_load
-from app.services.plan_parts import PartKey, plan_parts
+from app.services.plan_parts import PartKey, plan_parts, planned_by_part
 from app.services.planned_and_spent import PlannedAndSpent
 from app.services.transfer_legs import preload_side_records, side_legs
 from app.utils.dates import display_today
@@ -27,7 +27,7 @@ from tests._another_paycheck import (
 )
 from tests._cards import add_savings
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
-from tests._events import bought, paid
+from tests._events import bought, paid, paid_in_part, purchases_of
 from tests._test_helpers import (
     capture_sql_statements,
     create_settled_transfer,
@@ -93,12 +93,15 @@ class TestOnePart:
         )
         assert part.against(money_of(groceries)).left == Decimal("60.00")
 
-    def test_its_purchases_are_listed_by_the_day_each_was_made(self, seed_user, now):
-        """Bought two days ago, eight and then five, as entered: the list has the oldest first."""
-        envelope = _bill(seed_user, now, name="Groceries", is_envelope=True)
-        for days_ago, words in ((2, "Third"), (8, "First"), (5, "Second")):
+    def test_its_purchases_are_listed_by_the_day_each_was_made(
+        self, seed_user, seed_periods_today,
+    ):
+        """The last paycheck's, entered out of order: the list has the oldest first."""
+        before = seed_periods_today[_NOW - 1]
+        envelope = _bill(seed_user, before, name="Groceries", is_envelope=True)
+        for days_in, words in ((8, "Third"), (2, "First"), (5, "Second")):
             bought(
-                envelope, Decimal("10.00"), display_today() - timedelta(days=days_ago),
+                envelope, Decimal("10.00"), before.start_date + timedelta(days=days_in),
                 description=words,
             )
         db.session.commit()
@@ -170,6 +173,31 @@ class TestOnePart:
         ]
 
 
+def _counts_in(monkeypatch, where):
+    """Have each purchase or payment of *where*, ``{its id: paycheck}``, count in that one."""
+    def counted_in(share, calendar):
+        return calendar.period_by_id(where[share.side.id].id)
+
+    monkeypatch.setattr(Share, "counted_in", counted_in)
+
+
+def _divided(plan):
+    """Return ``{paycheck id: (planned, paid, left)}`` of *plan*, ``None`` paid where it waits."""
+    parts, money = parts_of(plan), money_of(plan)
+    planned = planned_by_part(parts, {plan.id: money})
+    return {
+        part.paycheck.period_id: (
+            planned[part.key], part.settled, part.against(money).left,
+        )
+        for part in parts
+    }
+
+
+def _amounts(*said):
+    """Return each of *said* as money, ``None`` as it is."""
+    return tuple(None if one is None else Decimal(one) for one in said)
+
+
 class TestTwoParts:
     """One rule moved a paycheck on, and the other left: a plan can be in two at once."""
 
@@ -196,23 +224,104 @@ class TestTwoParts:
     def test_a_paid_plan_says_in_each_what_was_paid_there(
         self, monkeypatch, groceries, now, after,
     ):
-        """Closed at $65.00 bought: the $25.00 that counts in the next paycheck is that part's."""
+        """Closed at $65.00 bought: the $25.00 that counts in the next paycheck is that part's.
+
+        The $35.00 left of the $100.00 stays where it was planned: 100 - 25 = $75.00 there.
+        """
+        [first] = purchases_of(groceries)
         second = bought(groceries, Decimal("25.00"), display_today())
         paid(groceries)
         db.session.commit()
-        counted_in, later = Share.counted_in, second.ref
+        _counts_in(monkeypatch, {first.ref: now, second.ref: after})
 
-        def the_later_one_a_paycheck_on(share, calendar):
-            """Answer the next paycheck for the $25.00, and the rule's own for the rest."""
-            if share.side.id == later:
-                return calendar.period_by_id(after.id)
-            return counted_in(share, calendar)
+        assert _divided(groceries) == {
+            now.id: _amounts("75.00", "40.00", "35.00"),
+            after.id: _amounts("25.00", "25.00", "0"),
+        }
 
-        monkeypatch.setattr(Share, "counted_in", the_later_one_a_paycheck_on)
+    def test_an_open_envelope_waits_with_what_is_left_of_it(
+        self, monkeypatch, seed_periods_today, groceries, now, after,
+    ):
+        """$40.00 bought the paycheck before: paid there, and $60.00 to spend in this one.
 
-        assert [(part.paycheck.period_id, part.settled) for part in parts_of(groceries)] == [
-            (now.id, Decimal("40.00")), (after.id, Decimal("25.00")),
+        With $70.00 more bought in the one after, only that $60.00 was left to plan there.
+        """
+        before = seed_periods_today[_NOW - 1]
+        [first] = purchases_of(groceries)
+        where = {first.ref: before}
+        _counts_in(monkeypatch, where)
+
+        assert _where(parts_of(groceries)) == [
+            (now.id, True, Decimal("0")), (before.id, False, Decimal("40.00")),
         ]
+        assert _divided(groceries) == {
+            before.id: _amounts("40.00", "40.00", "0"),
+            now.id: _amounts("60.00", None, "60.00"),
+        }
+
+        where[bought(groceries, Decimal("70.00"), display_today()).ref] = after
+        db.session.commit()
+
+        assert _divided(groceries) == {
+            before.id: _amounts("40.00", "40.00", "0"),
+            now.id: _amounts("0", None, "0"),
+            after.id: _amounts("60.00", "70.00", "0"),
+        }
+
+    def test_a_bill_paid_in_full_elsewhere_is_there_alone(
+        self, monkeypatch, seed_user, seed_periods_today, now,
+    ):
+        """Rent of $1,200.00 paid at $1,195.00 the paycheck before leaves its own (ruling#8017).
+
+        Undone, the whole of it waits where it was planned.
+        """
+        before = seed_periods_today[_NOW - 1]
+        rent = _bill(seed_user, now)
+        where = {paid(rent, amount=Decimal("1195.00")).ref: before}
+        db.session.commit()
+        _counts_in(monkeypatch, where)
+
+        assert _divided(rent) == {before.id: _amounts("1200.00", "1195.00", "5.00")}
+
+        transaction_service.undo_payment(rent)
+        db.session.commit()
+
+        assert _divided(rent) == {now.id: _amounts("1200.00", None, "1200.00")}
+
+    def test_a_paid_plan_all_of_it_elsewhere_keeps_the_rest_by_its_last_money(
+        self, monkeypatch, seed_periods_today, groceries, now, after,
+    ):
+        """Closed with $40.00 bought a paycheck early and $25.00 a paycheck late.
+
+        Nothing counts where it was planned, so its $35.00 left is in the last: 100 - 40 = $60.00.
+        """
+        before = seed_periods_today[_NOW - 1]
+        [first] = purchases_of(groceries)
+        second = bought(groceries, Decimal("25.00"), display_today())
+        paid(groceries)
+        db.session.commit()
+        _counts_in(monkeypatch, {first.ref: before, second.ref: after})
+
+        assert now.id not in _divided(groceries)
+        assert _divided(groceries) == {
+            before.id: _amounts("40.00", "40.00", "0"),
+            after.id: _amounts("60.00", "25.00", "35.00"),
+        }
+
+    def test_part_of_a_bill_is_paid_and_the_rest_waits(
+        self, monkeypatch, seed_user, seed_periods_today, now,
+    ):
+        """$70.00 of $120.00 Electric paid the paycheck before: $50.00 waits in its own."""
+        before = seed_periods_today[_NOW - 1]
+        electric = _bill(seed_user, now, name="Electric", amount="120.00")
+        part = paid_in_part(electric, Decimal("70.00"), on=before.start_date)
+        db.session.commit()
+        _counts_in(monkeypatch, {part.ref: before})
+
+        assert _divided(electric) == {
+            before.id: _amounts("70.00", "70.00", "0"),
+            now.id: _amounts("50.00", None, "50.00"),
+        }
 
     def test_each_part_is_known_by_its_own_paycheck(
         self, monkeypatch, seed_user, groceries, now, after,

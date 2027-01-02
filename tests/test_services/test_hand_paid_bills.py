@@ -51,6 +51,7 @@ from tests._events import (
     paid,
     paid_in_part,
     payment_of,
+    shown,
     transferred,
 )
 from tests._hand_paid_bills import monthly_bill
@@ -386,6 +387,26 @@ class TestSent:
         transferred(sent, on=_JAN_20)
 
         assert _marks(*side_legs(sent), today=_JAN_22) == [self._SENT, None]
+
+    @pytest.mark.parametrize("last, is_sent", [
+        (date(2026, 1, 26), True), (date(2026, 1, 27), False),
+    ])
+    def test_the_other_banks_day_is_not_when_it_was_sent(
+        self, seed_user, seed_periods, last, is_sent,
+    ):
+        """Sent Jan 20, and savings' bank showed it on Jan 22: checking's has yet to.
+
+        The week it is waited for runs from the day it was sent, so to Jan 27.
+        """
+        savings = add_savings(seed_user)
+        sent = _one_time_transfer(
+            seed_user, savings, seed_periods[_FROM_JAN_16], due_date=_JAN_20,
+        )
+        self._files_to(seed_user, last)
+        transferred(sent, on=_JAN_20)
+        shown(sent, Decimal("80.00"), _JAN_22, account=savings)
+
+        assert _marks(*side_legs(sent), today=_JAN_22) == [self._SENT if is_sent else None, None]
 
 
 def test_a_page_of_bills_asks_what_one_bill_asks(seed_user, seed_periods):

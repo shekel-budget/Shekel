@@ -85,12 +85,12 @@ class CardCharge:
 
     Attributes:
         on: The day the card's balance takes it in (the module docstring).
-        bought_on: The day it was made, never after :attr:`on`: a recorded
-            purchase's own (:attr:`app.services.money_moved.Share.happened`),
-            which can be days before it posts.  Any other charge has the one
-            day, a bill paid on the card included: its record keeps the day its
-            line posted, so one a typed balance had already was made by that
-            balance's day (:func:`recorded_charges`).
+        bought_on: The day it was made, never after :attr:`on`: the day a recorded
+            purchase was bought or a bill on the card was paid
+            (:attr:`app.services.money_moved.Share.happened`), which can be days
+            before it posts.  One a typed balance had already was made by that
+            balance's day (:func:`recorded_charges`).  Anything planned or
+            estimated has the one day.
         name: What it is called: a recorded movement's own description
             (:attr:`app.services.money_moved.Share.name`), a
             planned item's name (a row's, a transfer side's label, a purchase in
@@ -158,9 +158,9 @@ def recorded_charges(walk: CashLedgerWalk, terms: _CardTerms) -> "list[CardCharg
     was asked for twice by a payment on Feb 13.  Which close it is the interest of is asked
     of the day it posted.
 
-    **It was bought by then too.**  A payment's own day is its bank day (ruling
-    **R-BAL39**), so $5,500.00 ticked in the balance typed for Feb 3, its line on Feb 6,
-    says it was made on the 6th.  A balance that had it says it was made by the 3rd, and
+    **It was bought by then too.**  A bill he gave no day is dated by its line alone
+    (``money_moved``), so $5,500.00 ticked in the balance typed for Feb 3, its line on Feb 6,
+    says it was paid on the 6th.  A balance that had it says it was paid by the 3rd, and
     interest runs from there: nothing would for the statement that closed Feb 5.
 
     Args:

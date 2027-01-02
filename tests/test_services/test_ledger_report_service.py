@@ -215,11 +215,12 @@ class TestIncomeStatementPayPeriodWindow:
     """A pay-period window takes the lines filed in its paycheck, not by date."""
 
     def test_period_window_scopes_to_its_period(self, app, seed_user):
-        """Groceries $100 in the bootstrap period, Rent $200 in a later period.
+        """Groceries $100 paid in the bootstrap period, Rent $200 in a later period.
 
         The bootstrap-period window sees only the $100 Groceries expense; the
         second period's window sees only the $200 Rent -- the pay-period bound
-        keys on the paycheck a line is filed in, independent of any paid date.
+        keys on the paycheck a line is filed in, the one it was paid in.  Each is
+        planned in the other's, which says nothing once it is paid (ruling#7992).
         """
         with app.app_context():
             user_id = seed_user["user"].id
@@ -230,13 +231,14 @@ class TestIncomeStatementPayPeriodWindow:
             db.session.flush()
 
             create_settled_cash_transaction(
-                seed_user, period1, Decimal("100.00"),
-                account=checking,
+                seed_user, period2, Decimal("100.00"),
+                account=checking, settled_on=date(2026, 2, 5),
                 category=seed_user["categories"]["Groceries"],
             )
             create_settled_cash_transaction(
-                seed_user, period2, Decimal("200.00"),
-                account=checking, category=seed_user["categories"]["Rent"],
+                seed_user, period1, Decimal("200.00"),
+                account=checking, settled_on=date(2026, 2, 6),
+                category=seed_user["categories"]["Rent"],
             )
             db.session.commit()
 

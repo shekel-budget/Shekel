@@ -534,11 +534,11 @@ class PlanBand(Enum):
 
 @dataclass(frozen=True)
 class Paychecks:
-    """A window of pay periods: the items FILED under any of them.
+    """A window of pay periods: the items IN any of them, on either parent table.
 
-    The grid's, the dashboard's, the calendar's and the Spending report's
-    pay-period window: selected by period membership, ``pay_period_id IN
-    (...)``, on either parent table.
+    The grid's window and the dashboard's bills'.  An unpaid item is in the paycheck it
+    waits in, and a paid one in each its money counts in
+    (:func:`~app.services.money_moved.may_count_in`, which finds too many and never too few).
 
     Attributes:
         period_ids: The ``budget.pay_periods.id`` values the window holds.
@@ -551,17 +551,20 @@ class Paychecks:
         """``True`` for no periods: the loader answers ``[]`` with no statement."""
         return not self.period_ids
 
-    def narrow(self, query: Query[_Parent], model: type[_Parent]) -> Query[_Parent]:
+    def narrow(
+        self, query: Query[_Parent], model: type[_Parent], ctx: BalanceContext,
+    ) -> Query[_Parent]:
         """Return *query* over *model* narrowed to the window.
 
         Args:
             query: A query rooted at *model*.
             model: ``Transaction`` or ``Transfer``.
+            ctx: The screen's read pass, whose calendar says which days are a paycheck's.
 
         Returns:
             The narrowed query.
         """
-        return query.filter(may_count_in(model, self.period_ids))
+        return query.filter(may_count_in(model, self.period_ids, ctx.calendar()))
 
     def holds(self, item: UnpaidItem) -> bool:
         """Return whether unpaid *item* is in one of the paychecks."""
@@ -591,7 +594,9 @@ class AttributionSpan:
         """``False``: which days an item is attributed to only the database answers."""
         return False
 
-    def narrow(self, query: Query[_Parent], model: type[_Parent]) -> Query[_Parent]:
+    def narrow(
+        self, query: Query[_Parent], model: type[_Parent], _ctx: BalanceContext,
+    ) -> Query[_Parent]:
         """Return *query* over *model* narrowed to the items attributed to the span.
 
         **The joined period must be the item's OWN owner's**, which is a fact
@@ -659,7 +664,9 @@ class DrawnSpan:
         """``False``: an item can be dated in a span no saved paycheck touches."""
         return False
 
-    def narrow(self, query: Query[_Parent], model: type[_Parent]) -> Query[_Parent]:
+    def narrow(
+        self, query: Query[_Parent], model: type[_Parent], _ctx: BalanceContext,
+    ) -> Query[_Parent]:
         """Return *query* over *model* narrowed to the items filed in or dated in the span.
 
         Args:
@@ -883,7 +890,7 @@ def _scoped(scope: PlanScope, model: type[_Parent]) -> Query[_Parent]:
     Returns:
         A query rooted at *model* -- built, not executed.
     """
-    return scope.window.narrow(db.session.query(model), model).filter(
+    return scope.window.narrow(db.session.query(model), model, scope.ctx).filter(
         model.scenario_id == scope.ctx.scenario_id,
         model.is_deleted.is_(False),
         *scope.band.clauses(model),

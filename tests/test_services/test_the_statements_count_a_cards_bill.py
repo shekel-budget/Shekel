@@ -225,7 +225,10 @@ class TestWhereEachItemsOtherHalfGoes:
         }
 
     def test_a_purchase_is_its_envelopes_spending(self, seed_user, seed_periods):
-        """$60.00 swiped Jan 5 under an envelope on checking: its category, and its paycheck."""
+        """$60.00 swiped Jan 5 under an envelope on checking planned from Jan 16: its category.
+
+        In the paycheck it was bought in, the first (ruling#8016).
+        """
         card = a_visa(seed_user)
         envelope = groceries_envelope(seed_user, seed_periods[1], "100.00")
         envelope.category = seed_user["categories"]["Rent"]
@@ -235,10 +238,10 @@ class TestWhereEachItemsOtherHalfGoes:
         lines = [line for line in _lines(seed_user) if line.entry_date == _JAN_5]
 
         assert lines == [
-            LedgerLine(linked_key(card), seed_periods[1].id, _JAN_5, Decimal("-60.00")),
+            LedgerLine(linked_key(card), seed_periods[0].id, _JAN_5, Decimal("-60.00")),
             LedgerLine(
                 category_key(envelope.category_id, LedgerAccountClassEnum.EXPENSE),
-                seed_periods[1].id, _JAN_5, Decimal("60.00"),
+                seed_periods[0].id, _JAN_5, Decimal("60.00"),
             ),
         ]
         assert _rows(_income(seed_user).expense) == {"Home: Rent": Decimal("60.00")}

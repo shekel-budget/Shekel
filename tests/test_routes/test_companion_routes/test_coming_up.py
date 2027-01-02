@@ -130,21 +130,25 @@ class TestTheList:
     def test_an_envelope_already_bought_from_says_what_is_left(
         self, companion_client, seed_user, paychecks,
     ):
-        """$100.00 planned with $30.00 bought early leaves $70, as its card says."""
+        """$100.00 planned with $30.00 bought early leaves $70, as its card says.
+
+        The $30.00 is this paycheck's, where it was bought, and the $70.00 left is all of it the
+        next one plans (comment 7506's Decision on step#6537).
+        """
         gift = _one_off(seed_user, paychecks[NOW + 1], "Gift")
         bought(gift, Decimal("30.00"), display_today())
 
-        assert _read(_page(companion_client))[0][1] == ["Gift $70 left of $100"]
+        assert _read(_page(companion_client))[0][1] == ["Gift $70"]
         card = _page(companion_client, f"/companion/period/{paychecks[NOW + 1].id}")
-        assert "$70 left" in card
+        assert 'aria-label="Gift: $70.00 -- Projected"' in card
 
     def test_a_bill_paid_in_part_says_what_is_left(self, companion_client, seed_user, paychecks):
-        """$80.00 planned with $30.00 of it paid early leaves $50 (step#6239)."""
+        """$80.00 planned with $30.00 of it paid early leaves $50 to come (step#6239, 6537)."""
         bill = gas_with(seed_user, period=paychecks[NOW + 1], track=False)
         assert _read(_page(companion_client))[0][1] == ["Gas $80"]
         paid_in_part(bill, Decimal("30.00"), on=display_today())
 
-        assert _read(_page(companion_client))[0][1] == ["Gas $50 left of $80"]
+        assert _read(_page(companion_client))[0][1] == ["Gas $50"]
 
     def test_the_money_set_aside_for_one_time_expenses(
         self, companion_client, seed_user, paychecks,

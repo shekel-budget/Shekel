@@ -346,12 +346,12 @@ class TestATransferHasOneRule:
         """$250.00 Checking -> Savings: two movements, four lines, one rule.
 
         From-side ``{Checking -250.00, Transit +250.00}``, to-side
-        ``{Savings +250.00, Transit -250.00}``, each in the
-        transfer's paycheck on its own record's day; the transit line nets
-        to zero.  No other line comes from a movement.  Each side's cash line
-        is the cash fold's fact for the same movement (``money_moved.moved_on``,
-        through ``movement_cash_leg``), so the posted effect and the balance
-        are one valuation, not two rules that agree.
+        ``{Savings +250.00, Transit -250.00}``, each on its own record's day and in the
+        paycheck the transfer was sent in, the last, where it was planned in the
+        first (ruling#7992); the transit line nets to zero.  No other line comes
+        from a movement.  Each side's cash line is the cash fold's fact for the same
+        movement (``money_moved.moved_on``, through ``movement_cash_leg``), so the
+        posted effect and the balance are one valuation, not two rules that agree.
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -369,19 +369,19 @@ class TestATransferHasOneRule:
 
             assert lines == [
                 LedgerLine(
-                    linked_key(checking), xfer.pay_period_id, out.bank_day.day,
+                    linked_key(checking), seed_periods[-1].id, out.bank_day.day,
                     Decimal("-250.00"),
                 ),
                 LedgerLine(
-                    transit_key(), xfer.pay_period_id, out.bank_day.day,
+                    transit_key(), seed_periods[-1].id, out.bank_day.day,
                     Decimal("250.00"),
                 ),
                 LedgerLine(
-                    linked_key(savings), xfer.pay_period_id, back.bank_day.day,
+                    linked_key(savings), seed_periods[-1].id, back.bank_day.day,
                     Decimal("250.00"),
                 ),
                 LedgerLine(
-                    transit_key(), xfer.pay_period_id, back.bank_day.day,
+                    transit_key(), seed_periods[-1].id, back.bank_day.day,
                     Decimal("-250.00"),
                 ),
             ]

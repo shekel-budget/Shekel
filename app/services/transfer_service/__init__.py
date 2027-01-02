@@ -143,6 +143,7 @@ from app.services.transfer_service._paying_balance import (
     PayingQuestion,
     paying_question,
 )
+from app.services.transfer_service._paid_day import correct_day_paid
 from app.services.transfer_service._payoff_move import PayoffMove, payoff_moves
 from app.services.transfer_service._press_paid import press_paid
 from app.services.transfer_service._repeat import (
@@ -209,6 +210,7 @@ __all__ = [
     "amount_sent",
     "answers_none_once_moved",
     "balance_question",
+    "correct_day_paid",
     "create_transfer",
     "date_transfers_of_a_new_repeat",
     "dated_from",

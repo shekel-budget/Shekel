@@ -15,6 +15,9 @@ from tests._test_helpers import add_txn
 
 from ._helpers import _category_chart_key, _ledger_total, _assert_reconciles
 
+#: The paycheck holding today, 2026-03-20 in every test of this folder.
+_TODAYS = 5
+
 
 # ---------------------------------------------------------------------------
 # mark-done route: settling books the confirmed effect, actuals included
@@ -22,7 +25,11 @@ from ._helpers import _category_chart_key, _ledger_total, _assert_reconciles
 
 
 class TestMarkDoneRoutePostsTransaction:
-    """A transaction the mark-done route settles books its cash split."""
+    """A transaction the mark-done route settles books its cash split.
+
+    Each row is planned in the first paycheck and paid today, so its lines are in the
+    paycheck holding today: where it was paid (ruling#7992, ruling#8023).
+    """
 
     def test_plain_expense_mark_done_posts(
         self, app, auth_client, seed_user, seed_periods,
@@ -47,7 +54,7 @@ class TestMarkDoneRoutePostsTransaction:
             resp = auth_client.post(f"/transactions/{txn_id}/mark-done")
             assert resp.status_code == 200
 
-            assert budgeted_nets_by_period(db.session, scenario_id) == {seed_periods[0].id: {
+            assert budgeted_nets_by_period(db.session, scenario_id) == {seed_periods[_TODAYS].id: {
                 linked_key(checking): Decimal("-50.00"),
                 _category_chart_key(
                     seed_user, "Groceries", LedgerAccountClassEnum.EXPENSE,
@@ -58,7 +65,9 @@ class TestMarkDoneRoutePostsTransaction:
     def test_income_mark_done_posts(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """A $2000 Salary income, marked Received, posts +2000 / -2000.
+        """A $2000 income under Salary, marked Received, posts +2000 / -2000.
+
+        No salary profile names it, so it is money coming in like any other, and not pay.
 
         Arithmetic (plan Section 1): income has no entries, so the effect is
         ``effective_amount`` (2000) with the INCOME sign -- cash leg +2000.00
@@ -78,7 +87,7 @@ class TestMarkDoneRoutePostsTransaction:
             resp = auth_client.post(f"/transactions/{txn_id}/mark-done")
             assert resp.status_code == 200
 
-            assert budgeted_nets_by_period(db.session, scenario_id) == {seed_periods[0].id: {
+            assert budgeted_nets_by_period(db.session, scenario_id) == {seed_periods[_TODAYS].id: {
                 linked_key(checking): Decimal("2000.00"),
                 _category_chart_key(
                     seed_user, "Salary", LedgerAccountClassEnum.INCOME,
@@ -114,7 +123,7 @@ class TestMarkDoneRoutePostsTransaction:
 
             assert budgeted_nets_by_period(
                 db.session, seed_user["scenario"].id,
-            ) == {seed_periods[0].id: {
+            ) == {seed_periods[_TODAYS].id: {
                 linked_key(checking): Decimal("-75.00"),
                 _category_chart_key(
                     seed_user, "Groceries", LedgerAccountClassEnum.EXPENSE,

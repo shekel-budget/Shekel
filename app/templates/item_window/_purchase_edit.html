@@ -52,7 +52,6 @@
              {%- else %}{% if posted_note %} aria-describedby="{{ posted_note }}"{% endif %} class="form-control form-control-sm"{% endif %}>
       {% endcall %}
     </div>
-    {% if line.out_of_period %}<p class="form-text mt-0 mb-2">Bought outside this paycheck's days.</p>{% endif %}
     {% if not match %}
     {% if line.posted_on is none %}
     <p class="form-text mt-0 mb-2" id="{{ posted_note }}">

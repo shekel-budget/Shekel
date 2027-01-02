@@ -229,8 +229,8 @@ class TestTheLoanRulesNameKeys:
 
         The month's interest is ``100,000.00 x 0.06 / 12 = 500.00``, so the
         split moves ``-500.00`` off the loan's own line onto its Interest line
-        (no escrow and no excess, ``0.00`` each), in the payment's paycheck on
-        the day it settled.  The anchors book the $250,000.00 opening and
+        (no escrow and no excess, ``0.00`` each), on the day it was paid, May 15, and in
+        that day's paycheck, the last (ruling#7992).  The anchors book the $250,000.00 opening and
         the true-up to $100,000.00 (owed ``250,000.00`` before it, so
         ``150,000.00`` down) on the loan's own line against its opening
         equity.
@@ -268,7 +268,7 @@ class TestTheLoanRulesNameKeys:
             ]
             assert {
                 (line.budgeted_period_id, line.entry_date) for line in splits
-            } == {(seed_periods[1].id, date(2026, 5, 15))}
+            } == {(seed_periods[-1].id, date(2026, 5, 15))}
             # A loan's ledger is debit-positive owed-negative: the opening
             # puts 250,000.00 owed on (-), the true-up takes 150,000.00 off (+).
             assert _booked(anchors) == [

@@ -518,7 +518,7 @@ class TestTheGateRefusesAMapItCannotIndex:
 
             with pytest.raises(KeyError) as excinfo:
                 pay_period_gates.gate_unlocked_tail(
-                    saved, kept, partial,
+                    calendar, kept, partial,
                 )
             assert str(missing) in str(excinfo.value)
 
@@ -529,7 +529,7 @@ class TestTheGateRefusesAMapItCannotIndex:
             calendar = calendar_for(seed_user["user"].id)
             kept = calendar.period_by_id(periods[0].id)
             doomed = pay_period_gates.gate_unlocked_tail(
-                calendar.saved(), kept,
+                calendar, kept,
                 pay_period_locks.classify_schedule_locks(
                     calendar, as_of=display_today(),
                 ),

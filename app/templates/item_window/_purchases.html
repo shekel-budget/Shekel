@@ -7,22 +7,23 @@
     that counts (step#6230). -#}
 {% set takes_one = not purchase_list.closed and not cancelled %}
 {% if not (cancelled or unplanned or card_item) %}
-{#- The list's own figures: what the cell pressed says of this paycheck. -#}
-{% set here = purchase_list.money %}
+{#- The list's own figures: the whole envelope's, whichever paycheck it was opened from, since
+    what was bought in each is in the list (a Decision on step#6537). -#}
+{% set whole = purchase_list.money %}
 {% if undo %}
 <div class="item-window__amount item-window__amount--done">
   <span class="item-window__figure">{{ money(settled[txn.id]) }}</span>
-  <small>spent{% if here.over > 0 %}, {{ money(here.over) }} over plan{% elif here.left > 0 %}, {{ money(here.left) }} under plan{% endif %}</small>
+  <small>spent{% if whole.over > 0 %}, {{ money(whole.over) }} over plan{% elif whole.left > 0 %}, {{ money(whole.left) }} under plan{% endif %}</small>
 </div>
 {% else %}
-<div class="item-window__amount{{ ' item-window__amount--over' if here.over > 0 else '' }}">
-  <span class="item-window__figure">{{ money(here.over if here.over > 0 else here.left) }}</span>
-  <small>{{ 'over' if here.over > 0 else 'left of' }} {{ money(here.planned) }}</small>
+<div class="item-window__amount{{ ' item-window__amount--over' if whole.over > 0 else '' }}">
+  <span class="item-window__figure">{{ money(whole.over if whole.over > 0 else whole.left) }}</span>
+  <small>{{ 'over' if whole.over > 0 else 'left of' }} {{ money(whole.planned) }}</small>
 </div>
 {% endif %}
 {#- The figure above says it in words. -#}
-{% if here.planned > 0 %}
-<progress class="item-window__bar{{ ' item-window__bar--over' if here.over > 0 }}" max="100" value="{{ purchase_list.used_pct }}" aria-hidden="true"></progress>
+{% if whole.planned > 0 %}
+<progress class="item-window__bar{{ ' item-window__bar--over' if whole.over > 0 }}" max="100" value="{{ purchase_list.used_pct }}" aria-hidden="true"></progress>
 {% endif %}
 {% endif %}
 <div id="purchases-{{ txn.id }}" data-purchases>

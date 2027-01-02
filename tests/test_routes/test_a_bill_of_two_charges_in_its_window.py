@@ -2,11 +2,15 @@
 
 ruling#7985: *"I would like to be able to see that they are separate purchases if I click on the
 total."*  So the window lists each charge under the total, with its day, its amount and the way to
-its own Undo.  Behind Edit each has the boxes a matched payment has, turned off (ruling#7314).
+its own Undo.  Behind Edit each has the boxes a matched payment has, turned off (ruling#7314),
+and the day it was paid, which is his to put right and says the paycheck it counts in (step#6537).
 
 **The example**: Electric is planned at $120.00.  The bank took $70.00 on Jan 17, which paid it,
-and $50.00 on Jan 19, which was added to it on Reconcile.  Read on Jan 20.
+and $50.00 on Jan 19, which was added to it on Reconcile.  Read on Jan 20, the paydays Jan 2 and
+Jan 16.
 """
+
+from datetime import date
 
 import pytest
 
@@ -23,8 +27,9 @@ from tests._another_charge import (
 from tests._cards import add_savings
 from tests._electric_in_parts import FIFTY, JAN_16, JAN_17, JAN_20, SEVENTY
 from tests._empty import EMPTY_LIST
-from tests._events import match_on, matched, paid, payment_of, unmatched
+from tests._events import match_on, matched, paid, payment_of, payments_of, unmatched
 from tests._form_controls import press
+from tests._grid_reads import shown_in_each_paycheck
 from tests._popups import bills_popup
 from tests._statement_rows import an_import
 from tests._test_helpers import freeze_today
@@ -186,6 +191,88 @@ class TestWhatCannotBeChanged:
         db.session.expire_all()
         assert books.bill.notes == "Came in two charges"
         assert bank_took(books.bill) == [(JAN_17, SEVENTY), (JAN_19, FIFTY)]
+
+
+JAN_15 = date(2026, 1, 15)
+
+
+class TestTheDayEachWasPaid:
+    """The $70.00 was spent on Jan 15, the day before the payday, and posted on Jan 17."""
+
+    @pytest.fixture(name="books")
+    def _books(self, seed_user, seed_periods):
+        """Electric, and the bank's two lines of it, the first saying the day it was spent."""
+        books = electric_and_a_statement(seed_user, seed_periods)
+        taken_short(books, transaction_on=JAN_15)
+        books.second = a_line(books)
+        add_charge(seed_user, books.second, books.bill)
+        db.session.commit()
+        return books
+
+    @staticmethod
+    def _shown_in(client, books):
+        """What the grid says of Electric in the Jan 2 paycheck, and in Jan 16's."""
+        said = shown_in_each_paycheck(client, "?offset=-1&periods=2")
+        return [said.get(period.id, []) for period in books.periods[:2]]
+
+    @staticmethod
+    def _days_paid(bill):
+        """The day each payment of *bill* was made, and its amount."""
+        db.session.expire_all()
+        return sorted((one.happened_on, abs(one.amount)) for one in payments_of(bill))
+
+    def test_each_says_it_and_shows_in_its_paycheck(self, auth_client, books):
+        """The day it posted is said beside it where that is another."""
+        assert [words for words, _ in _parts(bills_popup(auth_client, books.bill))] == [
+            "Jan 15, posted Jan 17 $70.00 Undo the match",
+            "Jan 19 $50.00 Undo the match",
+        ]
+        assert self._shown_in(auth_client, books) == [
+            ["Electric: $70.00 -- Paid -- due 1/16"], ["Electric: $50.00 -- Paid"],
+        ]
+
+    def test_one_is_put_right_and_the_other_stands(self, auth_client, books):
+        """The $50.00 was paid on Jan 15 too, so the whole bill is in that paycheck."""
+        page = bills_popup(auth_client, books.bill)
+        boxes = [
+            (box["name"], box["value"]) for box in _inputs(parsed(page))
+            if box.get("name", "").startswith("paid_on")
+        ]
+        assert [drawn for _, drawn in boxes] == ["2026-01-15", "2026-01-19"]
+
+        sent = press(page, "Save", **{boxes[1][0]: "2026-01-15"}).send(auth_client)
+
+        assert sent.status_code == 200
+        assert self._days_paid(books.bill) == [(JAN_15, FIFTY), (JAN_15, SEVENTY)]
+        assert bank_took(books.bill) == [(JAN_17, SEVENTY), (JAN_19, FIFTY)]
+        assert self._shown_in(auth_client, books) == [
+            ["Electric: $120.00 -- Paid -- due 1/16"], [],
+        ]
+
+    def test_left_alone_neither_is_changed(self, auth_client, books):
+        """A note is saved, and each box posts the day it drew."""
+        before = self._days_paid(books.bill)
+
+        sent = press(
+            bills_popup(auth_client, books.bill), "Save", notes="Came in two charges",
+        ).send(auth_client)
+
+        assert sent.status_code == 200
+        assert self._days_paid(books.bill) == before == [(JAN_15, SEVENTY), (JAN_19, FIFTY)]
+        assert books.bill.notes == "Came in two charges"
+
+    def test_a_charge_taken_off_in_another_tab(self, auth_client, books):
+        """The page is out of date: nothing it holds is saved, and the cell says so."""
+        pressed = press(bills_popup(auth_client, books.bill), "Save", notes="by phone")
+        unmatched(match_on(books.second.id))
+        db.session.commit()
+
+        answer = pressed.send(auth_client)
+
+        assert answer.status_code == 409
+        assert "This transaction was changed by another action" in answer.get_data(as_text=True)
+        assert self._days_paid(books.bill) == [(JAN_15, SEVENTY)]
+        assert books.bill.notes is None
 
 
 def _inputs(element):

@@ -2,14 +2,15 @@
 Shekel Budget App -- The two days a bank line states, and the day its money was MADE
 
 A bank line states the day the bank posted it and, where the bank gives one, the day the
-money was spent or sent.  :class:`BankDays` holds the two and answers the second, and
-:func:`bought_day` says what the two make of the day he gave a purchase.
+money was spent or sent.  :class:`BankDays` holds the two and answers the second,
+:func:`bought_day` says what the two make of the day he gave a purchase, and :func:`paid_day`
+what the second makes of the day he gave a payment.
 
 **Two packages ask it, on either side of the balance** (step#6768): the statement
 matcher, which shows the day and dates what it records by it
 (:mod:`app.services.statement_match`), and the reader of money that moved, which works
 out the first balance a payment into a card is in and the day a matched purchase was
-bought (:mod:`app.services.money_moved`).  The
+bought or a matched payment made (:mod:`app.services.money_moved`).  The
 stored line answers its own (:attr:`~app.models.statement_import.BankStatementLine.days`),
 so the rule stands below the models.
 
@@ -86,3 +87,27 @@ def bought_day(own: date, *, posted_on: date, sent_on: date) -> date:
         The day.
     """
     return sent_on if is_refuted(own, posted_on) else own
+
+
+def paid_day(own: date | None, spent_on: date | None) -> date | None:
+    """Return the day a payment was made, by his word and by its bank line's.
+
+    **The earlier of the two** (the Decision on step#6537): money is not paid after the bank
+    says it was spent, and is not marked Paid before it is paid.  Paid Dec 1 and marked on
+    Dec 3, the day its line posts saying Dec 1, it was paid Dec 1.  Paid Dec 15 by his word, on
+    a line that says Dec 18 alone, it was paid Dec 15.
+
+    Not :func:`bought_day`'s rule: the day he gives a purchase is the day he bought it, and the
+    one he gives a payment is often the day he pressed Paid.
+
+    Read each time and written nowhere, so undoing the match gives his day back.
+
+    Args:
+        own: The day he gave it, or ``None``.
+        spent_on: The day its line says the money was spent (:attr:`BankDays.sent_on`), or
+            ``None`` while no line shows it.
+
+    Returns:
+        The day, or ``None`` where neither says.
+    """
+    return min((day for day in (own, spent_on) if day is not None), default=None)

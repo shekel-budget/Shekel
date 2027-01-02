@@ -43,7 +43,8 @@ form-submission readings), :mod:`._record` (WHAT a settle records: the
 invariants stated as guards); :mod:`._payment` writes a row's
 payment and :mod:`._side` what moved for a
 transfer (the Transfer arm); :mod:`._way_back` (step#6229) says
-whether a paid row's payment may be undone, and in what words.  The split is
+whether a paid row's payment may be undone, and in what words; :mod:`._paid_day` (step#6537)
+corrects the day a matched payment was paid.  The split is
 the one ``transfer_service`` and ``cash_ledger`` already made at the same
 1000-line ceiling, and by the same rule: BY RESPONSIBILITY, not by line count.
 **The public surface is this module and ``__all__`` is it** -- a leaf is
@@ -120,6 +121,7 @@ from app.services.status_seam._refusals import (
     reject_settlement_without_settled_status,
     reject_tender_without_settled_status,
 )
+from app.services.status_seam._paid_day import correct_day_paid
 from app.services.status_seam._payment import give_way_to_purchases, record_clearing
 from app.services.status_seam._side import (
     SideDays,
@@ -144,6 +146,7 @@ __all__ = [
     "Settlement",
     "StatusBearingRow",
     "apply_status_change",
+    "correct_day_paid",
     "give_way_to_purchases",
     "record_clearing",
     "SideDays",

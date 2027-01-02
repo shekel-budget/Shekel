@@ -22,6 +22,7 @@ from app.services.cash_ledger import amounts_by_key
 from app.services.tax_return_items import live_items
 from app.services.tax_return_offer import count_refunds, refund_offer
 from tests._empty import EMPTY_LIST
+from tests._events import payment_of, shown
 from tests._tax_returns import (
     FEDERAL,
     FEDERAL_2026,
@@ -281,6 +282,21 @@ class TestADayPicked:
         offer = _offer(seed_user, {FEDERAL: date(2027, 6, 1)})
         assert offer.choices[0].refusal == sentence
         assert offer.is_refused
+
+    @pytest.mark.parametrize("today", [date(2027, 4, 20)], indirect=True)
+    def test_it_is_named_by_the_day_it_came(self, seed_user, job, auth_client):
+        """He said March 17, and its bank's line is of March 19."""
+        assert job
+        item = tax_return_item(seed_user, FEDERAL, date(2027, 3, 15))
+        record(row_of(item), "20.00", date(2027, 3, 17))
+        shown(payment_of(row_of(item)), Decimal("20.00"), date(2027, 3, 19))
+        db.session.commit()
+        _archived(auth_client, item)
+
+        [federal, _state] = _offer(seed_user, {FEDERAL: date(2027, 6, 1)}).choices
+        assert federal.refusal == (
+            "Your 2026 federal refund came on Mar 17. Pick a day in 2028."
+        )
 
     def test_a_day_for_a_refund_no_longer_offered_is_let_be(self, seed_user, job):
         """Another tab counted the federal one while the form was open."""

@@ -32,11 +32,10 @@ from app.utils.money import ZERO, round_money
 def _left_him_on(share: Share) -> date:
     """Return the day the owner spent or paid *share*, as far as anything says.
 
-    A purchase records it.  A payment's day is the bank's
-    (:attr:`app.services.money_moved.Share.happened`), and a line matched to it moves that
-    past the day he pressed Paid, so the day its record was made stands where it is the
-    earlier: a payment cannot have been recorded before it was made.  step#6238 keeps the
-    paid day itself.
+    The day it was bought or paid (:attr:`app.services.money_moved.Share.happened`).  One
+    nobody gave a payment is the bank's, which can be after the day its record was made, so
+    that day stands where it is the earlier: a payment cannot have been recorded before it
+    was made.
 
     Args:
         share: Money that moved, or is on its way.

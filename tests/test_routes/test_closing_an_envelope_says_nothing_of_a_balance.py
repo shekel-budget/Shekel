@@ -94,19 +94,17 @@ def test_a_high_yield_account_spends_what_its_balance_had_not_had(
     ] == [Decimal("1000.00"), Decimal("960.00"), Decimal("960.00")]
 
 
-@pytest.mark.parametrize("typed, unexplained", [
-    ("1000.00", "0.00"),
-    # The balance had had the $40.00, and nobody has said so: the records say $1,000.00.
-    # step#6238 keeps the day he paid, and step#1236 lets him tick a payment already made.
-    ("960.00", "-40.00"),
-])
-def test_checking_compares_without_it(
-    auth_client, seed_user, seed_periods_today, typed, unexplained,
-):
-    """The $40.00 is the line's, after the typed day, so the records have not spent it by then."""
+@pytest.mark.parametrize("typed", ["1000.00", "960.00"])
+def test_checking_has_nothing_unexplained(auth_client, seed_user, seed_periods_today, typed):
+    """The $40.00 was paid on the typed day and posted after it, and it was entered since.
+
+    $1,000.00 matched the records before it was entered, so it is spent since and left out.
+    $960.00 did not until it was: 1,000 - 40.  *Until step#6537 it was paid the day its line
+    posted, and $40.00 of the $960.00 was unexplained.*
+    """
     _closed_then_retyped(auth_client, seed_user, seed_periods_today, typed)
 
     read = cash_outstanding_difference(
         seed_user["account"], BalanceContext.build(seed_user["user"].id),
     )
-    assert (read.books, read.amount) == (Decimal("1000.00"), Decimal(unexplained))
+    assert (read.books, read.amount) == (Decimal(typed), Decimal("0.00"))

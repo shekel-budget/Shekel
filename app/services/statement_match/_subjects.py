@@ -239,10 +239,9 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
             carry (:mod:`._valuation`), so it is ``None`` for none of them.
         purchased_on: The day a PURCHASE was made, which is its budget clock
             (``money_moved.Share.happened``, ruling **R-FW**);
-            ``None`` for a transaction and for a SETTLEMENT, whose only
-            budget clock is the row's period -- the day a payment
-            happened IS the day its bank took it (ruling **R-BAL39**), so it is not a
-            second clock and the reader does not carry it as one.
+            ``None`` for a transaction and for a SETTLEMENT: until a line is
+            matched to a payment the day it was paid is the day its account is
+            counted from, so there is no second clock to carry.
             :attr:`expected_on` and :attr:`expected_through` are DERIVED from
             these two rather than stored beside them, so the span the matcher
             bounds by and the placement the pane prints are one fact.

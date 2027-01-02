@@ -22,7 +22,7 @@ from app.services.tax_return_outlook import (
     tax_return_outlooks,
 )
 from tests._empty import EMPTY_LIST
-from tests._events import paid, paid_in_part
+from tests._events import paid, paid_in_part, payment_of, shown
 from tests._recurring_items import every_row_of, monthly_bill
 from tests._tax_returns import (
     FEDERAL,
@@ -257,6 +257,22 @@ class TestWhatCame:
         ]
         assert recorded.came_to == Decimal("105.00")
         assert recorded.estimated == Decimal("880.00")
+
+    def test_two_records_are_in_the_order_they_were_paid(self, items, seed_user):
+        """$125.00 that came April 9 and $20.00 paid April 10, though their bank has the $20.00
+        first: on the 13th, and the refund on the 14th."""
+        for half, amount, moves, paid_on, posted_on in (
+            (_OWED, "20.00", "-20.00", 10, 13), (_REFUND, "125.00", "125.00", 9, 14),
+        ):
+            row = row_of(items[FEDERAL, half])
+            record(row, amount, date(2027, 4, paid_on))
+            shown(payment_of(row), Decimal(moves), date(2027, 4, posted_on))
+        db.session.commit()
+
+        assert [
+            (one.happened.day, one.amount)
+            for one in _outlooks(seed_user)[FEDERAL].recorded.payments
+        ] == [(date(2027, 4, 9), Decimal("125.00")), (date(2027, 4, 10), Decimal("-20.00"))]
 
     def test_a_refund_in_two_parts_is_what_both_came_to(self, items, seed_user, job):
         """$100.00 on March 17 and $20.00 on March 24, then marked received with no more to come.

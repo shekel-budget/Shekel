@@ -12,12 +12,12 @@
 {% set item = txn %}
 {% set form_id = edit_form_id(txn) %}
 {% set form_url = url_for('transactions.update_transaction', txn_id=txn.id) %}
-{% set cell_id = cell_dom_id(txn, shown_in) %}
+{% set cell_id = cell_dom_id(txn, cell.shown_in) %}
 {% set skip_url = url_for('transactions.cancel_transaction', txn_id=txn.id) %}
 {% set item_url = url_for('templates.edit_template', template_id=txn.template_id) %}
 {% set leg_account_id = none %}
 {% set match_accounts = none %}
-{% set says_where = says_its_paycheck(shown_in) %}
+{% set says_where = says_its_paycheck(cell.shown_in, cell.divided) %}
 {% set refusal_says = page_refusal %}
 {% set refusal_is_an_answer = false %}
 {% set paid_waits = false %}

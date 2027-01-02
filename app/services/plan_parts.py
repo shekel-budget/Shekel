@@ -89,6 +89,11 @@ class PlanPart:
         return self.at == self.own_at
 
     @property
+    def is_divided(self) -> bool:
+        """Whether the plan has something in another paycheck too."""
+        return len(self.in_each) > 1
+
+    @property
     def recorded(self) -> tuple[Share, ...]:
         """What was recorded for the plan that counts in this paycheck."""
         return self.in_each[self.at]
@@ -202,6 +207,51 @@ def _own_when_not_waiting(
     return max(held, key=lambda paycheck: paycheck.start_date)
 
 
+@dataclass(frozen=True)
+class Standing:
+    """Where one item stands, as the cell or the card somebody pressed sees it (step#6537).
+
+    Paid on another paycheck's day, or its payment undone, an item is no longer where its
+    button was: the page then loads again and the message after the press says where it went.
+
+    Attributes:
+        parts: What the item has in each paycheck, its own first (:func:`plan_parts`).
+        cell_in: The paycheck of the cell or card, or ``None`` for a request from neither.
+        was_divided: Whether that cell was one of several the page drew of the item
+            (:attr:`PlanPart.is_divided`, as the page was drawn).
+    """
+
+    parts: tuple[PlanPart, ...]
+    cell_in: int | None
+    was_divided: bool
+
+    @property
+    def here(self) -> PlanPart | None:
+        """What the item has in that cell, or ``None`` where it has nothing there."""
+        return next(
+            (part for part in self.parts if part.paycheck.period_id == self.cell_in), None,
+        )
+
+    @property
+    def one_cell_says_it(self) -> bool:
+        """Whether that cell, drawn again, leaves nothing of the item out of date on the page.
+
+        The whole item was in it and still is.  An envelope closed from the cell of its one
+        purchase, made in the paycheck before, is all in that cell now: what was left of it
+        is still drawn in the other.
+        """
+        return self.cell_in is None or (
+            not self.was_divided and self.here is not None and len(self.parts) == 1
+        )
+
+    @property
+    def gone_to(self) -> DerivedPeriod | None:
+        """The paycheck the item is in, where that cell has nothing of it left."""
+        if self.cell_in is None or self.here is not None:
+            return None
+        return self.parts[0].paycheck
+
+
 def planned_by_part(
     parts: Iterable[PlanPart], money: Mapping[int | tuple[int, int], PlannedAndSpent],
 ) -> dict[PartKey, Decimal]:
@@ -215,4 +265,4 @@ def planned_by_part(
     return {part.key: part.against(money[cell_key(part.item)]).planned for part in parts}
 
 
-__all__ = ["PartKey", "PlanPart", "plan_parts", "planned_by_part"]
+__all__ = ["PartKey", "PlanPart", "Standing", "plan_parts", "planned_by_part"]

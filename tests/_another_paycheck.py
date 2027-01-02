@@ -9,7 +9,9 @@ answers, and a test says what follows it and what does not.
 from collections.abc import Callable
 from datetime import timedelta
 
-from app.services import cash_flow_set, companion_service, unpaid_item
+from sqlalchemy import true
+
+from app.services import cash_flow_set, companion_service, payday_window, unpaid_item
 from app.services.money_moved import Share, may_count_in
 from app.services.pay_calendar import DerivedPeriod, PayCalendar, calendar_for
 
@@ -58,3 +60,17 @@ def everything_is_one_paycheck_on(monkeypatch, user_id: int) -> None:
     """Both of the above: what is unpaid waits a paycheck, and what is recorded counts there."""
     unpaid_items_wait_one_paycheck(monkeypatch, user_id)
     recorded_money_counts_one_paycheck_on(monkeypatch, user_id)
+
+
+def recorded_money_counts_by_its_day(monkeypatch) -> None:
+    """From here on, recorded money counts in the paycheck holding the day it was paid.
+
+    The rule as step#6537 decided it, but for pay, laid over the one it replaces so that what
+    stands around it can be graded first.  Its last piece makes it the rule, and this goes.
+    """
+    monkeypatch.setattr(
+        Share, "counted_in",
+        lambda share, calendar: calendar.filing_period(share.happened.day),
+    )
+    for reader in (cash_flow_set, companion_service, payday_window):
+        monkeypatch.setattr(reader, "may_count_in", lambda _plan, _period_ids: true())

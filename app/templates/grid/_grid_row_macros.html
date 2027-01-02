@@ -189,15 +189,18 @@ bi-{{ 'question-circle' if note.raises is not defined else ('percent' if note.ra
 {%- endfor -%}
 {%- endmacro %}
 
-{% macro says_its_paycheck(period_id) -%}
+{% macro says_its_paycheck(period_id, divided) -%}
 {#- The attributes by which a cell, a phone's card or a popup says which
-    paycheck's it is (step#6533), on the element around it.
+    paycheck's it is (step#6533), on the element around it, and whether the
+    item has another (`divided`, step#6537): a press on either then loads the
+    page again, since the one answered is not the only one it changes.
 
     `hx-vals` is handed down by htmx, so every request made inside sends
-    `shown_in` (`_render_helpers._paycheck_asked` reads it) and no form has to
-    list it.  `data-shown-in` is the same for a script that fetches, and what
-    a press inside a cell targets: `closest [data-shown-in]`. -#}
-data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
+    both (`_render_helpers._cell_asked` reads them) and no form has to
+    list them.  `data-shown-in` and `data-divided` are the same for a script
+    that fetches, and the first is what a press inside a cell targets:
+    `closest [data-shown-in]`. -#}
+data-shown-in="{{ period_id }}"{% if divided %} data-divided{% endif %} hx-vals='{"shown_in": "{{ period_id }}"{% if divided %}, "divided": "1"{% endif %}}'
 {%- endmacro %}
 
 {% macro render_row_cells(rk, periods, matched_by_row_period, entry_sums, planned_here, credit_opens_popover, figure_notes, bill_marks, txn_type_id, account, today, current_period_id=none, band=none) -%}
@@ -605,7 +608,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
 -#}
   {% set txn = part.item %}
   {% set _card_id = card_dom_id(txn, id_prefix or "") %}
-  <div class="mobile-card-wrapper" id="{{ _card_id }}" {{ says_its_paycheck(shown_in) }}>
+  <div class="mobile-card-wrapper" id="{{ _card_id }}" {{ says_its_paycheck(shown_in, part.is_divided) }}>
     {% if error %}
     {{ refusal_banner(error) }}
     {% endif %}

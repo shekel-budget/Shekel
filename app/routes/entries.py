@@ -23,12 +23,13 @@ from sqlalchemy.orm.exc import StaleDataError
 from app.extensions import db
 from app.models.mixins import is_out_of_date
 from app.models.transaction import Transaction
-from app.routes._mobile_card import render_mobile_card
+from app.routes._mobile_card import answer_a_companion
 from app.routes._purchase_form import compose_the_amount, pair_the_posting_day
 from app.routes._purchase_list import purchase_controls_of, purchase_list_of
 from app.routes._refused_press import answer_a_vanished_row
 from app.enums import CardItemKindEnum
 from app.routes._render_helpers import (
+    fragment_of,
     fragment_pass,
     refresh_after,
     render_changed_cells,
@@ -360,8 +361,9 @@ def _entry_mutation_response(txn: Transaction, host: str) -> ResponseReturnValue
     The ``balanceChanged`` trigger drives the grid's reads:
     the table's totals and balances (``/grid/table``), and below 768 px
     what a phone shows (``grid.partials.phone_figures``).  An owner's change
-    that takes the row off the grid it was made on reads the page again
-    (:func:`refresh_after`).
+    that one cell cannot say reads the page again, once the window is shut
+    (:func:`refresh_after`): one that takes the row off the grid it was made on,
+    or an envelope bought from in two paychecks.
 
     Args:
         txn: The parent transaction, post-mutation and post-commit.
@@ -371,18 +373,18 @@ def _entry_mutation_response(txn: Transaction, host: str) -> ResponseReturnValue
         Flask response tuple ``(html, 200, headers)``.
     """
     if not _owner_asks(txn):
-        return render_mobile_card(txn, card_prefix=host), 200, {
-            "HX-Retarget": f"#{card_dom_id(txn, host)}",
-        }
+        card, status, headers = answer_a_companion(txn, host)
+        return card, status, {**headers, "HX-Retarget": f"#{card_dom_id(txn, host)}"}
     # One pass for all of it, opened after the save: nothing below writes.
-    read_pass = fragment_pass(txn)
+    fragment = fragment_of(txn)
     window = render_window(
-        txn, read_pass=read_pass, purchase_notice=_cash_back_notice(txn, read_pass),
+        txn, read_pass=fragment.read_pass,
+        purchase_notice=_cash_back_notice(txn, fragment.read_pass),
     )
     cells = render_changed_cells(
-        txn, txn.rolled_into, read_pass, wrap_div=True, wrap_oob=True,
+        fragment, txn.rolled_into, wrap_div=True, wrap_oob=True,
     )
-    return window + cells, 200, {"HX-Trigger": refresh_after(txn)}
+    return window + cells, 200, {"HX-Trigger": refresh_after(txn, fragment.standing)}
 
 
 def _refused_reference_response(txn_id: int, host: str) -> ResponseReturnValue:

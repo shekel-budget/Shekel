@@ -27,13 +27,19 @@ the balance he typed, he presses No by mistake, then Paid, then this message's U
 would stand, and Paid would never ask again.  So a press that says one offers no Undo, and he
 changes the answer in the payment's own window.
 
+**A press that leaves nothing in the cell it was made in says where the item went**
+(step#6537, :class:`~app.services.plan_parts.Standing`): "Electric paid, $120.00. It now shows
+in the Dec 30 paycheck.", planned in the one before and paid today.  And a move says what it
+left: $60.00 of groceries already bought stays in the paycheck it was bought in (ruling#7991).
+
 **Which door a press goes to is not here**: that is a URL (:mod:`app.routes._act_said`).
 
 Architecture: no Flask imports; ORM rows in, frozen dataclasses out; writes nothing.
 """
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import date
 from decimal import Decimal
 from enum import Enum, auto
 
@@ -49,7 +55,8 @@ from app.services.one_time_answer import (
     terms_after_a_move,
     terms_of,
 )
-from app.services.pay_calendar import calendar_for
+from app.services.pay_calendar import DerivedPeriod, calendar_for
+from app.services.plan_parts import Standing
 from app.services.row_valuation import settled_figure
 from app.services.status_seam import card_paid_on
 from app.services.stored_fields import KEPT_BY_THE_APP, stored_fields
@@ -153,17 +160,19 @@ class ItemBefore:
 
 
 def receipt_of(
-    item: Transaction | Transfer, before: ItemBefore, *,
+    item: Transaction | Transfer, before: ItemBefore, standing: Standing, *,
     typed: Decimal | None = None, moves_to: int | None = None,
 ) -> Receipt:
     """Return what the press just committed did to *item*.
 
     One fact is said, the first of these that changed: whether it is paid, its paycheck, its
-    amount.  A press that changed none of them saved something else.
+    amount.  A press that changed none of them saved something else.  Where the item is now
+    is said beside it, if it left the cell it was pressed in.
 
     Args:
         item: The row or transfer, after the commit.
         before: What it was (:meth:`ItemBefore.read`).
+        standing: Where it is now, seen from that cell.
         typed: The amount somebody typed for it in the press, or ``None``.
         moves_to: The paycheck the press asked to move it to, or ``None``.
     """
@@ -172,18 +181,53 @@ def receipt_of(
         # A card's worked-out payment stays where it is, skipped, and so does each before the
         # paycheck asked for (``transfer_service._payoff_move``): no one press plans them all.
         return Receipt(f"{_name_of(item)} put off.")
-    if "status_id" in changed:
-        return _of_a_status(item, before, alone=changed <= _AN_ACTS_OWN)
-    if "pay_period_id" in changed:
-        payday = item.pay_period.start_date
+    if "pay_period_id" in changed and "status_id" not in changed:
         back = WayBack(TakenBackBy.MOVE_BACK, before.held["pay_period_id"])
         return Receipt(
-            f"{_name_of(item)} moved to the {payday:%b} {payday.day} paycheck.",
+            f"{_name_of(item)} moved to {_paycheck_of(item.pay_period.start_date)}."
+            f"{_what_a_move_left(item, standing)}",
             back if changed <= _A_MOVES_OWN and _a_move_back_restores(item, before) else None,
         )
-    if typed is not None:
-        return Receipt(f"{_name_of(item)} is now {money_text(typed)}.")
-    return Receipt("Saved.")
+    if "status_id" in changed:
+        receipt = _of_a_status(item, before, alone=changed <= _AN_ACTS_OWN)
+    elif typed is not None:
+        receipt = Receipt(f"{_name_of(item)} is now {money_text(typed)}.")
+    else:
+        receipt = Receipt("Saved.")
+    return replace(receipt, says=f"{receipt.says}{_where_it_went(standing.gone_to)}")
+
+
+def _where_it_went(paycheck: DerivedPeriod | None) -> str:
+    """Return the sentence saying which paycheck an item is in now, or nothing.
+
+    Args:
+        paycheck: :attr:`~app.services.plan_parts.Standing.gone_to`.
+    """
+    if paycheck is None:
+        return ""
+    return f" It now shows in {_paycheck_of(paycheck.start_date)}."
+
+
+def _paycheck_of(payday: date) -> str:
+    """Return what the paycheck paid on *payday* is called: "the Dec 30 paycheck"."""
+    return f"the {payday:%b} {payday.day} paycheck"
+
+
+def _what_a_move_left(item: Transaction | Transfer, standing: Standing) -> str:
+    """Return the sentence saying what a move of *item* left where it was, or nothing.
+
+    Args:
+        item: The row or transfer, moved.
+        standing: Where it is now.
+    """
+    left = [
+        f"{money_text(part.spent)} in {_paycheck_of(part.paycheck.start_date)}"
+        for part in standing.parts if not part.is_own
+    ]
+    if not left:
+        return ""
+    paid = "spent" if isinstance(item, Transaction) and item.tracks_purchases else "paid"
+    return f" What was already {paid} stays where it was: {', '.join(left)}."
 
 
 def receipt_of_a_delete(item: Transaction) -> Receipt:

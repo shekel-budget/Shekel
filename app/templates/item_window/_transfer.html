@@ -6,17 +6,17 @@
     it, in the frame every item shares (`_window.html`).
 
     Opened from a leg's grid cell it answers into that cell, which `leg_account_id` and
-    `shown_in` name (plan step balance:X-bi-6-1, ruling **R-BAL87**); from the transfers page
+    `cell` name (plan step balance:X-bi-6-1, ruling **R-BAL87**); from the transfers page
     it answers into that page's. -#}
 {% set name = xfer.name or 'Transfer' %}
 {% set item = xfer %}
 {% set form_id = "xfer-edit-" ~ xfer.id %}
 {% set form_url = url_for('transfers.update_transfer', xfer_id=xfer.id) %}
-{% set cell_id = leg_dom_id(xfer.id, leg_account_id, shown_in) if leg_account_id else "xfer-cell-" ~ xfer.id %}
+{% set cell_id = leg_dom_id(xfer.id, leg_account_id, cell.shown_in) if leg_account_id else "xfer-cell-" ~ xfer.id %}
 {% set skip_url = url_for('transfers.cancel_transfer', xfer_id=xfer.id) %}
 {% set item_url = url_for('transfers.edit_transfer_template', template_id=xfer.transfer_template_id) if xfer.transfer_template_id else none %}
 {% set match_accounts = {xfer.from_account_id: xfer.from_account.name, xfer.to_account_id: xfer.to_account.name} %}
-{% set says_where = says_its_paycheck(shown_in) if leg_account_id else "" %}
+{% set says_where = says_its_paycheck(cell.shown_in, cell.divided) if leg_account_id else "" %}
 {% set refusal_says = refusal.facts if refusal else none %}
 {% set refusal_is_an_answer = answer_refused %}
 {% set undo_question = transfer_undo_question(xfer, undo, settled[xfer.id]) if undo else none %}

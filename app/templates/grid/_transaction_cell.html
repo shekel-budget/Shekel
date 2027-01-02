@@ -157,7 +157,7 @@
 {#- On a filled chip nothing in a colour of its own is readable, so everything here takes the
     chip's ink (`to_pay.css`). -#}
 {% set on_fill = mark and mark.is_to_pay_now %}
-{% if wrap_div is defined and wrap_div %}<div id="{{ cell_dom_id(t, shown_in) }}"{% if wrap_oob is defined and wrap_oob %} hx-swap-oob="true"{% endif %} {{ says_its_paycheck(shown_in) }}>{% endif %}
+{% if wrap_div is defined and wrap_div %}<div id="{{ cell_dom_id(t, shown_in) }}"{% if wrap_oob is defined and wrap_oob %} hx-swap-oob="true"{% endif %} {{ says_its_paycheck(shown_in, part.is_divided) }}>{% endif %}
 <div class="txn-chip st-{{ chip_state }}{% if mark %} bill-{{ mark.state.value }}{% endif %}{% if error_msg %} text-danger{% elif is_conflict %} text-warning{% endif %}">
   {# Clicking the amount, or its cell beside it, opens the anchored action
      card (rebuild decision 2): grid_edit.js's delegated handler reads data-txn-id

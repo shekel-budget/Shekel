@@ -43,7 +43,12 @@ from app.services.figure_notes import figure_notes_by_key
 from app.services.hand_paid_bills import marks_by_part
 from app.services.row_valuation import settled_figure
 from app.services.settle_day import SettleDay, settle_day_of
-from app.services.plan_parts import PlanPart, plan_parts, planned_by_part
+from app.services.plan_parts import (
+    PlanPart,
+    Standing,
+    plan_parts,
+    planned_by_part,
+)
 from app.services.planned_and_spent import PlannedAndSpent, planned_amounts
 from app.services.transaction_service import (
     credit_opens_the_popover_by_key,
@@ -172,12 +177,25 @@ def fragment_pass(item: PlanItem) -> BalanceContext:
     return BalanceContext.build(parent_of(item).user_id)
 
 
-def _paycheck_asked(read_pass: BalanceContext) -> int | None:
-    """Return the paycheck whose cell or card this request came from, or ``None``.
+class CellShown(NamedTuple):
+    """One item's cell or card, as the page holding it was drawn.
 
-    ``shown_in``, which the element around every cell and card, and a popup they
-    open, sends with each request made inside it (``says_its_paycheck`` in
-    ``grid/_grid_row_macros.html``), so no form lists it and no press leaves it out
+    Attributes:
+        shown_in: Its paycheck's id.
+        divided: Whether the item had another beside it
+            (:attr:`~app.services.plan_parts.PlanPart.is_divided`).
+    """
+
+    shown_in: int
+    divided: bool
+
+
+def _cell_asked(read_pass: BalanceContext) -> CellShown | None:
+    """Return the cell or card this request came from, or ``None``.
+
+    ``shown_in`` and ``divided``, which the element around every cell and card, and a
+    popup they open, sends with each request made inside it (``says_its_paycheck`` in
+    ``grid/_grid_row_macros.html``), so no form lists them and no press leaves them out
     (step#6533).  ``None`` where nothing sent one, as another page's press does not,
     and where what was sent is no saved paycheck of the owner's.
 
@@ -186,7 +204,9 @@ def _paycheck_asked(read_pass: BalanceContext) -> int | None:
     """
     sent = parse_row_id(request.values.get("shown_in"))
     paycheck = read_pass.calendar().period_by_id(sent)
-    return None if paycheck is None else paycheck.period_id
+    if paycheck is None:
+        return None
+    return CellShown(paycheck.period_id, "divided" in request.values)
 
 
 class Drawn(NamedTuple):
@@ -205,41 +225,70 @@ class Drawn(NamedTuple):
     shown_in: int
 
 
-def what_is_drawn(item: PlanItem, read_pass: BalanceContext) -> Drawn:
-    """Return what ONE fragment draws of *item*, and for which cell or card.
+class Fragment(NamedTuple):
+    """What ONE answer about one item is drawn from, opened once for all of it.
 
-    What the item has in the paycheck of the cell or card the request came from
-    (:func:`_paycheck_asked`).  Where it has nothing there, moved in another tab for one,
-    or none was sent, its own (:func:`~app.services.plan_parts.plan_parts`, the function
-    the pages draw it by): the paycheck it is unpaid in, else the one what is left of it
-    stands in.
+    Attributes:
+        read_pass: The answer's pass (:func:`fragment_pass`), opened after whatever the
+            door wrote.
+        standing: Where the item stands on it, seen from the cell or card the request
+            came from.
+    """
+
+    read_pass: BalanceContext
+    standing: Standing
+
+
+def fragment_of(item: PlanItem, read_pass: BalanceContext | None = None) -> Fragment:
+    """Return what an answer about *item* is drawn from: its pass, and where it stands.
 
     Args:
-        item: The row or transfer side the fragment renders.
-        read_pass: The fragment's pass (:func:`fragment_pass`), opened after
-            whatever the door wrote.
+        item: The row or transfer side.
+        read_pass: The pass of an answer that has opened one; ``None`` opens it here.
     """
-    parts = plan_parts([item], read_pass)
-    asked = _paycheck_asked(read_pass)
-    part = next(
-        (part for part in parts if part.paycheck.period_id == asked), parts[0],
+    read_pass = fragment_pass(item) if read_pass is None else read_pass
+    cell = _cell_asked(read_pass)
+    return Fragment(read_pass, Standing(
+        tuple(plan_parts([item], read_pass)),
+        cell_in=None if cell is None else cell.shown_in,
+        was_divided=cell is not None and cell.divided,
+    ))
+
+
+def what_is_drawn(standing: Standing) -> Drawn:
+    """Return what ONE fragment draws of an item, and for which cell or card.
+
+    What the item has in the paycheck of the cell or card the request came from
+    (:func:`_cell_asked`).  Where it has nothing there, or none was sent, its own
+    (:func:`~app.services.plan_parts.plan_parts`, the function the pages draw it by): the
+    paycheck it is unpaid in, else the one what is left of it stands in.  A press that
+    leaves nothing there has the page loaded again (:func:`refresh_after`).
+
+    Args:
+        standing: Where the item stands (:func:`fragment_of`).
+    """
+    part = standing.here or standing.parts[0]
+    return Drawn(
+        part, part.paycheck.period_id if standing.cell_in is None else standing.cell_in,
     )
-    return Drawn(part, part.paycheck.period_id if asked is None else asked)
 
 
-def paycheck_shown(item: PlanItem, read_pass: BalanceContext) -> int:
-    """Return the paycheck of the cell *item*'s popup was opened from.
+def cell_shown(item: PlanItem, read_pass: BalanceContext) -> CellShown:
+    """Return the cell *item*'s popup was opened from.
 
     The one sent, whether or not the item still has anything there: the popup's Save
     lands in the cell that opened it, on a page that may be older than a move made in
-    another tab.  Where none was sent, the paycheck its cell is drawn in.
+    another tab.  Where none was sent, the cell of its own paycheck.
 
     Args:
         item: The row or transfer side the popup is for.
         read_pass: The popup's pass.
     """
-    asked = _paycheck_asked(read_pass)
-    return what_is_drawn(item, read_pass).shown_in if asked is None else asked
+    asked = _cell_asked(read_pass)
+    if asked is not None:
+        return asked
+    own = plan_parts([item], read_pass)[0]
+    return CellShown(own.paycheck.period_id, own.is_divided)
 
 
 def amounts_against(item: PlanItem, basis: AmountBasis) -> RenderAmounts:
@@ -623,25 +672,35 @@ def _page_cash_flow() -> CashFlowSet | None:
     )
 
 
-def refresh_after(txn: Transaction) -> str:
+def refresh_after(txn: Transaction, standing: Standing) -> str:
     """Return the ``HX-Trigger`` of a change to *txn* that redraws its one cell.
 
     ``balanceChanged``, which redraws the totals beside the cell; or
-    ``gridRefresh``, which reads the page again, where the change took *txn* off
-    it.  A Savings bill is on checking's grid while checking's money is in it
-    (ruling#7096), so its payment put back on Savings, or its last checking
-    purchase deleted or moved, leaves a row there that the totals no longer
-    count.
+    ``gridRefresh``, which reads the page again, where one cell cannot say what
+    the change did:
+
+    * **It took *txn* off the page.**  A Savings bill is on checking's grid
+      while checking's money is in it (ruling#7096), so its payment put back on
+      Savings, or its last checking purchase deleted or moved, leaves a row
+      there that the totals no longer count.
+    * **The cell pressed is not the whole of it** (step#6537).  Paid counts in
+      the paycheck of the day it was paid, so a bill paid on another one's day
+      leaves its cell for that one's, and a day corrected moves it again; a
+      purchase made in the paycheck before draws a second cell there; and a
+      press on either of two changes what the other says.
 
     **The requester IS the row's owner**, as :func:`fragment_balance_line` asks
     of its caller: a companion draws no grid.
 
     Args:
         txn: The row, after the change is committed.
+        standing: Where it stands (:func:`fragment_of`).
 
     Returns:
         The event's name.
     """
+    if not standing.one_cell_says_it:
+        return "gridRefresh"
     page = _page_cash_flow()
     if page is None or draws_with_its_money(page, txn):
         return "balanceChanged"
@@ -708,7 +767,9 @@ def render_transfer_cell(xfer: Transfer, **extra: Any) -> str:
     )
 
 
-def render_transaction_cell(item: PlanItem, **extra: Any) -> str:
+def render_transaction_cell(
+    item: PlanItem, fragment: Fragment | None = None, **extra: Any,
+) -> str:
     """Render a row's or a transfer side's grid cell with its amount and entry context.
 
     Wraps render_template so every HTMX cell response includes everything the
@@ -740,6 +801,8 @@ def render_transaction_cell(item: PlanItem, **extra: Any) -> str:
 
     Args:
         item: The row, or the transfer side, to render.
+        fragment: What an answer that draws more than the cell is drawn from
+            (:func:`fragment_of`); ``None`` opens the cell's own.
         **extra: Additional keyword arguments forwarded to
             render_template (e.g. ``wrap_div=True``, ``wrap_oob=True``,
             ``conflict=True``, ``error=<message>``).
@@ -752,8 +815,8 @@ def render_transaction_cell(item: PlanItem, **extra: Any) -> str:
             answer.
         BaselineMissingError: The owner has no baseline scenario (ruling R-BW).
     """
-    read_pass = fragment_pass(item)
-    return _draw_cells([what_is_drawn(item, read_pass)], read_pass, **extra)
+    read_pass, standing = fragment_of(item) if fragment is None else fragment
+    return _draw_cells([what_is_drawn(standing)], read_pass, **extra)
 
 
 def _draw_cells(
@@ -818,10 +881,9 @@ def render_cells_in(
 
 
 def render_changed_cells(
-    txn: Transaction, carried_into: Transaction | None, read_pass: BalanceContext,
-    **extra: Any,
+    fragment: Fragment, carried_into: Transaction | None, **extra: Any,
 ) -> str:
-    """Render *txn*'s cell, then every cell its budget was carried on to, out of band.
+    """Render a changed row's cell, then every cell its budget was carried on to, out of band.
 
     An envelope Carry Forward Unpaid settled is linked to the next paycheck's
     row, *carried_into*, whose figure is worked out from what the envelope recorded
@@ -865,21 +927,22 @@ def render_changed_cells(
     writes.
 
     Args:
-        txn: The row a save changed.
+        fragment: What the row a save changed is drawn from (:func:`fragment_of`),
+            opened after the commit.
         carried_into: The row its budget was carried into
             (``Transaction.rolled_into``), read before the write where the
             write may clear it and rendered after the commit; ``None`` for a
             row that carried nothing forward.
-        read_pass: *txn*'s pass (:func:`fragment_pass`), opened after the commit.
-        **extra: :func:`render_transaction_cell`'s, for *txn*'s own cell.
+        **extra: :func:`render_transaction_cell`'s, for the changed row's own cell.
 
     Returns:
-        The rendered cells, *txn*'s first and then the nearest paycheck's.
+        The rendered cells, the changed row's first and then the nearest paycheck's.
 
     Raises:
         AmountUnresolvable: As :func:`render_transaction_cell`.
     """
-    cells = [_draw_cells([what_is_drawn(txn, read_pass)], read_pass, **extra)]
+    read_pass, standing = fragment
+    cells = [_draw_cells([what_is_drawn(standing)], read_pass, **extra)]
     target = carried_into
     while target is not None:
         # In its own paycheck, never the one the request came from, which is

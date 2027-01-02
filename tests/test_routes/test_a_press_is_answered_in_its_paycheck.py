@@ -100,11 +100,15 @@ def _saying(element):
 
 
 def _said(html):
-    """Return ``{an element's id: the paycheck it says}``, each saying it to htmx too."""
+    """Return ``{an element's id: the paycheck it says}``, each saying it to htmx too.
+
+    Whether it says the item has another is graded in
+    ``test_a_press_that_sends_an_item_elsewhere.py``.
+    """
     said = {}
     for element in _saying(parsed(html)):
         paycheck = element.attributes["data-shown-in"]
-        assert json.loads(element.attributes["hx-vals"]) == {"shown_in": paycheck}
+        assert json.loads(element.attributes["hx-vals"])["shown_in"] == paycheck
         said[element.attributes["id"]] = int(paycheck)
     return said
 

@@ -154,6 +154,61 @@ def test_one_paid_goes_to_todays_paycheck_once_the_list_is_shut(
     assert shows.errors == EMPTY_LIST
 
 
+def test_an_undo_over_the_list_reads_the_page_again(a_page, auth_client, boots):
+    """The first pair paid in the list and taken back: the box says both are to pay, at once.
+
+    The list goes with the page it stood on, as after any other Undo, and opened again it has
+    two to pay.  A phone's sheet stands over the message, so there it is pressed once the list
+    is shut.
+    """
+    shows = BoxWindow(a_page("computer"), auth_client)
+    shows.show()
+    shows.pays.first.click()
+    shows.settle()
+    assert "1/2" in shows.box.inner_text()
+    shows.sent.clear()
+
+    shows.page.locator("#act-said .act-said__undo").click()
+    shows.settle()
+
+    assert "GET /grid" in shows.sent
+    assert shows.window.count() == 0
+    assert "1/2" not in shows.box.inner_text()
+    assert recorded(boots[0].id)[0] == ref_cache.status_id(StatusEnum.PROJECTED)
+    shows.box.click()
+    shows.settle()
+    assert "$42.50 still to pay" in shows.says()
+    assert shows.errors == EMPTY_LIST
+
+
+def test_an_undo_beside_what_is_typed_waits_for_it(a_page, auth_client, boots):
+    """The first pair paid, the second's window opened from the list, and 11.00 typed there.
+
+    Undo takes the payment back and the 11.00 stays; the page is read once the window is shut.
+    """
+    shows = BoxWindow(a_page("computer"), auth_client)
+    shows.show()
+    shows.pays.first.click()
+    shows.settle()
+    shows.page.locator(f"#box-line-{boots[1].id}").click()
+    shows.settle()
+    shows.window.locator("[data-amount]").fill("11.00")
+    shows.sent.clear()
+
+    shows.page.locator("#act-said .act-said__undo").click()
+    shows.settle()
+
+    assert recorded(boots[0].id)[0] == ref_cache.status_id(StatusEnum.PROJECTED)
+    assert shows.window.locator("[data-amount]").input_value() == "11.00"
+    assert "GET /grid" not in shows.sent
+
+    shows.window.locator('[data-action="close-popover"]').click()
+    shows.settle()
+    assert "GET /grid" in shows.sent
+    assert "1/2" not in shows.box.inner_text()
+    assert shows.errors == EMPTY_LIST
+
+
 @SIZES
 def test_one_is_opened_and_the_list_come_back_to(a_page, auth_client, boots, size):
     """The second's own window in the list's place, its amount put right, and the list again."""

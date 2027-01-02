@@ -480,10 +480,21 @@ function putBackUnseen(button) {
 // would miss, and for a window that stays on the screen, whose typing it would throw away:
 // one opened since, and one its own press only draws again.
 document.addEventListener('gridRefresh', function(e) {
-    pageReadOwed = waitingPresses.size > 0
-        || Boolean(activePopover && !endsTheWindow(e.target));
+    pageReadOwed = waitingPresses.size > 0 || Boolean(
+        activePopover && !endsTheWindow(e.target) && !isUndoneOverAList(e.target));
     if (pageReadOwed) e.stopPropagation();
 }, true);
+
+/**
+ * Whether *pressed* is a message's Undo, and the open window the list of what a box holds.
+ *
+ * The press taken back is most likely one of that list's own, which would go on saying Paid
+ * beside a total that is no longer so (step#6532).  Nothing is typed in a list, so the page is
+ * read at once, as after any other Undo, and the list goes with it.
+ */
+function isUndoneOverAList(pressed) {
+    return Boolean(pressed.closest('.act-said') && activePopover.querySelector('#box-window'));
+}
 
 /**
  * Whether the open window is done with once *pressed* is answered: a press in it, but for a
@@ -509,8 +520,7 @@ function readThePageIfOwed() {
  * Not at one in the app's question window (_confirm_modal.html), which stands outside this
  * one: shutting it there would take away the very button the answer is for, or the purchase
  * list an answered delete lands in (plan step bank_import:X-gb).  Nor at the short message
- * of the press before (_act_said.html): its Undo is about another item, and what is typed
- * here stays.
+ * of the press before (_act_said.html): what is typed here stays when its Undo is pressed.
  */
 function handleClickOutside(event) {
     if (event.target.closest('.modal, .modal-backdrop, #act-said')) return;

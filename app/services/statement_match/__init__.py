@@ -201,6 +201,7 @@ from ._container import MintedEnvelopes
 from ._candidates import candidates_for
 from ._create import create_purchase_from_line
 from ._creations import (
+    BILL_PREFIX,
     NEW_ENVELOPE,
     RECORD_AS_INCOME,
     BillCharge,
@@ -326,6 +327,7 @@ __all__ = [
     "UndoneItem",
     "UndoneKind",
     "UndoPlan",
+    "BILL_PREFIX",
     "NEW_ENVELOPE",
     "RECEIPT_LIMIT",
     "RECORD_AS_INCOME",

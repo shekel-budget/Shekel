@@ -34,6 +34,7 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
 
     from ._offers import BankLine, MatchProposal
     from ._placement import Placement
+    from ._short_bills import ShortBill
     from ._subjects import CandidateRow
 
 #: How many of several items a line names before it counts the rest.
@@ -233,6 +234,21 @@ def _outside(rows: "tuple[CandidateRow, ...]", day: "date") -> str:
     if any(row.is_outside_its_paycheck(day) for row in rows):
         return f", {OUTSIDE_ITS_PAYCHECK}"
     return ""
+
+
+def rest_of(bill: "ShortBill") -> "Words":
+    """Return what a line is that the bank took for exactly what was left of *bill* (step#8039).
+
+    Args:
+        bill: The paid bill, taken for less than was planned.
+
+    Returns:
+        *the rest of Electric, $50.00 of $120.00*.
+    """
+    return (
+        plain("the rest of "), strong(bill.name),
+        plain(f", {money_text(bill.rest)} of {money_text(bill.planned)}"),
+    )
 
 
 def by_your_rule(placement: "Placement | InflowPlacement") -> "Words":

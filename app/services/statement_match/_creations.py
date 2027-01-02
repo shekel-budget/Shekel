@@ -318,6 +318,17 @@ def parse_place_token(value: object) -> "int | None":
     return parse_row_id(value[len(PLACE_PREFIX):])
 
 
+#: The prefix of what the destination control submits for a bill already Paid that the line is
+#: another charge of (step#8039).  Such a line is no purchase, so the form's reader takes it for
+#: an act of its own (:class:`BillCharge`).
+BILL_PREFIX: str = "bill:"
+
+
+def bill_token(transaction_id: int) -> str:
+    """Return what the destination control submits to add a line to the bill *transaction_id*."""
+    return f"{BILL_PREFIX}{transaction_id}"
+
+
 @dataclass(frozen=True)
 class PlaceIn:
     """The destination field's PLACE arm, as the schema hands it to the door.
@@ -631,6 +642,11 @@ class BillCharge:
     transaction_id: int
     reviewed_line: "ReviewedLine | None" = None
     separate_from: "frozenset[ReviewedRow]" = frozenset()
+
+    @property
+    def select_value(self) -> str:
+        """Return which button says this (:attr:`PurchaseCreation.select_value`)."""
+        return bill_token(self.transaction_id)
 
 
 @dataclass(frozen=True)

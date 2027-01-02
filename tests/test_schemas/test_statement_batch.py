@@ -571,6 +571,18 @@ class TestThePassIsBounded:
 
         assert "600 answers at once" in str(raised.value)
 
+    def test_the_charges_of_paid_bills_are_bounded_with_them(self):
+        """step#8039: 300 matches and 300 lines put with a bill are 600 answers."""
+        pairs = self._matches(300) + [
+            pair for line in range(1000, 1300)
+            for pair in ((f"act-{line}", "add"), (f"destination-{line}", "bill:3"))
+        ]
+
+        with pytest.raises(ValidationError) as raised:
+            _load(_form(pairs))
+
+        assert "600 answers at once" in str(raised.value)
+
 
 #: Comfortably past the deleted ceiling, and past any real group: ruling
 #: **R-FS**'s largest measured shape is a payroll deposit against three.

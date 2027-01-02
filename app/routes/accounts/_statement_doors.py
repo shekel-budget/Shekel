@@ -63,6 +63,7 @@ from app.utils.log_events import (
 from app.services.balance_at import BalanceContext
 from app.services.statement_match import (
     NEW_ENVELOPE,
+    BillCharge,
     Consent,
     IncomeCreation,
     MatchSubmission,
@@ -463,8 +464,9 @@ def submitted_match(submitted) -> MatchSubmission:
 def submitted_item_count(submitted) -> int:
     """Return how many ACTS one loaded pass carries.
 
-    **Every kind, counted once** (ruling **bank_import:R-GW**): the five a
-    pass carries, matches, purchases, deposits, transfers and skips.  A count
+    **Every kind, counted once** (ruling **bank_import:R-GW**): the six a
+    pass carries, matches, purchases, deposits, further charges of a paid bill,
+    transfers and skips.  A count
     that left one out would make the audit trail disagree with
     ``applied_count`` for any pass holding that kind, and it was written a
     kind short once already -- for the deposit, which is why the sentence
@@ -484,6 +486,7 @@ def submitted_item_count(submitted) -> int:
         len(submitted["matches"])
         + len(submitted["creations"])
         + len(submitted["incomes"])
+        + len(submitted["bill_charges"])
         + len(submitted["skips"])
         + len(submitted["transfers"])
     )
@@ -566,6 +569,13 @@ def submitted_batch(submitted) -> ReviewedBatch:
             IncomeCreation(line_id=item["line_id"], **_what_add_was_shown(item))
             for item in submitted["incomes"]
         ),
+        bill_charges=tuple(
+            BillCharge(
+                line_id=item["line_id"], transaction_id=item["transaction_id"],
+                **_what_add_was_shown(item),
+            )
+            for item in submitted["bill_charges"]
+        ),
         # The Transfer pane's lines (step#5047).
         transfers=_transfer_creations(submitted["transfers"]),
         skips=tuple(
@@ -602,10 +612,10 @@ def _transfer_creations(items: "list[dict]") -> "tuple[TransferCreation, ...]":
 
 
 def _what_add_was_shown(item: dict) -> dict:
-    """Return what the ADD card showed the owner, as either creation takes it.
+    """Return what the ADD card showed the owner, as each thing it can make takes it.
 
     Args:
-        item: One loaded creation or income.
+        item: One loaded creation, income or further charge of a bill.
 
     Returns:
         ``reviewed_line`` and ``separate_from``, each only where the body

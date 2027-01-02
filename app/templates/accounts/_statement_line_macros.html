@@ -78,7 +78,7 @@
 {% endif %}
 {% endmacro %}
 
-{# A Yes of the line's own: to its match, or to what its store's rule would do. #}
+{# A Yes of the line's own: to its match, or to what it is suggested to be added as. #}
 {% macro own_yes(waiting) %}
 {% set id = waiting.line.line_id %}
 {% if waiting.suggested %}
@@ -88,13 +88,8 @@
 {% endcall %}
 {% else %}
 {% call act_form(waiting, "add") %}
-  {% if waiting.choices.adding.envelopes %}
-  {% set home = waiting.choices.adding.envelopes[0] %}
-  <input type="hidden" name="destination-{{ id }}" value="{{ home.value }}">
-  {{ made_envelope(id, home) }}
-  {% else %}
-  <input type="hidden" name="destination-{{ id }}" value="income">
-  {% endif %}
+  <input type="hidden" name="destination-{{ id }}" value="{{ waiting.suggested_add.destination }}">
+  {{ made_envelope(id, waiting.suggested_add) }}
   <button type="submit" class="bank-yes" aria-label="Yes, {{ waiting.line.merchant_label }} {{ waiting.line.amount | bank_figure }} is right">Yes</button>
 {% endcall %}
 {% endif %}
@@ -105,7 +100,7 @@
 {% macro yes_or_no(waiting, shares) %}
 {% set id = waiting.line.line_id %}
 {% if waiting.suggested and waiting.suggested.asks %}
-{% elif waiting.suggested or waiting.by_rule %}
+{% elif waiting.suggested or waiting.suggested_add %}
 {% if shares %}
 <input type="hidden" name="line-{{ id }}" value="{{ waiting.line | reviewed_line_token }}" form="bank-yes">
 {{ match_fields(waiting, "bank-yes") }}
@@ -187,13 +182,16 @@
 {% if held %}<input type="hidden" name="separate-{{ id }}" value="{{ held.rows | reviewed_rows_token }}">{% endif %}
 {% endmacro %}
 
-{# What a line may be recorded as with one press: an envelope of its paycheck, a card's own
-   charge, or money in. #}
+{# What a line may be recorded as with one press: more of a bill the bank took for less than was
+   planned (step#8039), an envelope of its paycheck, a card's own charge, or money in. #}
 {% macro one_press(waiting, adding, held) %}
 {% set id = waiting.line.line_id %}
 {% set picked = adding.tab.chosen if adding.tab.records_a_purchase and adding.tab.refused else none %}
 {% call act_form(waiting, "add", "bank-buttons") %}
   {{ said_separate(id, held) }}
+  {% for bill in adding.bills %}
+  <button type="submit" class="bank-choice{% if picked == bill.select_value %} bank-picked{% endif %}" name="destination-{{ id }}" value="{{ bill.select_value }}">More of {{ bill.name }}<small>{{ money(bill.taken) }} of {{ money(bill.planned) }}, {{ bill.last_taken_on | day_with_year_if_not_this }}</small></button>
+  {% endfor %}
   {% for envelope in adding.envelopes %}
   {{ made_envelope(id, envelope) }}
   <button type="submit" class="bank-choice{% if picked == envelope.value %} bank-picked{% endif %}" name="destination-{{ id }}" value="{{ envelope.value }}">{{ envelope.name }}
@@ -295,7 +293,7 @@
 {% set asks = waiting.suggested is not none and waiting.suggested.asks %}
 <div class="bank-choices">
   {% if asks %}{{ items_form(waiting, pane, "bank-asks") }}{% endif %}
-  {% if (waiting.suggested or waiting.by_rule) and not held %}<p class="bank-lead">Not that. It is:</p>{% endif %}
+  {% if (waiting.suggested or waiting.suggested_add) and not held %}<p class="bank-lead">Not that. It is:</p>{% endif %}
   {% if held %}{{ already_held(waiting, held, none if asks else pane) }}{% endif %}
   {% if choices.adding %}<div class="bank-adds">{{ one_press(waiting, choices.adding, held) }}</div>{% endif %}
   <div class="bank-others">
@@ -320,7 +318,8 @@
 {# A LINE WITH NO ANSWER.  `shares` says the one Yes above its list answers for it. #}
 {% macro waiting_line(waiting, pane, shares=false) %}
 {% set line = waiting.line %}
-{% set under = waiting.suggested.says if waiting.suggested else waiting.by_rule %}
+{% set suggestion = waiting.suggested or waiting.suggested_add %}
+{% set under = suggestion.says if suggestion else none %}
 <li class="bank-line" id="line-{{ line.line_id }}" data-list="{{ waiting.standing.value }}" data-order="{{ waiting.order }}">
   <div class="bank-row{% if under and not shares %} bank-row-own{% endif %}">
     {% call facts_of(line, under) %}{{ line.merchant_label }}{% endcall %}

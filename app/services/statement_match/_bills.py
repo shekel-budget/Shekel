@@ -9,7 +9,8 @@ very money: a bill marked Paid at ``$200.00`` and the bank's ``$110.00`` beside 
 ``$310.00``.  So the charge is matched to the payment, which is what a match is for.
 
 **One reader for the page and the act.**  What a bill is refused for is
-:meth:`PaidBill.refusal`'s alone, so a bill that is offered is one the act takes.
+:meth:`PaidBill.refusal`'s alone, so a bill that is offered (:mod:`._short_bills`) is one the act
+takes.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in, a frozen dataclass out,
 no Flask import.  It READS and never writes.
@@ -24,6 +25,9 @@ from datetime import date
 from sqlalchemy.orm import joinedload
 
 from app.extensions import db
+from app.models.financial_event import EventShare, EventSide
+from app.models.statement_import import BankStatementLine
+from app.models.statement_match import StatementMatch
 from app.models.transaction import Transaction
 from app.services import transaction_service
 from app.services.money_moved import Share, explained, payments_of_each, recorded_load
@@ -109,3 +113,34 @@ def paid_bills(bill_ids: Collection[int], scope: ReviewScope) -> dict[int, PaidB
         bill.id: PaidBill(bill=bill, payments=tuple(payments), explained=lined)
         for bill, payments in zip(bills, paid_with, strict=True)
     }
+
+
+def bills_paid_near(days: tuple[date, date], scope: ReviewScope) -> tuple[PaidBill, ...]:
+    """Return the bills a bank line of this statement's account paid near *days*.
+
+    **What a charge of those days could be part of, and no more than that**: near is what
+    :meth:`PaidBill.refusal` calls near, and each charge is still asked about by it.
+
+    Args:
+        days: The first and the last day the bank took a charge asked about.
+        scope: The pass.
+
+    Returns:
+        A :class:`PaidBill` for each, in no order.
+    """
+    first, last = widened(days)
+    near = db.session.scalars(
+        db.select(EventShare.transaction_id)
+        .join(EventSide, EventSide.event_id == EventShare.event_id)
+        .join(StatementMatch, StatementMatch.id == EventSide.match_id)
+        .join(BankStatementLine, BankStatementLine.id == StatementMatch.bank_line_id)
+        .where(
+            EventSide.owner_id == scope.owner_id,
+            EventSide.account_id == scope.account_id,
+            EventShare.transaction_id.isnot(None),
+            EventShare.is_purchase.is_(False),
+            BankStatementLine.posted_on.between(first, last),
+        )
+        .distinct()
+    ).all()
+    return tuple(paid_bills(near, scope).values())

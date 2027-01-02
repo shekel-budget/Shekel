@@ -61,7 +61,7 @@ class TestACardDoesWhatItsActSays:
 
         assert payload == {
             "matches": [], "creations": [], "incomes": [], "skips": [],
-            "transfers": [],
+            "bill_charges": [], "transfers": [],
         }
         assert silent == EMPTY_TUPLE
 
@@ -125,6 +125,26 @@ class TestACardDoesWhatItsActSays:
         assert payload["incomes"] == [{"line_id": "7"}]
         assert payload["creations"] == EMPTY_LIST
 
+    def test_a_line_put_with_a_paid_bill_is_that_bills_charge(self):
+        """step#8039: the bill's id, and no purchase."""
+        payload, silent = reconcile_payload(_form([
+            ("act-7", "add"), ("destination-7", "bill:42"),
+        ]))
+
+        assert payload["bill_charges"] == [{"line_id": "7", "transaction_id": "42"}]
+        assert payload["creations"] == EMPTY_LIST
+        assert silent == EMPTY_TUPLE
+
+    @pytest.mark.parametrize("bill", ["", "-3", "042", "x", "42 "])
+    def test_a_bill_no_page_named_is_refused(self, bill):
+        """The door never sees an id ``RowId`` would not take."""
+        payload, _ = reconcile_payload(_form([
+            ("act-7", "add"), ("destination-7", f"bill:{bill}"),
+        ]))
+
+        with pytest.raises(ValidationError):
+            StatementBatchSchema().load(payload)
+
 
 class TestAnAddCardCarriesWhatItShowed:
     """The line as shown, and the rows the owner answered are not it (ruling#5151)."""
@@ -132,9 +152,9 @@ class TestAnAddCardCarriesWhatItShowed:
     _ROWS = "purchase:4:-50.00:1,transaction:9:-180.00:3"
 
     @pytest.mark.parametrize(("destination", "kind"), [
-        ("42", "creations"), ("income", "incomes"),
+        ("42", "creations"), ("income", "incomes"), ("bill:42", "bill_charges"),
     ])
-    def test_both_add_arms_carry_the_line_and_the_rows(self, destination, kind):
+    def test_each_add_arm_carries_the_line_and_the_rows(self, destination, kind):
         """The box's one value comes apart into one row each."""
         payload, _ = reconcile_payload(_form([
             ("act-7", "add"), ("line-7", "7:2026-06-10"),
@@ -158,7 +178,7 @@ class TestAnAddCardCarriesWhatItShowed:
         ]
 
     @pytest.mark.parametrize(("destination", "kind"), [
-        ("42", "creations"), ("income", "incomes"),
+        ("42", "creations"), ("income", "incomes"), ("bill:42", "bill_charges"),
     ])
     def test_an_unticked_box_costs_no_other_act_its_place_in_the_pass(
         self, destination, kind,
@@ -210,7 +230,7 @@ class TestAPressIsNeverLeftUnanswered:
 
         assert payload == {
             "matches": [], "creations": [], "incomes": [], "skips": [],
-            "transfers": [],
+            "bill_charges": [], "transfers": [],
         }
         assert silent == ("7",)
 
@@ -231,7 +251,7 @@ class TestAPressIsNeverLeftUnanswered:
 
         assert payload == {
             "matches": [], "creations": [], "incomes": [], "skips": [],
-            "transfers": [],
+            "bill_charges": [], "transfers": [],
         }
         assert silent == ("7",)
 
@@ -316,7 +336,7 @@ class TestTheOrderIsTheBankLinesAndNotTheFieldNames:
 
         assert payload == {
             "matches": [], "creations": [], "incomes": [], "skips": [],
-            "transfers": [],
+            "bill_charges": [], "transfers": [],
         }, why
         assert silent == (token,), why
 

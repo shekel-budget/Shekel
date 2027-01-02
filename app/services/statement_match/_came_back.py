@@ -4,7 +4,8 @@ Card step#4856, under ruling **bank_import:R-BI3**: a line whose press was refus
 what was submitted wherever it is still on offer, open, with the reason.
 
 * **An ADD** is refused where the books may already hold the line.  It comes back with those
-  items listed and the envelope it was pressed on picked (:func:`~._choices.choices_for`).
+  items listed and the envelope, or the paid bill (step#8039), it was pressed on picked
+  (:func:`~._choices.choices_for`).
 * **A TRANSFER** (task#5524 of step#5047) comes back with the account its owner picked chosen
   and what that account asks under it, answered as they left it.  What it asks reads a loan's
   record (:func:`~._transfer.transfers_came_back`).
@@ -33,14 +34,21 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from collections.abc import Mapping
 
     from ._batch import ReviewedBatch
-    from ._creations import IncomeCreation, PurchaseCreation, TransferCreation
+    from ._creations import (
+        BillCharge,
+        IncomeCreation,
+        PurchaseCreation,
+        TransferCreation,
+    )
     from ._leftovers import CreatableLine, RecordableInflow
     from ._opened import OpenedAsk
     from ._outcome import BatchOutcome
     from ._submission import MatchSubmission
 
 #: One door's submitted act: each names the one bank line it is about.
-_Act = TypeVar("_Act", "PurchaseCreation", "IncomeCreation", "TransferCreation")
+_Act = TypeVar(
+    "_Act", "PurchaseCreation | IncomeCreation | BillCharge", "TransferCreation",
+)
 
 
 @dataclass(frozen=True)
@@ -65,7 +73,7 @@ class FormEcho:
     """
 
     opened: "OpenedAsk | None" = None
-    refused_adds: "tuple[PurchaseCreation | IncomeCreation, ...]" = ()
+    refused_adds: "tuple[PurchaseCreation | IncomeCreation | BillCharge, ...]" = ()
     refused_transfers: "tuple[TransferCreation, ...]" = ()
     refused_matches: "tuple[MatchSubmission, ...]" = ()
     reach: MatchReach = MatchReach.EVERY_ROW
@@ -76,8 +84,8 @@ class FormEcho:
         return self.opened is not None and self.opened.line_id == line_id
 
     def refused_for(
-        self, kind: type, item: "CreatableLine | RecordableInflow",
-    ) -> "PurchaseCreation | IncomeCreation | None":
+        self, kinds: "tuple[type, ...]", item: "CreatableLine | RecordableInflow",
+    ) -> "PurchaseCreation | IncomeCreation | BillCharge | None":
         """Return the refused ADD one line is drawn again from.
 
         Only where the line still has that ADD to go back to.  A press can be
@@ -87,8 +95,9 @@ class FormEcho:
         draws them, with the reason above.
 
         Args:
-            kind: What the line's own ADD submits, :class:`~._creations
-                .PurchaseCreation` or :class:`~._creations.IncomeCreation`.
+            kinds: What the line's own ADD may submit: :class:`~._creations
+                .PurchaseCreation` and :class:`~._creations.BillCharge`, or
+                :class:`~._creations.IncomeCreation`.
             item: The line as this pass offers it.
 
         Returns:
@@ -99,7 +108,7 @@ class FormEcho:
         return next(
             (
                 add for add in self.refused_adds
-                if add.line_id == item.line.line_id and isinstance(add, kind)
+                if add.line_id == item.line.line_id and isinstance(add, kinds)
             ),
             None,
         )
@@ -121,7 +130,7 @@ def refusal_reasons(outcome: "BatchOutcome") -> "dict[int, str]":
 
 def refused_adds(
     batch: "ReviewedBatch", outcome: "BatchOutcome",
-) -> "tuple[PurchaseCreation | IncomeCreation, ...]":
+) -> "tuple[PurchaseCreation | IncomeCreation | BillCharge, ...]":
     """Return the ADDs one pass submitted and refused, as they were submitted.
 
     Args:
@@ -131,7 +140,7 @@ def refused_adds(
     Returns:
         Them, in the order the doors ran.
     """
-    return _refused_of(batch.creations + batch.incomes, outcome)
+    return _refused_of(batch.adds, outcome)
 
 
 def refused_transfers(

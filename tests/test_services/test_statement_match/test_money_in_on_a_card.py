@@ -583,7 +583,7 @@ class TestARefundGoesBackToAnEnvelope:
         assert only.choices.adding.tab.act is AddAct.PURCHASE
         assert [one.value for one in only.choices.adding.envelopes] == [str(envelope.id)]
         # Nobody has said where it goes, so nothing is suggested.
-        assert (only.suggested, only.by_rule) == (None, None)
+        assert (only.suggested, only.suggested_add) == (None, None)
 
         created = _record_as_purchase(
             seed_user, card, line, transaction_id=envelope.id,

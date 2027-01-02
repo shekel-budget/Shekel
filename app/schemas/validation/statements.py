@@ -728,6 +728,30 @@ class StatementIncomeSchema(BaseSchema):
     separate_from = fields.List(ReviewedRowField(), required=False)
 
 
+class StatementBillChargeSchema(BaseSchema):
+    """Validate ONE bank line becoming another charge of a bill already Paid (step#8039).
+
+    **The line, the bill and what the owner was shown, and no figure or day**, which come from
+    the recorded LINE inside the same transaction
+    (:mod:`app.services.statement_match._bill_charge`).
+
+    **Whether the bill takes it is the DOOR's question**, on :class:`StatementIncomeSchema`'s
+    terms: a nested error here would refuse the ENTIRE pass.
+    """
+
+    line_id = RowId(
+        required=True,
+        error_messages={"required": "Which statement line are you recording?"},
+    )
+    transaction_id = RowId(
+        required=True,
+        error_messages={"required": "Which bill is this charge part of?"},
+    )
+    #: What the owner was shown, on :class:`StatementPurchaseSchema`'s terms.
+    reviewed_line = ReviewedLineField(required=False)
+    separate_from = fields.List(ReviewedRowField(), required=False)
+
+
 class LoanMonthField(fields.Field):
     """Which month a payment into a loan pays, as the Transfer pane submitted it.
 
@@ -875,6 +899,13 @@ class StatementBatchSchema(Schema):
         fields.Nested(StatementIncomeSchema), required=False,
         load_default=list,
     )
+    #: The lines the owner said are another charge of a bill already Paid (step#8039).  **Its
+    #: own list** for ``incomes``' reason: it reaches a different door, which adds a payment to
+    #: a bill and records no purchase.
+    bill_charges = fields.List(
+        fields.Nested(StatementBillChargeSchema), required=False,
+        load_default=list,
+    )
     #: The lines the owner decided are explained by NOTHING (ruling
     #: **bank_import:R-JG**, plan step ``bank_import:X-gj-4b``).  **Its own
     #: list beside the three above** for the reason ``incomes`` is its own:
@@ -914,12 +945,13 @@ class StatementBatchSchema(Schema):
             len(data.get("matches", ()))
             + len(data.get("creations", ()))
             # **Every kind of act, and the sum is why this arm is stated over
-            # a list rather than per field**: five lists each carrying
-            # their own ceiling would admit FIVE TIMES what the bound says.
+            # a list rather than per field**: six lists each carrying
+            # their own ceiling would admit SIX TIMES what the bound says.
             # *This comment said "a third list" until plan step
             # ``bank_import:X-gj-4b`` added the fourth*, which is a claim about
             # the lines below it rather than a turn of phrase.
             + len(data.get("incomes", ()))
+            + len(data.get("bill_charges", ()))
             + len(data.get("skips", ()))
             + len(data.get("transfers", ()))
         )

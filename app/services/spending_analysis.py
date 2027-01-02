@@ -406,7 +406,9 @@ def payment_timeliness_from_txns(txns: list[PlanItem]) -> dict | None:
     (**ruling#6877**): an envelope closed from its purchases was paid on no one day, and the
     day it was closed says nothing about paying on time.  An item closed at ``$0.00`` holds
     no payment (rulings **R-BAL82**, **R-BAL90**), and one with no due date, which a transfer
-    may lack, has nothing to be on time for.
+    may lack, has nothing to be on time for.  Nor has a charge nobody planned
+    (:func:`_nobody_planned`): beside a $60.00 bill paid on its day, $15.00 more the bank took
+    under its name is no second bill, and was not late.
 
     **One paid in parts was paid on the day of its last payment** (a Decision on step#6239):
     $70.00 of a $120.00 bill on the 10th and $50.00 on the 20th is a bill due on the 15th paid
@@ -431,7 +433,7 @@ def payment_timeliness_from_txns(txns: list[PlanItem]) -> dict | None:
     days_early = [
         _days_early(item, payments[-1].happened.day)
         for item, payments in zip(txns, payments_of_each(txns), strict=True)
-        if item.due_date is not None and payments
+        if item.due_date is not None and payments and not _nobody_planned(item)
         and parent_of(item).status_id in settled_status_ids()
     ]
     if not days_early:
@@ -446,6 +448,20 @@ def payment_timeliness_from_txns(txns: list[PlanItem]) -> dict | None:
             Decimal(sum(days_early)) / Decimal(len(days_early))
         ).quantize(CENTS, rounding=ROUND_HALF_UP),
     }
+
+
+def _nobody_planned(item: PlanItem) -> bool:
+    """Return whether *item* is money that moved with nothing planned for it (step#6532).
+
+    A row no schedule wrote, planned at nothing and given no day, as one made to hold a bank's
+    charge is: the payday it reads as its due date is no day anybody was to pay it on.
+    """
+    return (
+        isinstance(item, Transaction)
+        and item.is_placed
+        and item.stated_due_date is None
+        and item.estimated_amount == ZERO
+    )
 
 
 def _days_early(item: PlanItem, paid_on: date) -> int:

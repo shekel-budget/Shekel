@@ -27,6 +27,7 @@ from app.enums import TxnTypeEnum
 from app.extensions import db
 from app.models.category import Category
 from app.services.balance_at import BalanceContext
+from app.services.one_off import place_row_of
 from app.services.spending_report_service import SpendingWindow, compute_spending_report
 from tests._cards import add_card
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
@@ -35,9 +36,11 @@ from tests._test_helpers import (
     capture_sql_statements,
     create_savings_account,
     create_transfer,
+    derived_span,
     generate_row_of,
     make_expense_template,
     one_off_row_of,
+    row_to_place,
     stored_transfer_of_no_item,
 )
 
@@ -486,6 +489,40 @@ def test_bills_on_time_counts_what_holds_a_payment(seed_user, seed_periods, plan
         "total_bills_paid": 5, "paid_on_time": 5, "paid_late": 0,
         "avg_days_before_due": Decimal("1.60"),
     }
+
+
+@pytest.mark.parametrize("amount_and_day, days_late", [
+    pytest.param(("0.00", None), None, id="nobody planned it"),
+    # Its payday, January 2, is the day it was due.
+    pytest.param(("15.00", None), 12, id="planned with no day"),
+    pytest.param(("0.00", date(2026, 1, 13)), 1, id="a day was given"),
+])
+def test_a_charge_nobody_planned_is_no_bill_paid_late(
+    seed_user, seed_periods, plan, amount_and_day, days_late,
+):
+    """Internet, $60.00, is paid on its day, and the bank takes $15.00 more under its name.
+
+    The $15.00 comes on January 14.  Planned at $0.00 and given no day, it was due on none: one
+    bill, on time.  Otherwise it is a second bill, 12 days late or 1: of two, one on time, and
+    (0 - 12) / 2 = -6.00 or (0 - 1) / 2 = -0.50.  Either way $75.00 was spent.
+    """
+    period, due = seed_periods[0], date(2026, 1, 12)
+    internet = plan(period, "Internet", "60.00", is_envelope=False, due_date=due)
+    paid(internet, on=due)
+    more = place_row_of(
+        internet.template, derived_span(period), row_to_place(*amount_and_day),
+        scenario_id=internet.scenario_id,
+    )
+    paid(more, on=date(2026, 1, 14), amount=Decimal("15.00"))
+
+    report = _report(seed_user, _pp_window(period))
+
+    late = int(days_late is not None)
+    assert report.hero.payment_timing == {
+        "total_bills_paid": 1 + late, "paid_on_time": 1, "paid_late": late,
+        "avg_days_before_due": Decimal(-(days_late or 0)) / (1 + late),
+    }
+    assert report.hero.spent_total == Decimal("75.00")
 
 
 def test_the_report_asks_no_more_for_eight_plans_than_for_two(seed_user, seed_periods, plan):

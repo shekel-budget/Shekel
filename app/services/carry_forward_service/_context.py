@@ -671,15 +671,16 @@ def _placed_dates(
 def _terms_once_carried(
     row: Transaction, ctx: _CarryForwardContext,
 ) -> OneTimeTerms:
-    """Return what one-time *row* says of Unplanned money once it is carried (step#6129).
+    """Return what *row* says of Unplanned money once it is carried (step#6129).
 
     :func:`~app.services.one_time_answer.terms_after_a_move`, for a row that moves whole
     and for the row an envelope's leftover is placed in alike: $40 spent of a $100
     envelope takes $40 from its own paycheck's money, and the $60 carried on goes on
-    taking from that paycheck's and never from the next one's.
+    taking from that paycheck's and never from the next one's.  One that is not asked, as
+    none a schedule wrote is, goes on saying nothing.
 
     Args:
-        row: A row of a rule-less definition in the source paycheck.
+        row: A row in the source paycheck.
         ctx: The batch's context.
 
     Returns:

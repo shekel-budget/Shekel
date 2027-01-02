@@ -42,6 +42,7 @@ from app.routes.transactions._box_window import render_box
 from app.schemas.validation import (
     AddToRowSchema,
     MarkDoneSchema,
+    TransactionAddedUpdateSchema,
     TransactionDeleteSchema,
     TransactionItemUpdateSchema,
     TransactionUpdateSchema,
@@ -110,6 +111,7 @@ logger = logging.getLogger(__name__)
 
 # Marshmallow schema instances.
 _update_schema = TransactionUpdateSchema()
+_added_update_schema = TransactionAddedUpdateSchema()
 _item_update_schema = TransactionItemUpdateSchema()
 _create_schema = TransactionCreateSchema()
 _add_to_row_schema = AddToRowSchema()
@@ -534,18 +536,15 @@ def _finalised_edit_response(txn, data):
 def _update_schema_for(txn):
     """Return the PATCH schema *txn*'s shape loads (plan step ``balance:X-bi-7b``).
 
-    A row of a one-time item, whose tracking / visibility
-    flags are the definition's and editable at the popover (ruling
-    **R-BAL23**), loads
-    :class:`~app.schemas.validation.TransactionItemUpdateSchema`, which
-    declares them.  Every row of an item that repeats, whoever wrote it, loads the row
-    schema alone, which
-    declares no flag, so a flag in a crafted PATCH is dropped by
-    ``unknown = EXCLUDE`` before any code could write it (leaf 7b-2, the writer finding
-    **BAL-484** recorded).
-    Until the family's cutover (plan step ``balance:X-bi-7d-2``, ruling
-    **R-BAL73**) the item schema was loaded for every non-recurring row,
-    because a legacy link-less one-off stated its flags in cells of its own.
+    Two questions, one asked of the item and one of the row (step#6532):
+
+    * **A one-time item's** settings are edited at the popover (ruling **R-BAL23**), so its
+      row loads :class:`~app.schemas.validation.TransactionItemUpdateSchema`, which declares
+      them.  A repeating item's are not, and a flag sent for one is dropped by
+      ``unknown = EXCLUDE`` before any code could write it (finding **BAL-484**).
+    * **A row somebody added**, beside a repeating item's own too, says whether it comes out
+      of Unplanned money, as :func:`app.services.unplanned_answer.answer_on` offers it:
+      :class:`~app.schemas.validation.TransactionAddedUpdateSchema`.
 
     Args:
         txn: The row being edited.
@@ -553,7 +552,9 @@ def _update_schema_for(txn):
     Returns:
         The schema instance to validate and load ``request.form`` with.
     """
-    return _update_schema if txn.template.recurs else _item_update_schema
+    if not txn.template.recurs:
+        return _item_update_schema
+    return _added_update_schema if txn.is_placed else _update_schema
 
 
 def _get_owned_transaction(txn_id):

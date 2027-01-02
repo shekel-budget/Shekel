@@ -9,6 +9,7 @@ are made of is :mod:`tests.test_services.test_unplanned_answer`'s.
 """
 
 from dataclasses import dataclass
+from decimal import Decimal
 
 import pytest
 from flask.testing import FlaskClient
@@ -17,6 +18,8 @@ from app import ref_cache
 from app.enums import OneTimeAnswerEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.transaction import Transaction
+from app.services import pay_calendar
+from app.services.one_off import RowToPlace, place_row_of
 from app.services.one_time_answer import (
     COMES_OUT,
     NOT_ASKED,
@@ -29,7 +32,7 @@ from tests._form_controls import press
 from tests._grid_reads import by_id
 from tests._popups import bills_popup
 from tests._statement_forms import form_fields
-from tests._test_helpers import add_txn, leftover_answer_for
+from tests._test_helpers import add_txn, leftover_answer_for, make_expense_template
 from tests._unplanned import bought_once, set_aside
 from tests.figures.page import parsed
 from tests.test_routes._add_window import AddWindow
@@ -424,6 +427,30 @@ class TestPickedOnItsPopup:
 
         assert _stored(bill) == picked
         assert "balanceChanged" in saved.headers["HX-Trigger"]
+
+    @pytest.mark.parametrize("picked", [_ON_TOP, _LEFT_OUT])
+    def test_a_pick_is_saved_on_one_added_to_a_row_that_repeats(
+        self, auth_client, seed_user, unplanned, picked,
+    ):
+        """$80.00 added beside Clothes' own $50.00: its window offers the same answers."""
+        clothes = make_expense_template(
+            db.session, seed_user, amount="50.00", name="Clothes",
+            category_key="Groceries", is_envelope=True,
+        )
+        added = place_row_of(
+            clothes, pay_calendar.calendar_for(seed_user["user"].id).period_by_id(
+                unplanned.pay_period_id,
+            ),
+            RowToPlace(Decimal("80.00"), COMES_OUT), scenario_id=seed_user["scenario"].id,
+        )
+        db.session.commit()
+
+        self._save(
+            auth_client, bills_popup(auth_client, added),
+            one_time_answer_id=_id_of(picked.answer),
+        )
+
+        assert _stored(added) == picked
 
     def test_a_pick_stands_when_the_same_save_moves_it(
         self, auth_client, seed_user, seed_periods_today, unplanned,

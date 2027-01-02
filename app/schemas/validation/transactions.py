@@ -220,23 +220,26 @@ class TransactionUpdateSchema(WindowPressSchema):
     version_id = RowId(validate=validate.Range(min=1))
 
 
-class TransactionItemUpdateSchema(TransactionUpdateSchema, OneTimeAnswerSchema):
-    """The row's fields plus the settings of the ITEM the row is.
+class TransactionAddedUpdateSchema(TransactionUpdateSchema, OneTimeAnswerSchema):
+    """The row's fields plus what one somebody added says of Unplanned money (step#6129).
 
-    Loaded by the PATCH door for a PLACED row alone -- a rule-less
-    definition's, whose answer for money left over and visibility flag are the
-    definition's and land there (plan step ``balance:X-bi-7b``, rulings **R-BAL23**,
-    **R-BAL36**).  Until the family's cutover (``balance:X-bi-7d-2``, ruling
-    **R-BAL73**) it was loaded for every non-recurring row: a legacy
-    link-less one-off stated its flags in cells of its own.  Those cells are
-    gone, and every row names a definition (``Transaction.recurs`` says
-    why), so every other row is a recurring definition's and loads the row
-    schema, which declares neither.
+    Loaded by the PATCH door for a row no schedule wrote, whatever its item is: a purchase
+    added beside a repeating bill is asked as a one-time item's is (step#6532).  One a
+    schedule wrote is never asked, and loads :class:`TransactionUpdateSchema`, which drops an
+    answer sent for it.
+    """
 
-    **What the row says of the money set aside for one-time expenses is the ROW's**
-    (step#6129), and is here because no repeating item's row is asked.
 
-    The first two carry deliberately NO load_default: the quick-edit and inline
+class TransactionItemUpdateSchema(TransactionAddedUpdateSchema):
+    """An added row's fields plus the settings of the ITEM, for one that does not repeat.
+
+    Loaded by the PATCH door for a row of a rule-less definition, which has no page of its
+    own: its answer for money left over and its visibility flag are the definition's and land
+    there (plan step ``balance:X-bi-7b``, rulings **R-BAL23**, **R-BAL36**).  A repeating
+    item's are changed on the Recurring page, so its rows load a schema that declares
+    neither.
+
+    Both carry deliberately NO load_default: the quick-edit and inline
     PATCH forms render no control for them, and without a default a PATCH that
     omits them leaves them untouched, so a quick-edit cannot silently
     clear them.  The popover's visibility checkbox has a hidden "false" beside
@@ -246,11 +249,11 @@ class TransactionItemUpdateSchema(TransactionUpdateSchema, OneTimeAnswerSchema):
     leftover_answer_id = LeftoverAnswerField()
     companion_visible = fields.Boolean()
     # The DEFINITION's optimistic-locking counter, rendered by the card for a
-    # placed row (whose price, name, category and flags live there) and
+    # one-time item's row (whose flags live there, and its name and category) and
     # compared by the route beside the row's own ``version_id``: a save that
     # touches only the definition bumps only its counter, so without this a
     # second stale card would overwrite the first's price in silence.  The
-    # route ignores it for any row that is not placed.
+    # route ignores it for a row of an item that repeats.
     template_version_id = RowId(validate=validate.Range(min=1))
 
 

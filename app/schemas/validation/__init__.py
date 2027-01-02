@@ -202,6 +202,7 @@ from app.schemas.validation.templates import (
 from app.schemas.validation.transactions import (
     EnvelopeCloseSchema,
     MarkDoneSchema,
+    TransactionAddedUpdateSchema,
     TransactionCreateSchema,
     TransactionDeleteSchema,
     TransactionReopenSchema,
@@ -310,6 +311,7 @@ __all__ = [
     "TemplateLeftoverSchema",
     "TemplateSuggestedAmountSchema",
     "TemplateUpdateSchema",
+    "TransactionAddedUpdateSchema",
     "TransactionCreateSchema",
     "TransactionDeleteSchema",
     "TransactionReopenSchema",

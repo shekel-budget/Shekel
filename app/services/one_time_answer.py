@@ -40,8 +40,8 @@ class OneTimeTerms:
     """What a row says of Unplanned money.
 
     Attributes:
-        answer: Whether it comes out of it, or ``None`` for a row that is not asked: a
-            repeating item's, income, or a card's own item.
+        answer: Whether it comes out of it, or ``None`` for a row that is not asked: one a
+            schedule wrote, income, or a card's own item.
         from_period_id: The ended paycheck it still comes out of, where it moved on from
             one; ``None`` where it comes out of the paycheck it is in.
     """

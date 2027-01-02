@@ -344,9 +344,12 @@ def _move_empty_row(row: Transaction, ctx: _CarryForwardContext) -> None:
         sits, so no pass writes it again.  As a bill on a card its date is no
         earlier than today, as :func:`_undated_rows_day` says of the others.
 
+    What one somebody added says of Unplanned money goes with it, whether its item repeats or
+    not (:func:`~._context._terms_once_carried`).
+
     The override flag, which that branch writes to keep the maintain pass off
-    a moved row, is on this one already: every door that states an envelope
-    row's own amount writes the flag beside it.
+    a moved row, is on a schedule's row already: every door that states such a row's own
+    amount writes the flag beside it.  One no schedule wrote needs none.
 
     Written through the ORM, so the row's version guards the race the discrete
     branch's SQL precondition does: another tab's Mark Paid in between makes
@@ -358,13 +361,13 @@ def _move_empty_row(row: Transaction, ctx: _CarryForwardContext) -> None:
     """
     if not row.template.recurs:
         state_dates(row, _dates_of_the_empty_row(row, ctx))
-        state_terms(row, _terms_once_carried(row, ctx))
     elif row.occurs_on is None:
         row.stated_due_date = _undated_rows_day(row, ctx)
     else:
         row.stated_due_date = day_on_a_card(
             row.due_date, _card_today(row, ctx),
         )
+    state_terms(row, _terms_once_carried(row, ctx))
     row.pay_period_id = ctx.target_period.period_id
 
 
@@ -672,6 +675,12 @@ def _create_target_override_row(
     ``series_number``: no schedule wrote this row, and none prices it.  The due date is
     the day the money is owed.
 
+    **It says of Unplanned money what *source_txn* says once carried**: nothing for an
+    envelope its schedule wrote, and for one somebody added beside it what was answered of
+    that one, so what is bought with the rest of it is still in their one-time average
+    (step#6532).  Of two open envelopes of one item it is the first's: which one's money a
+    later purchase takes is recorded nowhere.
+
     No flush: the caller runs inside ``carry_forward_unpaid``'s
     ``no_autoflush`` block.
 
@@ -700,5 +709,6 @@ def _create_target_override_row(
         is_override=True,
         is_deleted=False,
     )
+    state_terms(row, _terms_once_carried(source_txn, ctx))
     db.session.add(row)
     return row

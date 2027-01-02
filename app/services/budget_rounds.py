@@ -216,9 +216,10 @@ def is_of_a_round(row: Transaction) -> bool:
 
     Returns:
         ``True`` for one its schedule wrote, and for one that holds money an earlier one left;
-        ``False`` for a purchase added by itself.
+        ``False`` for a purchase added by itself, and for what was left of one, both of which
+        say whether they come out of Unplanned.
     """
-    return row.recurs or bool(row.carried_from)
+    return row.recurs or (bool(row.carried_from) and row.one_time_answer_id is None)
 
 
 def _begun(ctx: BalanceContext) -> dict[int, DerivedPeriod]:

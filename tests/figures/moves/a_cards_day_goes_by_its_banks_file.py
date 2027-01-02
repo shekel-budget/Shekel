@@ -21,8 +21,9 @@ took later, or took by then that the balance does not hold; two balances typed f
 payment still to pay that was due before the last balance typed; one smaller than what it changes
 by, or one of nothing by a card in credit; one that no longer stands where it did among its day's
 items; a card whose payments are of its statements, or do not pay it in full; a balance sheet
-whose page gains or loses the card's line; and a page to the dollar where two amounts that round
-alike no longer do.
+whose page gains or loses the card's line; a page to the dollar where two amounts that round
+alike no longer do; and, a balance typed since, what the pages ask of a payment that it may hold
+and no longer have to, and the card's grid where its row of corrections comes to nothing.
 """
 
 import calendar

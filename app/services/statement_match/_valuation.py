@@ -89,6 +89,7 @@ def transaction_candidate(
         name=txn.name,
         cash_amount=amount,
         bank_day=None,
+        definition_id=txn.template_id,
         category_id=txn.category_id,
         is_envelope=txn.tracks_purchases,
         period=period,
@@ -178,7 +179,10 @@ def _recorded(
         The recorded row.
     """
     plan = share.plan
-    row = replace(planned, row_id=share.side.id, bank_day=share.side.bank_day)
+    row = replace(
+        planned, row_id=share.side.id, bank_day=share.side.bank_day,
+        definition_id=None,
+    )
     if share.is_purchase:
         return replace(
             row,

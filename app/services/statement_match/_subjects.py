@@ -205,6 +205,13 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
             envelope a merchant's rule files into (ruling
             **bank_import:R-BI19**) of the row as it was read, rather than
             asking the database for the parent again.
+        definition_id: The bill, deposit or repeating transfer a PLAN is one
+            occurrence of (``transactions.template_id`` or
+            ``transfers.transfer_template_id``, told apart by :attr:`kind`), which
+            names it across paychecks.  ``None`` for a transfer made once, and
+            for a row that records money.  Carried so that two plans of one
+            bill are known as one bill's and never told by a name
+            (:mod:`._certain`, step#7760).
         category_id: The category the books file this money under, or ``None``
             where they file it under none: the row's own, its envelope's for a
             PURCHASE, the row's it pays for a SETTLEMENT, and the transfer's
@@ -279,6 +286,7 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
     into_a_liability: bool = False
     parent_id: "int | None" = None
     envelope_definition_id: "int | None" = None
+    definition_id: "int | None" = None
     category_id: "int | None" = None
     is_envelope: bool = False
     budgeted_on: "str | None" = None

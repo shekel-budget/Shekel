@@ -13,9 +13,10 @@
    and since plan step bank_import:X-ge it also FILES: a new swipe from a
    merchant carrying a standing rule becomes a purchase where that rule says,
    with no press, because consent was given when the rule was stated (ruling
-   R-GH).  Every act that would MODIFY a row the owner made by hand still waits
-   on the RECONCILE page for its press, which is what the banner and the
-   receipt card below both say in as many words.  An import screen that looked
+   R-GH).  Since step#7760 it MATCHES too: a new line goes to the item it is,
+   which is marked paid by it (ruling#7756).  A match that would change an
+   amount or a day the owner typed still waits on the RECONCILE page for its
+   press, which the banner says.  An import screen that looked
    like it reconciled would be read as having reconciled; one that claimed it
    changed nothing while a rule moved money would be worse.
 
@@ -24,7 +25,8 @@
    (ImportPage: one page of ImportRecord, newest first, and how many imports
    and pages there are), lines (BankStatementLine, newest posted day first),
    filed_at_import (FiledAct, the acts an import performed with no
-   press -- a standing rule's, and a card's cash back -- newest first) and
+   press -- its matches, a standing rule's, and a card's cash back -- newest
+   first) and
    filed_limit (how many of them this card shows). #}
 
 {% block content %}
@@ -52,25 +54,27 @@
 
 {# The banner read "This records what your bank said. It changes no balance."
    until plan step bank_import:X-ge, and that sentence became FALSE the moment
-   a standing rule could file at import (ruling R-GH).  What it says now is the
-   split that ruling makes: recording moves no figure, and a rule the owner
-   already stated does -- with the acts themselves listed below, each carrying
-   its undo, rather than a promise the page cannot show. #}
+   a standing rule could file at import (ruling R-GH).  It then said that marking
+   an item paid "is never done for you", which an import's own matches made
+   false (step#7760, ruling#7756).  What it says now is the split: recording
+   moves no figure, and what needs no answer does -- with the acts themselves
+   listed below, each carrying its undo, rather than a promise the page cannot
+   show. #}
 <div class="alert alert-info d-flex gap-2 align-items-start" role="alert">
   <i class="bi bi-info-circle mt-1"></i>
   <div>
-    <strong>This records what your bank said, and files what you have already
-    decided.</strong>
+    <strong>This records what your bank said, and does what needs no answer
+    from you.</strong>
     Importing a statement stores the bank's own lines so the app has a record
-    of when money actually moved. That part changes no balance. A new swipe
-    from a merchant you have given a
+    of when money actually moved. That part changes no balance. Then a new
+    line that can only be one item you already have, at the same amount, is
+    matched to it, and a bill, deposit or transfer not paid yet is marked
+    paid. A new swipe from a merchant you have given a
     <a href="{{ url_for('accounts.statement_merchants', account_id=account.id) }}#merchant-rules">standing
-    rule</a> is <em>also</em> filed as a purchase where that rule says it goes
-    -- listed below, and undoable one at a time. On a credit card, a line its
-    statement calls cash back is recorded as the card's cash back the same
-    way. Anything that would change a
-    row you made yourself -- its date, its amount, marking it paid -- is never
-    done for you: it waits on the
+    rule</a> is filed as a purchase where that rule says it goes. On a credit
+    card, a line its statement calls cash back is recorded as the card's cash
+    back. Each is listed below, with an Undo. A match that would change an
+    amount or a date you typed is never made for you: it waits on the
     <a href="{{ url_for('accounts.statement_reconcile', account_id=account.id) }}">Reconcile
     page</a> for you to accept it.
   </div>
@@ -304,7 +308,8 @@
    IT IS NAMED FOR WHEN, NOT FOR WHO (step#1038, ruling#5726): it read
    "Filed by your rules" until a card's cash back joined it, which the import
    records with no rule of the owner's (ruling#5675), so the old name was
-   false of every row of it.  The footer says what filed each row.
+   false of every row of it.  The lines an import matched are in it too
+   (step#7760).  The footer says how each row came to be here.
 
    The undo control is `_statement_undo_macros.undo_match`.  It posts to THIS
    page's own release door and comes back here (plan step bank_import:X-gf-2). #}
@@ -358,13 +363,16 @@
      sentence told the owner to change a merchant's answer, which the rules
      door refuses for a cash-back merchant (task#5635).  So the way to stop a
      merchant filing itself is offered for the rows a rule filed, and the
-     cash back is said to be filed always. #}
+     cash back is said to be filed always.  An Undo of a match removes no item
+     of his, so the two kinds of Undo are told apart (step#7760). #}
   <div class="card-footer small text-body-secondary">
-    An import filed these when it recorded them, without you pressing
-    anything: a line one of your merchant rules answers for went where the
+    An import did these when it recorded them, without you pressing
+    anything: a line that was an item you already had was matched to it, a
+    line one of your merchant rules answers for went where the
     rule says, and on a credit card, a line its statement calls cash back was
-    recorded as the card's cash back. Undoing one removes the item it created
-    and puts the bank line back on the
+    recorded as the card's cash back. Undoing one removes the item it created,
+    or for a match keeps your item, unpaid again if the match marked it paid.
+    The bank line is then back on the
     <a href="{{ url_for('accounts.statement_reconcile', account_id=account.id) }}">Reconcile
     page</a> to answer; the Undo itself leaves you here. To stop a merchant filing
     itself, change its answer to <em>ask me every time</em> on

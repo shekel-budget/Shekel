@@ -274,7 +274,7 @@ def import_statement(account_id):
         A redirect to the Reconcile page once the file is recorded, back to
         the statements page for a refusal, or to the page of the recorded
         line's day for a refusal a recorded line stands behind; each with a
-        flash saying what happened.  The lines a rule filed are in
+        flash saying what happened.  The lines it matched or filed are in
         Reconcile's Done, each with its Undo, rather than in the flash: a
         flash cannot carry a form, and it is gone on the next load.
     """
@@ -342,14 +342,13 @@ def import_statement(account_id):
                 "filed at import: the pass could not be derived",
                 current_user.id, account_id, exc_info=True,
             )
-            # **"Filing", not "a rule"** (step#1038): a card's cash back is
-            # filed with no rule, into the same budget, so the reason is true
-            # of a card holding none.
+            # **It sends nobody to import the file again** (step#7760): the
+            # lines are new to THIS import alone, so a second one would match
+            # and file none of them (R-GI, ruling#7981).
             return ImportFiling.could_not_run(
                 "your pay calendar or your baseline scenario could not be "
-                "worked out, and filing a line needs a budget the app can "
-                "derive. Your bank's lines are recorded either way -- fix "
-                "that and import the same file again, which is safe"
+                "worked out. Your bank's lines are recorded either way, and "
+                "wait for you on Reconcile once you have fixed that"
             )
         return file_new_swipes(scope, outcome.import_id)
 
@@ -402,21 +401,28 @@ def import_statement(account_id):
         )
         # **Only when it did something**, which is what keeps the log honest
         # about the act rather than about the door: a re-import of an
-        # overlapping span records no fresh line, so no rule can fire on it,
-        # and an event saying a pass filed nothing on every such import would
-        # be the noise that makes the ones that DID file unfindable.
+        # overlapping span records no fresh line, so nothing is matched or
+        # filed, and an event saying a pass did nothing on every such import
+        # would be the noise that makes the ones that DID something unfindable.
         if not filing.says_nothing:
-            # **The cash back named apart** (step#1038): ``filed_count`` and
-            # ``filed_total`` are everything the pass filed, and the
-            # redemptions among them are no rule's (ruling#5675), so the
-            # event says how many and how much were the card's cash back.
+            # **The matches named apart** (step#7760), in no count or figure
+            # of what was filed, and **the cash back too** (step#1038):
+            # ``filed_count`` and ``filed_total`` are everything the pass
+            # filed, and the redemptions among them are no rule's
+            # (ruling#5675), so the event says how many and how much were the
+            # card's cash back.
             log_event(
                 _logger, logging.INFO, EVT_STATEMENT_RULES_FILED, BUSINESS,
-                "An import filed new lines with no press: under standing "
-                "rules, and as a card's cash back.",
+                "An import matched or filed new lines with no press: to items "
+                "already there, under standing rules, and as a card's cash "
+                "back.",
                 user_id=current_user.id,
                 account_id=account.id,
                 import_id=outcome.import_id,
+                matched_count=filing.matched.applied_count,
+                matched_total=str(filing.matched_total),
+                newly_paid_count=len(filing.newly_paid),
+                match_refused_count=filing.matched.refused_count,
                 filed_count=filing.filed_count,
                 filed_total=str(filing.filed_total),
                 redeemed_count=filing.outcome.redeemed_count,

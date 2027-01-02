@@ -116,6 +116,8 @@ from ._outcome import AppliedItem, BatchOutcome
 from ._reads import CardSubject, ReviewSet, review_set
 from ._rules import RuleAnswer, RuleView
 from ._scope import ReviewScope
+from ._subjects import CandidateRow
+from ._words import marked_paid
 
 
 @dataclass(frozen=True)
@@ -165,6 +167,8 @@ class ImportFiling:
     Attributes:
         matched: What the matches came to (:class:`~._outcome.BatchOutcome`):
             the ones made, and the ones their door refused.
+        newly_paid: The bills, deposits and transfers the matches marked paid,
+            each planned and not paid until then.
         outcome: What the rules and the cash back came to
             -- the applied items, the refused
             ones and every count.  A
@@ -182,6 +186,7 @@ class ImportFiling:
     """
 
     matched: BatchOutcome
+    newly_paid: "tuple[CandidateRow, ...]"
     outcome: BatchOutcome
     withheld: "tuple[WithheldLine, ...]"
     unavailable: "str | None" = None
@@ -190,8 +195,8 @@ class ImportFiling:
     def nothing_to_do(cls) -> "ImportFiling":
         """Return the filing of an import that was the first to show no line."""
         return cls(
-            matched=BatchOutcome.nothing(), outcome=BatchOutcome.nothing(),
-            withheld=(),
+            matched=BatchOutcome.nothing(), newly_paid=(),
+            outcome=BatchOutcome.nothing(), withheld=(),
         )
 
     @classmethod
@@ -217,6 +222,15 @@ class ImportFiling:
         (:attr:`filed_total`, which says why it is a net).
         """
         return _moved_on(self.matched.applied)
+
+    @property
+    def marked_paid(self) -> str:
+        """Return the names of what the matches marked paid or received, or nothing.
+
+        In the words the Reconcile page has for the same two
+        (:func:`~._words.marked_paid`).
+        """
+        return marked_paid(self.newly_paid)
 
     @property
     def filed_count(self) -> int:
@@ -676,6 +690,25 @@ def _make_the_matches(
     )
 
 
+def _newly_paid(
+    certain: "tuple[MatchProposal, ...]", matched: BatchOutcome,
+) -> "tuple[CandidateRow, ...]":
+    """Return what the matches that landed marked paid, which was only planned before them.
+
+    Args:
+        certain: The matches, each with its item as it was before them.
+        matched: What they came to.
+
+    Returns:
+        The items, in the page's own order.  A purchase, or a bill paid already, is none.
+    """
+    landed = {line_id for item in matched.applied for line_id in item.line_ids}
+    return tuple(
+        row for one in certain if one.line.line_id in landed
+        for row in one.rows if not row.records_money_moved
+    )
+
+
 def _file_what_is_left(
     scope: ReviewScope, review: ReviewSet, fresh: "frozenset[int]",
 ) -> "tuple[BatchOutcome, tuple[WithheldLine, ...]]":
@@ -774,9 +807,12 @@ def file_new_swipes(scope: ReviewScope, import_id: int) -> ImportFiling:
     answers = MerchantAnswers.build(scope.accounts, scope.filed)
     review = review_set(scope, answers)
     certain = certain_matches(scope, review, fresh)
-    matched = BatchOutcome.nothing()
+    filing = ImportFiling.nothing_to_do()
     if certain:
         matched = _make_the_matches(certain, scope, review)
+        filing = replace(
+            filing, matched=matched, newly_paid=_newly_paid(certain, matched),
+        )
     # **Asked after the matches and never before them**: an account with no rule
     # and no cash back is matched like any other, and has only no use for a
     # second reading.  Neither half skips a line the pass would file or withhold
@@ -785,9 +821,9 @@ def file_new_swipes(scope: ReviewScope, import_id: int) -> ImportFiling:
         _has_a_filing_rule(answers.view)
         or _redeems_on_a_fresh_line(answers.bars, fresh)
     ):
-        return replace(ImportFiling.nothing_to_do(), matched=matched)
+        return filing
     if certain:
         scope = scope.after_the_matches()
         review = review_set(scope, answers)
     outcome, withheld = _file_what_is_left(scope, review, fresh)
-    return ImportFiling(matched=matched, outcome=outcome, withheld=withheld)
+    return replace(filing, outcome=outcome, withheld=withheld)

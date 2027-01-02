@@ -24,6 +24,7 @@ from app.routes import pay_periods
 from app.services import pay_list_service
 from app.services.balance_at import BalanceContext
 from app.utils.log_events import EVT_PAYDAY_MOVED, EVT_RESOURCE_NOT_FOUND
+from tests._another_paycheck import recorded_money_counts_by_its_day
 from tests._cadences import EVERY_PERIOD
 from tests._card_charges import plan_charge
 from tests._card_terms import a_visa
@@ -233,13 +234,19 @@ class TestTheWindow:
 class TestWhatItLists:
     """Each day's list is what Save does with it, and asking stores nothing."""
 
+    @pytest.fixture(autouse=True)
+    def _by_its_day(self, monkeypatch):
+        """What was paid counts by the day it was."""
+        recorded_money_counts_by_its_day(monkeypatch)
+
     def test_a_day_earlier(self, seed_user, seed_periods, ask, save):
         """Jan 30 put on Jan 29, whose bills, one-time rows and purchases are of both days.
 
         Rent is due each payday, and Haircut has no day of its own.  Streaming is due on the
-        29th.  Shoes was put in the Jan 16 paycheck by hand, and socks were bought from its
-        Groceries.  Milk of Jan 30 was outside its days before, and the dentist, paid on Jan
-        29, was due on Jan 20.  What was deleted or cancelled is on no page, and in no list.
+        29th.  Shoes was put in the Jan 16 paycheck by hand, and stays.  Socks were bought from
+        that one's Groceries on the 29th, and the dentist, due on Jan 20, was paid then: both
+        count in this paycheck now.  Milk of Jan 30 did already, and bread of Jan 28 does not.
+        What was deleted or cancelled is on no page, and in no list.
         """
         rent = recurring_item(seed_user, "bill", EVERY_PERIOD, _jan(2), "100.00")
         streaming = monthly_bill(seed_user, seed_user["account"], _jan(29))
@@ -269,13 +276,14 @@ class TestWhatItLists:
         assert answer.status_code == 200
         assert _lists(answer) == {
             "Moves to Thu, Jan 29": ["Haircut", "Rent"],
-            "Comes into this paycheck": ["Streaming due Jan 29"],
-            "Stays in the Jan 16 paycheck": [
-                "Shoes due Jan 29", "Socks, in Groceries Jan 29, $12.34",
+            "Comes into this paycheck": [
+                "Streaming due Jan 29", "Dentist paid Jan 29, $80.00",
+                "Socks, in Groceries Jan 29, $12.34",
             ],
+            "Stays in the Jan 16 paycheck": ["Shoes due Jan 29"],
         }
         assert _notes(answer) == [
-            "Recorded in that paycheck, on a day that is in this one now.",
+            "Put in that paycheck, on a day that is in this one now.",
             "The Jan 16 paycheck will end Jan 28. Every other payday stays where it is.",
         ]
         assert _can_save(answer)
@@ -299,19 +307,23 @@ class TestWhatItLists:
         )
         bought(groceries, Decimal("-12.34"), _jan(30), description="Socks")
         bought(groceries, Decimal("6.00"), _feb(2), description="Milk")
+        paid(add_txn(
+            db.session, seed_user, seed_periods[3], "Refund", "15.00", is_income=True,
+        ), on=_jan(30))
         db.session.commit()
 
         answer = ask(seed_periods[2], _feb(2))
 
         assert _lists(answer) == {
             "Moves to Mon, Feb 2": ["Groceries"],
-            "Goes to the Jan 16 paycheck": ["Streaming due Jan 30"],
-            "Stays in this paycheck": [
-                "Shoes due Jan 30", "Socks, in Groceries Jan 30, -$12.34",
+            "Goes to the Jan 16 paycheck": [
+                "Streaming due Jan 30", "Refund received Jan 30, $15.00",
+                "Socks, in Groceries Jan 30, -$12.34",
             ],
+            "Stays in this paycheck": ["Shoes due Jan 30"],
         }
         assert _notes(answer) == [
-            "Recorded in this paycheck, on a day before it starts now.",
+            "Put in this paycheck, on a day before it starts now.",
             "The Jan 16 paycheck will end Feb 1. Every other payday stays where it is.",
         ]
         save(seed_periods[2], _feb(2))
@@ -348,17 +360,37 @@ class TestWhatItLists:
             "Stays in the Jan 16 paycheck": ["Hat due Feb 1"],
         }
 
-    def test_one_already_paid_moves_with_its_paycheck(
+    def test_one_already_paid_is_listed_by_its_payment(
         self, seed_user, seed_periods, ask, save,
     ):
-        """Rent paid on Jan 29 for Jan 30's paycheck is due the day the money came."""
+        """Rent paid on Jan 29 for Jan 30's paycheck counts in that one once it is Jan 29's.
+
+        It is due the day the money came too, and is said once.
+        """
         rent = recurring_item(seed_user, "bill", EVERY_PERIOD, _jan(2), "100.00")
         paid(row_answering(rent, _jan(30)), on=_jan(29))
         db.session.commit()
 
-        assert _lists(ask(seed_periods[2], _jan(29))) == {"Moves to Thu, Jan 29": ["Rent"]}
+        assert _lists(ask(seed_periods[2], _jan(29))) == {
+            "Comes into this paycheck": ["Rent paid Jan 29, $100.00"],
+        }
         save(seed_periods[2], _jan(29))
         assert (seed_periods[2].id, _jan(29)) in _rows_due(rent)
+
+    def test_one_paid_before_both_days_is_in_no_list(
+        self, seed_user, seed_periods, ask, save,
+    ):
+        """Streaming, due Jan 29 and paid Jan 20, shows in the Jan 16 paycheck before and after.
+
+        Planned for Jan 29's now, which no page says of a bill already paid.
+        """
+        streaming = monthly_bill(seed_user, seed_user["account"], _jan(29))
+        paid(row_answering(streaming, _jan(29)), on=_jan(20))
+        db.session.commit()
+
+        assert _lists(ask(seed_periods[2], _jan(29))) == EMPTY_DICT
+        save(seed_periods[2], _jan(29))
+        assert (seed_periods[2].id, _jan(29)) in _rows_due(streaming)
 
     def test_one_a_card_counts_from_a_later_day_says_so(
         self, seed_user, seed_periods, ask, save,

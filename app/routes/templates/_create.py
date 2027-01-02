@@ -7,15 +7,20 @@ off its own form: the recurring form
 (:func:`~app.routes.templates.crud.create_template`) and the form that sets money aside for
 one-time expenses (:func:`~app.routes.templates.unplanned.set_up_unplanned`, step#6129).
 
+A name its owner has already is asked about, the item's rows written
+(:func:`~app.routes.templates._join.settle_the_name`, step#6532).
+
 Route-tier: its refusals ``flash`` and redirect.
 """
 
 from flask import Response, flash
+from flask.typing import ResponseReturnValue
 
 from app.extensions import db
 from app.models.transaction_template import TransactionTemplate
 from app.routes._recurrence_form_helpers import author_recurrence_for_create
 from app.routes._redirect_target import RedirectTarget
+from app.routes.templates._join import settle_the_name
 from app.services import (
     recurrence_engine,
     template_amount_service,
@@ -29,7 +34,7 @@ from app.services.recurrence import RecurrenceSpec, RowsComeOn
 def add_item(
     template: TransactionTemplate, spec: RecurrenceSpec, amount: str, *,
     ctx: BalanceContext, redirect: RedirectTarget,
-) -> Response | None:
+) -> ResponseReturnValue | None:
     """Save *template*, how it repeats, its first price and the rows they make.
 
     Args:
@@ -40,8 +45,8 @@ def add_item(
         redirect: Where a refusal sends the owner: the form it was stated on.
 
     Returns:
-        ``None`` once it is committed; otherwise the refusal, nothing saved and the reason
-        flashed.
+        ``None`` once it is committed; otherwise what to answer with, nothing saved: the
+        refusal, its reason flashed, or the page that asks about the name.
     """
     db.session.add(template)
     db.session.flush()
@@ -84,6 +89,9 @@ def add_item(
             ctx.scenario_id,
         )
 
+    asked = settle_the_name(template)
+    if asked is not None:
+        return asked
     db.session.commit()
     return None
 

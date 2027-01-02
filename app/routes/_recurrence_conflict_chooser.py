@@ -475,6 +475,20 @@ class ConflictChooserContext:
     cancel_url: str
 
 
+def what_was_sent(form) -> dict[str, str]:
+    """Return a submitted *form* for a page to send again with its owner's answer.
+
+    Args:
+        form: The submitted form.
+
+    Returns:
+        ``{field: value}``, without the CSRF token, which the page issues anew.
+    """
+    sent = form.to_dict(flat=True)
+    sent.pop("csrf_token", None)
+    return sent
+
+
 def render_chooser_page(page: str, form, **framing: Any) -> str:
     """Render a conflict chooser page, echoing the edit it is asking about.
 
@@ -494,11 +508,9 @@ def render_chooser_page(page: str, form, **framing: Any) -> str:
     Returns:
         The rendered chooser page HTML.
     """
-    echo = form.to_dict(flat=True)
-    echo.pop("csrf_token", None)
     return render_template(
         page,
-        echo=echo,
+        echo=what_was_sent(form),
         apply_marker=_CONFLICT_APPLY_MARKER,
         decision_prefix=_CONFLICT_DECISION_PREFIX,
         account_prefix=_ACCOUNT_DECISION_PREFIX,
@@ -670,4 +682,5 @@ __all__ = [
     "parse_conflict_decisions",
     "render_chooser_page",
     "render_recurrence_conflict_chooser",
+    "what_was_sent",
 ]

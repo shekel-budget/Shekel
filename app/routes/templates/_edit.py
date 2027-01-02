@@ -51,6 +51,7 @@ from app.routes._recurrence_regenerate import (
 )
 from app.routes._redirect_target import RedirectTarget
 from app.routes.templates._instances import propagate_to_non_repeating_rows
+from app.routes.templates._join import settle_the_name
 from app.routes.templates._validation import validate_template_form
 from app.schemas.validation import RECURRENCE_SUBMISSION_KEY
 from app.services import (
@@ -266,8 +267,8 @@ def save_the_edit(
 
     Returns:
         The :class:`SavedEdit`, once saved.  Anything else is what to answer with,
-        nothing saved: a refusal, its reason flashed, or the page that asks about rows
-        changed by hand.
+        nothing saved: a refusal, its reason flashed, the page that asks about rows
+        changed by hand, or the one that asks about a name another item has.
     """
     # Read before a refusal's rollback expires the row.
     template_id = template.id
@@ -406,9 +407,11 @@ def save_the_edit(
     )
 
     # The chooser short-circuits (its pending edit is already rolled back);
-    # otherwise commit the edit, subject to the stale-version guard.
+    # otherwise commit the edit, subject to the stale-version guard.  A name another
+    # item has is asked about in between, and sends the chooser's answers back with the
+    # rest (step#6532).
     stale = stale_edit(template_id)
-    diverted = diverted or flush_or_handle_stale(stale)
+    diverted = diverted or flush_or_handle_stale(stale) or settle_the_name(template)
     if diverted is None:
         by_hand.record()
         diverted = commit_or_handle_stale(stale)

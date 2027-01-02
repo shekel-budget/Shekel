@@ -1,7 +1,8 @@
 """The page that renames a whole row of one-time purchases (step#6532).
 
 A name typed on one purchase moves that one alone, so the row is renamed here: every purchase in
-it, paid ones too, and whatever is added to it later.
+it, paid ones too, and whatever is added to it later.  A name another row has is asked about
+(``test_joining_two_rows.py``).
 
 **The example**: a Beach row of two, $40.00 paid and $25.00 to pay, under Groceries on checking.
 """
@@ -15,7 +16,6 @@ from app.models.category import Category
 from app.models.transaction_template import TransactionTemplate
 from app.services import transaction_service
 from app.services.one_off import place_row_of
-from tests._definition_edits import as_flashed
 from tests._events import event_of
 from tests._every_balance import every_balance
 from tests._form_controls import enabled_form_controls
@@ -114,19 +114,6 @@ class TestWhatItRefuses:
         db.session.expire_all()
         assert (item.name, item.category_id, item.version_id) == was
         return client.get(response.headers["Location"]).data
-
-    def test_a_name_another_item_has(self, auth_client, seed_user, beach):
-        """Books is one of his bills already, in the same category."""
-        make_expense_template(
-            db.session, seed_user, name="Books", amount="9.00", category_key="Groceries",
-        )
-        db.session.commit()
-
-        said = self._stands(auth_client, beach[0].template, name="books")
-
-        assert as_flashed(
-            f"You already have Books on {seed_user['account'].name}. Use another name.",
-        ) in said
 
     def test_its_own_name_in_other_letters_is_its_own(self, auth_client, beach):
         """BEACH over Beach is saved."""

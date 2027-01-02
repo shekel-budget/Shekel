@@ -219,7 +219,7 @@ from ._creations import (
 from ._destinations import current_destinations, destinations_for
 from ._income import record_income_from_line
 from ._loan_month import LoanMonthQuestion, loan_month_question
-from ._naming import answer_by_name_again
+from ._naming import answer_by_name_again, answer_with_another
 from ._transfer import TransferQuestion, make_transfer_from_line, transfer_question
 from ._transfer_ends import TransferEnds, may_transfer
 from ._leftovers import CreatableLine, RecordableInflow
@@ -404,6 +404,7 @@ __all__ = [
     "accept_match",
     "account_merchants",
     "answer_by_name_again",
+    "answer_with_another",
     "apply_reviewed",
     "FormEcho",
     "refusal_reasons",

@@ -61,12 +61,15 @@ def _as_compared(name: ColumnElement[str] | str) -> ColumnElement[str]:
     return func.lower(func.btrim(name))
 
 
-def item_named(wanted: ItemName) -> TransactionTemplate | None:
+def item_named(
+    wanted: ItemName, *, besides: TransactionTemplate | None = None,
+) -> TransactionTemplate | None:
     """Return the item that is *wanted*, archived or not, or ``None`` where there is none.
 
     Args:
         wanted: The name asked for, its account and category the owner's own, which the door
             has checked.
+        besides: One that is not asked about, being the one that takes the name.
 
     Returns:
         The item.  Of several, which only items made before step#6532 can be, the one that
@@ -79,6 +82,7 @@ def item_named(wanted: ItemName) -> TransactionTemplate | None:
             TransactionTemplate.transaction_type_id == wanted.transaction_type_id,
             TransactionTemplate.category_id.is_not_distinct_from(wanted.category_id),
             _as_compared(TransactionTemplate.name) == _as_compared(wanted.name),
+            TransactionTemplate.id.is_distinct_from(None if besides is None else besides.id),
         ),
         key=lambda item: (item.recurs, item.id),
         default=None,
@@ -100,8 +104,8 @@ def name_in_use(
     Returns:
         The sentence, where the owner has another item of that name, archived or not.
     """
-    held = item_named(wanted)
-    if held is None or held is besides:
+    held = item_named(wanted, besides=besides)
+    if held is None:
         return None
     if held.is_active:
         have = f"You already have {held.name} on {held.newest_account.name}."

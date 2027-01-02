@@ -175,20 +175,24 @@ def items_with_changes(user_id: int) -> list[TransactionTemplate]:
 
 
 def restate_changes(definition: TransactionTemplate, after: LeftoverSetting) -> None:
-    """Store *after*, *definition*'s setting with its changes on the days they have now.
+    """Store *after*, *definition*'s setting as something other than a save of it left it.
 
-    No answer changes: each paycheck reads what the one it took the place of read.  A row
-    can still turn, since its schedule's date may now fall in another paycheck.  The change
-    of paydays that calls this dates it there (``pay_period_lines.LinesPlan.settle_bills``),
-    and has refused by now one that cannot be a bill (:func:`made_a_bill_refusal`).
+    A change of the paydays puts its changes on the days they have now, and two items joined
+    into one leave the earlier paychecks of the first as they were
+    (:mod:`app.services.item_join`, step#6532).  No answer changes: each paycheck reads what it
+    read, or what the one it took the place of did.  **A row can still turn**, and the act that
+    calls this dates it (``pay_period_lines.LinesPlan.settle_bills``, ``item_join.Join.make``),
+    having refused by now one that cannot be a bill (:func:`made_a_bill_refusal`).
 
     The item's counter advances as :func:`save_answer`'s does, since a form open on the old
     days shows paychecks that are gone.
 
     Args:
         definition: The stored item.
-        after: :meth:`~app.utils.leftover.LeftoverSetting.redated`'s answer for it.
+        after: :meth:`~app.utils.leftover.LeftoverSetting.redated`'s answer for it, or
+            :attr:`~app.services.item_join.Join.setting`.
     """
+    definition.leftover_answer_id = after.first
     _store_changes(definition, after)
     definition.bump_for_its_rows()
 

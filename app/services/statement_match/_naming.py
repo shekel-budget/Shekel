@@ -159,8 +159,25 @@ def answer_by_name_again(definition: TransactionTemplate) -> None:
         rule.category_id = definition.category_id
 
 
+def answer_with_another(goes: TransactionTemplate, stays: TransactionTemplate) -> None:
+    """Have every merchant's answer that names *goes* name *stays*.
+
+    For two items joined into one row (:mod:`app.services.item_join`, step#6532).  Where the
+    row that stays is a bill, such an answer files nothing and the merchant's lines wait with
+    a reason, as for any item that became one.
+
+    Args:
+        goes: The item about to go.
+        stays: The one its purchases are in.
+    """
+    db.session.query(MerchantRule).filter(MerchantRule.template_id == goes.id).update(
+        {MerchantRule.template_id: stays.id}, synchronize_session="fetch",
+    )
+
+
 __all__ = [
     "answer_by_name_again",
+    "answer_with_another",
     "name_the_filed_definition",
     "unname_the_disposed_definition",
 ]

@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% from "_form_macros.html" import form_card %}
+{% block title %}You already have {{ there.item.name }} -- Shekel{% endblock title %}
+
+{# A name its owner has already, asked about before anything is saved (step#6532, ruling#8003).
+   Both buttons send everything that was typed again: `sent`, beside the answer.
+
+   Context (routes/templates/_join.join_or_ask): `there` and `saved`, the two rows; `refusal`,
+   why they cannot be joined, or none; `joined`, what the one row would say. #}
+
+{% macro repeats_said(repeats) -%}
+  {{ repeats.cadence }}{{ ' ' ~ repeats.stops if repeats.stops else '' }}
+{%- endmacro %}
+
+{% macro row_said(row) %}
+  {%- set item = row.item -%}
+  {%- if row.repeats is not none -%}
+    repeats: {{ repeats_said(row.repeats) }}
+  {%- elif row.purchases == 1 -%}
+    1 one-time {{ 'deposit' if item.is_income else 'purchase' }}
+  {%- else -%}
+    {{ row.purchases }} one-time {{ 'deposits' if item.is_income else 'purchases' }}
+  {%- endif -%}
+{% endmacro %}
+
+{% macro sent_again() %}
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+{% for field, value in sent.items() %}
+<input type="hidden" name="{{ field }}" value="{{ value }}">
+{% endfor %}
+{% endmacro %}
+
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-md-8 col-lg-6">
+    {% call form_card('You already have a ' ~ there.item.name ~ ' row', 'bi-question-circle') %}
+    <p>Nothing has been saved yet.</p>
+    <dl class="row mb-3">
+      <dt class="col-sm-4">You have</dt>
+      <dd class="col-sm-8">
+        {{ there.item.name }} on {{ there.item.newest_account.name }}, {{ row_said(there) }}
+        {%- if not there.item.is_active %}, in the Archived list{% endif %}.
+        <a href="{{ there_url }}">Open it</a>
+      </dd>
+      <dt class="col-sm-4">You are saving</dt>
+      <dd class="col-sm-8">{{ saved.item.name }}, {{ row_said(saved) }}.</dd>
+    </dl>
+
+    {% if refusal is not none %}
+    <div class="alert alert-warning" role="alert">{{ refusal }}</div>
+    {% else %}
+    <form method="POST" action="{{ action_url }}" id="join-rows" class="mb-4">
+      {{ sent_again() }}
+      <input type="hidden" name="name" value="{{ name }}">
+      <input type="hidden" name="{{ join_with }}" value="{{ there.item.id }}">
+      <p class="mb-1">Joined, they are one row:</p>
+      <ul>
+        {% if joined.row.repeats is not none %}
+        <li>It repeats: {{ repeats_said(joined.row.repeats) }}</li>
+        {% endif %}
+        <li>
+          It takes the other's {{ joined.purchases }} one-time {{ 'deposit' if there.item.is_income else 'purchase' }}
+          {{- '' if joined.purchases == 1 else 's' }}. What was {{ 'received' if there.item.is_income else 'paid' }}, and when, does not change
+        </li>
+        {% for choice in LEFTOVER_CHOICES if choice.id == joined.answer_id and not there.item.is_income %}
+        <li>
+          Money left over: {{ choice.name }}
+          {%- if joined.answer_from is not none %}, from the {{ joined.answer_from.strftime('%b %-d, %Y') }} paycheck on.
+          Earlier paychecks keep what they say now{% endif %}
+        </li>
+        {% endfor %}
+        <li>Your companion {{ 'sees it' if joined.row.item.companion_visible else 'does not see it' }}</li>
+        {% if not joined.row.item.is_active %}
+        <li>It stays in the Archived list</li>
+        {% endif %}
+      </ul>
+      <button type="submit" class="btn btn-primary"><i class="bi bi-check-circle"></i> Join them</button>
+    </form>
+    {% endif %}
+
+    <form method="POST" action="{{ action_url }}" id="other-name">
+      {{ sent_again() }}
+      <label for="name" class="form-label">
+        {{- 'Or keep them apart, under another name' if refusal is none else 'Save it under another name' -}}
+      </label>
+      <div class="input-group">
+        <input type="text" id="name" name="name" class="form-control" required maxlength="200" value="{{ name }}">
+        <button type="submit" class="btn btn-outline-primary">Save</button>
+      </div>
+      <div class="mt-4">
+        <a href="{{ cancel_url }}" class="btn btn-outline-secondary">Cancel</a>
+      </div>
+    </form>
+    {% endcall %}
+  </div>
+</div>
+{% endblock content %}

@@ -7,9 +7,10 @@ reason is told in.
 
 **It reads two read passes and works out no balance.**  One is the plan as it is and the other
 is the same plan holding the purchase (:mod:`app.services.tried_purchase`), opened here on the
-same owner and the same day so the two cannot be of different plans.  Every figure is a balance
-:mod:`app.services.balance_at` gives one of them, so what he reads is what his plan would show
-once he added the purchase.
+same owner and the same day so the two cannot be of different plans.  How checking goes over
+the coming months is :mod:`app.services.months_ahead`'s answer on each of them, six months of
+paychecks counted from the one the purchase is made in, so what he reads is what his plan would
+show once he added the purchase.
 
 **What is judged is checking, on every single day** (ruling#7681 and step#7085's decisions of
 2026-12-30).  A card's balance is money owed and has no $0.00 to stay above, so a purchase on a
@@ -28,7 +29,6 @@ and no clock: what day it is comes from the read pass.
 from __future__ import annotations
 
 import enum
-from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -43,19 +43,14 @@ from app.services.balance_at import (
     BalanceContext,
     balance_at,
     card_payments_through,
-    cash_daily_balance_series,
     forward_balances,
 )
 from app.services.card_payoff import card_payment_on, payer_account_id
-from app.services.pay_calendar import DerivedPeriod
+from app.services.months_ahead import MonthsAhead, months_ahead
 from app.services.tried_purchase import TriedPurchase, is_bought_from
 from app.services.unplanned_answer import answer_to_add
 from app.utils.dates import days_in_range
 from app.utils.money import ZERO
-from app.utils.period_projections import SIX_MONTHS
-
-#: What one account holds at the end of each day looked at, in the days' order.
-_EachDay = Mapping[date, Decimal]
 
 
 class Verdict(enum.Enum):
@@ -70,42 +65,6 @@ class Verdict(enum.Enum):
     YES = "yes"
     LOW = "low"
     NO = "no"
-
-
-@dataclass(frozen=True)
-class DayBalance:
-    """What checking holds at the end of one day.
-
-    Attributes:
-        day: The day.
-        balance: What it holds, below zero where it is short.
-    """
-
-    day: date
-    balance: Decimal
-
-    @property
-    def short_by(self) -> Decimal:
-        """How far under $0.00 it is; zero where it is not."""
-        return max(-self.balance, ZERO)
-
-
-@dataclass(frozen=True)
-class WayItGoes:
-    """The two days of one plan an answer is told by.
-
-    Attributes:
-        lowest: The day checking holds the least, the first of them where several tie.
-        first_short: The first day it is under $0.00, or ``None`` where it never is.
-    """
-
-    lowest: DayBalance
-    first_short: DayBalance | None
-
-    @property
-    def is_short(self) -> bool:
-        """Whether checking goes under $0.00 at all."""
-        return self.first_short is not None
 
 
 @dataclass(frozen=True)
@@ -138,8 +97,8 @@ class Compared:
     """
 
     account: Account
-    with_it: WayItGoes
-    without_it: WayItGoes
+    with_it: MonthsAhead
+    without_it: MonthsAhead
     is_worse_later: bool
     ends: tuple[PaycheckEnd, ...]
 
@@ -154,7 +113,7 @@ class Compared:
     @property
     def last_day(self) -> date:
         """The last day looked at, which is the last paycheck's own."""
-        return self.ends[-1].day
+        return self.without_it.last_day
 
 
 @dataclass(frozen=True)
@@ -237,9 +196,12 @@ def purchase_answer(
         RuntimeError: The purchase is on a card no payment pays, which no door makes.
     """
     trying = BalanceContext.build(ctx.user_id, as_of=ctx.as_of, tried=tried)
-    paychecks = _paychecks_looked_at(tried, ctx)
     judged = _judged_account(tried.account)
-    checking = _compared(judged, tried, ctx, trying, paychecks)
+    with_it, without_it = (
+        months_ahead(judged, read, low_balance, counted_from=tried.day)
+        for read in (trying, ctx)
+    )
+    checking = _compared(judged, tried, with_it, without_it)
     verdict = _verdict(checking, low_balance)
     return PurchaseAnswer(
         verdict=verdict,
@@ -251,23 +213,6 @@ def purchase_answer(
             if verdict is Verdict.NO else None
         ),
     )
-
-
-def _paychecks_looked_at(tried: TriedPurchase, ctx: BalanceContext) -> list[DerivedPeriod]:
-    """Return the saved paychecks the answer looks at, from the running one on.
-
-    Six months of them counted from the one the purchase is made in, as the dashboard's
-    chart counts its own from the running one (ruling#7678), or as many as are saved.  Those
-    before the purchase's are looked at too: a plan short on the way there is short.
-
-    Args:
-        tried: The purchase, on a day a saved paycheck covers.
-        ctx: The owner's read pass without it.
-    """
-    saved = ctx.reported_periods()
-    ahead = max(ctx.calendar().cadence.paychecks_within(SIX_MONTHS), 1)
-    through = saved.containing_index(tried.day) + ahead
-    return [period for period in list(saved)[:through] if period.end_date >= ctx.as_of]
 
 
 def _judged_account(paid_with: Account) -> Account:
@@ -285,47 +230,30 @@ def _judged_account(paid_with: Account) -> Account:
 
 
 def _compared(
-    judged: Account, tried: TriedPurchase, ctx: BalanceContext, trying: BalanceContext,
-    paychecks: list[DerivedPeriod],
+    judged: Account, tried: TriedPurchase, with_it: MonthsAhead, without_it: MonthsAhead,
 ) -> Compared:
-    """Return *judged* on every day looked at, with the purchase in the plan and without it.
+    """Return *judged* as it goes with the purchase in the plan beside how it goes without.
 
     Args:
         judged: The account the answer is about.
         tried: The purchase.
-        ctx: The read pass without it.
-        trying: The read pass with it.
-        paychecks: The paychecks looked at (:func:`_paychecks_looked_at`).
+        with_it: How the account goes with it, over the same paychecks.
+        without_it: How it goes as the plan is.
     """
-    last = paychecks[-1].end_date
-    without_it = cash_daily_balance_series(judged, ctx, ctx.as_of, last)
-    with_it = cash_daily_balance_series(judged, trying, ctx.as_of, last)
     return Compared(
         account=judged,
-        with_it=_way_it_goes(with_it),
-        without_it=_way_it_goes(without_it),
+        with_it=with_it,
+        without_it=without_it,
         is_worse_later=any(
-            held < without_it[day] for day, held in with_it.items() if day > tried.day
+            held < without_it.each_day[day] for day, held in with_it.each_day.items()
+            if day > tried.day
         ),
         ends=tuple(
-            PaycheckEnd(
-                period.end_date, with_it[period.end_date], without_it[period.end_date],
+            PaycheckEnd(bought.period.end_date, bought.end, as_it_is.end)
+            for bought, as_it_is in zip(
+                with_it.paychecks, without_it.paychecks, strict=True,
             )
-            for period in paychecks
         ),
-    )
-
-
-def _way_it_goes(each_day: _EachDay) -> WayItGoes:
-    """Return the lowest day of *each_day* and the first under $0.00.
-
-    Args:
-        each_day: What the account holds at the end of each day looked at, earliest first.
-    """
-    days = [DayBalance(day, balance) for day, balance in each_day.items()]
-    return WayItGoes(
-        lowest=min(days, key=lambda each: each.balance),
-        first_short=next((each for each in days if each.balance < ZERO), None),
     )
 
 
@@ -448,12 +376,10 @@ def _least_in_savings(judged: Account, ctx: BalanceContext, last: date) -> Decim
 
 __all__ = [
     "Compared",
-    "DayBalance",
     "OutOfUnplanned",
     "PaycheckEnd",
     "PurchaseAnswer",
     "Verdict",
-    "WayItGoes",
     "accounts_to_try",
     "purchase_answer",
 ]

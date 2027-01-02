@@ -19,13 +19,12 @@ import pytest
 from app.enums import CardPaymentModeEnum, OneTimeAnswerEnum
 from app.exceptions import ForeignAccountError
 from app.extensions import db
+from app.services.months_ahead import DayBalance
 from app.services.pay_period_admin import extend_pay_periods
 from app.services.purchase_answer import (
-    DayBalance,
     OutOfUnplanned,
     PaycheckEnd,
     Verdict,
-    WayItGoes,
     accounts_to_try,
     purchase_answer,
 )
@@ -58,10 +57,12 @@ def _held(day, balance):
 
 def _goes(lowest, first_short=None):
     """A plan at its *lowest* and *first_short*, each ``(day, balance)``."""
-    return WayItGoes(
-        lowest=_held(*lowest),
-        first_short=None if first_short is None else _held(*first_short),
-    )
+    return _held(*lowest), None if first_short is None else _held(*first_short)
+
+
+def _way(plan):
+    """The two days of *plan* an answer is told by, as :func:`_goes` states them."""
+    return plan.lowest, plan.first_short
 
 
 class _Asker(OwnerTrying):
@@ -110,8 +111,8 @@ class TestTheLine:
         answer = owner.asks(amount)
 
         assert answer.verdict is verdict
-        assert answer.checking.with_it == _goes((TODAY, lowest))
-        assert answer.checking.without_it == _goes((TODAY, "1000.00"))
+        assert _way(answer.checking.with_it) == _goes((TODAY, lowest))
+        assert _way(answer.checking.without_it) == _goes((TODAY, "1000.00"))
         assert answer.checking.is_worse_later
         assert answer.in_savings is None
 
@@ -120,7 +121,7 @@ class TestTheLine:
         answer = owner.asks("1000.01")
 
         assert answer.verdict is Verdict.NO
-        assert answer.checking.with_it == _goes((TODAY, "-0.01"), (TODAY, "-0.01"))
+        assert _way(answer.checking.with_it) == _goes((TODAY, "-0.01"), (TODAY, "-0.01"))
         assert answer.checking.with_it.first_short.short_by == Decimal("0.01")
         assert answer.checking.without_it.lowest.short_by == Decimal("0.00")
 
@@ -140,8 +141,8 @@ class TestTheLine:
         answer = owner.asks("300.00", _FEB_20)
 
         assert answer.verdict is Verdict.NO
-        assert answer.checking.with_it == _goes((_MAR_3, "-100.00"), (_MAR_3, "-100.00"))
-        assert answer.checking.without_it == _goes((_MAR_3, "200.00"))
+        assert _way(answer.checking.with_it) == _goes((_MAR_3, "-100.00"), (_MAR_3, "-100.00"))
+        assert _way(answer.checking.without_it) == _goes((_MAR_3, "200.00"))
         assert not answer.checking.is_short_sooner
 
     def test_short_in_the_middle_of_a_paycheck_alone(self, owner):
@@ -156,8 +157,8 @@ class TestTheLine:
         answer = owner.asks("60.00")
 
         assert answer.verdict is Verdict.NO
-        assert answer.checking.with_it == _goes((_FEB_9, "-10.00"), (_FEB_9, "-10.00"))
-        assert answer.checking.without_it == _goes((_FEB_9, "50.00"))
+        assert _way(answer.checking.with_it) == _goes((_FEB_9, "-10.00"), (_FEB_9, "-10.00"))
+        assert _way(answer.checking.without_it) == _goes((_FEB_9, "50.00"))
         assert answer.checking.ends == tuple(
             PaycheckEnd(day, Decimal("490.00"), Decimal("550.00")) for day in _ENDS
         )
@@ -179,8 +180,8 @@ class TestAPlanAlreadyShort:
         answer = owner.asks("80.00")
 
         assert answer.verdict is Verdict.NO
-        assert answer.checking.with_it == self._WITHOUT_IT
-        assert answer.checking.without_it == self._WITHOUT_IT
+        assert _way(answer.checking.with_it) == self._WITHOUT_IT
+        assert _way(answer.checking.without_it) == self._WITHOUT_IT
         assert not answer.checking.is_worse_later
         assert answer.unplanned == OutOfUnplanned(
             "Unplanned", covered=Decimal("80.00"), left=Decimal("220.00"), is_all=True,
@@ -191,8 +192,8 @@ class TestAPlanAlreadyShort:
         answer = owner.asks("400.00")
 
         assert answer.verdict is Verdict.NO
-        assert answer.checking.with_it == _goes((_MAR_3, "-150.00"), (_MAR_3, "-150.00"))
-        assert answer.checking.without_it == self._WITHOUT_IT
+        assert _way(answer.checking.with_it) == _goes((_MAR_3, "-150.00"), (_MAR_3, "-150.00"))
+        assert _way(answer.checking.without_it) == self._WITHOUT_IT
         assert answer.checking.is_worse_later
         assert not answer.checking.is_short_sooner
 
@@ -201,8 +202,8 @@ class TestAPlanAlreadyShort:
         answer = owner.asks("450.00", _FEB_20)
 
         assert answer.verdict is Verdict.NO
-        assert answer.checking.with_it == _goes((_MAR_3, "-500.00"), (_FEB_20, "-50.00"))
-        assert answer.checking.without_it == self._WITHOUT_IT
+        assert _way(answer.checking.with_it) == _goes((_MAR_3, "-500.00"), (_FEB_20, "-50.00"))
+        assert _way(answer.checking.without_it) == self._WITHOUT_IT
         assert answer.checking.is_short_sooner
 
 
@@ -218,7 +219,7 @@ class TestTheDaysLookedAt:
 
         short = _goes((_FEB_20, "-100.00"), (_FEB_20, "-100.00"))
         assert answer.verdict is Verdict.NO
-        assert (answer.checking.with_it, answer.checking.without_it) == (short, short)
+        assert (_way(answer.checking.with_it), _way(answer.checking.without_it)) == (short, short)
         assert answer.checking.is_worse_later
 
     def test_one_near_the_last_paycheck_saved(self, owner):
@@ -324,7 +325,7 @@ class TestOnACard:
 
         assert answer.verdict is Verdict.LOW
         assert answer.checking.account == owner.checking
-        assert answer.checking.with_it == _goes((_FEB_13, "400.00"))
+        assert _way(answer.checking.with_it) == _goes((_FEB_13, "400.00"))
         assert answer.card_paid_on == _FEB_13
 
     @pytest.fixture(name="paid_by_statement")
@@ -348,7 +349,7 @@ class TestOnACard:
         answer = owner.asks("300.00", day, on=paid_by_statement)
 
         assert answer.card_paid_on == paid_on
-        assert answer.checking.with_it == _goes(lowest)
+        assert _way(answer.checking.with_it) == _goes(lowest)
 
     def test_a_shortage_it_puts_off_is_still_a_no(self, seed_user, owner, card):
         """$1,050.00 set aside in this paycheck, and $500.00 coming in on Feb 10.
@@ -364,8 +365,8 @@ class TestOnACard:
         answer = owner.asks("80.00", on=card)
 
         assert answer.verdict is Verdict.NO
-        assert answer.checking.with_it == _goes((_FEB_6, "30.00"))
-        assert answer.checking.without_it == _goes((_FEB_6, "-50.00"), (_FEB_6, "-50.00"))
+        assert _way(answer.checking.with_it) == _goes((_FEB_6, "30.00"))
+        assert _way(answer.checking.without_it) == _goes((_FEB_6, "-50.00"), (_FEB_6, "-50.00"))
 
     def test_a_low_balance_it_puts_off_is_a_yes(self, seed_user, owner, card):
         """$550.00 set aside in this paycheck, and $500.00 coming in on Feb 10.
@@ -381,8 +382,8 @@ class TestOnACard:
         answer = owner.asks("80.00", on=card)
 
         assert answer.verdict is Verdict.YES
-        assert answer.checking.with_it == _goes((_FEB_6, "530.00"))
-        assert answer.checking.without_it == _goes((_FEB_6, "450.00"))
+        assert _way(answer.checking.with_it) == _goes((_FEB_6, "530.00"))
+        assert _way(answer.checking.without_it) == _goes((_FEB_6, "450.00"))
 
     @pytest.mark.usefixtures("unplanned")
     def test_paid_the_day_after_it_is_covered(self, seed_user, owner):
@@ -399,7 +400,7 @@ class TestOnACard:
         answer = owner.asks("80.00", on=card)
 
         assert answer.card_paid_on == _FEB_6
-        assert answer.checking.with_it == answer.checking.without_it
+        assert _way(answer.checking.with_it) == _way(answer.checking.without_it)
         assert not answer.checking.is_worse_later
 
     def test_a_payment_he_typed_over_does_not_take_it(self, seed_user, owner, card):
@@ -413,8 +414,8 @@ class TestOnACard:
         answer = owner.asks("300.00", on=card)
 
         assert answer.card_paid_on == date(2026, 2, 27)
-        assert answer.checking.with_it == _goes((date(2026, 2, 27), "700.00"))
-        assert answer.checking.without_it == _goes((_FEB_13, "975.00"))
+        assert _way(answer.checking.with_it) == _goes((date(2026, 2, 27), "700.00"))
+        assert _way(answer.checking.without_it) == _goes((_FEB_13, "975.00"))
 
     def test_a_card_paid_from_savings_is_judged_by_them(self, seed_user, owner, card, savings):
         """$100.00 there and $130.00 on the card: -$30.00 on Feb 13, and no other savings."""
@@ -426,7 +427,7 @@ class TestOnACard:
 
         assert answer.verdict is Verdict.NO
         assert answer.checking.account == savings
-        assert answer.checking.with_it == _goes((_FEB_13, "-30.00"), (_FEB_13, "-30.00"))
+        assert _way(answer.checking.with_it) == _goes((_FEB_13, "-30.00"), (_FEB_13, "-30.00"))
         assert answer.in_savings is None
 
     def test_a_purchase_from_checking_names_no_card_payment(self, seed_user, owner, card):

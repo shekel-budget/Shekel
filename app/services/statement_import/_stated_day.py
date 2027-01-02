@@ -19,18 +19,25 @@ nobody imported.  Until then the day was worked out as SECU's is, which
 
 **Whether it disagrees is read off the record once it is in**
 (:func:`disagreement_on_record`).  Both balances stay, as two statements that
-agree confirm each other (:mod:`._evidence`) and one that agrees with nothing
+agree confirm each other (:mod:`app.services.bank_record`) and one that agrees with nothing
 shows as off by its difference on the books-vs-bank page.  And nothing withdraws
 one afterwards: it was worked out from no line, so no line recorded or deleted
-since can undercut it (:func:`~._balance.placements_of`).
+since can undercut it (:func:`~._placements.placements_of`).
 
 Services-boundary discipline: no Flask import, no clock read and no query.
 """
 
 from __future__ import annotations
 
+from app.services.bank_record import (
+    BankAnchor,
+    BankRecord,
+    Checkpoint,
+    RecordedRun,
+    walk_rank,
+)
+
 from ._anchor import DayFinding, Disagreement, ImportedBalance, dated_outside
-from ._balance import BankAnchor, BankRecord, Checkpoint, RecordedRun, walk_rank
 from ._line import ParsedStatement
 
 
@@ -100,9 +107,9 @@ def disagreement_on_record(
     Returns:
         The :class:`~._anchor.Disagreement` with the firmest such balance, the
         latest among equals, which is the order a walk chooses in
-        (:func:`~._balance.walk_rank`); ``None`` when there is none.
+        (:func:`~app.services.bank_record.walk_rank`); ``None`` when there is none.
     """
-    # Exactly one run holds a standing balance (``_balance._recorded_runs``).
+    # Exactly one run holds a standing balance (``bank_record``'s ``_walk._recorded_runs``).
     [balances] = [
         balances for balances in map(_balances_in, record.runs)
         if import_id in balances

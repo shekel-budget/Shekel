@@ -33,9 +33,9 @@ import pytest
 
 from app.enums import StatementBalanceEvidenceEnum, StatementSourceEnum
 from app.extensions import db
+from app.services.bank_record import bank_record
 from app.services.statement_import import (
     DayFinding,
-    bank_record,
     delete_import,
     import_history,
     record_statement,

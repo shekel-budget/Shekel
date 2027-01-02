@@ -37,7 +37,8 @@ adversarial review 2026-09-18.
 
 **This module places a figure on a day and says nothing of how firmly it is
 held.**  That turns on which other balances stand and on the lines between them,
-so it is worked out from the record each time it is asked (:mod:`._evidence`,
+so it is worked out from the record each time it is asked
+(:mod:`app.services.bank_record`,
 **ruling#5086**).  Until then the solve minted a label as it placed, the weakest
 link in the chain behind the opening, and the label outlived the balance it had
 been checked against (**finding#4894**).
@@ -77,15 +78,17 @@ release; it is a row in the level relation
 set, its amount locked to the file's own claim by key) beside the owner's
 true-ups, and a release is an :class:`~app.models.anchor_release.AnchorRelease`
 naming the level and the import whose lines undercut it.  A level STANDS when
-no release names it; :func:`~._balance.bank_levels` is the one read of that,
-and :func:`~._balance.standing_bank_levels` its narrowing.  What this bought: the badge on
-the statements page can name a release's cause (finding **BAL-485**), and the
+no release names it; :func:`~app.services.bank_record.bank_levels` is the one
+read of that, and :func:`~app.services.bank_record.standing_bank_levels` its
+narrowing.  What this bought: the badge on the statements page can name a
+release's cause (finding **BAL-485**), and the
 relation is append-only at the database tier as its siblings are.
 
-**Deriving a balance from a recorded anchor is :mod:`._balance`'s**, not this
-module's, and the split is the walk/fold one the cash side already pays for: a
-FOLD is a balance, a walk is a fact.  This module decides which DAY a claimed
-figure is for; that one turns a settled anchor plus the recorded lines into a
+**Deriving a balance from a recorded anchor is
+:mod:`app.services.bank_record`'s**, not this module's, and the split is the
+walk/fold one the cash side already pays for: a FOLD is a balance, a walk is a
+fact.  This module decides which DAY a claimed figure is for; that one turns a
+settled anchor plus the recorded lines into a
 balance for any day, and :func:`window_opening` is one of its two
 readers.  Keeping the arithmetic there is what stops the report added at plan
 step ``bank_import:X-f6e-2`` becoming a second statement of it.
@@ -105,19 +108,18 @@ from enum import Enum
 from app.enums import StatementBalanceEvidenceEnum
 from app.extensions import db
 from app.models.anchor_release import AnchorRelease
-
-from ._balance import (
+from app.services.bank_record import (
     BankAnchor,
     BankBalances,
-    Placement,
     fold_bank_balances,
-    placements_of,
     standing_bank_levels,
     walk_rank,
 )
+
 from ._errors import StatementBalanceUnexplained
 from ._integrity import opening_balance
 from ._line import ParsedStatement
+from ._placements import Placement, placements_of
 
 _ONE_DAY = timedelta(days=1)
 
@@ -273,7 +275,7 @@ class ImportedBalance:
             import.
         evidence: How firmly the figure is held, as a
             :class:`~app.enums.StatementBalanceEvidenceEnum` member, read off
-            the record it stands in (:attr:`~._balance.BankRecord.evidence`).
+            the record it stands in (:attr:`~app.services.bank_record.BankRecord.evidence`).
             ``None`` for an unplaced figure, and on the plan, before the import
             has recorded it: nothing is held until then.
         release: Why a once-placed figure no longer stands
@@ -535,7 +537,7 @@ def _held_at_end_of(
     The one place a priced day becomes a :class:`KnownOpening`.  It names the
     anchor that PRICED the day (plan step ``balance:X-bj-1b``, ruling
     **R-BAL66**): the walk anchors per run, and
-    :meth:`~._balance.BankBalances.anchor_for` reads that anchor off the same
+    :meth:`~app.services.bank_record.BankBalances.anchor_for` reads that anchor off the same
     membership the price came from.  A checkpoint in that run that disagrees with
     the walk changes nothing here: it is reported on the agreement page, and by
     rank it is the weaker of the two figures.
@@ -581,7 +583,7 @@ def _opening_worked_back(
     inside the recorded stretch, the opening is therefore unmoved by it.
 
     **Two runs may begin inside one window, and the walk's own rule picks**
-    (:func:`~._balance.walk_rank`: the strongest anchor, then the latest),
+    (:func:`~app.services.bank_record.walk_rank`: the strongest anchor, then the latest),
     because the import is about to merge them into one run that rule anchors.
     Where the two disagree the weaker moves nothing (ruling **R-BAL66**); it
     is the agreement page's checkpoint to report while it stands.
@@ -619,7 +621,7 @@ def window_opening(
     """Return what this account's RECORDED statements say *parsed* opens on.
 
     **The balance before the window's first line is the balance at the END of
-    the day before it**, so this asks :func:`~._balance.fold_bank_balances` for
+    the day before it**, so this asks :func:`~app.services.bank_record.fold_bank_balances` for
     that day rather than restating the walk.  That is not tidiness: this
     function and the report added at plan step ``bank_import:X-f6e-2`` both
     answer "what does the bank's own record say this account held", and two
@@ -636,7 +638,7 @@ def window_opening(
     this (:func:`resolve_anchor`), and the last two are why: a true first
     import has nothing to check against, and a window after a gap had a record
     that did not reach it.  Whether ANY run is anchored is read off the same
-    fold (:attr:`~._balance.BankBalances.prices_any_day`) rather than by
+    fold (:attr:`~app.services.bank_record.BankBalances.prices_any_day`) rather than by
     asking for the standing levels a second time -- the held cut of this step
     did that, and also counted a standing level no run reaches, which prices
     nothing and would have left every later claim unsolved for good.
@@ -676,7 +678,7 @@ class LineChange:
     """Which recorded days one act changes lines on.
 
     **A placement rests on the days that were imported when it was worked
-    out** (:class:`~._balance.Placement`, **ruling#4890**), and a change
+    out** (:class:`~._placements.Placement`, **ruling#4890**), and a change
     on any other day leaves it exactly as well founded as it was: the day lies
     after it, before its stretch began, across a span nobody had imported, or
     in a file imported since.
@@ -731,8 +733,8 @@ def resting_on(
     :func:`release_anchors_from` acts on this list.
 
     Args:
-        standing: :func:`~._balance.placements_of` over
-            :func:`~._balance.standing_bank_levels`' rows.
+        standing: :func:`~._placements.placements_of` over
+            :func:`~app.services.bank_record.standing_bank_levels`' rows.
         change: The act's :class:`LineChange`.
 
     Returns:
@@ -757,10 +759,10 @@ def release_anchors_from(account_id: int, change: LineChange) -> int:
     one line's day, before the imports that showed the line stop covering it
     (:mod:`app.services.bank_file_coverage`, **ruling#5438**).  A balance whose file states its own
     day was drawn from no line, so no write withdraws it
-    (:func:`~._balance.placements_of`, **ruling#5117**): what keeps one from
+    (:func:`~._placements.placements_of`, **ruling#5117**): what keeps one from
     being walked across a removed line's day is that day's gap.  Which levels
     go is :func:`resting_on`'s answer over
-    :func:`~._balance.standing_bank_levels`; this function only writes.
+    :func:`~app.services.bank_record.standing_bank_levels`; this function only writes.
 
     **It writes a release row per level and edits nothing** (plan step
     ``balance:X-bj-1``): the level relation is append-only at the database

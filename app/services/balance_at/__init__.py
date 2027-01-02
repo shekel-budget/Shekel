@@ -139,6 +139,9 @@ kill.
   (task#4582, ruling#4578).  :func:`movements_on_top` is published
   beside it for the card's tick list: which movements that fold counts on top of
   the balance typed for a day, by id (task#5094).  See :mod:`._card_books`.
+* The CLOSED-DAY entries (:func:`set_by_the_bank`, :func:`as_its_day_stands`) say what a
+  card's day is set to where the bank's own balance stands in for the one he typed
+  (step#7917), for a screen that names a balance he typed.  See :mod:`._closed_day_doors`.
 * The FORWARD entry (:func:`forward_balances`) answers what every account
   HOLDS at a list of FORWARD calendar dates in one pass, its feeds loaded once
   for the set -- the shape a long-horizon chart needs, which neither the
@@ -375,6 +378,7 @@ from ._card_books import CardBooks, card_books, movements_on_top
 from ._card_owed import InterestCharge
 from ._card_rewards import AutomaticRedemption, CardRewards, CashBackShort
 from ._card_rewards_door import card_rewards, payments_lowered_on
+from ._closed_day_doors import as_its_day_stands, set_by_the_bank
 from ._item_cash import (
     TransferMove,
     cash_moved_by_item,
@@ -575,6 +579,7 @@ __all__ = [
     "TIER_PROJECTED",
     "UnexplainedDrop",
     "_contribution_inputs_for_account",
+    "as_its_day_stands",
     "assertion_corrections",
     "balance_at",
     "balance_map",
@@ -645,6 +650,7 @@ __all__ = [
     "positions_period_map",
     "require_scenario",
     "secured_loan_series",
+    "set_by_the_bank",
     "statement_choices",
     "statement_closed_on",
     "statements_to_fall_due",

@@ -165,7 +165,7 @@ def _lower_than(
         One figure a balance, positive where it lowered what the card owes.
     """
     lower = [
-        typed.anchor.anchor_balance - records.balance_before
+        typed.resets_to - records.balance_before
         for typed, records in zip(
             folded.corrections[began:], before.corrections[began:], strict=True,
         )

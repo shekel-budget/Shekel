@@ -229,7 +229,7 @@ Was it already out of the {{ money(question.opened_with) }} you opened
             {%- if tick_id is not none or not question.decides %} hidden disabled{% endif %}>
     {% if drop is not none %}
     <p class="text-body-secondary mb-2">
-      {{ lower_than_records(question.stated, question.balance.observed_on.civil, drop.lower_by, drop.carried) }}
+      {{ lower_than_records(question.stated, question.balance.observed_on.civil, drop.lower_by, drop.carried, question.by_the_bank) }}
     </p>
     {% for payment in drop.counted %}
     {{ already_counted([(payment, none)]) }}

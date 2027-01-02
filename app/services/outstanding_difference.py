@@ -271,9 +271,10 @@ class OutstandingDifference:
             for: "nobody has imported a statement" and "the statements say
             nothing disagrees" are different answers and a surface must not
             print the second for the first.
-        bank_has_answered: Whether a file imported since the balance was typed covers its
-            day, on an account a typed balance only checks, which ends the question.
-            ``False`` on a card, whose typed balance is also what it owes.
+        bank_has_answered: Whether the bank has said what the day held, which ends the
+            question: on an account a typed balance only checks, a file imported since it was
+            typed covers its day (ruling#5020); on a card, the day goes by the bank's file
+            (:func:`~app.services.balance_at.set_by_the_bank`, ruling#7986).
     """
 
     difference: "balance_at.CashOutstandingDifference"
@@ -491,11 +492,12 @@ def outstanding_difference(
             else span_agreement(agreement, difference.span)
         ),
         bank_has_answered=(
-            not typed_balance_sets_it(account)
-            and answered_through(
+            balance_at.set_by_the_bank(account, ctx, difference.asserted_on)
+            if typed_balance_sets_it(account)
+            else answered_through(
                 account.id, difference.asserted_on, difference.asserted_at,
-            ) is not None
-        ),
+            )
+        ) is not None,
     )
 
 

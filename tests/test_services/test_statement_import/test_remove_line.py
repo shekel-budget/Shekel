@@ -36,9 +36,9 @@ from app.models.statement_import import (
     StatementImport,
 )
 from app.services import entry_service, statement_match
+from app.services.bank_record import bank_record
 from app.services.statement_import import (
     StatementLineConflict,
-    bank_record,
     import_history,
     lines_posted_on,
     remove_line,

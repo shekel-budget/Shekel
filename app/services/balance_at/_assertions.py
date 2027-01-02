@@ -10,9 +10,10 @@ which** (:attr:`~app.services.cash_ledger.CashLedgerWalk.typed_balance_sets_it`,
 step#1226).  It sets it on an account whose value is estimated -- an IRA has no record
 of a price movement to discard, so the user's declaration is the only fact and
 re-deriving the correction on every read IS mark-to-market (ruling#100) -- and on a
-card.  On checking it checks: the recorded movements are the balance (ruling#5020), so
-:func:`assertion_corrections` books nothing there, and what is typed is compared with
-what it could hold (:func:`~._outstanding.could_hold`).
+card, whose day goes by the bank's own balance instead once a file has shown it whole
+(:mod:`._closed_days`, step#7917).  On checking it checks: the recorded movements are
+the balance (ruling#5020), so :func:`assertion_corrections` books nothing there, and what
+is typed is compared with what it could hold (:func:`~._outstanding.could_hold`).
 
 **The worked-out ledger reads this replay through the seam's public door**
 (``ledger_lines._worked_out._account_lines``, task#2648): each of
@@ -50,7 +51,7 @@ money is :class:`~decimal.Decimal`.
 """
 
 from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from itertools import dropwhile
@@ -107,9 +108,9 @@ class CashAnchorCorrection:
     """One assertion's balance correction: an opening or a true-up.
 
     The per-assertion result of :func:`assertion_corrections`.  The correction's
-    delta is ``anchor_balance - balance_before``: the jump the user's assertion
+    delta is ``resets_to - balance_before``: the jump the user's assertion
     booked over what the recorded facts alone would have produced.  A correction
-    whose ``balance_before`` already equals the asserted balance books nothing,
+    whose ``balance_before`` already equals what its day is set to books nothing,
     which is the healthy steady state -- an account whose every movement is
     recorded needs no correction at all.
 
@@ -134,10 +135,17 @@ class CashAnchorCorrection:
             at the level its records imply, the opening's ``delta`` is
             ``0.00``, where it used to be the whole opening equity that the
             fold then had to back-project.
+        resets_to: What its day is set to: the figure typed, or on a card the bank's
+            own once a file has shown the day whole
+            (:attr:`~app.services.cash_ledger.CashLedgerWalk.set_by_bank`, step#7917).
+            :attr:`balance_before` where the figure is not read
+            (:attr:`~app.services.cash_ledger.CashLedgerWalk.unread`), which so says
+            what the records do and corrects nothing.
     """
 
     anchor: CashAnchorFact
     balance_before: Decimal
+    resets_to: Decimal
 
     @property
     def observed_on(self) -> ObservedOn:
@@ -158,7 +166,7 @@ class CashAnchorCorrection:
     def delta(self) -> Decimal:
         """Return the jump this assertion's RESET booked over the records.
 
-        ``anchor_balance - balance_before``: what the user's declaration moved
+        ``resets_to - balance_before``: what the user's declaration moved
         the running balance by, on top of what the recorded facts alone had
         produced.  ``0.00`` for the healthy steady state (an account whose every
         movement is recorded needs no correction).
@@ -174,7 +182,7 @@ class CashAnchorCorrection:
             The signed correction as a ``Decimal``, in the same LEDGER-NATIVE
             sign as the asserted balance.
         """
-        return self.anchor.anchor_balance - self.balance_before
+        return self.resets_to - self.balance_before
 
 
 def _posting_unsaid(share: Share) -> bool:
@@ -767,7 +775,8 @@ def assertion_corrections(
     assertion CLEARED
     (:meth:`app.services.cash_ledger.StatementCoverage.anchor_holding`),
     records what the balance was JUST BEFORE, then RESETS it to the asserted
-    value.
+    value, or to the bank's own for a card's day a file has shown whole
+    (:attr:`~app.services.cash_ledger.CashLedgerWalk.set_by_bank`, step#7917).
 
     **The seed is a RECORDED FACT since plan step X-f3c-2a, and that is what
     makes every assertion the same kind of thing.**  This replay started at
@@ -899,13 +908,14 @@ def assertion_corrections(
     running = walk.opening_level
     for anchor in walk.anchor_facts:
         running += cleared.get(anchor.anchor_id, _ZERO_MONEY)
-        if anchor.anchor_id in walk.unread:
-            # It says what the records do, whatever they are, so it corrects nothing.
-            anchor = replace(anchor, anchor_balance=running)
-        corrections.append(
-            CashAnchorCorrection(anchor=anchor, balance_before=running)
+        correction = CashAnchorCorrection(
+            anchor=anchor, balance_before=running,
+            # One not read says what the records do, whatever they are.
+            resets_to=running if anchor.anchor_id in walk.unread
+            else walk.set_by_bank.get(anchor.anchor_id, anchor.anchor_balance),
         )
-        # The assertion resets the walked total to the asserted balance --
-        # the user's declaration outranks the recorded facts before it.
-        running = anchor.anchor_balance
+        corrections.append(correction)
+        # The assertion resets the walked total: what its day is set to outranks
+        # the recorded facts before it.
+        running = correction.resets_to
     return corrections

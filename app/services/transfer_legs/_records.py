@@ -172,7 +172,7 @@ def movement_parent(side: EventSide) -> PlanItem:
     """
     event = side.event
     if event.transfer_id is None:
-        # One event is for one plan until step#6240's splits: no door records another share.
+        # One event is for one plan: no door records another share (``money_writer``).
         (share,) = event.shares
         return share.transaction
     _hold(event.transfer, event)

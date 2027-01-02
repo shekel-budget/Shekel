@@ -59,6 +59,7 @@ from app.services.balance_at import (
     BalanceContext,
     RecordsBalance,
     records_balance_at,
+    set_by_the_bank,
 )
 from app.services.transfer_service import (
     BalanceAnswer,
@@ -161,10 +162,13 @@ class CardAsked:
         asked: What it would ask of the card's unpaid payments.
         records: What the card's records come to on the balance's day, what he ticked
             counted in.
+        by_the_bank: What the day would be set to by the bank's file in place of the balance
+            (:func:`~app.services.balance_at.set_by_the_bank`, step#7917), or ``None``.
     """
 
     asked: PaymentsAsked
     records: RecordsBalance
+    by_the_bank: Decimal | None
 
 
 @dataclass(frozen=True)
@@ -578,6 +582,7 @@ def what_a_card_is_asked(
         return CardAsked(
             asked=transfer_service.payments_asked(card, read_on.civil_day, ctx),
             records=records_balance_at(card, ctx, read_on.civil_day),
+            by_the_bank=set_by_the_bank(card, ctx, read_on.civil_day),
         )
 
 

@@ -4,6 +4,8 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from app.extensions import db
+from app.models.account import AccountAnchorHistory
+from app.services.cash_ledger import governing_anchor
 from tests._events import event_of, side_on
 from tests._test_helpers import append_balance_assertion
 
@@ -30,3 +32,8 @@ def say_checking_holds(seed_user, holds, on=date(2026, 1, 17)):
 def balance_it_is_not_in(row, card):
     """The last balance typed for *card* that *row*, which is Paid, is said not to be in."""
     return side_on(event_of(row), card).after_balance_id
+
+
+def last_balance_typed(account):
+    """The stored row of the last balance typed for *account*."""
+    return db.session.get(AccountAnchorHistory, governing_anchor(account.id).anchor_id)

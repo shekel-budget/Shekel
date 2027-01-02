@@ -194,7 +194,7 @@ class AccountAnchorHistory(db.Model):
     closes that structurally, because there is no "which authority wins" branch
     left to write.  How firmly a bank level is held is not here: it turns on
     which other levels stand, so it is worked out from them each time it is
-    asked (**ruling#5086**, :mod:`app.services.statement_import._evidence`).
+    asked (**ruling#5086**, :mod:`app.services.bank_record`).
 
     **The source is the import key's nullability, and there is deliberately no
     typed ``source_id``.**  The key is not a proxy for the fact, it IS the
@@ -235,11 +235,15 @@ class AccountAnchorHistory(db.Model):
     checking's records are compared with where it only checks them (step#1226).
     So every cash-side reader composes
     :func:`app.utils.balance_predicates.owner_declared_clause`.  The bank walk
-    (``statement_import.fold_bank_balances``) anchors on STANDING BANK levels
+    (``bank_record.fold_bank_balances``) anchors on STANDING BANK levels
     only, permanently: ``anchor + sum(lines)`` is exact only from the bank's
     own posted end-of-day figure, and a typed number may hold pending items.
     That restricts the domain of one derived figure to the rows it is about;
-    it ranks nothing across sources, so R-IS's rule stands.
+    it ranks nothing across sources.  **One reader takes both, for a credit
+    card alone** (step#7917): a typed balance is a moment of its day, so once a
+    file has shown the day whole and its lines are answered, the day is set to
+    what the bank walk says of it (``balance_at._closed_days``).  It reads the
+    bank's figure of the DAY, which most days no stored level is of.
 
     **Two clocks, and only one of them dates anything.**  ``observed_on`` is
     the BUSINESS date -- the civil day the asserted balance was TRUE -- and it

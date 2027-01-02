@@ -9,7 +9,7 @@ from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.services.statement_import import release_anchors_from
 from app.services.statement_import._anchor import LineChange, resting_on
-from app.services.statement_import._balance import standing_bank_levels
+from app.services.bank_record import standing_bank_levels
 from tests._empty import EMPTY_LIST
 from tests._statement_rows import seed_import
 from tests.test_services.test_statement_import._placement_builder import (

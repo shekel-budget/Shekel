@@ -21,17 +21,11 @@ import pytest
 
 from app.models.account import AccountAnchorHistory
 from app.services.bank_file_coverage import covered_runs
-from app.services.statement_import import (
-    bank_levels,
-    delete_import,
-    fold_bank_balances,
-)
+from app.services.bank_record import bank_levels, fold_bank_balances
+from app.services.statement_import import delete_import
 from app.services.statement_import._anchor import LineChange
-from app.services.statement_import._balance import (
-    Placement,
-    placements_of,
-    standing_bank_levels,
-)
+from app.services.bank_record import standing_bank_levels
+from app.services.statement_import._placements import Placement, placements_of
 
 from tests._empty import EMPTY_DICT
 from tests._statement_rows import seed_import

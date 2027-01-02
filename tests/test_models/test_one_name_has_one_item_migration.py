@@ -128,10 +128,10 @@ class TestTheJoin:
     """Every purchase of the name in one item, as it was."""
 
     def test_the_newest_stays_where_none_repeats(self, seed_user, paychecks, add, up):
-        """Three: $12.99 paid, $5.00 paid and $25.00 to pay, one in capitals, one with a space."""
+        """Three: $12.99 paid, $5.00 paid and $25.00 to pay, written in three ways."""
         first, second, third = (
-            add(paychecks[1], "12.99"), add(paychecks[3], "5.00", "KOBO"),
-            add(paychecks[5], "25.00", " Kobo"),
+            add(paychecks[1], "12.99", "Kobo Plus"), add(paychecks[3], "5.00", "KOBO PLUS"),
+            add(paychecks[5], "25.00", " Kobo  Plus"),
         )
         for row in (first, second):
             paid(row, on=row.payday)
@@ -146,7 +146,7 @@ class TestTheJoin:
         assert [resolved_amount(row) for row in rows] == [
             Decimal("12.99"), Decimal("5.00"), Decimal("25.00"),
         ]
-        assert {row.name for row in rows} == {" Kobo"}
+        assert {row.name for row in rows} == {" Kobo  Plus"}
         assert [events_of(row) for row in rows] == payments
         assert every_balance(seed_user, paychecks) == balances
         assert first.changed_since(drawn_at)
@@ -404,14 +404,15 @@ class TestTheRule:
     """One item to a name, asked as a transaction ends."""
 
     def test_a_second_of_a_name_is_refused_as_it_is_saved(self, seed_user, up):
-        """In any letter case, filed or not; and until then the two may stand."""
+        """In any letter case, with any spaces, filed or not; until then the two may stand."""
         up()
         kobo = _repeating(seed_user)
+        kobo.name = "Kobo Plus"
         for category_id in (kobo.category_id, None):
             kobo.category_id = category_id
             db.session.commit()
             second = make_expense_template(
-                db.session, seed_user, name="KOBO ", amount="5.00", category_key="Groceries",
+                db.session, seed_user, name="KOBO  PLUS ", amount="5.00", category_key="Groceries",
             )
             second.category_id = category_id
             db.session.flush()

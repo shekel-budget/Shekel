@@ -18,7 +18,7 @@ and its leftover money was split.  Every door finds the item of a name before it
 (task#8009) and a save that would make a second asks (task#8011), so what is left is the
 doubles already stored, and the rule that no more are.
 
-**One name** is one owner, account, direction, category and name, letter case and outer
+**One name** is one owner, account, direction, category and name, capitals and extra
 spaces aside (``app/services/item_of_a_name.py``).
 
 What it does
@@ -76,17 +76,20 @@ SHOWN = frozenset({
 #: The one that stays though a newer one has its name.
 OLDER_STAYS = frozenset({57})
 
+#: A name as two are compared (``app/utils/names.py``).
+_AS_COMPARED = r"lower(btrim(regexp_replace({}, '\s+', ' ', 'g')))"
+
 # In SQL: Alembic's own call takes columns alone, and two of these are expressions.
 _ADD_THE_RULE = (
     f"ALTER TABLE budget.transaction_templates ADD CONSTRAINT {_RULE} "
     "EXCLUDE USING btree (user_id WITH =, account_id WITH =, transaction_type_id WITH =, "
-    "coalesce(category_id, 0) WITH =, lower(btrim(name)) WITH =) "
+    f"coalesce(category_id, 0) WITH =, {_AS_COMPARED.format('name')} WITH =) "
     "DEFERRABLE INITIALLY DEFERRED"
 )
 
 _ONE_NAME = (
     "item.user_id, item.account_id, item.transaction_type_id, item.category_id, "
-    "lower(btrim(item.name))"
+    f"{_AS_COMPARED.format('item.name')}"
 )
 _DOUBLED = (
     "SELECT array_agg(item.id ORDER BY item.id DESC) FROM budget.transaction_templates item "

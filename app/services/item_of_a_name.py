@@ -6,10 +6,10 @@ category".  ruling#7985: two purchases of one name show "in the same row and if 
 paycheck the same box with their total".  So a door that adds money under a name asks here for
 the item of that name before it makes one (step#6532).
 
-**One name is one owner, account, direction, category and name**, letter case and outer
-spaces aside (:func:`item_named`).  An item moved to another account is of the one it is on
-now.  **An archived one still holds its name**: what is added under it goes on its row, and it
-stays archived.
+**One name is one owner, account, direction, category and name**, capitals and extra spaces
+aside (:func:`item_named`, :mod:`app.utils.names`).  An item moved to another account is of the
+one it is on now.  **An archived one still holds its name**: what is added under it goes on its
+row, and it stays archived.
 
 **Nothing else takes a name its owner has given an item** (:func:`name_in_use`): neither one
 Shekel makes for itself, as a card's Interest, nor one being renamed.
@@ -22,10 +22,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from sqlalchemy import ColumnElement, func
-
 from app.extensions import db
 from app.models.transaction_template import TransactionTemplate
+from app.utils.names import name_key_clause
 
 
 @dataclass(frozen=True)
@@ -56,11 +55,6 @@ class ItemName:
         )
 
 
-def _as_compared(name: ColumnElement[str] | str) -> ColumnElement[str]:
-    """Return *name* as two names are compared: letter case and outer spaces aside."""
-    return func.lower(func.btrim(name))
-
-
 def item_named(
     wanted: ItemName, *, besides: TransactionTemplate | None = None,
 ) -> TransactionTemplate | None:
@@ -80,7 +74,7 @@ def item_named(
         TransactionTemplate.newest_account_id == wanted.account_id,
         TransactionTemplate.transaction_type_id == wanted.transaction_type_id,
         TransactionTemplate.category_id.is_not_distinct_from(wanted.category_id),
-        _as_compared(TransactionTemplate.name) == _as_compared(wanted.name),
+        name_key_clause(TransactionTemplate.name) == name_key_clause(wanted.name),
         TransactionTemplate.id.is_distinct_from(None if besides is None else besides.id),
     ).one_or_none()
 

@@ -7,7 +7,7 @@ The version before says the item's price twice, in the Amount box and as the one
 amount history.  Such an item has no price now, so the page lists no history, and the box is empty
 where no purchase of it was planned at more than nothing, as where a bank's line made them all.
 
-**The items that share a name are one** (ruling#8004).  Of each name, letter case and outer
+**The items that share a name are one** (ruling#8004).  Of each name, capitals and extra
 spaces aside, the one that repeats stays, else the newest, but for one name whose older item
 does.  The pages of the others are gone, and the page of a one-time item that stays says what the
 newest purchase of any of them was planned at.  A purchase of one that goes is called what the
@@ -34,10 +34,10 @@ from tests.figures.names import figure_text, plan_name
 from tests.figures.said import NO_AMOUNT
 
 #: Each item beside the one its name keeps.
-_STAYS = """
+_STAYS = r"""
 SELECT item.id, first_value(item.id) OVER (
     PARTITION BY item.user_id, item.account_id, item.transaction_type_id, item.category_id,
-        lower(btrim(item.name))
+        lower(btrim(regexp_replace(item.name, '\s+', ' ', 'g')))
     ORDER BY EXISTS (
         SELECT FROM budget.recurrence_rules rule WHERE rule.transaction_template_id = item.id
     ) DESC, item.id = 57 DESC, item.id DESC)

@@ -18,6 +18,7 @@ from app.models._derived_flag import DerivedFlag
 from app.models.columns import CreatedAt, OwnerId, SortOrder, UpdatedAt
 from app.models.mixins import ArchivedOnMixin, OptimisticLockMixin
 from app.utils.leftover import LeftoverChange, LeftoverSetting
+from app.utils.names import name_key_clause
 
 
 class TransactionTemplate(ArchivedOnMixin, OptimisticLockMixin, db.Model):
@@ -70,7 +71,7 @@ class TransactionTemplate(ArchivedOnMixin, OptimisticLockMixin, db.Model):
         ),
         db.Index("idx_templates_user_type", "user_id", "transaction_type_id"),
         # **One name is one item** (ruling#6571, ruling#8004): of one owner, account,
-        # direction, category and name, letter case and outer spaces aside, as
+        # direction, category and name, capitals and extra spaces aside, as
         # ``app/services/item_of_a_name.py`` asks before any door makes or renames one.  With
         # two, one thing has two rows on the grid and its leftover money is split.
         # **Asked as a transaction ends**: joining two is the last part of the save that
@@ -79,7 +80,7 @@ class TransactionTemplate(ArchivedOnMixin, OptimisticLockMixin, db.Model):
         ExcludeConstraint(
             ("user_id", "="), ("account_id", "="), ("transaction_type_id", "="),
             (db.text("coalesce(category_id, 0)"), "="),
-            (db.text("lower(btrim(name))"), "="),
+            (name_key_clause(db.column("name")), "="),
             name="ex_transaction_templates_one_item_of_a_name",
             using="btree", deferrable=True, initially="DEFERRED",
         ),

@@ -59,6 +59,7 @@ from tests._test_helpers import (
     LoanSpec,
     SPLIT_LOAN,
     StatedBalance,
+    installment_day,
 )
 
 # The shared synthetic split-loan fixture ($250,000 @ 6%, trued up to $100,000 --
@@ -96,6 +97,7 @@ def _settle(seed_user, loan, period, amount=Decimal("1000.00"), scenario=None):
     return create_settled_transfer(
         seed_user, seed_user["account"], loan, period,
         amount=amount, scenario=scenario,
+        due_date=installment_day(loan, period),
     )
 
 
@@ -158,6 +160,7 @@ class TestASettleBooksItsSplit:
                 seed_user, seed_user["account"], loan,
                 seed_periods[_P1], amount=Decimal("100.00"),
                 settled_amount=Decimal("1000.00"),
+                due_date=installment_day(loan, seed_periods[_P1]),
             )
             db.session.commit()
 
@@ -533,43 +536,41 @@ class TestRouteChokepoints:
                 db.session, interest_key, scenario_id,
             ) == Decimal("666.67")
 
-    def test_params_payment_day_change_resplits_across_trueup(
+    def test_params_payment_day_change_resplits_a_payment(
         self, app, seed_user, seed_periods, auth_client,
     ):
-        """Changing payment_day alone re-splits -- it moves the anchor boundary.
+        """Changing payment_day alone re-splits: it moves the installments a payment clears.
 
         Pins that a payment_day change re-splits, not only a rate change.  The
-        trueup anchor is 2026-01-25.  P1 (period start 2026-01-16) has
-        monthly due date 2026-02-01 at payment_day=1 -- AFTER the trueup, so it
-        splits on the 100000 trueup (interest round(100000 * 0.005) = 500.00).
-        POSTing /loan/params with payment_day=20 (rate unchanged) moves P1's due
-        date to 2026-01-20 (the first day-20 on or after 01-16) -- now BEFORE the
-        2026-01-25 trueup, so the loan walk re-splits it on the $250,000 origination
-        balance: interest round(250000 * 0.005) = 1250.00 (Step 4's writer reversed
-        it to zero; the walk carries the split across the boundary instead).
+        loan is trued up to $100,000.00 on 2026-01-25 and $1,000.00 is paid for
+        2026-03-01, a day the payment states and the change does not move.
+
+        * Due the 1st, the installments of 02-01 and 03-01 both stand unpaid:
+          interest 2 x round(100000 * 0.005) = 1000.00.
+        * POSTing /loan/params with payment_day=20 (rate unchanged) leaves one
+          between the true-up and the payment, 02-20's: interest 500.00.
+
+        Its payment was of no item and stated no day until step#1188, so its due
+        day moved with the payment day, across the true-up: 500.00, then 1250.00
+        (Decision of 2027-01-01 on that card).
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id
             loan = create_loan_with_trueup(
                 seed_user, db.session,
-                # P1 clears ONE month at either due day: at the 20th its 01-20
-                # installment is the loan's first; at the 1st the 01-01
-                # installment falls before the 01-25 true-up, which clears it
-                # (ruling R-R72 part (2)), and P1 (02-01) faces February's
-                # alone.  Every contractual installment from origination is
-                # charged since plan step recurrence:R16-c-2 (ruling R-R101),
-                # so at the 20th SPLIT_LOAN's 2025-01-01 would have P1 clear a
-                # year of unpaid months.
                 LoanSpec(name="Split Loan", principal=_ORIGINATION_PRINCIPAL, rate=_RATE,
-                         term=360, origination_date=date(2025, 12, 1)),
+                         term=360, origination_date=_ORIGINATION_DATE),
                 StatedBalance(_ANCHOR_BALANCE, date(2026, 1, 25)),
             )
-            _settle(seed_user, loan, seed_periods[_P1])
+            create_settled_transfer(
+                seed_user, seed_user["account"], loan,
+                seed_periods[_P2], amount=Decimal("1000.00"), due_date=date(2026, 3, 1),
+            )
             db.session.commit()
             interest_key = _interest_key(loan)
             assert ledger_net(
                 db.session, interest_key, scenario_id,
-            ) == Decimal("500.00")
+            ) == Decimal("1000.00")
 
             resp = auth_client.post(
                 f"/accounts/{loan.id}/loan/params",
@@ -577,10 +578,9 @@ class TestRouteChokepoints:
             )
             assert resp.status_code == 302
 
-            # P1 crosses to pre-trueup -> re-split on origination, not reversed.
             assert ledger_net(
                 db.session, interest_key, scenario_id,
-            ) == Decimal("1250.00")
+            ) == Decimal("500.00")
 
     def test_params_created_after_settle_split_the_payment(
         self, app, seed_user, seed_periods, auth_client,
@@ -599,7 +599,11 @@ class TestRouteChokepoints:
                 seed_user, db.session, "Auto Loan", "Unconfigured Loan",
             )
             db.session.commit()
-            xfer = _settle(seed_user, loan, seed_periods[_P1])
+            # Its day is stated: with no terms yet, the loan has no payment day to read.
+            xfer = create_settled_transfer(
+                seed_user, seed_user["account"], loan,
+                seed_periods[_P1], amount=Decimal("1000.00"), due_date=date(2026, 2, 1),
+            )
             db.session.commit()
             # Not resolvable yet -> no correction at settle.
             assert loan_correction_lines(db.session, xfer.id, loan.id) == EMPTY_LIST

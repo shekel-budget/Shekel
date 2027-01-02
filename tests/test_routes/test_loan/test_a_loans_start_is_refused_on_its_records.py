@@ -47,6 +47,7 @@ from tests._recurring_items import monthly_transfer
 from tests._test_helpers import (
     create_account_via_service,
     create_settled_transfer,
+    installment_day,
     make_cadence_rule,
     match_a_line,
     state_template_price,
@@ -518,6 +519,7 @@ class TestTheSetupIsTheRemedyAMovementRefusalNames:
             seed_user, seed_user["account"], account,
             seed_periods[0], amount=Decimal("500.00"),
             settled_on=_RECORD_OPENS,
+            due_date=installment_day(account, seed_periods[0]),
         )
         db.session.commit()
         assert earliest_recorded_movement_day(account.id) == _RECORD_OPENS

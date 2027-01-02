@@ -34,6 +34,7 @@ from tests._test_helpers import (
     make_transfer_template,
     one_off_row_of,
     leftover_answer_for,
+    stored_transfer_of_no_item,
 )
 
 
@@ -724,12 +725,18 @@ class TestATransferAnswersForItsOwnCategoryAndAccounts:
         Before the predicate asked the transfer itself (plan step
         balance:X-bi-6-4c-4), a live transfer whose shadows were hidden left
         the door finding no history: it deleted the transfer in its cleanup
-        and the account with it.
+        and the account with it.  Stored with no item, since an item that names
+        the account archives it first, in other words.
         """
         with app.app_context():
-            transfer, _source, destination = self._a_projected_transfer(
-                seed_user, "Door",
+            destination = create_account_of_type(
+                seed_user, db.session, "Savings", "Door Destination",
             )
+            transfer = stored_transfer_of_no_item(
+                seed_user, destination,
+                seed_user["bootstrap_period"],
+            )
+            db.session.commit()
             transfer_id, destination_id = transfer.id, destination.id
 
             response = auth_client.post(

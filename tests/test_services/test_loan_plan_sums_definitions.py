@@ -613,7 +613,7 @@ class TestTheChargeCalendarIsTheContracts:
     ):
         """Occurrence identity, not month slot: an extra ADDS, it does not substitute.
 
-        A $2,000.00 ad-hoc projected transfer on 05-20 beside the definition's
+        A $2,000.00 one-time projected transfer on 05-20 beside the definition's
         05-01 occurrence: the old month-slot de-dup dropped the 05-01
         installment as "covered" by the extra, so the plan paid $2,000.00 in
         May where the owner will pay $4,035.15; by occurrence the installment

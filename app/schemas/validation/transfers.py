@@ -1,4 +1,4 @@
-"""Transfer-template and ad-hoc transfer validation schemas."""
+"""Transfer-template and transfer validation schemas."""
 
 from dataclasses import replace
 
@@ -43,10 +43,9 @@ write would LEAVE when the submission carries only one of the keys
 def _reject_same_account_transfer(data):
     """Reject a transfer whose source and destination are the same account.
 
-    Shared cross-field rule for the transfer-template and ad-hoc transfer
-    create schemas (DRY -- one implementation of the check).  A
-    self-transfer moves no money: its two legs would sit on one account and
-    net to zero; the route surfaces the message to the user.
+    The transfer-template schemas' cross-field rule.  A self-transfer moves no
+    money: its two legs would sit on one account and net to zero; the route
+    surfaces the message to the user.
 
     Runs only when both ``from_account_id`` and ``to_account_id`` are
     present in the deserialized payload -- a schema grades the WIRE, and a
@@ -167,33 +166,6 @@ class TransferTemplateUpdateSchema(NextDueFieldsMixin, TransferTemplateCreateSch
 
     # Optimistic-locking pin (commit C-18).
     version_id = RowId(validate=validate.Range(min=1))
-
-
-class TransferCreateSchema(BaseSchema):
-    """Validates POST data for creating an ad-hoc transfer."""
-
-    @pre_load
-    def strip_empty_strings(self, data, **_kwargs):
-        """Drop empty inputs; map empties on nullable fields to None."""
-        return _normalize_empty_inputs(self, data)
-
-    from_account_id = RowId(required=True)
-    to_account_id = RowId(required=True)
-    amount = fields.Decimal(
-        required=True, places=2, as_string=True,
-        validate=validate.Range(min=0, min_inclusive=False),
-    )
-    pay_period_id = RowId(required=True)
-    scenario_id = RowId(required=True)
-    name = fields.String(validate=validate.Length(max=200))
-    category_id = RowId(required=True)
-    notes = fields.String(allow_none=True, validate=validate.Length(max=500))
-    due_date = fields.Date(allow_none=True)
-
-    @validates_schema
-    def validate_different_accounts(self, data, **_kwargs):
-        """Reject a transfer whose source and destination are the same account."""
-        _reject_same_account_transfer(data)
 
 
 class BalanceAnswerField(fields.Field):

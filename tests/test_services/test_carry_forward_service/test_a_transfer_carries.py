@@ -1,16 +1,15 @@
 """A transfer in the source period carries forward once, beside the period's other rows: flagged
-when its definition recurs and not when it is ad hoc (R-BAL93), and left behind when done,
+when its definition recurs and not when it is one-time (R-BAL93), and left behind when done,
 cancelled or soft-deleted.
 """
 
 from decimal import Decimal
 
 from app.extensions import db
-from app.models.amount_ownership import AmountOwnership
 from app.models.ref import AccountType, Status
 from app.services import account_service, carry_forward_service, transfer_service
 from app.services.balance_at import BalanceContext
-from tests._test_helpers import generate_transfer_of, make_transfer_template
+from tests._test_helpers import generate_transfer_of, make_transfer_template, create_transfer
 
 from ._helpers import _create_transaction, _create_savings, _create_transfer_in_period
 
@@ -35,7 +34,7 @@ class TestCarryForwardMovesEachPlannedTransferOnce:
         ``balance:X-ci-1``** (ruling **R-BAL93**, the developer's explicit
         re-ruling of the expected behaviour: carry-forward's transfer move
         keys on ``recurs``, and a transfer no cadence generated takes no
-        flag); the transfer is the engine's now, and the ad-hoc arm is the
+        flag); the transfer is the engine's now, and the one-time arm is the
         case below.
         """
         with app.app_context():
@@ -55,13 +54,13 @@ class TestCarryForwardMovesEachPlannedTransferOnce:
             assert xfer.is_override is True
 
     def test_does_not_flag_a_transfer_no_cadence_generated(self, app, seed_user, seed_periods):
-        """An ad-hoc transfer moves whole, and takes no flag (R-BAL93).
+        """A one-time transfer moves whole, and takes no flag (R-BAL93).
 
         No pass will ever write over it, and a flag would only hide it from
         a definition it might one day be given; this is the arm the
         discrete branch already takes for a transaction no rule
-        generated.  The one-time transfer's arm -- the same rule plus the
-        re-placing -- is pinned in ``tests/test_routes/test_one_time_transfer_doors``.
+        generated.  Its re-placing is pinned in
+        ``tests/test_routes/test_one_time_transfer_doors``.
         """
         with app.app_context():
             xfer = _create_transfer_in_period(seed_user, seed_periods, 0)
@@ -174,21 +173,10 @@ class TestCarryForwardMovesEachPlannedTransferOnce:
             db.session.add(savings2)
             db.session.flush()
 
-            projected = db.session.query(Status).filter_by(name="Projected").one()
-
             xfer1 = _create_transfer_in_period(seed_user, seed_periods, 0)
-            xfer2 = transfer_service.create_transfer(
-                transfer_service.TransferSpec(
-                    user_id=seed_user["user"].id,
-                    from_account_id=seed_user["account"].id,
-                    to_account_id=savings2.id,
-                    pay_period_id=seed_periods[0].id,
-                    scenario_id=seed_user["scenario"].id,
-                    amount_ownership=AmountOwnership.own(Decimal("150.00")),
-                    status_id=projected.id,
-                    category_id=seed_user["categories"]["Rent"].id,
-                    name="CF Transfer 2",
-                ),
+            xfer2 = create_transfer(
+                seed_user, seed_user["account"], savings2, seed_periods[0],
+                amount=Decimal("150.00"), name="CF Transfer 2",
             )
             _create_transaction(seed_user, seed_periods, name="Reg")
             db.session.flush()

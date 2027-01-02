@@ -22,6 +22,7 @@ from tests._test_helpers import (
     create_account_of_type,
     create_settled_cash_transaction,
     create_settled_transfer,
+    installment_day,
 )
 
 from ._helpers import (
@@ -216,6 +217,7 @@ class TestTheLinesAreTheRules:
             create_settled_transfer(
                 seed_user, seed_user["account"], loan,
                 seed_periods[1], amount=Decimal("1000.00"),
+                due_date=installment_day(loan, seed_periods[1]),
             )
             lines = [
                 line for line in _read(seed_user)

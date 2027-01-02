@@ -55,6 +55,7 @@ from app.utils.dates import display_today
 from tests._test_helpers import (
     create_account_of_type,
     create_savings_account,
+    create_spec_of,
     make_every_period_rule,
     transfer_amount,
 )
@@ -506,22 +507,10 @@ class TestTheRemoval:
             )
             definition_id = first.transfer_template_id
             later = _period(seed_user, seed_periods_today, 6)
-            other = transfer_service.create_transfer(
-                transfer_service.TransferSpec(
-                    series_number=1, user_id=seed_user["user"].id,
-                    from_account_id=first.from_account_id,
-                    to_account_id=first.to_account_id,
-                    pay_period_id=later.period_id,
-                    scenario_id=seed_user["scenario"].id,
-                    amount_ownership=derived_ownership(AmountSourceEnum.TEMPLATE),
-                    status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-                    category_id=first.category_id,
-                    name=first.name,
-                    transfer_template_id=definition_id,
-                    due_date=later.start_date,
-                    occurs_on=later.start_date,
-                ),
-            )
+            other = transfer_service.create_transfer(create_spec_of(
+                first.template, seed_periods_today[6], seed_user["scenario"],
+                due_date=later.start_date, occurs_on=later.start_date,
+            ))
             db.session.commit()
 
             remove_one_time_transfer(first, seed_user["user"].id)

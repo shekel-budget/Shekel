@@ -96,8 +96,9 @@ class DerivedTransferFields(NamedTuple):
     The twin of ``recurrence_engine.DerivedRowFields`` one table over, and it
     exists for the identical reason (plan steps R10-a and R10-b).
 
-    Both write paths consume it: :func:`generate_for_template` splats it into a
-    :class:`~app.services.transfer_service.TransferSpec`, and the maintain pass
+    Both write paths consume it: :func:`generate_for_template` states it in a
+    :class:`~app.services.transfer_service.TransferSpec`, all but the ownership,
+    which the create writes itself (step#1188), and the maintain pass
     diffs it against an existing row and sends what differs to
     :func:`app.services.transfer_service.update_transfer`.  So a column added
     here is written on a NEW transfer and kept current on an EXISTING one from
@@ -611,6 +612,9 @@ def _create_from_definition(
     Returns:
         The created :class:`~app.models.transfer.Transfer`.
     """
+    stated = fields._asdict()
+    # The create prices every transfer by its definition, so it takes no ownership.
+    del stated["amount_ownership"]
     return transfer_service.create_transfer(
         transfer_service.TransferSpec(
             user_id=template.user_id,
@@ -623,7 +627,7 @@ def _create_from_definition(
             scenario_id=scenario_id,
             status_id=projected_id,
             transfer_template_id=template.id,
-            **fields._asdict(),
+            **stated,
         ),
     )
 
@@ -638,16 +642,6 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     (the posted ledger's among them until task#3075).  That is the
     difference from the
     transaction twin's applier, which assigns fields itself.
-
-    **One field's derived value can disagree with what the CREATE path stored,
-    and it is bounded rather than guarded** (adversarial review of R10-b).
-    ``create_transfer`` defaults a row's name from the endpoints when the spec
-    states none (``spec.name or ...``), so a template named ``""`` would produce
-    a row named "A to B" and this diff would send ``name=""`` on every pass
-    forever -- a full ``update_transfer`` per row, per edit, permanently.  Both
-    transfer-template schemas bound ``name`` at ``Length(min=1)`` and the column
-    is NOT NULL, so no door can author it; the column carries no CHECK, which is
-    what would make it structural.
 
     **The update arm sends the fields that DIFFER, and skips a row entirely when
     none do.**  ``update_transfer`` moves the pair's optimistic-lock counter and

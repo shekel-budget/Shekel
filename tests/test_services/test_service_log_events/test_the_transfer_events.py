@@ -20,23 +20,14 @@ from app.utils.log_events import (
     EVT_TRANSFER_SOFT_DELETED,
     EVT_TRANSFER_UPDATED,
 )
-from tests._test_helpers import LogCapture, make_every_period_rule
+from tests._test_helpers import LogCapture, create_transfer, make_every_period_rule
 
 
-def _make_transfer(td, **overrides):
-    """Helper: create a transfer using the standard test data."""
-    stated = {
-        "user_id": td["user"].id,
-        "from_account_id": td["account"].id,
-        "to_account_id": td["savings"].id,
-        "pay_period_id": td["periods"][0].id,
-        "scenario_id": td["scenario"].id,
-        "amount_ownership": AmountOwnership.own(Decimal("100.00")),
-        "status_id": td["projected"].id,
-        "category_id": td["category"].id,
-        **overrides,
-    }
-    return transfer_service.create_transfer(transfer_service.TransferSpec(**stated))
+def _make_transfer(td):
+    """Place a one-time $100.00 transfer, checking to savings, in the first paycheck."""
+    return create_transfer(
+        td, td["account"], td["savings"], td["periods"][0], amount=Decimal("100.00"),
+    )
 
 
 class TestTransferServiceLogging:
@@ -62,7 +53,7 @@ class TestTransferServiceLogging:
         assert record.category == BUSINESS
         assert record.user_id == td["user"].id
         assert record.transfer_id == xfer.id
-        assert record.amount == "100.00"
+        assert record.transfer_template_id == xfer.transfer_template_id
         # A transfer is one row since plan step ``balance:X-bi-6-4d-2``
         # (ruling R-BAL166), so a forensic query pivots on ``transfer_id``
         # alone (read above): each side's payment records name it through

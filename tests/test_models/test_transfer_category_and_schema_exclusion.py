@@ -16,15 +16,13 @@ balance:X-bi-6-5 dropped both, so their four cases went with them
 from decimal import Decimal
 
 from app.extensions import db
-from app.models.ref import Status
-from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.schemas.validation import (
     InlineTransactionCreateSchema,
     TransactionCreateSchema,
 )
-from app.models.amount_ownership import AmountOwnership
-from tests._test_helpers import leftover_answer_for
+from app.services import transfer_service
+from tests._test_helpers import leftover_answer_for, create_transfer
 
 
 class TestTransferCategoryId:
@@ -33,23 +31,17 @@ class TestTransferCategoryId:
     def test_transfer_model_has_category_id(self, app, seed_full_user_data):
         """Transfer with category_id saves and resolves the relationship."""
         with app.app_context():
-            projected = db.session.query(Status).filter_by(name="Projected").one()
             data = seed_full_user_data
             category = data["categories"]["Rent"]
 
-            xfer = Transfer(
-                user_id=data["user"].id,
-                from_account_id=data["account"].id,
-                to_account_id=data["savings_account"].id,
-                pay_period_id=data["periods"][0].id,
-                scenario_id=data["scenario"].id,
-                status_id=projected.id,
-                name="Categorized Transfer",
-                amount_ownership=AmountOwnership.own(Decimal("500.00")),
-                category_id=category.id,
+            xfer = create_transfer(
+                data, data["account"], data["savings_account"], data["periods"][0],
+                amount=Decimal("500.00"), name="Categorized Transfer",
             )
-            db.session.add(xfer)
-            db.session.flush()
+            transfer_service.update_transfer(
+                xfer.id, data["user"].id, category_id=category.id,
+            )
+            db.session.refresh(xfer)
 
             assert xfer.category_id == category.id
             assert xfer.category is not None
@@ -58,22 +50,12 @@ class TestTransferCategoryId:
     def test_transfer_category_id_nullable(self, app, seed_full_user_data):
         """Transfer with category_id=None saves without error."""
         with app.app_context():
-            projected = db.session.query(Status).filter_by(name="Projected").one()
             data = seed_full_user_data
 
-            xfer = Transfer(
-                user_id=data["user"].id,
-                from_account_id=data["account"].id,
-                to_account_id=data["savings_account"].id,
-                pay_period_id=data["periods"][0].id,
-                scenario_id=data["scenario"].id,
-                status_id=projected.id,
-                name="No Category Transfer",
-                amount_ownership=AmountOwnership.own(Decimal("300.00")),
-                category_id=None,
+            xfer = create_transfer(
+                data, data["account"], data["savings_account"], data["periods"][0],
+                amount=Decimal("300.00"), name="No Category Transfer",
             )
-            db.session.add(xfer)
-            db.session.flush()
 
             assert xfer.category_id is None
             assert xfer.category is None

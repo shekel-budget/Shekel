@@ -31,7 +31,6 @@ from decimal import Decimal
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
-from app.models.amount_ownership import AmountOwnership
 from app.services import balance_at, loan_ledger, transfer_service
 from app.services.balance_at import BalanceContext
 from app.services.liability_sign import owed
@@ -46,6 +45,7 @@ from tests._test_helpers import (
     LoanSpec,
     make_loan_payment_template,
     on_both_sides,
+    create_transfer,
 )
 
 _PRINCIPAL = Decimal("200000.00")
@@ -76,19 +76,9 @@ def _settled(seed_user, loan, period, due, settled_on):
 
 def _projected(seed_user, loan, period, due):
     """Leave a $1,500 payment PROJECTED on installment *due* (a skipped month)."""
-    transfer_service.create_transfer(
-        transfer_service.TransferSpec(
-            user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=loan.id,
-            pay_period_id=period.id,
-            scenario_id=seed_user["scenario"].id,
-            amount_ownership=AmountOwnership.own(_CASH),
-            status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-            category_id=None,
-            name="Loan Payment",
-            due_date=due,
-        ),
+    create_transfer(
+        seed_user, seed_user["account"], loan, period,
+        amount=_CASH, due_date=due,
     )
 
 

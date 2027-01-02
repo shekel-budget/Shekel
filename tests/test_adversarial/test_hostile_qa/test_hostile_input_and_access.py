@@ -21,10 +21,9 @@ from app.models.category import Category
 from app.models.ref import AccountType, FilingStatus, TransactionType
 from app.models.salary_profile import SalaryProfile
 from app.models.transfer_template import TransferTemplate
-from app.schemas.validation import TransferCreateSchema
 from app.services import account_service
 
-from ._helpers import _make_transaction, _make_savings_account
+from ._helpers import _make_transaction
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -77,30 +76,6 @@ class TestInputValidationBypass:
             assert b"grid-table" in resp.data
             assert b"Traceback" not in resp.data
             assert b"Internal Server Error" not in resp.data
-
-    @pytest.mark.usefixtures("auth_client")
-    def test_transfer_zero_amount_via_schema(self, app, seed_user, seed_periods):
-        """TransferCreateSchema should reject amount=0.
-
-        The schema uses validate.Range(min=0, min_inclusive=False) which
-        correctly rejects zero.  The DB CHECK constraint also requires > 0.
-        """
-        with app.app_context():
-            schema = TransferCreateSchema()
-
-            savings = _make_savings_account(seed_user)
-            db.session.commit()
-
-            errors = schema.validate({
-                "from_account_id": str(seed_user["account"].id),
-                "to_account_id": str(savings.id),
-                "amount": "0.00",
-                "pay_period_id": str(seed_periods[0].id),
-                "scenario_id": str(seed_user["scenario"].id),
-            })
-            # Schema correctly rejects amount=0.
-            assert "amount" in errors
-
 
 # ══════════════════════════════════════════════════════════════════════
 # 8. Auth Edge Cases

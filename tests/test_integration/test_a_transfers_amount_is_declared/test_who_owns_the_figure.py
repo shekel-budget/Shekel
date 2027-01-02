@@ -21,9 +21,11 @@ from app.services.amount_ownership import declare_derived, derived_ownership
 from app.services import template_amount_service
 from tests._test_helpers import (
     constraint_name_from,
+    create_savings_account,
     generate_transfer_of,
     make_every_period_rule,
     open_books_before_the_first_assertion,
+    stored_transfer_of_no_item,
     transfer_amount,
 )
 from tests._test_helpers import rendered_transfer_amount
@@ -617,9 +619,15 @@ class TestWhoOwnsTheFigureAfterAnEdit:
         the change undocumented AND untested in either direction.
         """
         with app.app_context():
-            xfer = _plain_transfer(seed_user, seed_periods)
+            xfer = stored_transfer_of_no_item(
+                seed_user,
+                create_savings_account(
+                    seed_user, db.session, "Sinking Fund", Decimal("100.00"),
+                ),
+                seed_periods[0], Decimal("250.00"),
+            )
             xfer_id = xfer.id
-            assert xfer.transfer_template_id is None, "the ad-hoc precondition"
+            db.session.commit()
 
             resp = auth_client.patch(
                 f"/transfers/instance/{xfer_id}",

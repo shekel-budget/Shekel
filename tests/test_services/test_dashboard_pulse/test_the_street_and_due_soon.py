@@ -166,8 +166,12 @@ class TestTheStreet:
             ],
         }
 
-    def test_a_transfer_with_no_due_date_is_in_no_box(self, seed_user, seed_periods):
-        """It is on the flat list, which the "anytime this period" shelf is drawn from."""
+    def test_a_transfer_with_no_due_date_is_in_its_paydays_box(self, seed_user, seed_periods):
+        """Nobody gave it a day, so it is drawn on Mar 13, its paycheck's first day.
+
+        It was in no box until step#1188, on a transfer of no item, which shows no day
+        (Decision of 2027-01-01 on that card).
+        """
         add_txn(
             db.session, seed_user, seed_periods[_CURRENT_IDX], "Dated", "10.00",
             due_date=date(2026, 3, 18),
@@ -180,10 +184,10 @@ class TestTheStreet:
             dashboard_section(seed_user["user"].id),
         )
 
-        assert _held(result["street"]) == {date(2026, 3, 18): [["Dated"]]}
-        assert [b["name"] for b in result["due_soon"] if b["due_date"] is None] == [
-            "Transfer to Undated jar",
-        ]
+        assert _held(result["street"]) == {
+            date(2026, 3, 13): [["Transfer to Undated jar"]],
+            date(2026, 3, 18): [["Dated"]],
+        }
 
 
 # ── Due soon: current-period rows, dated first ──────────────────────
@@ -215,8 +219,12 @@ class TestPulseDueSoon:
             names = [b["name"] for b in result["due_soon"]]
             assert names == ["Current bill"]
 
-    def test_an_undated_row_sorts_after_the_dated(self, app, seed_user, seed_periods):
-        """A bill due Mar 22, then an undated transfer out."""
+    def test_a_transfer_nobody_dated_sorts_by_its_payday(self, app, seed_user, seed_periods):
+        """A transfer out nobody gave a day, due Mar 13's payday, then a bill due Mar 22.
+
+        It came last, with no day, until step#1188, on a transfer of no item (Decision of
+        2027-01-01 on that card).
+        """
         with app.app_context():
             add_txn(
                 db.session, seed_user, seed_periods[_CURRENT_IDX], "Dated bill", "100.00",
@@ -232,12 +240,10 @@ class TestPulseDueSoon:
                 dashboard_section(seed_user["user"].id),
             )
             due_soon = result["due_soon"]
-            # Dated first (chronological), undated last.
-            assert [b["name"] for b in due_soon] == [
-                "Dated bill", "Transfer to Undated jar",
+            assert [(b["name"], b["due_date"]) for b in due_soon] == [
+                ("Transfer to Undated jar", date(2026, 3, 13)),
+                ("Dated bill", date(2026, 3, 22)),
             ]
-
-            assert [b["due_date"] for b in due_soon] == [date(2026, 3, 22), None]
 
     def test_due_soon_sorted_by_due_date(self, app, seed_user, seed_periods):
         """Dated due-soon rows sort by due_date ascending."""

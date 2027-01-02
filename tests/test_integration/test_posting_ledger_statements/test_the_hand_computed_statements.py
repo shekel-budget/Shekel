@@ -18,6 +18,7 @@ from tests._test_helpers import (
     create_loan_with_trueup,
     create_settled_cash_transaction,
     create_settled_transfer,
+    installment_day,
 )
 
 from ._helpers import (
@@ -243,6 +244,7 @@ class TestLoanInterestEscrowInStatements:
             create_settled_transfer(
                 seed_user, checking, loan, pay_period,
                 amount=Decimal("1000.00"), settled_on=date(_Y, 2, 10),
+                due_date=installment_day(loan, pay_period),
             )
             db.session.commit()
 

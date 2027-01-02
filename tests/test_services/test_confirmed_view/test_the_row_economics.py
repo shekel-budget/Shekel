@@ -7,7 +7,7 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
 from app.services import transfer_service
-from tests._test_helpers import create_settled_transfer, insert_trueup_event
+from tests._test_helpers import create_settled_transfer, insert_trueup_event, installment_day
 
 from ._helpers import (
     _P1, _P2, _P3, _balance, _loan_params, _make_loan, _settle, _rows, _economics,
@@ -227,6 +227,7 @@ class TestConfirmedViewRowEconomics:
                 seed_user, seed_user["account"], loan,
                 seed_periods[2], amount=Decimal("1000.00"),
                 settled_on=date(2026, 2, 20),
+                due_date=installment_day(loan, seed_periods[2]),
             )
             db.session.commit()
             transfer_service.update_transfer(

@@ -50,7 +50,7 @@ tests/
 │   ├── test_settings.py                 # Show, update, validation
 │   ├── test_templates.py               # CRUD, preview, IDOR
 │   ├── test_transaction_auth.py         # (existing)
-│   └── test_transfers.py               # Template CRUD, instances, ad-hoc, IDOR
+│   └── test_transfers.py               # Template CRUD, instances, IDOR
 │
 └── test_integration/
     ├── test_salary_grid_workflow.py      # Salary → template → grid transactions

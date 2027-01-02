@@ -27,6 +27,7 @@ from tests._test_helpers import (
     create_account_of_type,
     create_settled_cash_transaction,
     create_settled_transfer,
+    installment_day,
     make_its_typed_balance_set_it,
     strip_owner_schedule,
 )
@@ -85,6 +86,7 @@ class TestTheReadWritesNothing:
             create_settled_transfer(
                 seed_user, seed_user["account"], loan,
                 seed_periods[1], amount=Decimal("1000.00"),
+                due_date=installment_day(loan, seed_periods[1]),
             )
             db.session.commit()
 
@@ -300,6 +302,7 @@ class TestItsStatementsDoNotGrowWithItsSources:
                     create_settled_transfer(
                         seed_user, checking, loan, period,
                         amount=Decimal("1000.00"),
+                        due_date=installment_day(loan, period),
                     )
                 db.session.commit()
                 db.session.expire_all()
@@ -377,6 +380,7 @@ class TestItsStatementsDoNotGrowWithItsSources:
                     create_settled_transfer(
                         seed_user, checking, loan,
                         seed_periods[1], amount=Decimal("1000.00"),
+                        due_date=installment_day(loan, seed_periods[1]),
                     )
                 db.session.commit()
                 db.session.expire_all()

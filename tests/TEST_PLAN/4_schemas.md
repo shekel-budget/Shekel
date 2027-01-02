@@ -18,8 +18,7 @@ and @validates_schema cross-field rules.
 | `InlineTransactionCreateSchema` (2) | Required fields; no name required                    |
 | `TemplateCreateSchema` (5)      | Required fields; OneOf pattern; day_of_month range; @pre_load |
 | `TemplateUpdateSchema` (3)      | All optional; Date parsing; invalid date                 |
-| `TransferTemplateCreateSchema` (3) | `from != to` validator; `default_amount > 0`          |
-| `TransferCreateSchema` (2)      | `from != to` validator; valid data                       |
+| `TransferTemplateCreateSchema` (5) | `from != to` validator; `amount > 0`, a cent accepted  |
 | `TransferUpdateSchema` (2)      | `amount > 0`; partial update                             |
 | `SavingsGoalCreateSchema` (3)   | `target_amount > 0`; required fields                     |
 | `SavingsGoalUpdateSchema` (2)   | @pre_load strips; Boolean coercion                       |

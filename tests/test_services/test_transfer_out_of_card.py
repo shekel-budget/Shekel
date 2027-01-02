@@ -15,14 +15,11 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
-from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.models.amount_ownership import AmountOwnership
 from app.models.transfer import Transfer
 from app.services import transfer_service
-from tests._test_helpers import create_account_of_type
+from tests._test_helpers import create_account_of_type, create_spec_of
 
 
 def _card(td, name="Visa"):
@@ -35,15 +32,9 @@ def _card(td, name="Visa"):
 
 def _spec(td, *, from_account_id, to_account_id):
     """The one create spec these tests vary only by its endpoints."""
-    return transfer_service.TransferSpec(
-        user_id=td["user"].id,
-        from_account_id=from_account_id,
-        to_account_id=to_account_id,
-        pay_period_id=td["periods"][0].id,
-        scenario_id=td["scenario"].id,
-        amount_ownership=AmountOwnership.own(Decimal("100.00")),
-        status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-        category_id=td["categories"]["Rent"].id,
+    return create_spec_of(
+        td["transfer_template"], td["periods"][0], td["scenario"],
+        from_account_id=from_account_id, to_account_id=to_account_id,
     )
 
 

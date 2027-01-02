@@ -31,7 +31,7 @@ from tests._card_charges import plan_charge
 from tests._card_payments import checking_and_card
 from tests._card_terms import a_visa
 from tests._held_clock import held_at
-from tests._test_helpers import create_transfer
+from tests._test_helpers import stored_transfer_of_no_item
 from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
     _answer,
     _said,
@@ -177,8 +177,8 @@ class TestAChangeTheBalanceCannotHold:
 
         No page adds one and production holds none (2026-12-25).
         """
-        row = create_transfer(
-            seed_user, seed_user["account"], card, seed_periods[1], Decimal("200.00"),
+        row = stored_transfer_of_no_item(
+            seed_user, card, seed_periods[1], Decimal("200.00"),
         )
         _typed(card, "800.00")
         assert row.due_date is None

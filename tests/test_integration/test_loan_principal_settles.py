@@ -67,25 +67,25 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
 from app.enums import (
     AcctTypeEnum,
-    StatusEnum,
 )
 from app.extensions import db
 from app.models.account import Account
+from app.models.pay_period import PayPeriod
 from app.models.transfer import Transfer
-from app.services import balance_at, transfer_service
+from app.services import balance_at
 from app.utils.dates import add_months, display_today
 from app.services.row_valuation import settled_contribution
 from app.services.transfer_legs import parent_of
-from app.models.amount_ownership import AmountOwnership
 from tests._events import Plan, event_of, events_of, side_on
 from tests._test_helpers import (
     add_escrow_line,
     create_loan_account,
+    installment_day,
     loan_params_for,
     LoanSpec,
+    create_transfer,
 )
 from tests.test_integration._live_loan_transfer import side_leg
 
@@ -208,42 +208,19 @@ def _create_mortgage(seed_user, *, escrow_annual: Decimal | None = None):
     return account, loan_params
 
 
-def _create_piti_transfer(  # pylint: disable=too-many-arguments
-    *,
-    user_id: int,
-    from_account_id: int,
-    to_account_id: int,
-    pay_period_id: int,
-    scenario_id: int,
-    amount: Decimal,
-    category_id: int,
-):
-    """Create a PITI transfer in Projected status via the transfer service.
+def _create_piti_transfer(seed_user, mortgage_id, period_id, amount):
+    """Place a one-time PITI payment, Projected, from checking into the mortgage.
 
-    Routed through :func:`transfer_service.create_transfer` so the transfer
-    is written the same way the production transfer route writes it: one
-    row since plan step ``balance:X-bi-6-4d-2`` (ruling **R-BAL258**), where
-    the door also wrote the two shadows Transfer Invariant 1 named.  Status
-    is Projected; the caller settles via the live ``mark_done`` route when
+    As the app makes one (:func:`create_transfer`), due on the installment its
+    paycheck pays.  The caller settles it via the live ``mark_done`` route when
     it wants the balance seam to count the payment as settled.
-
-    Pylint: ``too-many-arguments`` (7/5) -- each is one field of the transfer, by name.
     """
-    projected_id = ref_cache.status_id(StatusEnum.PROJECTED)
-    xfer = transfer_service.create_transfer(
-        transfer_service.TransferSpec(
-            user_id=user_id,
-            from_account_id=from_account_id,
-            to_account_id=to_account_id,
-            pay_period_id=pay_period_id,
-            scenario_id=scenario_id,
-            amount_ownership=AmountOwnership.own(amount),
-            status_id=projected_id,
-            category_id=category_id,
-            notes="C14 PITI transfer",
-        ),
+    mortgage = db.session.get(Account, mortgage_id)
+    period = db.session.get(PayPeriod, period_id)
+    return create_transfer(
+        seed_user, seed_user["account"], mortgage, period,
+        amount=amount, due_date=installment_day(mortgage, period),
     )
-    return xfer
 
 
 def _mark_done_from_the_loan_leg(auth_client, transfer_id: int, loan_account_id: int):
@@ -308,11 +285,7 @@ class TestLoanPrincipalSettles:
         changing every test's unpacking shape.
         """
         checking = seed_user["account"]
-        scenario = seed_user["scenario"]
-        user = seed_user["user"]
         periods = seed_periods
-
-        category = seed_user["categories"]["Car Payment"]
 
         escrow_annual = MONTHLY_ESCROW_ANNUAL if escrow else None
         mortgage, _ = _create_mortgage(
@@ -321,11 +294,8 @@ class TestLoanPrincipalSettles:
         db.session.commit()
 
         return {
-            "user_id": user.id,
-            "scenario_id": scenario.id,
             "checking_id": checking.id,
             "mortgage_id": mortgage.id,
-            "category_id": category.id,
             "periods": periods,
         }
 
@@ -371,13 +341,7 @@ class TestLoanPrincipalSettles:
             )
 
             xfer = _create_piti_transfer(
-                user_id=ctx["user_id"],
-                from_account_id=ctx["checking_id"],
-                to_account_id=ctx["mortgage_id"],
-                pay_period_id=ctx["periods"][3].id,
-                scenario_id=ctx["scenario_id"],
-                amount=CONTRACTUAL_PI,
-                category_id=ctx["category_id"],
+                seed_user, ctx["mortgage_id"], ctx["periods"][3].id, CONTRACTUAL_PI,
             )
             db.session.commit()
             xfer_id = xfer.id
@@ -450,13 +414,7 @@ class TestLoanPrincipalSettles:
             )
 
             xfer = _create_piti_transfer(
-                user_id=ctx["user_id"],
-                from_account_id=ctx["checking_id"],
-                to_account_id=ctx["mortgage_id"],
-                pay_period_id=ctx["periods"][3].id,
-                scenario_id=ctx["scenario_id"],
-                amount=PITI_WITH_ESCROW,
-                category_id=ctx["category_id"],
+                seed_user, ctx["mortgage_id"], ctx["periods"][3].id, PITI_WITH_ESCROW,
             )
             db.session.commit()
 
@@ -526,13 +484,7 @@ class TestLoanPrincipalSettles:
             ctx = self._setup_loan(seed_user, seed_periods)
 
             xfer = _create_piti_transfer(
-                user_id=ctx["user_id"],
-                from_account_id=ctx["checking_id"],
-                to_account_id=ctx["mortgage_id"],
-                pay_period_id=ctx["periods"][3].id,
-                scenario_id=ctx["scenario_id"],
-                amount=CONTRACTUAL_PI,
-                category_id=ctx["category_id"],
+                seed_user, ctx["mortgage_id"], ctx["periods"][3].id, CONTRACTUAL_PI,
             )
             db.session.commit()
 
@@ -587,13 +539,7 @@ class TestLoanPrincipalSettles:
 
             for period_id, expected_balance in settle_targets:
                 xfer = _create_piti_transfer(
-                    user_id=ctx["user_id"],
-                    from_account_id=ctx["checking_id"],
-                    to_account_id=ctx["mortgage_id"],
-                    pay_period_id=period_id,
-                    scenario_id=ctx["scenario_id"],
-                    amount=CONTRACTUAL_PI,
-                    category_id=ctx["category_id"],
+                    seed_user, ctx["mortgage_id"], period_id, CONTRACTUAL_PI,
                 )
                 db.session.commit()
 
@@ -643,23 +589,13 @@ def test_resolved_balance_stable_across_future_as_of(  # noqa: D401
     correctly still $300,000.00 (see the module docstring).
     """
     with app.app_context():
-        checking = seed_user["account"]
-        scenario = seed_user["scenario"]
-        user = seed_user["user"]
         periods = seed_periods
-        category = seed_user["categories"]["Car Payment"]
 
         mortgage, _ = _create_mortgage(seed_user)
         db.session.commit()
 
         xfer = _create_piti_transfer(
-            user_id=user.id,
-            from_account_id=checking.id,
-            to_account_id=mortgage.id,
-            pay_period_id=periods[3].id,
-            scenario_id=scenario.id,
-            amount=CONTRACTUAL_PI,
-            category_id=category.id,
+            seed_user, mortgage.id, periods[3].id, CONTRACTUAL_PI,
         )
         db.session.commit()
 
@@ -701,23 +637,13 @@ def test_the_seam_counts_a_payment_from_the_day_the_money_moved(
     balance:X-bi-6-4d-2).
     """
     with app.app_context():
-        checking = seed_user["account"]
-        scenario = seed_user["scenario"]
-        user = seed_user["user"]
         periods = seed_periods
-        category = seed_user["categories"]["Car Payment"]
 
         mortgage, _ = _create_mortgage(seed_user)
         db.session.commit()
 
         xfer = _create_piti_transfer(
-            user_id=user.id,
-            from_account_id=checking.id,
-            to_account_id=mortgage.id,
-            pay_period_id=periods[3].id,
-            scenario_id=scenario.id,
-            amount=CONTRACTUAL_PI,
-            category_id=category.id,
+            seed_user, mortgage.id, periods[3].id, CONTRACTUAL_PI,
         )
         db.session.commit()
         xfer_id = xfer.id

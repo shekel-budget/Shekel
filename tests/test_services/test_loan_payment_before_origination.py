@@ -33,6 +33,8 @@ from tests._test_helpers import (
     create_settled_transfer,
     create_transfer,
     LoanSpec,
+    installment_day,
+    transfer_amount,
 )
 
 # The suite's frozen today is 2026-03-20.  This loan closes 2026-03-01 -- in the
@@ -119,6 +121,7 @@ class TestTheBoundaryIsInclusive:
                 seed_user, checking, acct, seed_periods[5],
                 amount=Decimal("1200.00"),
                 settled_on=date(2026, 3, 18),
+                due_date=installment_day(acct, seed_periods[5]),
             )
             db.session.commit()
 
@@ -145,36 +148,33 @@ class TestTheBoundaryIsInclusive:
         ) == date(2026, 5, 1)
 
 
-class TestNoDueDateUsesThePeriodFallback:
-    """The ad-hoc shape FU-5 was originally found in."""
+class TestNoDueDateIsItsPayday:
+    """The shape FU-5 was originally found in: a payment nobody gave a day."""
 
-    def test_an_ad_hoc_transfer_with_no_due_date_is_still_caught(
+    def test_a_transfer_with_no_due_date_is_still_caught(
         self, app, seed_user, seed_periods, loan_and_checking,
     ):
-        """A transfer carrying NO due date is keyed on its pay-period start.
+        """A transfer given NO due date is due on its paycheck's first day, Jan 30.
 
         This is the exact FU-5 shape: a $1,200 "down payment" typed into a loan
         through the ordinary transfer form, which sets no due date.  A guard
         keying only on the stored column would wave it straight through, because
-        the column is NULL -- the fold, which falls back to the period start,
-        would still erase it.
+        the column is NULL -- the fold, which reads the day it is due, would
+        still erase it.  The day named was Feb 1, the loan's own, on a transfer
+        of no item until step#1188 (Decision of 2027-01-01 on that card).
 
         NEGATIVE CONTROL: key the guard on ``due_date`` alone and this passes
         the write, and the payment lands with $0.00 principal.
         """
         acct, checking = loan_and_checking
         with app.app_context():
-            # periods[2] starts 2026-01-30 -> installment 2026-02-01, before the
-            # 2026-03-01 origination.
-            assert loan_loaders.installment_for(
-                None, seed_periods[2].start_date, 1,
-            ) <= ORIGINATION
+            assert seed_periods[2].start_date == date(2026, 1, 30) <= ORIGINATION
             with pytest.raises(ValidationError) as excinfo:
                 create_transfer(
                     seed_user, checking, acct, seed_periods[2],
                     amount=Decimal("1200.00"),
                 )
-            assert "2026-02-01" in str(excinfo.value)
+            assert "2026-01-30" in str(excinfo.value)
 
     def test_a_later_period_with_no_due_date_is_allowed(
         self, app, seed_user, seed_periods, loan_and_checking,
@@ -265,12 +265,13 @@ class TestTheEditPathIsGuardedToo:
 
             # No rollback: nothing may have been applied in the first place.
             assert xfer.due_date == date(2026, 5, 1)
-            assert xfer.amount == Decimal("1200.00")
+            assert xfer.amount is None
+            assert transfer_amount(xfer) == Decimal("1200.00")
 
             # ...and the same holds once the session is re-read from the DB.
             db.session.rollback()
             db.session.expire_all()
-            assert xfer.amount == Decimal("1200.00")
+            assert transfer_amount(xfer) == Decimal("1200.00")
             assert xfer.due_date == date(2026, 5, 1)
 
     def test_moving_a_payment_to_an_earlier_period_is_refused(
@@ -452,6 +453,7 @@ class TestTheMoneyItProtects:
                 seed_user, checking, acct, seed_periods[8],
                 amount=Decimal("1200.00"),
                 settled_on=date(2026, 3, 10),
+                due_date=installment_day(acct, seed_periods[8]),
             )
             db.session.commit()
             # Plant the pre-origination installment underneath the guard, which

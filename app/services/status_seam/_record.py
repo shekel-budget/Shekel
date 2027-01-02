@@ -76,8 +76,10 @@ class Settlement:
     malformed record to hand over, so no door can write one.  Three rules
     live here.  A record with no figure is the one whose purchases state it, an
     envelope's or a close of nothing, so nobody stated one for it and it names no
-    account.  **The figure is never negative** -- a settle verb takes a MAGNITUDE,
-    and every form field that feeds one validates it non-negative.  For a row this is
+    account.  **A figure below zero is a bank line's alone** -- a settle verb takes a
+    MAGNITUDE, and every form field that feeds one validates it non-negative, but
+    money back under a bill's name is a payment below zero, which its line says moved
+    (a Decision on step#6532).  For a row this is
     the one home of that rule: the share's own CHECK is ``amount <> 0``, because a
     merchant credit is a negative PURCHASE (ruling ``bank_import:R-II``).  And only a
     record whose purchases state the figure may carry one on.
@@ -112,7 +114,7 @@ class Settlement:
         amount: What moved.  ``None`` exactly when the row's own purchases
             state the figure -- an envelope closed from them, or a
             close of nothing (ruling **R-BAL82**) -- where a stored copy
-            would need a reconciler.  Never negative.
+            would need a reconciler.  Below zero only where a bank line says so.
         stated: Whether somebody told the act this figure, a person or the bank's line,
             rather than the settle pricing the plan itself.  A card asks it of the payment
             the act records (``transfer_service._card_dates``: an amount somebody stated is
@@ -135,6 +137,8 @@ class Settlement:
             paid and keeps the day it was closed, if it says one.  ``False`` corrects one of
             them.  A row settling now, and one that stays open, record a new payment either
             way.  Set only on a record of some money.
+        by_a_line: Whether the record is of a row made for one bank line, whose figure is
+            the line's own: money back is below zero.
     """
 
     amount: Optional[Decimal]
@@ -142,6 +146,7 @@ class Settlement:
     account_id: Optional[int] = None
     rolled_into: Optional[Transaction] = None
     further: bool = False
+    by_a_line: bool = False
 
     def __post_init__(self) -> None:
         """Refuse a record whose figure, tender, carry and kind contradict each other.
@@ -158,12 +163,13 @@ class Settlement:
                 edit door refuses one on such a row; only carry-forward
                 names a row to roll into).
         """
-        if self.amount is not None and self.amount < 0:
+        if self.amount is not None and self.amount < 0 and not self.by_a_line:
             raise ValueError(
                 f"A settlement cannot record a negative figure ({self.amount}): "
                 "a settle verb takes a magnitude, and the direction is the "
                 "row's own (its transaction type).  A refund is a negative "
-                "PURCHASE against the row, never a negative close."
+                "PURCHASE against the row, or the payment of a row made for its "
+                "bank line (by_a_line)."
             )
         if self.amount is None and self.stated:
             raise ValueError(
@@ -345,7 +351,9 @@ def recorded_settlement(
         return None if moved is None else Settlement(moved)
     payment = payment_meant(parent, payment_id)
     if payment is not None:
-        return Settlement(movement_figure_for(parent, payment.amount))
+        figure = movement_figure_for(parent, payment.amount)
+        # Only a bank line records one below zero, and it may be read back with its match gone.
+        return Settlement(figure, by_a_line=figure < 0)
     if parent.status_id in settled_status_ids():
         return Settlement(None)
     return None

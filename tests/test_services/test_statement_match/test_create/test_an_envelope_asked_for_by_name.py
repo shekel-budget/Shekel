@@ -23,7 +23,8 @@ from app.services.one_off import OneOffToPlace, place_one_off, place_row_of
 from app.services.statement_match import NewEnvelope
 from app.utils.by_day import ByDay
 from tests._carried_envelopes import answer_from
-from tests._events import purchases_of
+from tests._empty import EMPTY_TUPLE
+from tests._events import payments_of, purchases_of
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     a_later_period,
@@ -152,6 +153,24 @@ class TestAOneTimeItem:
 
         assert (row.id, row.name, act.envelope_created) == (here.id, _NAME, False)
 
+    def test_a_bill_of_that_name_has_it_beside_it(self, seed_user, charge):
+        """$40.00 planned at Lowe's holds no purchases, so the $31.41 is a plan of its own.
+
+        More of it in ``test_a_line_under_a_bills_name.py``.
+        """
+        bill = _one_time(
+            seed_user, seed_user["bootstrap_period"], is_envelope=False, amount="40.00",
+        )
+        before = _items()
+
+        act, row = _filed(seed_user, charge)
+
+        assert (row.template_id, act.envelope_created) == (bill.template_id, True)
+        assert row.id != bill.id
+        assert [one.amount for one in payments_of(row)] == [Decimal("31.41")]
+        assert (resolved_amount(bill), payments_of(bill)) == (Decimal("40.00"), EMPTY_TUPLE)
+        assert _items() == before
+
     def test_one_in_another_category_is_another_item(self, seed_user, charge):
         """Lowe's under Rent is not the Lowe's asked for under Groceries."""
         here = _one_time(seed_user, seed_user["bootstrap_period"])
@@ -175,16 +194,6 @@ class TestWhatIsRefused:
             _filed(seed_user, charge)
         assert _items() == before
         return str(said.value)
-
-    def test_a_bill_of_that_name(self, seed_user, charge):
-        """It takes no purchases, so the sentence says which name is in the way."""
-        _one_time(
-            seed_user, seed_user["bootstrap_period"], is_envelope=False, amount="40.00",
-        )
-
-        assert f"{_NAME} takes no purchases in this pay period" in self._refused(
-            seed_user, charge,
-        )
 
     def test_two_of_its_amounts_open_in_the_paycheck(self, seed_user, charge):
         """Which of the two it was bought from is the owner's to say."""

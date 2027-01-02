@@ -733,6 +733,36 @@ def pay_further(
     )
 
 
+def settle_as_the_line_says(
+    plan: Transaction, *, figure: Decimal, settle_day: SettleDay, account_id: int,
+) -> Recorded:
+    """Settle *plan*, just made for one bank line under a bill's name, at what the line says.
+
+    **Money back is a payment below zero** (a Decision on step#6532): a bill holds no purchases,
+    so a refund under its name is a plan of its own that lowers what the row came to.  Worked:
+    a Blender at `$40.00` and a refund of `$15.00` come to `$25.00`.  The bank vouches for
+    it, and no amount typed by hand is below zero.
+
+    Args:
+        plan: The plan, unpaid and planned at nothing.
+        figure: What the line says, as a cost: below zero for money back.
+        settle_day: The day the bank took or gave it, and how that is known.
+        account_id: The account it moved on, which can be a card where *plan* is on the account
+            that pays it.
+
+    Returns:
+        The payment.
+
+    Raises:
+        ValidationError: As the status code refuses the day.
+    """
+    reject_unsettleable(plan)
+    return apply_status_change(
+        plan, settled_status_id(plan), settle_day=settle_day,
+        settlement=Settlement(figure, stated=True, account_id=account_id, by_a_line=True),
+    )
+
+
 def further_payment_refusal(
     bill: Transaction, payments: Sequence[Share], account_id: int,
 ) -> str | None:

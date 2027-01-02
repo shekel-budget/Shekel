@@ -10,10 +10,16 @@ from types import SimpleNamespace
 
 from app.extensions import db
 from app.services.balance_at import BalanceContext
-from app.services.statement_match import AddPass, BillCharge, add_charge_to_bill
+from app.services.statement_match import (
+    AddPass,
+    BillCharge,
+    NewEnvelope,
+    PurchaseCreation,
+    add_charge_to_bill,
+)
 from app.services.unplanned_paycheck import unplanned_paycheck
 from tests._card_charges import press_credit
-from tests._cards import add_card
+from tests._cards import add_card, give_it_its_payment
 from tests._electric_in_parts import FIFTY, JAN_17, SEVENTY, electric_planned
 from tests._events import matched, paid, payment_of, payments_of
 from tests._filed_lines import answered
@@ -23,6 +29,9 @@ from tests._test_helpers import generate_row_of, make_expense_template, one_off_
 from tests._unplanned import set_aside
 
 JAN_19 = date(2026, 1, 19)
+
+#: A day after the last saved paycheck, so that a card's payment starting then moves no balance.
+_LONG_AFTER = date(2026, 12, 31)
 
 
 def repeating_and_paid_in_full(seed_user, period, *, on_a_card=False):
@@ -80,6 +89,30 @@ def paid_at_its_first_charge(seed_user, period, *, on_a_card=False):
     matched(books.first, payment_of(books.bill), difference=FIFTY)
     db.session.commit()
     return books
+
+
+def on_a_card_paid_later(seed_user, period):
+    """:func:`paid_at_its_first_charge` on a card whose payment starts past the saved paychecks."""
+    books = paid_at_its_first_charge(seed_user, period, on_a_card=True)
+    give_it_its_payment(books.account, seed_user["account"], since=_LONG_AFTER)
+    db.session.commit()
+    return books
+
+
+def under_the_name(seed_user, line, name="Electric", **more):
+    """The ADD that puts *line* under *name*, a new one where he has none, in Groceries.
+
+    Args:
+        seed_user: The seeded user bundle.
+        line: The bank's line.
+        name: What he typed for it.
+        **more: What else he answered, as ``no_part_of`` the bills he was asked about.
+    """
+    return PurchaseCreation(
+        line_id=line.id, new_envelope=NewEnvelope(
+            name=name, category_id=seed_user["categories"]["Groceries"].id,
+        ), **more,
+    )
 
 
 def electric_taken_short(seed_user, seed_periods):

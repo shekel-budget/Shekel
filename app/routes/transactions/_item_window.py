@@ -56,7 +56,12 @@ from app.services.cash_ledger import (
 )
 from app.services.deleted_month_return import could_come_back
 from app.services.figure_notes import figure_notes_by_key
-from app.services.money_moved import matches_of, payments_of, purchases_of
+from app.services.money_moved import (
+    matches_of,
+    movement_figure_for,
+    payments_of,
+    purchases_of,
+)
 from app.services.pay_calendar import FiledRow
 from app.services.paycheck_leftover_service import paycheck_answer
 from app.services.purchase_row import is_held_by_a_carry, is_one_shekel_runs
@@ -251,9 +256,11 @@ def _payment_boxes(
         # A settle takes a typed amount, a day and an account only where it records one
         # payment: an envelope with purchases records their sum, each on its own account
         # (ruling **R-FF**), and so does a card's own item once it holds none (step#1038).
+        # Nor is money back under a bill's name typed: its bank line said it (step#6532).
         "amount_correctable": not (
             card_item is not None
             or transaction_service.states_no_amount(txn)
+            or any(movement_figure_for(txn, one.amount) < 0 for one in payments_of(txn))
         ),
         "late_on_a_card": _late_on_a_card(txn, reads.credit_cards),
         "changed_day_records_nothing": changed_day_records_nothing(txn.name),

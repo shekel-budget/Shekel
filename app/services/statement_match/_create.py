@@ -14,12 +14,9 @@ period 9 the app holds 8 debit purchases, the matcher pairs ALL 8, and the bank
 then shows 12 more the app has nothing for.  Over the assertion span the app's
 own records state `+$3,000.46` of movement where the bank states `+$558.28`.
 
-**Every bank line becomes a PURCHASE, and this door never creates a bare
-transaction.**  A purchase is the app's record of one payment; a transaction is
-a budget line that reserves.  Recording a payment as a budget line would
-collapse the two facts a purchase keeps apart, and it would give a later
-statement line nowhere to go.  So the only question the owner answers is which
-budget line CONTAINS it, and there are exactly two answers:
+**Every bank line becomes a PURCHASE, but for one filed under a bill's name.**  A purchase
+is the app's record of one payment; a transaction is a budget line that reserves.  So the only
+question the owner answers is which budget line CONTAINS it, and there are exactly two answers:
 
 * an existing envelope, from the set :func:`~._destinations.destinations_for` offers;
 * a NEW envelope this door creates in the line's own pay period, named from
@@ -28,6 +25,10 @@ budget line CONTAINS it, and there are exactly two answers:
 **The second arm always creates an ENVELOPE rather than a plain row**, so an
 unbudgeted expense gets a container that can take later purchases too, and so
 the app's shape does not depend on whether a category happened to be budgeted.
+
+**One name is one item** (ruling#6571, step#6532), so a new envelope called by a bill's name is
+that bill's row, and a bill holds no purchases.  The line is then a plan of its own in that row,
+planned at nothing and paid by the line (:func:`_paid_by_the_line`), and the bill is not touched.
 
 **Nothing here decides which** (ruling **R-FP**): the owner picks, and the
 picking is what makes this a review rather than an import that rewrites a
@@ -78,10 +79,11 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.statement_import import BankStatementLine
 from app.models.transaction import Transaction
-from app.services import entry_service
+from app.services import entry_service, transaction_service
 from app.services.account_projection import is_revolving
 from app.services.cash_ledger import movement_figure_for
-from app.services.money_moved import Share
+from app.services.money_moved import Share, payments_of
+from app.services.money_writer import Made
 from app.services.settle_day import SettleDay
 from app.utils.log_events import (
     BUSINESS,
@@ -384,6 +386,32 @@ def _born_purchase(
     )
 
 
+def _paid_by_the_line(
+    line: BankStatementLine, plan: Transaction, observed: SettleDay, scope: ReviewScope,
+) -> Share:
+    """Record the payment this bank line IS of the plan just made for it, under a bill's name.
+
+    On the statement's account whatever account the plan is on, as a purchase is
+    (:func:`_born_purchase`): a card's line under a bill of Checking's is owed on the card.
+
+    Args:
+        line: The recorded line, already proved recordable.
+        plan: The plan made for it (:func:`~._container.resolve_destination`).
+        observed: The day the bank took the money, or gave it back.
+        scope: The pass.
+
+    Returns:
+        The payment as recorded.
+    """
+    transaction_service.settle_as_the_line_says(
+        plan, figure=movement_figure_for(plan, Decimal(str(line.amount))),
+        settle_day=observed, account_id=scope.account_id,
+    )
+    db.session.flush()
+    (payment,) = payments_of(plan)
+    return payment
+
+
 def _match_content(
     entry: Share,
     line: BankStatementLine,
@@ -404,8 +432,11 @@ def _match_content(
     and there is no difference for ruling **R-FN**'s row to record (plan step
     ``bank_import:X-f6d-4``).
 
+    **A payment goes with its plan**, so the plan alone is said to be made, as for a deposit
+    filed from its line (:func:`~._uncategorized.mint_uncategorized`).
+
     Args:
-        entry: The purchase this act created.
+        entry: The purchase this act created, or the payment.
         line: The bank line it explains.
         envelope: The budget line it went into.
         created: Whether THIS act made that budget line.
@@ -420,7 +451,10 @@ def _match_content(
     candidate = recorded_row(entry, calendar)
     return MatchContent(
         line=line, rows=[candidate],
-        created=created_with_its_row(candidate, envelope, created),
+        created=(
+            created_with_its_row(candidate, envelope, created) if entry.is_purchase
+            else (Made(transaction_id=envelope.id),)
+        ),
     )
 
 
@@ -537,8 +571,11 @@ def create_purchase_from_line(
         ),
     )
 
-    entry = _born_purchase(line, envelope, made_on, observed, scope)
-    close_container(creation, observed, envelope, created, entry)
+    if envelope.tracks_purchases:
+        entry = _born_purchase(line, envelope, made_on, observed, scope)
+        close_container(creation, observed, envelope, created, entry)
+    else:
+        entry = _paid_by_the_line(line, envelope, observed, scope)
 
     # **The act's own writes are FLUSHED before its creation records are
     # read** (plan step ``bank_import:X-f6f``).  A container this door creates

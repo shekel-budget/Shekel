@@ -16,7 +16,6 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.template_amount_version import TemplateAmountVersion
 from app.services.statement_match import (
-    NewEnvelope,
     PurchaseCreation,
     file_new_swipes,
 )
@@ -30,10 +29,11 @@ from tests._another_charge import (
     electric_and_a_statement,
     electric_taken_short,
     left_in_unplanned,
+    on_a_card_paid_later,
     paid_at_its_first_charge,
     taken_short,
+    under_the_name,
 )
-from tests._cards import give_it_its_payment
 from tests._electric_in_parts import (
     FIFTY,
     JAN_17,
@@ -55,9 +55,6 @@ from tests._test_helpers import (
 )
 from tests.test_services.test_statement_match._the_page import only_line
 
-#: A day after the last saved paycheck, so that a payment starting then moves no balance.
-_LONG_AFTER = date(2026, 12, 31)
-
 _ASKED = (
     r"Electric is also the name of a bill your bank took\.  Nothing was changed\.  "
     r"Say first whether this is more of that bill\.$"
@@ -69,16 +66,8 @@ def _books(request, seed_user, seed_periods, monkeypatch):
     """Electric, Paid at $120.00 and made $70.00 by its line; $350.00 in Unplanned."""
     freeze_today(monkeypatch, JAN_20)
     if request.param == "card":
-        return _on_the_card(seed_user, seed_periods)
+        return on_a_card_paid_later(seed_user, seed_periods[1])
     return paid_at_its_first_charge(seed_user, seed_periods[1])
-
-
-def _on_the_card(seed_user, seed_periods):
-    """The same bill put on a card, whose payment starts after every saved paycheck."""
-    books = paid_at_its_first_charge(seed_user, seed_periods[1], on_a_card=True)
-    give_it_its_payment(books.account, seed_user["account"], since=_LONG_AFTER)
-    db.session.commit()
-    return books
 
 
 @pytest.fixture(name="on_checking")
@@ -86,15 +75,6 @@ def _on_checking(seed_user, seed_periods, monkeypatch):
     """Electric, $120.00, Paid by a line of $70.00, and an import to hold more lines."""
     freeze_today(monkeypatch, JAN_20)
     return electric_taken_short(seed_user, seed_periods)
-
-
-def _called(seed_user, line, name="Electric", **more):
-    """The ADD that puts *line* in a new envelope called *name*, under Groceries."""
-    return PurchaseCreation(
-        line_id=line.id, new_envelope=NewEnvelope(
-            name=name, category_id=seed_user["categories"]["Groceries"].id,
-        ), **more,
-    )
 
 
 def _electric_again(books):
@@ -114,7 +94,7 @@ class TestANewItemOfABillsName:
         """Capitals and spaces make no other name of it."""
         with pytest.raises(ValidationError, match=_ASKED):
             add_purchase(
-                books.seed_user, _called(books.seed_user, books.second, typed),
+                books.seed_user, under_the_name(books.seed_user, books.second, typed),
                 account=books.account,
             )
         db.session.rollback()
@@ -123,13 +103,13 @@ class TestANewItemOfABillsName:
         assert left_in_unplanned(books) == Decimal("350.00")
 
     def test_something_extra_is_saved_as_it_was_before_the_question(self, books):
-        """An item of its own, out of Unplanned, and the bill is not touched."""
+        """A purchase of its own, out of Unplanned, and the bill is not touched."""
         on_checking = books.account is books.seed_user["account"]
         ends = Decimal("580.00") if on_checking else Decimal("700.00")
 
         made = add_purchase(
             books.seed_user,
-            _called(books.seed_user, books.second, no_part_of=frozenset({books.bill.id})),
+            under_the_name(books.seed_user, books.second, no_part_of=frozenset({books.bill.id})),
             account=books.account,
         )
         db.session.commit()
@@ -167,7 +147,7 @@ class TestANewItemOfABillsName:
 
         with pytest.raises(ValidationError, match="Water is also the name of a bill"):
             add_purchase(
-                on_checking.seed_user, _called(on_checking.seed_user, line, "Water"),
+                on_checking.seed_user, under_the_name(on_checking.seed_user, line, "Water"),
             )
 
     def test_two_bills_of_the_name_are_each_asked_about(self, on_checking):
@@ -178,10 +158,10 @@ class TestANewItemOfABillsName:
         with pytest.raises(ValidationError, match=(
             "the name of 2 bills your bank took.*more of one of them"
         )):
-            add_purchase(on_checking.seed_user, _called(on_checking.seed_user, line))
+            add_purchase(on_checking.seed_user, under_the_name(on_checking.seed_user, line))
         db.session.rollback()
         with pytest.raises(ValidationError, match=_ASKED):
-            add_purchase(on_checking.seed_user, _called(
+            add_purchase(on_checking.seed_user, under_the_name(
                 on_checking.seed_user, line, no_part_of=frozenset({other.id}),
             ))
 
@@ -222,9 +202,9 @@ class TestAnEnvelopeThePaycheckHas:
         line = a_line(on_checking)
 
         with pytest.raises(ValidationError, match=_ASKED):
-            add_purchase(on_checking.seed_user, _called(on_checking.seed_user, line))
+            add_purchase(on_checking.seed_user, under_the_name(on_checking.seed_user, line))
         db.session.rollback()
-        made = add_purchase(on_checking.seed_user, _called(
+        made = add_purchase(on_checking.seed_user, under_the_name(
             on_checking.seed_user, line, no_part_of=frozenset({on_checking.bill.id}),
         ))
 
@@ -237,7 +217,7 @@ class TestWhatIsNotAskedAbout:
     def _saved(self, books, line, name="Electric", account=None):
         """Put *line* in a new envelope called *name*; whether one was made."""
         return add_purchase(
-            books.seed_user, _called(books.seed_user, line, name), account=account,
+            books.seed_user, under_the_name(books.seed_user, line, name), account=account,
         ).envelope_created
 
     def test_another_name(self, on_checking):
@@ -253,7 +233,7 @@ class TestWhatIsNotAskedAbout:
     def test_a_refund(self, seed_user, seed_periods, monkeypatch):
         """$50.00 back on the card is no part of what Electric cost."""
         freeze_today(monkeypatch, JAN_20)
-        books = _on_the_card(seed_user, seed_periods)
+        books = on_a_card_paid_later(seed_user, seed_periods[1])
         back = a_bank_line(
             seed_user, an_import(seed_user, account=books.account), amount="50.00",
             posted_on=JAN_19, description="POWER CO",
@@ -314,7 +294,7 @@ class TestThePageAsks:
         ).choices.adding.bills] == ["Electric"]
 
         adding = self._came_back(
-            on_checking, _called(on_checking.seed_user, line),
+            on_checking, under_the_name(on_checking.seed_user, line),
         ).choices.adding
 
         (asked,) = adding.asked
@@ -327,7 +307,7 @@ class TestThePageAsks:
         """His answer goes with whatever he presses next, and the button is there as before."""
         line = a_line(on_checking, "-20.00")
 
-        drawn = self._came_back(on_checking, _called(
+        drawn = self._came_back(on_checking, under_the_name(
             on_checking.seed_user, line, no_part_of=frozenset({on_checking.bill.id}),
         ))
 
@@ -341,7 +321,7 @@ class TestThePageAsks:
         before = only_line(on_checking.seed_user)
         assert before.no_part_of == (on_checking.bill.id,)
 
-        drawn = self._came_back(on_checking, _called(on_checking.seed_user, line))
+        drawn = self._came_back(on_checking, under_the_name(on_checking.seed_user, line))
 
         assert drawn.choices.adding.asked == EMPTY_TUPLE
         assert drawn.no_part_of == (on_checking.bill.id,)
@@ -369,7 +349,7 @@ class TestThePageAsks:
         line = a_line(on_checking, "-20.00")
 
         adding = self._came_back(
-            on_checking, _called(on_checking.seed_user, line, "Propane"),
+            on_checking, under_the_name(on_checking.seed_user, line, "Propane"),
         ).choices.adding
 
         assert [(one.name, one.money, one.last_taken_on) for one in adding.asked] == [

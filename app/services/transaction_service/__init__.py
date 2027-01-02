@@ -127,6 +127,7 @@ from app.services.transaction_service._settle import (
     pay_in_part,
     settle_amounts_by_key,
     settle_amounts_by_key_or_none,
+    settle_as_the_line_says,
     settle_transaction,
     shown_another_amount,
 )
@@ -172,6 +173,7 @@ __all__ = [
     "reopen_for_a_companion",
     "settle_amounts_by_key",
     "settle_amounts_by_key_or_none",
+    "settle_as_the_line_says",
     "settle_from_entries",
     "settle_transaction",
     "shown_another_amount",

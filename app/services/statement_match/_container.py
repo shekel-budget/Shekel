@@ -546,13 +546,48 @@ def _placed_or_held(
     ), True
 
 
+def _beside_the_bill(
+    definition: TransactionTemplate, period: DerivedPeriod, act: ActReads,
+) -> Transaction:
+    """Place the plan that one bank line is, in the row of a bill of its name (step#6532).
+
+    **A bill holds no purchases, so each line under its name is a plan of its own**, planned at
+    nothing and paid by the line (:func:`~._create.create_purchase_from_line` records the
+    payment): a charge that is something extra, or money back.  The bill itself is not touched,
+    and the two are one box of the grid (ruling#7985).  Two lines are two plans, in one press
+    or in two.
+
+    **A row of the item already in the paycheck refuses nothing here**, where an envelope's
+    does (:func:`_placed_or_held`): whether the line could be a bill's own money is asked
+    before this, by name (:mod:`._same_name`, :mod:`._already_held`).
+
+    Args:
+        definition: The item of the name asked for, a bill in this paycheck.
+        period: The paycheck holding the day the purchase was made.
+        act: The act's reads.
+
+    Returns:
+        The plan, unpaid.
+
+    Raises:
+        ValidationError: When its account's books open after the line posted.
+    """
+    _reject_before_the_envelopes_books(
+        accounts_of(definition).on(period.start_date).account_id, act,
+    )
+    return place_row_of(
+        definition, period, RowToPlace(_NO_BUDGET, COMES_OUT),
+        scenario_id=require_baseline_scenario(act.scope.owner_id).id,
+    )
+
+
 def _in_the_item(
     definition: TransactionTemplate, period: DerivedPeriod, act: ActReads,
 ) -> "tuple[Transaction, bool]":
     """Return *definition*'s row for this period, its owner having asked for it by name.
 
     **Found by the item and not by what its row is called**, so *LOWE'S* goes in the open
-    Lowe's envelope of this paycheck.
+    Lowe's envelope of this paycheck.  A bill's is a plan of its own (:func:`_beside_the_bill`).
 
     Args:
         definition: The item of the name asked for, repeating and archived ones too.
@@ -571,6 +606,8 @@ def _in_the_item(
     )
     if refusal is not None:
         raise ValidationError(f"{refusal}  Nothing was changed.")
+    if not definition.leftover_setting.is_envelope_on(period.start_date):
+        return _beside_the_bill(definition, period, act), True
     here = [
         row.transaction_id for row in current_destinations(act.scope.destinations)
         if row.template_id == definition.id and row.period.period_id == period.period_id

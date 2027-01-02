@@ -5,16 +5,20 @@
     card where the owner has two or more.
 
     **A bill the bank took in two charges lists each** (step#8039, ruling#7985), with the way to
-    its own Undo.  What is said of one payment is then said on each one's line. -#}
+    its own Undo.  What is said of one payment is then said on each one's line.
+
+    **Money back under a bill's name is a payment below zero** (step#6532), and is called a
+    refund, as the list of its box calls it. -#}
 {% from "_match_macros.html" import match_url %}
 {#- " from Savings", where a payment moved through another account than the item's own. -#}
 {% macro elsewhere(part) -%}
-{% if part.account_name != txn.account.name %} {{ 'into' if txn.is_income else 'from' }} {{ part.account_name }}{% endif %}
+{% if part.account_name != txn.account.name %} {{ 'into' if txn.is_income or part.amount < 0 else 'from' }} {{ part.account_name }}{% endif %}
 {%- endmacro %}
 {% set on_a_card = drawn_status(txn).on_card %}
 {% set recorded = settled[txn.id] %}
 {% set payments = undo.payments %}
 {% set payment = undo.payment %}
+{% set card_words = payments[0].account_name if payments and credit_cards | length > 1 else 'your credit card' %}
 <div class="item-window__amount{{ '' if on_a_card else ' item-window__amount--done' }}">
   <span class="item-window__figure">{{ money(recorded) }}</span>
   {% if recorded != figures.planned %}<small>planned {{ money(figures.planned) }}</small>{% endif %}
@@ -23,7 +27,8 @@
   <i class="bi {{ 'bi-credit-card' if on_a_card else 'bi-check-circle-fill' }}" aria-hidden="true"></i>
   <span>
     {%- if not payments %}Closed{% if recorded == 0 %} at $0.00{% endif %}
-    {%- elif on_a_card %}On {{ payments[0].account_name if credit_cards | length > 1 else 'your credit card' }}
+    {%- elif recorded < 0 %}Refund{% if on_a_card %} on {{ card_words }}{% endif %},
+    {%- elif on_a_card %}On {{ card_words }}
     {%- else %}{{ 'Received' if txn.is_income else 'Paid' }}
     {%- endif %}
     {%- if payments | length > 1 %} in {{ payments | length }} parts

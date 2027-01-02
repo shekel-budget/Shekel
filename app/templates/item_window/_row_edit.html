@@ -56,7 +56,8 @@
   {% endif %}
   {#- The day files its money on the grid.  An empty box leaves it alone. -#}
   {% set day = payment.moved_on if payment else undo.day %}
-  {% call field("settled-on-" ~ of, ('Received on' if txn.is_income else 'Paid on') if payment else 'Closed on') %}
+  {% set done_on = 'Received on' if txn.is_income else ('Refunded on' if payment and payment.amount < 0 else 'Paid on') %}
+  {% call field("settled-on-" ~ of, done_on if payment else 'Closed on') %}
   <input type="date" name="settled_on" id="settled-on-{{ of }}"
          value="{{ day.isoformat() if day is not none else '' }}"
          min="{{ settle_day_min.isoformat() }}" max="{{ today.isoformat() }}"

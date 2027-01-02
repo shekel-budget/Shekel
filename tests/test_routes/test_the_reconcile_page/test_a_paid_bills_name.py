@@ -24,7 +24,7 @@ from tests._bank_page import BankPage
 from tests._electric_in_parts import JAN_17, JAN_20, SEVENTY
 from tests._empty import EMPTY_LIST
 from tests._ledger_rows import a_purchase
-from tests._test_helpers import freeze_today, one_off_row_of
+from tests._test_helpers import freeze_today
 
 _TWENTY = Decimal("20.00")
 
@@ -76,7 +76,7 @@ class TestHeTypesTheBillsName:
         assert bank_took(on_checking.bill) == [(JAN_17, SEVENTY), (JAN_19, _TWENTY)]
 
     def test_something_extra(self, auth_client, on_checking, script):
-        """An item of its own, called what he typed."""
+        """A purchase of its own, called what he typed."""
         line = a_line(on_checking, "-20.00")
         asked = self._asked(auth_client, on_checking, line, script)
 
@@ -126,13 +126,8 @@ class TestHeHasAnsweredAlready:
 
 
 def test_another_envelope_of_the_name_is_asked_about_too(auth_client, on_checking):
-    """One he made before is picked from the list, and the same two answers stand."""
-    one_off_row_of(
-        on_checking.periods[0], name="Electric", amount="80.00", is_envelope=True,
-        user_id=on_checking.seed_user["user"].id, account_id=on_checking.account.id,
-        scenario_id=on_checking.seed_user["scenario"].id,
-        transaction_type_id=on_checking.bill.transaction_type_id,
-    )
+    """One he made before, in another category, is picked and the same two answers stand."""
+    an_envelope_beside_it(on_checking, on_checking.periods[0], "Electric", "80.00")
     line = a_line(on_checking, "-20.00")
     page = BankPage.opened(auth_client, on_checking.account)
     (picked,) = page.offers(line.id, f"destination-{line.id}").values()

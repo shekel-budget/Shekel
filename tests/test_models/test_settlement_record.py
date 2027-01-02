@@ -77,6 +77,8 @@ class TestTheConstructorRefuses:
     def test_a_negative_figure(self, amount):
         """A settle takes a magnitude; a refund is a negative PURCHASE (bank_import:R-II).
 
+        Or the payment of a plan made for its bank line under a bill's name (step#6532).
+
         This is the rule's one home: the share's own CHECK is ``amount <> 0``, so it cannot say.
         """
         with pytest.raises(ValueError, match="negative figure"):
@@ -98,10 +100,11 @@ class TestTheConstructorRefuses:
             Settlement(Decimal("48.98"), rolled_into=Transaction())
 
     def test_what_a_door_builds_constructs(self):
-        """CONTROL: a payment, one closed at nothing, an envelope's close and its carry."""
+        """CONTROL: a payment, a line's money back, a close at nothing, an envelope's, a carry."""
         into = Transaction()
 
         assert Settlement(Decimal("48.98"), stated=True, account_id=1).amount == Decimal("48.98")
+        assert Settlement(Decimal("-15.00"), by_a_line=True).amount == Decimal("-15.00")
         assert Settlement(Decimal("0.00"), stated=True).amount == Decimal("0.00")
         assert Settlement(None).amount is None
         assert Settlement(None, rolled_into=into).rolled_into is into

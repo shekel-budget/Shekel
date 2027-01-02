@@ -372,9 +372,10 @@ class _Words:
         name, in_a_receipt = item.name, _short(item.name)
         if item.matched is None:
             name, in_a_receipt = f"{name}, its envelope", f"the {in_a_receipt} envelope"
-        elif item.kind is UndoneKind.ADDED_CHARGE:
+        elif item.kind is UndoneKind.ADDED_CHARGE or _is_beside_its_bill(item):
             # The bill is not what goes.
-            name, in_a_receipt = f"{name}, one charge", f"one charge of {in_a_receipt}"
+            one_of_it = "one refund" if item.matched.reading.amount < 0 else "one charge"
+            name, in_a_receipt = f"{name}, {one_of_it}", f"{one_of_it} of {in_a_receipt}"
         return Row(
             name=name, amount=amount, why=why, fate=fate, in_a_receipt=in_a_receipt,
             is_as_before=fate is _AS_ENTERED and one.reading == item.matched.reading,
@@ -418,6 +419,8 @@ class _Words:
             )
         if item.purchase_id is not None and item.matched.reading.amount > 0:
             return f"{self.match} made the purchase."
+        if self.is_one and _is_beside_its_bill(item):
+            return f"{self.match} made it, and nothing else in {item.name} changes."
         return f"{self.match} made it."
 
     def _why_it_stays(self, one: Became) -> str:
@@ -448,6 +451,19 @@ class _Words:
 def _is_transfer(item: UndoneItem) -> bool:
     """Return whether *item* is one side of a transfer."""
     return isinstance(item.plan, TransferLeg)
+
+
+def _is_beside_its_bill(item: UndoneItem) -> bool:
+    """Return whether *item* is a plan its own match made in the row of an item that repeats.
+
+    A charge or a refund filed under a bill's name (step#6532).  The bill has the same name and
+    is no part of the match.
+    """
+    return (
+        item.kind is UndoneKind.PLAN and item.matched is not None and not _is_transfer(item)
+        and (item.afterwards is Afterwards.REMOVED or item.kept_by is KeptBy.HIS_CHANGE)
+        and item.plan.template.recurs
+    )
 
 
 def _as_entered(one: Became) -> str:

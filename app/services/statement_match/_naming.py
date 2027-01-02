@@ -57,9 +57,8 @@ def name_the_filed_definition(
     -- and that envelope is a rule-less definition's row
     on the account a new one goes on
     (:attr:`~._accounts.PassAccounts.new_envelope_id`).  **One that repeats rewrites
-    nothing**, whether its owner picked it or the answer's name found it (step#6532):
-    an answer naming a repeating definition files nothing in a paycheck its schedule
-    wrote no row in, where the same answer by NAME puts one there.
+    nothing, nor does a bill**, whether its owner picked it or the answer's name found it
+    (:func:`_stays_by_name`).
     Nor does a pick of one of that name on Savings, for a card Checking pays
     (step#5116).  An owner's own new envelope under a
     different name is a one-line choice and rewrites nothing either; a
@@ -85,7 +84,7 @@ def name_the_filed_definition(
     if (
         stated is None
         or stated.answer is not RuleAnswer.NEW_ENVELOPE
-        or envelope.template.recurs
+        or _stays_by_name(envelope)
         or stated.new_envelope != NewEnvelope(
             name=envelope.name, category_id=envelope.category_id,
         )
@@ -103,6 +102,17 @@ def name_the_filed_definition(
     row.template_id = envelope.template_id
     row.envelope_name = None
     row.category_id = None
+
+
+def _stays_by_name(envelope: Transaction) -> bool:
+    """Return whether an answer that filed a line in *envelope*'s row goes on by its name.
+
+    An answer naming the item itself would file fewer of the lines after it (step#6532): for
+    one that repeats, none in a paycheck its schedule wrote no row in, where by NAME one is
+    put there; and for a bill none at all, where by NAME each line is a purchase of its own in
+    the bill's row (a Decision).
+    """
+    return envelope.template.recurs or not envelope.tracks_purchases
 
 
 def unname_the_disposed_definition(container: Transaction) -> None:

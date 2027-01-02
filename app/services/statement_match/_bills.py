@@ -1,8 +1,8 @@
 """Which paid bills another of the bank's charges could be part of (step#8039).
 
 The bank takes a planned bill in two charges, and the first has paid it.  The second is found
-here: a bill of the owner's that is Paid, was paid from the statement's account, and whose every
-payment has its own bank line.
+here: a bill of the owner's that something was planned for, is Paid, was paid from the
+statement's account, and whose every payment has its own bank line.
 
 **Every payment first has its line.**  One that has none was typed, and this charge could be that
 very money: a bill marked Paid at ``$200.00`` and the bank's ``$110.00`` beside it would come to
@@ -69,6 +69,12 @@ class PaidBill:
         )
         if refusal is not None:
             return refusal
+        if self.bill.is_placed and self.bill.estimated_amount == 0:
+            # A charge filed before as something extra, under a bill's name (step#6532).
+            return (
+                f"Nothing was planned for {self.bill.name}, so this charge is no other part of "
+                "it: add it as a purchase of its own."
+            )
         if any(one.side.id not in self.explained for one in self.payments):
             return (
                 f"{self.bill.name} has a payment your bank's lines have not shown yet, and this "

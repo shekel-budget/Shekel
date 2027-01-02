@@ -33,11 +33,11 @@ from app.services import balance_at, entry_service
 from app.services.balance_at import BalanceContext, card_rewards
 from app.services.cash_ledger import account_opening_fact
 from app.services.opening_service import BooksOpening, apply_opening_restatement
-from app.services.statement_match import RowKind, file_new_swipes, review_set
+from app.services.statement_match import file_new_swipes
 from app.utils.dates import display_today
 from tests._card_items import held_cash_back_item
 from tests._empty import EMPTY_LIST
-from tests._events import Plan, all_events, bought, event
+from tests._events import Plan, all_events, bought, event, match_on
 from tests._request_race import race_two_requests, signed_in_clients
 from tests._review_pass import a_scope
 from tests._seed_owner_fixtures import build_periods_today
@@ -126,7 +126,8 @@ def _recorded(amount, day):
     return (
         f"Recorded a ${amount} cash back redemption on Visa for {_words(day)}.  "
         f"It lowers what the card owes from that day.  When you import the "
-        f"statement that shows it, its line is offered as the match."
+        f"statement that shows it, its line is matched to this, or waits on the "
+        f"Reconcile page for your Yes."
     )
 
 
@@ -717,8 +718,8 @@ class TestTwoPressesAtOnce:
             assert _cash_back(card) == Decimal("-2.00")
 
 
-class TestTheImportOffersItAsTheLinesMatch:
-    """The statement's cash-back line is offered the redemption, never recorded beside it."""
+class TestTheImportMatchesItsLineToIt:
+    """The statement's cash-back line is matched to the redemption, never recorded beside it."""
 
     @pytest.mark.parametrize("posted_after", [0, 2])
     def test_the_line_is_paired_with_the_redemption(
@@ -726,8 +727,8 @@ class TestTheImportOffersItAsTheLinesMatch:
     ):
         """$10.00 redeemed by hand 3 days ago; the statement shows it that day or 2 days after.
 
-        The import files nothing: it suggests the redemption as the line's
-        match, so the cash back still reads 18.00 - 10.00 = $8.00.
+        The import makes the match itself (ruling#7756) and files nothing, so the
+        cash back still reads 18.00 - 10.00 = $8.00.
         """
         today = display_today()
         card = _visa(seed_user, seed_periods_today)
@@ -748,11 +749,10 @@ class TestTheImportOffersItAsTheLinesMatch:
         filing = file_new_swipes(a_scope(seed_user, card), statement.id)
         db.session.commit()
 
-        assert filing.says_nothing is True
-        assert _redemptions(card) == [redeemed]
-        (proposal,) = review_set(a_scope(seed_user, card)).proposals
-        assert proposal.line.line_id == line.id
-        assert [(row.kind, row.row_id) for row in proposal.rows] == [
-            (RowKind.PURCHASE, redeemed.ref),
+        assert filing.filed_count == 0
+        made = match_on(line.id)
+        assert (made.event_refs, made.filed_at_import) == (frozenset({redeemed.ref}), True)
+        assert [(one.ref, one.amount) for one in _redemptions(card)] == [
+            (redeemed.ref, redeemed.amount),
         ]
         assert _cash_back(card) == Decimal("8.00")

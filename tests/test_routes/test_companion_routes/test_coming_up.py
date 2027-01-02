@@ -22,8 +22,8 @@ from app.models.scenario import Scenario
 from app.utils.dates import display_today
 from tests._events import bought, paid, paid_in_part
 from tests._test_helpers import (
-    cancelled_by_hand, capture_sql_statements, clear_the_schedule, generate_row_of,
-    make_cadence_rule, make_income_template, one_off_row_of,
+    cancelled_by_hand, capture_sql_statements, generate_row_of, given_another_schedule,
+    make_income_template, one_off_row_of,
 )
 from tests._unplanned import bought_once, set_aside
 from tests.oracles.recurrence_baseline import ANNUAL
@@ -103,10 +103,9 @@ class TestTheList:
         soon = paychecks[NOW + 1]
         for name in ("Gas", "Allowance"):
             generate_row_of(_envelope(seed_user, name), soon)
-        yearly = _envelope(seed_user, "Vacation", "250.00")
-        clear_the_schedule(yearly)
-        db.session.flush()
-        make_cadence_rule(yearly, ANNUAL, starts_on=soon.start_date)
+        yearly = given_another_schedule(
+            _envelope(seed_user, "Vacation", "250.00"), ANNUAL, starts_on=soon.start_date,
+        )
         generate_row_of(yearly, soon)
         _one_off(seed_user, soon, "Shoes", "60.00")
 

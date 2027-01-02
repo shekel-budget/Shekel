@@ -45,9 +45,9 @@ reused as they are:
   ``definition_price=`` -- an explicit act, distinct from ``amount_ownership``
   so that value keeps its one meaning (**R-BAL11**) -- and
   :func:`restate_definition_price` corrects the version the transfer's FINAL
-  due date reads (after the re-placing, the twin of ``one_off.restate_price``),
-  declares the transfer definition-priced and clears the flag (**R-BAL37**'s
-  heal), all BEFORE the settle dispatch.  As first built the popover restated
+  due date reads (after the re-placing),
+  declares the transfer definition-priced and clears the flag, all BEFORE the
+  settle dispatch.  As first built the popover restated
   after the door had run, and a figure typed beside Status = Paid booked the
   pre-restate price on both legs, `$50.00` wrong on each account in the
   worked case: the settle is the door's, so the restate had to be too.
@@ -490,8 +490,7 @@ def restate_definition_price(
 ) -> None:
     """Perform a placed transfer's typed-figure act: restate, re-attach, unflag.
 
-    A no-op when *updates* carries no ``definition_price``.  The transfer
-    twin of ``one_off.restate_price``, as one act inside the door (ruling
+    A no-op when *updates* carries no ``definition_price``.  One act inside the door (ruling
     **R-BAL96** as amended): ``updates["definition_price"]`` is
     the figure a human typed on the popover of a one-time transfer, and it is
     a statement about the DEFINITION -- the one placed transfer IS the

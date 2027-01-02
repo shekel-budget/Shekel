@@ -22,7 +22,10 @@ from app.models._transaction_table_args import transaction_table_args
 from app.models.columns import (
     CreatedAt,
     DeletedFlag,
+    OccursOn,
     OverrideFlag,
+    PlaceInLine,
+    PriceSeriesNumber,
     ScenarioId,
     StatusId,
     UpdatedAt,
@@ -337,25 +340,6 @@ class Transaction(DueDatedMixin, OptimisticLockMixin, db.Model):
     # prices the row on (rulings **R-BAL6** and **R-BAL17**), over ``stated_due_date``,
     # the day somebody gave it.  A one-off given none stores none (step#6536).
     _definition_key = "template_id"
-    # WHICH OCCURRENCE OF ITS ITEM'S SCHEDULE this row is: the date the schedule named
-    # when the recurrence engine wrote it (plan step **R17**).  Since step#5216 it is a
-    # row's identity only while it holds no place in a schedule's line
-    # (``place_in_line``, ruling#5682): a placed row's is its DATE, which a change of its
-    # schedule's dates moves.  Either way it sits here beside ``template_id`` /
-    # ``pay_period_id`` / ``scenario_id`` (what the row IS) and deliberately NOT in
-    # ``recurrence_engine._amounts.DerivedRowFields`` (what the definition
-    # DERIVES for a period).  A maintain pass rewrites it for one reason alone:
-    # the row's place in its line has a new date, today or later (ruling#5204,
-    # ``app/services/_line_dates.py``).
-    #
-    # **It is what makes a MOVED row durable**, which is finding **D57**.  The
-    # generate pass used to ask "does this PAY PERIOD hold a row", so a row the
-    # owner moved to a neighbouring paycheck emptied the period its occurrence
-    # named and the next whole-schedule pass wrote a second one -- measured on
-    # a production clone 2026-08-27 at **8 rows / $1,482.93 from ONE pass**,
-    # seven of them already Paid.  ``pay_period_id`` is the FUNDING and the
-    # owner may move it; this column is the cadence.
-    #
     # **NULL means no schedule names a day for the row**, and only one a schedule wrote
     # or took in may hold one (``ck_transactions_occurrence_is_a_schedules``,
     # task#8006).  A row added by itself is due the day somebody gave it
@@ -364,70 +348,15 @@ class Transaction(DueDatedMixin, OptimisticLockMixin, db.Model):
     # the schedule's would have read an added purchase on a repeating item as one of its
     # schedule's bills.  ``carry_forward_service`` writes the other kind with none: the
     # row an unspent envelope rolls into where the next paycheck holds none to take it.
-    occurs_on = db.Column(db.Date, nullable=True)
-    # WHICH PLACE IN ITS SCHEDULE'S LINE this row answers (step#5216,
-    # ruling#5682): the 1st, 2nd, 3rd... occurrence of its definition's
-    # schedule, numbered as the walk numbers it
-    # (``recurrence._occurrence._numbered``, from the ``from_place`` of its
-    # terms).  A change of when the bills fall due re-dates the
-    # line, so the date an occurrence falls due on can move while its place
-    # does not, and what the owner did to it (paid it, deleted it, gave it its
-    # own price) stays with it.  It is the unique key of a row that has one
-    # (``idx_transactions_template_scenario_place``).
-    #
-    # **NULL where the row answers no place**, which ``occurs_on`` alone
-    # decided when the migration gave each existing row its place
-    # (``6b51949c2c1b``, whose docstring lists every kind): a row no schedule
-    # wrote, and a dated row OFF its definition's
-    # schedule.  **That last NULL is the stored fact**, and no later save works it
-    # out again from the row's date: which row answers each date is settled once,
-    # when a line begins (:mod:`app.services.line_start`, task#6406).
-    place_in_line = db.Column(db.Integer, nullable=True)
-    # WHICH OF ITS DEFINITION'S PRICE SERIES prices this row
-    # (``TemplateAmountVersion.series_number``, whose module says why there can be
-    # several; step#5216's task#6205).  A row keeps the number it was written with, so a
-    # bill left due by an old schedule goes on reading that schedule's price; one a new
-    # schedule's line takes in is the one exception
-    # (``line_start.begin_the_line``).  It is part of what the row IS,
-    # so ``recurrence_engine._amounts.DerivedRowFields`` leaves it out: a maintain pass
-    # writes those onto every row it keeps, an old schedule's included.
-    #
-    # NOT NULL because every row names a definition (:attr:`template_id`), and with no
-    # default, so a writer that forgets it is refused at the flush.
-    series_number = db.Column(db.Integer, nullable=False)
-    # The day the row came onto the card it is on (**ruling#4836**).  A card counts a
-    # row from its date, so a repeating row is due the later of this day and the one its
-    # rule gives it (``due_days.day_on_a_card``), and each regeneration works that date
-    # out again from here; the recurrence engine writes it (``card_row_dates.RowDating``,
-    # which says which day it is).  A one-off nobody gave a day is due the later of this
-    # day and its paycheck's first (``due_days.day_a_row_shows``, step#6536): the door
-    # that adds or moves it writes this.
-    #
-    # NULL where no card has counted the row from its date.  A repeating row off a card,
-    # or an envelope on one, holds none.  A one-off nobody gave a day keeps its own as it
-    # leaves the card or becomes an envelope, since that may be the day it is due.
-    on_card_from = db.Column(db.Date, nullable=True)
-    # The day the row's repeat gave it on the date it ANSWERS (**ruling#5109**): written
-    # with the row, and written again only where its schedule moves it to another date
-    # (``put_on``, ruling#5682, task#6412).  Nothing else changes it: not a move by hand, not
-    # an edit that leaves it on its date, not a card moving ``due_date`` later.  It says
-    # which paycheck its repeat funded the row from, the one holding this day
-    # (``recurrence._row_day.date_row`` answers the occurrence inside its paycheck, or that
-    # paycheck's payday).  An edit overwrites the repeat that placed the row, so no later
-    # read of the repeat can answer that, and an edit must not delete a bill left over from
-    # an ended paycheck (**ruling#4960**): its pass asks this
-    # (``GenerationSchedule.is_left_over``).
-    #
-    # A DATE, not a ``pay_periods.id``: a schedule change deletes and re-creates paychecks.
-    #
-    # **WHETHER A SCHEDULE WROTE THE ROW is whether this is set** (:attr:`recurs`,
-    # task#8006), which the row's item cannot say: an item that repeats holds rows somebody
-    # added by themselves beside its schedule's.  NULL on a row no schedule wrote (one added
-    # by itself, an envelope's rolled-on remainder), whose own ``due_date`` stands for it
-    # until a schedule's line takes the row in as its item first repeats
-    # (``line_start.begin_the_line``), which saves the day here
-    # (``ck_transactions_place_has_a_first_day``).
-    first_due_on = db.Column(db.Date, nullable=True)
+    occurs_on: Mapped[OccursOn]
+    place_in_line: Mapped[PlaceInLine]
+    # **NULL on a row no schedule wrote**, whose amount is its own (task#8007,
+    # ``ck_transactions_added_row_owns_its_amount``), and on one a new schedule took in
+    # that was due before it and keeps that amount (``line_start._keeps_its_price``).  A
+    # row its definition prices always names one
+    # (``ck_transactions_priced_row_names_its_series``), so a writer that forgets it is
+    # refused at the flush.
+    series_number: Mapped[PriceSeriesNumber]
     # THE DAY THIS ROW WAS CLOSED, where no payment finished it (step#6236): an envelope
     # closed on its purchases, a bill closed at $0.00, or one closed with nothing left of it
     # to pay (step#6239), which keeps the payments it holds.  A fact about the PLAN, which no

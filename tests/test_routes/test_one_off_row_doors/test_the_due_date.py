@@ -11,7 +11,6 @@ from app.utils.dates import display_today
 from tests._test_helpers import (
     rendered_due_date,
     resolved_amount,
-    state_template_price,
 )
 from tests.test_routes._row_cards import placed_one_off, row_card, submit_row_card
 from tests.test_routes._undo_button import said
@@ -42,32 +41,14 @@ class TestDueDate:
             assert f"Due {recurring.due_date:%b %-d}" in said(html)
             assert "Change how it repeats" in html
 
-    def test_moving_the_date_lands_and_the_price_follows_it(
+    def test_moving_the_date_lands_and_its_amount_stays(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """The date is the owner's to state (R-BAL22), and rule 3 reads it.
-
-        **Measured rather than claimed** (an adversarial review of this step
-        found the gate's first docstring saying the move "prices nothing
-        differently", true only of the one-version series R-BAL21 gives a
-        one-off at the doors leaf): a CLEARED cadence keeps every version its
-        series held, so a row moved across a version boundary re-prices
-        through amount rule 3 -- `$162.25` before the boundary, `$170.00`
-        after it -- with no figure of its own and no flag, exactly as any
-        derived row is priced on its own day.
-        """
+        """The date is the owner's to state (R-BAL22), and prices nothing: `$162.25` still."""
         with app.app_context():
             one_off = _one_off(seed_user, seed_periods_today)
-            # The series: `$162.25` from today (the create door's version),
-            # `$170.00` from a week on; the row sits before the boundary.
-            today = display_today()
-            state_template_price(
-                one_off.template, "170.00", effective_on=today + timedelta(days=7),
-            )
-            db.session.commit()
-            assert one_off.due_date < today + timedelta(days=7)
-            assert resolved_amount(one_off) == Decimal("162.25")
-            moved_to = today + timedelta(days=10)
+            moved_to = display_today() + timedelta(days=10)
+            assert one_off.due_date < moved_to
 
             resp = auth_client.patch(f"/transactions/{one_off.id}", data={
                 "due_date": moved_to.isoformat(),
@@ -77,9 +58,8 @@ class TestDueDate:
             assert resp.status_code == 200, resp.data
             db.session.refresh(one_off)
             assert one_off.due_date == moved_to
-            assert one_off.estimated_amount is None
             assert one_off.is_override is False
-            assert resolved_amount(one_off) == Decimal("170.00")
+            assert resolved_amount(one_off) == Decimal("162.25")
             assert auth_client.get("/grid").status_code == 200
 
     def test_a_moved_date_is_the_rows_own_and_answers_no_schedule(

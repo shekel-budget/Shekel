@@ -16,6 +16,7 @@ from app.enums import AmountSourceEnum, StatusEnum, TxnTypeEnum
 from app.exceptions import RecurrenceWindowError
 from app.extensions import db
 from app.models.account import Account
+from app.models.amount_ownership import AmountOwnership
 from app.models.category import Category
 from app.models.pay_period import PayPeriod
 from app.models.scenario import Scenario
@@ -566,7 +567,7 @@ class TestOneOffRowOf:
     """
 
     def test_the_row_is_the_producers(self, app, seed_user, seed_periods):
-        """A rule-less definition, TEMPLATE-priced, given no day and due on its payday."""
+        """A rule-less definition and its row, owning its amount, due on its payday."""
         with app.app_context():
             row = one_off_row_of(
                 seed_periods[1], name="Kayla's Kindle", amount="162.25",
@@ -589,13 +590,10 @@ class TestOneOffRowOf:
             assert row.is_override is False
             assert row.is_deleted is False
             assert row.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-            assert row.amount_ownership.figure is None
-            assert row.amount_ownership.source_id == ref_cache.amount_source_id(
-                AmountSourceEnum.TEMPLATE,
-            )
+            assert row.amount_ownership == AmountOwnership.own(Decimal("162.25"))
 
     def test_the_row_is_worth_what_it_was_placed_at(self, app, seed_user, seed_periods):
-        """The figure a fixture expects is the definition's one version."""
+        """The figure a fixture states is the row's own."""
         with app.app_context():
             row = one_off_row_of(
                 seed_periods[0], name="Deposit", amount=Decimal("1234.56"),

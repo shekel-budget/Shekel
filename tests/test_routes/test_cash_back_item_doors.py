@@ -78,10 +78,9 @@ def _one_off(seed_user, period, *, account=None, is_envelope=False):
             transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
             name="Kindle",
             leftover_answer_id=leftover_answer_for(is_envelope=is_envelope),
-            amount=Decimal("12.34"),
             category_id=seed_user["categories"]["Groceries"].id,
         ),
-        derived_span(period), row_to_place(),
+        derived_span(period), row_to_place("12.34"),
         scenario_id=seed_user["scenario"].id,
     )
     db.session.commit()
@@ -257,7 +256,7 @@ class TestTheFullEditCard:
             item = _item_of(_visa(seed_user))
             row = place_row_of(
                 item, derived_span(period),
-                row_to_place(), scenario_id=seed_user["scenario"].id,
+                row_to_place("0.00"), scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()
             assert row.is_placed is True
@@ -353,15 +352,13 @@ class TestARowHoldingARedemption:
         assert is_an_envelope(row.template) is True
         assert [one.amount for one in events_of(row)] == [Decimal("-25.00")]
 
-    def test_a_figure_typed_for_it_re_prices_nothing(
+    def test_a_figure_typed_for_it_is_refused(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """finding#5745: $30.00 typed as its amount is refused, and the item is still $0.00.
+        """finding#5745: $30.00 typed as its amount is refused, and it still budgets $0.00.
 
-        The popover's amount on a definition's only row restates the
-        definition's price (R-BAL21), which this item's prices nothing.  Its
-        rows are Paid from birth and stay so, and a Paid row's amount is not
-        edited, so the write has no way in.
+        Its rows are Paid from birth and stay so, and a Paid row's amount is not edited,
+        so the write has no way in.  Its item states no price (step#6532).
         """
         cash_back, _kindle = _paid_rows(seed_user, seed_periods_today)
 
@@ -374,11 +371,8 @@ class TestARowHoldingARedemption:
         db.session.expire_all()
         row = db.session.get(Transaction, cash_back.id)
         assert row.is_override is False
-        assert row.amount_source_id is not None
-        assert [
-            version.amount
-            for version in template_amount_service.amount_versions(row.template)
-        ] == [NO_PRICE]
+        assert row.estimated_amount == NO_PRICE
+        assert template_amount_service.states_no_price(row.template)
 
     def test_it_takes_no_purchase_by_hand(
         self, auth_client, seed_user, seed_periods_today,

@@ -136,9 +136,10 @@ class TestOpeningTheSeriesBumpsNoCounter:
 
     The counter guards a price a form was shown, and a series with no version
     in the database has shown none.  Until task#2734 the write door bumped it
-    for any definition already INSERTed, and the three doors here flush the
-    definition before they state its price, so each sent an UPDATE taking
-    ``version_id`` from 1 to 2, which the audit log recorded.  (The investment
+    for any definition already INSERTed, and the three doors here flushed the
+    definition before they stated its price, so each sent an UPDATE taking
+    ``version_id`` from 1 to 2, which the audit log recorded.  The grid's states
+    none since step#6532, where the amount is the row's.  (The investment
     and loan-payment doors state the price before their flush, so they never
     reached the bump.)
     """
@@ -213,7 +214,7 @@ class TestOpeningTheSeriesBumpsNoCounter:
             definition = db.session.query(Transaction).filter_by(
                 name="Kayla's Kindle",
             ).one().template
-            assert tas.amount_versions(definition)[0].amount == Decimal("162.25")
+            assert tas.amount_versions(definition) == EMPTY_LIST
             assert definition.version_id == 1
             assert _updates_recorded_for(
                 "transaction_templates", definition.id,

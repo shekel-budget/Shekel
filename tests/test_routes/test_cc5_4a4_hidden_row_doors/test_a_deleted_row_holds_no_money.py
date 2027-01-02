@@ -314,7 +314,7 @@ class TestAnEnvelopeAStatementMadeGoesWithItsMatch:
     """A statement-minted envelope given a cadence: its month is not deleted from under a match."""
 
     def test_the_undo_is_what_removes_it(self, app, seed_user):
-        """The match made the envelope and its purchase; the owner made it repeat.
+        """The match made the envelope and its purchase; the owner made it repeat at $40.00.
 
         The delete is refused, and undoing the match takes both away, with the match and
         what it recorded making.
@@ -324,7 +324,7 @@ class TestAnEnvelopeAStatementMadeGoesWithItsMatch:
             db.session.commit()
             envelope = db.session.get(Transaction, created.transaction_id)
             assert [made.what for made in made_by(line.id)].count(Plan(envelope.id)) == 1
-            made_to_repeat(envelope.template, EVERY_PERIOD)
+            made_to_repeat(envelope.template, EVERY_PERIOD, amount="40.00")
             db.session.expire_all()
             envelope = db.session.get(Transaction, created.transaction_id)
             assert envelope.recurs is True

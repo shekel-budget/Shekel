@@ -143,7 +143,9 @@
             <tr class="text-muted">
               <td>{{ t.name }}</td>
               <td>{% if t.transaction_type_id == TXN_TYPE_INCOME %}Income{% else %}Expense{% endif %}</td>
-              <td class="text-end font-mono">{{ money(row.amount) }}</td>
+              <td class="text-end font-mono">
+                {%- if row.amount is none -%}<span class="text-muted">--</span>{%- else -%}{{ money(row.amount) }}{%- endif -%}
+              </td>
               <td>{{ recurrence_cell(row.recurrence) }}</td>
               <td class="text-nowrap text-end">
                 <form method="POST" action="{{ url_for('templates.unarchive_template', template_id=t.id) }}"

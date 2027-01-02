@@ -32,6 +32,7 @@ from app.services.cash_ledger import is_card_payment_definition
 from app.services.definition_price import todays_price
 from app.services.generation_schedule import TakesEffect
 from app.services.line_start import price_those_taken_from
+from app.services.one_off import amounts_planned_last
 from app.utils.dates import display_today
 
 
@@ -127,8 +128,11 @@ class EditFormAmount:
             its price, the Amount box's prefill: its history on the owner's
             day (``template_amount_service.amount_as_of`` at
             ``display_today()``), the STATED price, never a loan payment's
-            standing extra added to it, because saving the box restates it;
-            ``None`` only for an empty history, which no door writes.  For a
+            standing extra added to it, because saving the box restates it.
+            A one-time bill's item states none, so the box offers what its newest
+            purchase was planned to cost
+            (:func:`~app.services.one_off.amounts_planned_last`), and ``None``,
+            an empty box, where none was planned to cost anything.  For a
             worked-out one, the figure its rows are priced at on the read
             pass's day, the Recurring page's
             (``definition_price.todays_price``).
@@ -182,6 +186,11 @@ def edit_form_amount(
             price today, from :func:`~app.services.definition_price.todays_price`,
             exactly where the Recurring page would refuse it too.
     """
+    if template_amount_service.states_no_price(template):
+        return EditFormAmount(
+            today=amounts_planned_last([template.id]).get(template.id),
+            worked_out_by=None,
+        )
     if template_amount_service.owns_its_amount(template):
         return EditFormAmount(
             today=template_amount_service.amount_as_of(template, today),
@@ -256,7 +265,8 @@ def state_the_typed_amount(
     **Where the save began a schedule's line, a bill already due costs the new amount if the
     day typed for it reaches back that far**
     (:func:`~app.services.line_start.price_those_taken_from`).  Never on another save: an old
-    bill taken in by an earlier one keeps the price it was left with.
+    bill taken in by an earlier one keeps the price it was left with.  A schedule added
+    begins one, and so does another rhythm, which the definition's next price series says.
 
     Args:
         template: The owner-checked template being edited, its rule rewritten.
@@ -278,8 +288,8 @@ def state_the_typed_amount(
         )
     )
     begins_a_line = (
-        template_amount_service.current_series(template) != before.series_number
-    )
+        template.recurs and not before.had_recurrence_rule
+    ) or template_amount_service.current_series(template) != before.series_number
     if begins_a_line and amount_from is not None:
         price_those_taken_from(template, effective_from)
     return TakesEffect(

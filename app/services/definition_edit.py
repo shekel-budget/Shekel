@@ -18,7 +18,7 @@ delete, and this module is its twin for the edit.
    overridden and hidden rows included.  Moved whole from
    ``routes/templates/crud._apply_fields_and_propagate_rename``.
 2. :func:`propagate_to_unruled_rows` is how a definition's other
-   fields -- account, category, type, the TEMPLATE ownership declaration --
+   fields -- account, category, type --
    reach the rows NO SCHEDULE WROTE, which no pass regenerates: every row of a
    one-time item (a regeneration with no rule names no occurrence and would
    RETIRE each that holds no record, defect **D16**), and a purchase somebody
@@ -63,8 +63,7 @@ from app.utils.balance_predicates import is_projected_clause
 # The amount (the form's ``amount``) is absent for the same shape of reason since plan step
 # X-au-a: the amount is no longer a bare column but a dated SERIES, and
 # ``template_amount_service`` holds its write doors (``open_series`` states the
-# first price, ``set_amount`` a change from a day; ``restate_in_effect``
-# corrects the version a date reads, **R-BAL29**).  A setattr here would write
+# first price, ``set_amount`` a change from a day).  A setattr here would write
 # an attribute no column holds (plan step X-bp dropped ``default_amount``), so
 # the save would state no price and say nothing.
 #
@@ -133,12 +132,10 @@ def unruled_live_rows(template) -> list[Transaction]:
     read (``TemplateRowSelector.its_to_keep``).  A settled row is
     immutable history and an overridden one is a deliberate per-instance
     change; neither follows the definition, here or there, but in its name and
-    its category (:func:`apply_fields`, :func:`_file_every_row`).  A one-off's
-    ONLY row carries no flag once the popover restates its price in place
-    (**R-BAL29**; a row the interim between leaves 7b-1 and 7b-2 detached
-    is re-attached by its next typed figure, **R-BAL37**), so it is always
-    selected; a row of a MANY-row definition the owner re-priced is the
-    owner's (**R-BAL43**) and is skipped like any overridden row.
+    its category (:func:`apply_fields`, :func:`_file_every_row`).  A one-time item's
+    row carries no flag, whatever figure its owner typed on it, since its amount was its
+    own before (step#6532); the one that does is the line carry-forward makes beside a
+    repeating item's.
 
     Args:
         template: The :class:`~app.models.transaction_template.TransactionTemplate`,
@@ -188,7 +185,7 @@ def propagate_to_unruled_rows(template, *, refiled: bool) -> list[int]:
     """Push a definition's edited fields onto the rows it holds that no schedule wrote.
 
     The counterpart of regeneration for the rows no pass regenerates, and the
-    reason a definition's category, account, type or ownership declaration
+    reason a definition's category, account or type
     reaches them at all: :func:`apply_fields`
     carries the NAME to every row of every definition, and nothing carried
     the rest.  The engine writes every row it is handed

@@ -6,16 +6,14 @@ items a card owns: its Cash back (ruling#5568), its Interest and its Fees
 (ruling#6719).  For each of the three:
 
 * the first call makes the item, a spending envelope on the card with no
-  repeat, no category, under its own name, its one price $0.00 with no date, as
-  every first price is (ruling#5812; step#5313), and the link naming it;
+  repeat, no category, under its own name, stating no price, since each of its
+  rows budgets nothing (ruling#5812; step#6532), and the link naming it;
 * every later call answers the same definition and writes nothing;
 * an account that is not a card is refused before anything is written;
 * the questions the doors ask answer for the item, its kind, and only for it.
 
 And a card holds the three side by side, each found by its own kind.
 """
-
-from decimal import Decimal
 
 import pytest
 
@@ -25,8 +23,8 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.card_item import CardItem
 from app.models.transaction_template import TransactionTemplate
-from app.services import template_amount_service
 from app.services.card_item import (
+    NO_PRICE,
     card_item_for,
     held_item,
     item_category_id,
@@ -38,6 +36,7 @@ from app.services.card_item import (
 )
 from app.services.one_off import place_row_of
 from app.services.one_time_answer import NOT_ASKED
+from app.services.template_amount_service import states_no_price
 from tests._test_helpers import (
     create_account_of_type,
     derived_span,
@@ -83,7 +82,7 @@ class TestTheFirstCallMakesTheItem:
         ("kind", "name"), [(kind, name) for kind, name, _holds in _KINDS],
     )
     def test_the_item_and_its_link(self, app, seed_user, kind, name):
-        """A spending envelope on the card, uncategorized, $0.00, and its link."""
+        """A spending envelope on the card, uncategorized, with no price, and its link."""
         with app.app_context():
             card = _card(seed_user)
             db.session.commit()
@@ -99,10 +98,7 @@ class TestTheFirstCallMakesTheItem:
             assert item.recurs is False
             assert is_an_envelope(item) is True
             assert item.companion_visible is False
-            versions = template_amount_service.amount_versions(item)
-            assert [(v.effective_date, v.amount) for v in versions] == [
-                (None, Decimal("0.00")),
-            ]
+            assert states_no_price(item)
             link = db.session.query(CardItem).one()
             assert (
                 link.card_account_id, link.kind_id,
@@ -130,11 +126,7 @@ class TestLaterCallsAnswerTheSameItem:
             assert again.id == first.id
             assert db.session.query(CardItem).count() == 1
             assert [t.id for t in _definitions_on(card.id)] == [first.id]
-            # The second call stated no price: the one version stands.
-            assert [
-                (v.effective_date, v.amount)
-                for v in template_amount_service.amount_versions(again)
-            ] == [(None, Decimal("0.00"))]
+            assert states_no_price(again)
 
     @_each_kind
     def test_a_renamed_item_is_still_found(self, app, seed_user, kind):
@@ -213,19 +205,19 @@ class TestOneCardHoldsAllThree:
             )
             db.session.add(ordinary)
             db.session.flush()
-            template_amount_service.open_series(ordinary, Decimal("5.00"))
             db.session.commit()
             period = derived_span(seed_periods_today[0])
             rows = {
                 kind: place_row_of(
                     item, period,
-                    row_to_place(terms=NOT_ASKED), scenario_id=seed_user["scenario"].id,
+                    row_to_place(NO_PRICE, terms=NOT_ASKED),
+                    scenario_id=seed_user["scenario"].id,
                 )
                 for kind, item in items.items()
             }
             bystander = place_row_of(
                 ordinary, period,
-                row_to_place(terms=NOT_ASKED), scenario_id=seed_user["scenario"].id,
+                row_to_place("5.00", terms=NOT_ASKED), scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()
 

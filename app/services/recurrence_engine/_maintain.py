@@ -40,7 +40,10 @@ from app.services._recurrence_common import holds_a_note
 from app.services.card_row_dates import RowDating, re_date_a_bill
 from app.services.money_moved import holds_money
 from app.services.recurrence import price_series_at
-from app.services.recurrence_engine._amounts import _derive_row_fields
+from app.services.recurrence_engine._amounts import (
+    _derive_row_fields,
+    unruled_row_fields,
+)
 from app.services.recurrence_engine._pass import (
     MaintainActs,
     PassReporting,
@@ -392,12 +395,10 @@ def propagate_to_unruled_definition(template, rows) -> "list[int]":
     (``_recurrence_maintain.classify_unruled_work``); the two engines differ here
     because their models do.
 
-    Every row takes the definition's account, name, category, type and TEMPLATE
-    ownership, with the row's own dates, through the same ``setattr`` splat
-    :func:`_apply_maintain_work` uses.  Ownership is written as a declaration and
-    never a figure (plan step X-au-e).  The caller selects rows that are not
-    overridden, so a figure the owner typed at the grid (OWN with the flag
-    beside it) is never reached here.
+    Every row takes the definition's account, name, category and type, with the row's
+    own dates and its own amount, through the same ``setattr`` splat
+    :func:`_apply_maintain_work` uses: what a definition costs says nothing of a
+    purchase no schedule wrote (step#6532).
 
     **The day the row STATES, never the one it shows**: written back, the shown day of
     one nobody gave a day would become a day somebody gave (step#6536).  **One its item
@@ -420,7 +421,8 @@ def propagate_to_unruled_definition(template, rows) -> "list[int]":
     dating = RowDating.of(template)
     for row in rows:
         dates = dating.of_a_row_put_here(row, row.day_off_a_card)
-        for field, value in _derive_row_fields(template, dates).columns().items():
+        fields = unruled_row_fields(template, dates, row.amount_ownership)
+        for field, value in fields.columns().items():
             setattr(row, field, value)
     db.session.flush()
     return []

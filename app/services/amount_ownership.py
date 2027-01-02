@@ -127,10 +127,7 @@ def declare_derived(row, relation: AmountSourceEnum) -> None:
     engine state a born row's ownership without a row to mutate, with one
     statement of what the member means (plan step **X-au-d**).
 
-    Idempotent, and a caller leans on it: :func:`app.services.one_off.restate_price`
-    declares a row that may never have left this state.  The transfer door
-    leaned on it too, re-declaring both twin legs on every definition-driven
-    amount write, until plan step ``balance:X-bi-6-4d-2`` deleted the twins.
+    Idempotent.
 
     Args:
         row: The :class:`~app.models.transaction.Transaction` or

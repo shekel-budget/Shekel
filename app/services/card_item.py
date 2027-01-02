@@ -49,11 +49,10 @@ from app.models.account import Account
 from app.models.card_item import CardItem
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
-from app.services import template_amount_service
 from app.services.account_projection import is_revolving
 
 #: What a row of an item budgets: nothing, so it costs what its entries come
-#: to.  The item's one price.
+#: to.
 NO_PRICE = Decimal("0.00")
 
 
@@ -359,9 +358,8 @@ def card_item_for(card: Account, kind: CardItemKindEnum) -> TransactionTemplate:
       give it one (ruling **R-FN**'s rule, which
       ``statement_match._uncategorized`` states for the row a bank line
       requires);
-    * budgeting **$0.00**, its first and only price (:data:`NO_PRICE`), which
-      like every first price has no date (step#5313): nobody plans to be paid
-      back or charged, so its rows cost what their entries come to and hold
+    * with **no price**: nobody plans to be paid back or charged, so each of its rows
+      budgets $0.00 (:data:`NO_PRICE`), costs what its entries come to and holds
       nothing in reserve;
     * **an envelope, and not a companion's**: its entries are the card's own,
       and the companion sees what the owner shows them.
@@ -415,7 +413,6 @@ def card_item_for(card: Account, kind: CardItemKindEnum) -> TransactionTemplate:
     )
     db.session.add(item)
     db.session.flush()
-    template_amount_service.open_series(item, NO_PRICE)
     db.session.add(CardItem(
         card_account_id=card.id,
         transaction_template_id=item.id,

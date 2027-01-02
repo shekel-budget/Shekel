@@ -120,7 +120,8 @@ class DerivedRowFields(NamedTuple):
             X-au-e it states ONE shape for every generated row -- ``derived``
             naming :attr:`~app.enums.AmountSourceEnum.TEMPLATE` -- so the row
             carries a declaration and no figure, and its definition's own
-            effective-dated series prices it as of its due date.  It was a
+            effective-dated series prices it as of its due date.  A row no schedule
+            writes owns its figure (:func:`unruled_row_fields`).  It was a
             fork on ``template_amount_service.owns_its_amount`` until that
             step, and the arm that fork selected is what stored the copy the
             cutover deleted.
@@ -170,8 +171,8 @@ class DerivedRowFields(NamedTuple):
 def _derive_row_fields(template, dates: RowDates) -> DerivedRowFields:
     """Resolve what *template* derives on a row dated *dates*.
 
-    The ONE producer of :class:`DerivedRowFields`, for a definition with a rule and
-    without one, so the create path, the maintain path and a one-off's placing cannot
+    The ONE producer of :class:`DerivedRowFields`, for a row a schedule writes and for
+    any other, so the create path, the maintain path and a one-off's placing cannot
     disagree about what a row's definition says -- see that class for why one statement
     of it is what lets a regeneration UPDATE a row instead of destroying and rebuilding
     it.
@@ -205,12 +206,17 @@ def _derive_row_fields(template, dates: RowDates) -> DerivedRowFields:
     )
 
 
-def unruled_row_fields(template, dates: RowDates) -> DerivedRowFields:
-    """Resolve what *template*'s definition says about a NEW row no schedule writes.
+def unruled_row_fields(
+    template, dates: RowDates, owns: AmountOwnership,
+) -> DerivedRowFields:
+    """Resolve what *template*'s definition says about a row no schedule writes.
 
-    What ``one_off.place_row_of`` places (plan step ``balance:X-bi-7b``).  It answers no
+    What ``one_off.place_row_of`` places (plan step ``balance:X-bi-7b``), and what an
+    edit of the definition writes onto one there is.  It answers no
     day of a schedule, so the definition states no DUE DATE: the row's is the
-    owner's to give, and empty where he gave none (step#6536).
+    owner's to give, and empty where he gave none (step#6536).  **Nor an AMOUNT**: only a
+    schedule's rows are priced by their definition (step#6532,
+    ``ck_transactions_added_row_owns_its_amount``).
 
     Args:
         template: The
@@ -218,8 +224,9 @@ def unruled_row_fields(template, dates: RowDates) -> DerivedRowFields:
         dates: The day somebody gave the row and the day it came onto its card, each
             ``None`` where there is none, and the day it would be due off a card.  No
             repeat gave it a first day.
+        owns: The row's own amount.
 
     Returns:
         The :class:`DerivedRowFields` this definition says about such a row.
     """
-    return _derive_row_fields(template, dates)
+    return _derive_row_fields(template, dates)._replace(amount_ownership=owns)

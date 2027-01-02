@@ -144,7 +144,7 @@ def plans_nothing(row) -> bool:
 
     It is a repeating item's, answers no occurrence and states `$0.00` as its own
     amount: the row ``carry_forward_service`` makes for an envelope's money left over to
-    wait on (step#6530's Decisions).  So the definition has no price to give it.
+    wait on (step#6530's Decisions).
 
     **A one-time item's row is never one.**  It is the item's own row in its paycheck,
     whatever it states: an envelope placed at `$0.00` to take money left over is that

@@ -109,11 +109,9 @@ def _place_submitted_one_off(data, period, account):
 
     **Born Projected** (the producer assigns it; ``status_id`` is not a
     schema field on either create schema, so a submitted value was already
-    dropped): the sole path to a settled status is the status seam.  **Born
-    priced by its definition** (**R-BAL21**): the submitted figure is the
-    definition's first price, which has no date, and
-    the row states no figure of its own -- where the routes used to write
-    ``AmountOwnership.own(...)`` onto the row.  What the form says of money left
+    dropped): the sole path to a settled status is the status seam.  **The
+    submitted figure is the row's own** (step#6532), so what one purchase was planned
+    to cost is changed on it alone.  What the form says of money left
     over and of the companion is the definition's, not the row's (**R-BAL20**).
 
     **Neither form offers a due date**, so a row these doors add states none and is
@@ -142,13 +140,13 @@ def _place_submitted_one_off(data, period, account):
             account_id=data["account_id"],
             transaction_type_id=data["transaction_type_id"],
             name=data["name"],
-            amount=data["estimated_amount"],
             category_id=data["category_id"],
             leftover_answer_id=data["leftover_answer_id"],
             companion_visible=data["companion_visible"],
         ),
         period,
         RowToPlace(
+            data["estimated_amount"],
             terms_as_picked(
                 terms_when_added(
                     is_income=ref_cache.transaction_type_is_income(

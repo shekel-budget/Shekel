@@ -11,8 +11,8 @@ posted -- and read back through the app's own readers:
 
 * the row names a definition with no rule, and that definition carries the
   name, category, type and flags the form posted;
-* the typed figure is the definition's ONE version, its first price, with no
-  date (**R-BAL21**, step#5313); the row states no figure and RESOLVES to it;
+* the typed figure is the ROW's own, and its definition states no price
+  (step#6532);
 * the row is due on its paycheck's start where the form offers no date
   (**R-BAL22**) and on the stated day where it does, which the row states
   alone (step#6536), since no schedule names it (task#8006);
@@ -27,11 +27,12 @@ from datetime import timedelta
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import AmountSourceEnum, StatusEnum, TxnTypeEnum
+from app.enums import StatusEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services.template_amount_service import amount_versions
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import resolved_amount, leftover_answer_for, is_an_envelope
 
 
@@ -108,10 +109,10 @@ class TestTheInlineDoor:
             assert row.tracks_purchases is True
             assert row.visible_to_companion is True
 
-    def test_the_typed_figure_is_the_definitions_one_version_and_prices_the_row(
+    def test_the_typed_figure_is_the_rows_own_and_its_definition_states_no_price(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """R-BAL21: the row states nothing and resolves to what was typed."""
+        """What was typed is this purchase's amount, and no other's (step#6532)."""
         with app.app_context():
             resp = auth_client.post("/transactions/inline", data=_inline_payload(
                 seed_user, seed_periods_today, name="Kayla's Kindle",
@@ -119,15 +120,10 @@ class TestTheInlineDoor:
             assert resp.status_code == 201, resp.data[:400]
 
             row = _the_row_named("Kayla's Kindle")
-            assert row.estimated_amount is None
-            assert row.amount_source_id == ref_cache.amount_source_id(
-                AmountSourceEnum.TEMPLATE,
-            )
+            assert row.estimated_amount == Decimal("162.25")
+            assert (row.amount_source_id, row.series_number) == (None, None)
             assert resolved_amount(row) == Decimal("162.25")
-            versions = amount_versions(row.template)
-            assert len(versions) == 1
-            assert versions[0].effective_date is None
-            assert Decimal(str(versions[0].amount)) == Decimal("162.25")
+            assert amount_versions(row.template) == EMPTY_LIST
 
     def test_the_row_is_due_on_its_paychecks_start_and_states_no_day(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -203,7 +199,7 @@ class TestTheInlineDoor:
 class TestTheModalDoor:
     """``POST /transactions`` -- the Add Transaction modal's full create."""
 
-    def test_the_row_names_a_rule_less_definition_priced_by_it(
+    def test_the_row_names_a_rule_less_definition_and_keeps_its_own_amount(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The same shape the inline door mints, from the other form."""
@@ -218,14 +214,14 @@ class TestTheModalDoor:
             assert row.recurs is False
             assert row.template.companion_visible is True
             assert is_an_envelope(row.template) is False
-            assert row.estimated_amount is None
+            assert row.estimated_amount == Decimal("162.25")
             assert resolved_amount(row) == Decimal("162.25")
-            assert len(amount_versions(row.template)) == 1
+            assert amount_versions(row.template) == EMPTY_LIST
 
-    def test_a_stated_due_date_lands_on_the_row_and_dates_no_price(
+    def test_a_stated_due_date_lands_on_the_row(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """R-BAL22's other arm: the owner's day is the row's, and the price has none."""
+        """R-BAL22's other arm: the owner's day is the row's."""
         with app.app_context():
             stated = seed_periods_today[4].start_date + timedelta(days=5)
             resp = auth_client.post("/transactions", data=_modal_payload(
@@ -236,7 +232,6 @@ class TestTheModalDoor:
             row = _the_row_named("Kayla's Kindle")
             assert row.due_date == stated
             assert (row.stated_due_date, row.occurs_on) == (stated, None)
-            assert amount_versions(row.template)[0].effective_date is None
 
     def test_a_note_is_the_rows(
         self, app, auth_client, seed_user, seed_periods_today,

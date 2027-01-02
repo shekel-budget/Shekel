@@ -327,7 +327,7 @@ class TestNoAnswerDivertsIt:
         row = db.session.get(Transaction, recorded.transaction_id)
         assert row.account_id == checking.id
         assert row.template.name == _CASH_BACK[0]
-        assert row.estimated_amount is None
+        assert row.estimated_amount == Decimal("15.00")
         assert db.session.query(CardItem).count() == 0
 
 

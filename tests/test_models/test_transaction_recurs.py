@@ -118,7 +118,7 @@ class TestTheRowSaysForItself:
             template = make_expense_template(db.session, seed_user)
             bill = generate_row_of(template, seed_periods_today[0])
             added = place_row_of(
-                template, derived_span(seed_periods_today[0]), row_to_place(),
+                template, derived_span(seed_periods_today[0]), row_to_place("25.00"),
                 scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()

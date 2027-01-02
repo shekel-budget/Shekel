@@ -70,11 +70,10 @@ def _trip(seed_user, placed, bill_from, *, account=None):
     template = bare_expense_template(
         db.session, seed_user, name="Trip", is_envelope=True, account=account,
     )
-    state_template_price(template, "80.00", effective_on=placed[0].start_date)
     calendar = BalanceContext.build(seed_user["user"].id).calendar()
     rows = [
         place_row_of(
-            template, calendar.period_by_id(period.id), row_to_place(),
+            template, calendar.period_by_id(period.id), row_to_place("80.00"),
             scenario_id=seed_user["scenario"].id,
         )
         for period in placed

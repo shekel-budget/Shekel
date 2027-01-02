@@ -54,11 +54,10 @@ def _paid_envelope_holding_a_purchase(auth_client, seed_user, period):
             account_id=seed_user["account"].id,
             transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
             name="Kayla's Kindle",
-            amount=Decimal("162.25"),
             category_id=seed_user["categories"]["Groceries"].id,
             leftover_answer_id=leftover_answer_for(is_envelope=True),
         ),
-        derived_span(period), row_to_place(),
+        derived_span(period), row_to_place("162.25"),
         scenario_id=seed_user["scenario"].id,
     )
     db.session.commit()

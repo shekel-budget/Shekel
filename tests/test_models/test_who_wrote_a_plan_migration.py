@@ -37,6 +37,10 @@ from tests._test_helpers import (
 )
 
 _MIGRATION = load_migration_module("d27c9e41b6f0_a_plan_says_who_wrote_it.py")
+#: The one after it, whose rule on a plan no schedule wrote stands on the column it adds.
+_AFTER_IT = load_migration_module(
+    "8c3f5a7e19d4_a_plan_no_schedule_wrote_keeps_its_own_amount.py",
+)
 
 _JAN_20 = date(2026, 1, 20)
 _JAN_22 = date(2026, 1, 22)
@@ -47,12 +51,14 @@ _APR_20 = date(2026, 4, 20)
 
 def _down():
     """Take the database to the shape the older code reads."""
+    run_migration_callable(_AFTER_IT.downgrade, db.session)
     run_migration_callable(_MIGRATION.downgrade, db.session)
 
 
 def _up():
     """Bring it back to head."""
     run_migration_callable(_MIGRATION.upgrade, db.session)
+    run_migration_callable(_AFTER_IT.upgrade, db.session)
 
 
 def _write(table, row_id, **columns):
@@ -84,7 +90,7 @@ def _keys():
 def _another(row, period, due_date):
     """A second purchase of *row*'s item in *period*, due *due_date* or given no day."""
     second = place_row_of(
-        row.template, derived_span(period), row_to_place(due_date=due_date),
+        row.template, derived_span(period), row_to_place("50.00", due_date=due_date),
         scenario_id=row.scenario_id,
     )
     db.session.commit()

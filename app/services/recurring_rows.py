@@ -147,23 +147,19 @@ class ArchivedRow:
             action links.
         recurrence: How it repeats, or ``None`` for a non-repeating
             definition.
-        price: What one occurrence would commit on the read pass's day, by
+        amount: What one occurrence would commit on the read pass's day, by
             the rule that prices its rows
             (:func:`~app.services.definition_price.todays_price`,
             ruling#2693) -- the same figure the active list's Amount
             column shows, so a definition reads one price on either side of
-            an archive.  The drawer read the stored ``default_amount`` until
-            plan step X-bp.
+            an archive.  A one-time bill's item states none, so what its newest
+            purchase was planned to cost, or ``None``
+            (:func:`~app.services.one_off.amounts_planned_last`).
     """
 
     template: RecurringTemplate
     recurrence: RecurrenceDescription | None
-    price: TodaysPrice
-
-    @property
-    def amount(self) -> Decimal:
-        """The Amount column's figure (:attr:`price`)."""
-        return self.price.amount
+    amount: Decimal | None
 
     @property
     def goes_with_its_card(self) -> bool:

@@ -8,7 +8,7 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import AmountSourceEnum, StatusEnum
+from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
@@ -23,12 +23,11 @@ from tests._events import events_of
 from tests._test_helpers import (
     derived_span,
     generate_row_of,
-    make_cadence_rule,
     make_expense_template,
     resolved_amount,
     leftover_answer_for,
 )
-from tests._test_helpers import clear_the_schedule
+from tests._test_helpers import clear_the_schedule, given_another_schedule
 from tests.oracles.recurrence_baseline import ANNUAL, MONTHLY
 
 
@@ -39,17 +38,7 @@ class TestACarriedForwardLeftoverRowIsDated:
     yet minted, so this names the ruling by date rather than by an id that
     does not resolve).
     ``_create_target_override_row`` copied its source's ``template_id`` and
-    wrote ``due_date = None``.  That row can be handed BACK to its definition
-    -- ``recurrence_engine.resolve_conflicts``'s "use the template's amount"
-    empties its figure and declares it derived -- and a derived row is priced
-    by amount rule 3, which resolves the definition's series on the ROW's own
-    due date.  So the undated row became unpriceable the moment the owner
-    pressed that button, and ``AmountUnresolvable`` has no handler on the
-    grid, dashboard or companion path: one such row took all three out.
-
-    Measured before the fix: ZERO rows in that state on the dev database and
-    on a 1034-row production clone, so the defect was live and unrealised
-    rather than sitting in the data.
+    wrote ``due_date = None``, so no screen could say when its money is owed.
     """
 
     def _dated_monthly_envelope(self, seed_user, seed_periods):
@@ -65,12 +54,8 @@ class TestACarriedForwardLeftoverRowIsDated:
             seed_user, name="Monthly Envelope",
         )
         # ``envelope_item`` gives an every-paycheck rule; this
-        # cadence has to name a day, so the rule is re-authored -- cleared
-        # as the app leaves a definition with no schedule
-        # (``clear_the_schedule``), then a new one authored.
-        clear_the_schedule(template)
-        make_cadence_rule(template, MONTHLY, fires_on_day=15)
-        db.session.refresh(template)
+        # cadence has to name a day, so the rule is re-authored.
+        given_another_schedule(template, MONTHLY, fires_on_day=15)
         created = recurrence_engine.generate_for_template(
             template,
             GenerationSchedule.for_period_ids(
@@ -179,8 +164,8 @@ class TestACarriedForwardLeftoverRowIsDated:
         rollover like a recurring one.  The source settles at its purchases
         (`$30.00`, which is what happened) and the unspent `$70.00` rolls into
         a row of the definition PLACED in the target through
-        ``one_off.place_row_of`` -- due on the target's start, and OWN with the
-        flag (R-BAL43: one occurrence among many).
+        ``one_off.place_row_of`` -- due on the target's start, budgeting `$0.00`
+        of its own (R-BAL43: one occurrence among many).
         """
         with app.app_context():
             template = envelope_item(
@@ -261,7 +246,7 @@ class TestACarriedForwardLeftoverRowIsDated:
             assert [row.id for row in rows] == [source.id, sibling_id]
             sibling = rows[1]
             # `$100.00` of its own budget plus the `$70.00` leftover.
-            assert_rolled_into(sibling, "170.00", rows[0])
+            assert_rolled_into(sibling, "170.00", rows[0], own="100.00")
             assert rows[0].status.is_settled is True
 
     @pytest.mark.parametrize("given", [0, 2], ids=["its payday", "two days on"])
@@ -434,20 +419,14 @@ class TestACarriedForwardLeftoverRowIsDated:
             assert source.pay_period_id == seed_periods[0].id
             assert sibling.pay_period_id == seed_periods[1].id
 
-    def test_handing_the_leftover_back_to_its_definition_leaves_it_priceable(
+    def test_the_leftover_never_takes_its_items_price(
         self, app, seed_user, seed_periods,
     ):
-        """THE CONTROL: the act that used to strand the row now prices it.
+        """Answered "use the template's amount", it is worth the `$100.00` carried, as before.
 
-        ``resolve_conflicts(action="update")`` is the chooser's "use the
-        template's amount".  It clears the override flag and calls
-        ``declare_derived``, which empties the row's figure -- so from here
-        amount rule 3 prices the row off its definition's series, resolved on
-        the row's own due date.
-
-        Before the producer was fixed this raised ``AmountUnresolvable``
-        from ``_stated_amount``'s no-due-date arm, and every screen that
-        prices a row without catching it went down with it.
+        No schedule wrote it, so its item's `$100.00` is not its amount (a Decision on
+        step#6532): given it, the paycheck would plan `$200.00` of an envelope its owner
+        deleted there.
         """
         with app.app_context():
             template, created = self._dated_monthly_envelope(
@@ -464,30 +443,10 @@ class TestACarriedForwardLeftoverRowIsDated:
             )
             db.session.commit()
 
-            handed_back = db.session.get(Transaction, fresh_id)
-            # The hand-back really happened: no figure of its own, and the
-            # relation that prices it named.  Without these the pricing
-            # assertion below would pass on a row that never became derived.
-            assert handed_back.is_override is False
-            assert handed_back.estimated_amount is None
-            assert handed_back.amount_source_id == ref_cache.amount_source_id(
-                AmountSourceEnum.TEMPLATE,
-            )
-
-            # THE GRADED LINE.  With the producer mutated back to
-            # ``due_date=None`` the case now dies earlier still, at the
-            # leftover's INSERT inside ``carry_forward_unpaid`` --
-            # ``due_date`` is NOT NULL, which is the storage
-            # tier saying what ``_stated_amount``'s deleted no-due-date arm
-            # used to say here.  The pricing is still asserted, because the
-            # column grades that the row is DATED and only this grades that the
-            # date it carries prices the row.  `$100.00` of the definition's
-            # price, and the source's whole unspent `$100.00` still on top:
-            # handing the row back replaces its OWN figure and never the
-            # carried money (ruling#3978).  It read `$100.00` while the
-            # carry was folded into the figure the hand-back replaced.
-            assert resolved_amount(handed_back) == Decimal("200.00")
-            assert handed_back.due_date is not None
+            kept = db.session.get(Transaction, fresh_id)
+            assert kept.estimated_amount == Decimal("0.00")
+            assert kept.is_override is True
+            assert resolved_amount(kept) == Decimal("100.00")
 
     def test_the_earliest_occurrence_dates_the_row_where_the_rule_fires_twice(
         self, app, seed_user, seed_periods,
@@ -506,9 +465,7 @@ class TestACarriedForwardLeftoverRowIsDated:
         # pylint: disable=protected-access
         with app.app_context():
             template = envelope_item(seed_user, name="Twice")
-            clear_the_schedule(template)
-            make_cadence_rule(template, MONTHLY, fires_on_day=15)
-            db.session.refresh(template)
+            given_another_schedule(template, MONTHLY, fires_on_day=15)
             period = derived_span(seed_periods[1])
             first = period.start_date + timedelta(days=2)
             second = period.start_date + timedelta(days=9)
@@ -541,8 +498,6 @@ class TestACarriedForwardLeftoverRowIsDated:
         paycheck opened in, which could fall OUTSIDE the target paycheck --
         before it opened, reading overdue at birth.
 
-        What the row gains either way is the thing it had no way to get before
-        dating -- a date its definition's price series can be resolved on.
         """
         with app.app_context():
             template = envelope_item(
@@ -554,11 +509,9 @@ class TestACarriedForwardLeftoverRowIsDated:
             # 2026-01-02 to 2026-05-21 -- so the engine places no row in any
             # seed period and the CREATE branch is the only one reachable.
             generate_row_of(template, seed_periods[0])
-            clear_the_schedule(template)
-            make_cadence_rule(
+            given_another_schedule(
                 template, ANNUAL, fires_on_day=15, fires_in_month=6,
             )
-            db.session.refresh(template)
             db.session.commit()
 
             carry_forward_service.carry_forward_unpaid(
@@ -580,14 +533,5 @@ class TestACarriedForwardLeftoverRowIsDated:
             assert fresh.is_override is True
             # The target's payday (R-R97): the rule fires nowhere in it.
             assert fresh.due_date == derived_span(seed_periods[1]).start_date
-
-            # The point of dating it: the hand-back now prices.
-            recurrence_engine.resolve_conflicts(
-                [fresh.id], action="update", ctx=BalanceContext.build(seed_user["user"].id),
-            )
-            db.session.commit()
-            handed_back = db.session.get(Transaction, fresh.id)
-            assert handed_back.estimated_amount is None
-            # `$100.00` of its definition's, plus the `$100.00` carried, which
-            # the hand-back keeps (ruling#3978).
-            assert resolved_amount(handed_back) == Decimal("200.00")
+            # It budgets nothing of its own, so it is worth the `$100.00` carried.
+            assert resolved_amount(fresh) == Decimal("100.00")

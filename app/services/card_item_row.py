@@ -27,7 +27,7 @@ from app.enums import CardItemKindEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
-from app.services.card_item import card_item_for
+from app.services.card_item import NO_PRICE, card_item_for
 from app.services.one_off import RowToPlace, place_row_of
 from app.services.one_time_answer import NOT_ASKED
 from app.services.pay_calendar import DerivedPeriod
@@ -88,7 +88,7 @@ def item_row_for(
         return ItemRow(row=held, placed=False)
     return ItemRow(
         row=place_row_of(
-            item, period, RowToPlace(NOT_ASKED), scenario_id=scenario_id,
+            item, period, RowToPlace(NO_PRICE, NOT_ASKED), scenario_id=scenario_id,
         ),
         placed=True,
     )

@@ -5,7 +5,6 @@ goes with its last row, and the delete is refused while a standing merchant rule
 from app.extensions import db
 from app.models.merchant import Merchant
 from app.models.merchant_rule import MerchantRule
-from app.models.template_amount_version import TemplateAmountVersion
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from tests._test_helpers import generate_row_of, make_expense_template
@@ -36,32 +35,23 @@ class TestDelete:
     def test_a_rule_less_definitions_last_row_takes_the_definition_with_it(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """The row goes, and so do the definition and its series (R-BAL23, R-BAL27).
+        """The row goes, and so does the definition (R-BAL23, R-BAL27).
 
         A one-off is a rule-less definition plus its placed row; with the row
         gone the definition defines nothing, so ``delete_transaction`` disposes
         of it through ``definition_delete.permanently_delete_definition`` --
-        the one act the definition's own door and the account door call.  The
-        ``template_amount_versions`` row goes with it (delete-orphan), which
-        is what "the definition goes" has to mean for a series to have one
-        home.
+        the one act the definition's own door and the account door call.
         """
         with app.app_context():
             one_off = _one_off(seed_user, seed_periods_today)
             row_id = one_off.id
             template_id = one_off.template_id
-            assert db.session.query(TemplateAmountVersion).filter_by(
-                transaction_template_id=template_id,
-            ).count() == 1
 
             resp = auth_client.delete(f"/transactions/{row_id}")
 
             assert resp.status_code == 200
             assert db.session.get(Transaction, row_id) is None
             assert db.session.get(TransactionTemplate, template_id) is None
-            assert db.session.query(TemplateAmountVersion).filter_by(
-                transaction_template_id=template_id,
-            ).count() == 0
 
     def test_a_row_of_a_definition_holding_another_row_leaves_it_standing(
         self, app, auth_client, seed_user, seed_periods_today,

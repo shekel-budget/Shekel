@@ -650,7 +650,7 @@ def _execute_transfer_update(xfer, data, *, amount_authored, undoes):
     #
     # **A ONE-TIME transfer's typed figure RESTATES its definition's price in
     # place, and the pair stays priced by it** (plan step ``balance:X-ci-1``,
-    # ruling **R-BAL92**, the twin of ``one_off.restate_price``): a rule-less
+    # ruling **R-BAL92**): a rule-less
     # definition's one placed transfer IS the definition, so the figure is a
     # statement about the definition and not about one occurrence among many
     # -- which is why a RECURRING transfer's typed figure detaches that row
@@ -669,17 +669,17 @@ def _execute_transfer_update(xfer, data, *, amount_authored, undoes):
     # **R-JM**'s arm: the pair's OWN figure at the parent, with no flag, so
     # the definition's other fields still reach it.
     #
-    # **The FLAG comes off with the figure, whatever it was** -- the twin's
-    # R-BAL37 heal: a one-time transfer the pre-X-ci flip detached (OWN with
+    # **The FLAG comes off with the figure, whatever it was**: a one-time
+    # transfer the pre-X-ci flip detached (OWN with
     # ``is_override`` beside it, transfer 409's state) is declared the ruled
     # shape on its next typed figure, so the propagation reaches it again;
     # on a transfer never detached the write is idempotent.  A rename, a
-    # move or a date edit alone leaves a detached one as it stands, exactly
-    # as on the transaction side; ``X-ci-3`` re-attaches the residue nobody
+    # move or a date edit alone leaves a detached one as it
+    # stands; ``X-ci-3`` re-attaches the residue nobody
     # re-priced.  The service's ``restate_in_effect`` raises ``ValueError``
     # for a definition holding no first price, which every producer of one
     # states through ``open_series``: a state the app does not write, so it is not
-    # caught here, as its twin does not catch it.
+    # caught here.
     figure = data.pop("amount", None)
     # The form posts its date box on every save, so what it was drawn with is no
     # date typed.

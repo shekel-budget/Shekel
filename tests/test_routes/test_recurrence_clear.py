@@ -59,8 +59,6 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
-from app.enums import AmountSourceEnum
 from app.extensions import db
 from app.models.loan_payment_settings import LoanPaymentSettings
 from app.models.recurrence_rule import RecurrenceRule
@@ -415,11 +413,9 @@ class TestARuleLessDefinitionsEditReachesItsRows:
             assert row.name == "Streaming (renamed)"  # pylint: disable=shekel-refname-compare
             assert row.category_id == groceries.id
             assert row.transaction_type_id == income.id
-            # The one field the definition does NOT state: the row's own date.
+            # What the definition does NOT state: the row's own date and amount.
             assert row.due_date == due_before
-            assert row.amount_source_id == ref_cache.amount_source_id(
-                AmountSourceEnum.TEMPLATE,
-            )
+            assert row.estimated_amount == Decimal("15.99")
 
     def test_an_account_move_reaches_a_row_holding_nothing(
         self, app, auth_client, seed_user, seed_periods,
@@ -483,12 +479,10 @@ class TestARuleLessDefinitionsEditReachesItsRows:
     def test_an_overridden_row_keeps_its_figure_and_takes_the_category(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """A typed figure (OWN, ``is_override``) is the owner's, not the rule's.
+        """A figure the owner typed stays, flagged as changed by hand or not.
 
-        Until ``X-bi-7b`` builds R-BAL21's restate door a typed figure lands
-        OWN on the row with the flag beside it (developer 2026-09-13), and
-        the flag is what keeps this pass off it: `$99.00` typed survives a
-        category change on the definition.  The category is the item's and not
+        `$99.00` typed survives a category change on the definition, as every
+        amount of such a row does (step#6532).  The category is the item's and not
         the row's, so the row follows it (the Decision on step#6229 that
         departs from one clause of ruling#574).
         """

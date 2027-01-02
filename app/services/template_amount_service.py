@@ -28,8 +28,9 @@ docstring holds the supersession argument and this one holds the rules.
    on it said nothing until a price was stated from an earlier day, when it
    became a price change nobody had made and won on every row due from it.  With
    no date, the price stated last from a day wins from that day until the next
-   change somebody stated.  ``None`` is reserved for the one honest gap, a
-   definition with no first price.
+   change somebody stated.  ``None`` is reserved for a definition with no first
+   price: a one-time bill's item (:func:`states_no_price`), whose purchases each have an
+   amount of their own (step#6532).
 
 3. **How an amount is stated.**  :func:`open_series` states the first price, once,
    with no date.  :func:`set_amount` states a price from a day, and it refuses a
@@ -39,15 +40,15 @@ docstring holds the supersession argument and this one holds the rules.
    change.  **After every write, a version that states no change from the one
    before it is dropped** (:func:`_keep_only_changes`), so a rename, a cadence
    edit or a re-saved form leaves nothing behind, and a rise taken back leaves
-   nothing standing on its day to outrank a later price.  **A ONE-OFF's price is
-   corrected in place through a third door** (:func:`restate_in_effect`,
-   plan step ``balance:X-bi-7b``, ruling **R-BAL29**): its series holds one
+   nothing standing on its day to outrank a later price.  **A ONE-TIME TRANSFER's price
+   is corrected in place through a third door** (:func:`restate_in_effect`,
+   ruling **R-BAL92**): its series holds one
    version and a typed figure corrects the version the row's date reads,
    so the series never grows past one.  **A price that starts with a paycheck goes with
    it** when the paydays change (:func:`redate_changes`, step#7747), which states none.
 
-4. **Whose price it is.**  A definition has one series for each schedule it has had, and
-   one for before its first (step#5216's task#6205 and task#6441): a schedule added, or a
+4. **Whose price it is.**  A definition has one series for each schedule it has had, and a
+   transfer one for before its first (step#5216's task#6205 and task#6441): a schedule added, or a
    change of how often it repeats, opens the next
    (:func:`open_next_series`), and an amount changed in the same save is the new
    schedule's alone (:func:`state_an_edits_amount`).  A row reads the series it
@@ -208,6 +209,23 @@ def owns_its_amount(template) -> bool:
     return settings is None or not settings.derive_from_loan
 
 
+def states_no_price(template) -> bool:
+    """Return whether *template* is a one-time bill's item, which states no price.
+
+    Each of its purchases has an amount of its own (step#6532,
+    ``ck_transactions_added_row_owns_its_amount``), and its first schedule's amount is its
+    first price (:func:`set_amount`).  A one-time transfer's definition states its one
+    transfer's.
+
+    Args:
+        template: The transaction or transfer template to read.
+    """
+    return (
+        isinstance(template, TransactionTemplate)
+        and not template.recurs and not template.amount_versions
+    )
+
+
 def current_series(template) -> int:
     """Return the number of the price series *template* states its price in now.
 
@@ -311,8 +329,9 @@ def amount_as_of(
     a row the app itself created.
 
     ``None`` means the series holds NO FIRST PRICE that answers, which is the
-    one gap this function does not paper over: it is either a template whose
-    amount is derived (:func:`owns_its_amount` is ``False``) or one whose
+    one gap this function does not paper over: it is a template whose
+    amount is derived (:func:`owns_its_amount` is ``False``), a one-time bill's
+    item (:func:`states_no_price`), or one whose
     creator did not state an amount through :func:`open_series`.  The amount
     model refuses rather than falling back
     (``cash_ledger._definition_cash._stated_amount``), so that gap surfaces as
@@ -430,9 +449,7 @@ def _series_changed(template) -> None:
     **The definition's counter guards its PRICE, and its price is rows of
     another table.**  Every stale-form guard on a definition compares the
     counter its form shipped against ``template.version_id`` -- both edit
-    forms, and a placed row's card (``routes/transactions/_gates
-    ._stale_form_conflict``, which pins the definition's because a one-off's
-    price lives there).  Until plan step X-bp the write also stored the
+    forms, and a one-time transfer's card.  Until plan step X-bp the write also stored the
     ``default_amount`` copy on the template, and that UPDATE bumped the counter
     as a side effect; the column went, so the door states the bump itself
     (:meth:`~app.models.mixins.OptimisticLockMixin.bump_for_its_rows`).
@@ -444,9 +461,8 @@ def _series_changed(template) -> None:
     profile's definition, whose archive opens its series at today's
     paycheck (its edit form shows no Amount box while the profile prices
     it, ruling#2694).  This skipped only a definition not yet
-    INSERTed until task#2734, so the three create doors that flush the
-    definition before pricing it (both recurring forms and the one-off
-    producer) sent an UPDATE taking ``version_id`` from 1 to 2, with an
+    INSERTed until task#2734, so the create doors that flush the
+    definition before pricing it sent an UPDATE taking ``version_id`` from 1 to 2, with an
     audit-log row for it.  The versions are read rather than the template
     because the one test covers both: a definition not yet INSERTed has
     no version in the database either.  **Every series is read here, not the current
@@ -493,7 +509,7 @@ def open_series(template, amount: Decimal) -> None:
 
     The door every CREATE states its price through: the two recurring forms, the
     investment contribution, a loan payment whose base the operator typed, and
-    the one-off and one-time transfer producers.  Rule 2 of the module docstring
+    the one-time transfer producer.  Rule 2 of the module docstring
     says why the first price names no day.  **It takes no day, so a create door
     has none to choose wrong**: each chose one until step#5313 -- the day the item
     was made, or the due date of the row it placed -- and a price then stated from
@@ -549,7 +565,9 @@ def open_next_series(template) -> int:
         template: The transaction or transfer template, its rule written.
 
     Returns:
-        The number its rows take from now on (:func:`current_series`).  One whose amount
+        The number its rows take from now on (:func:`current_series`): a one-time
+        bill's item has no price to copy, so its first schedule's is the first, which
+        the save then states.  One whose amount
         is worked out opens none and keeps the number it has: a computation prices its
         rows, and any version it holds is dormant (:func:`owns_its_amount`).
     """
@@ -604,11 +622,12 @@ def state_an_edits_amount(
     * every change the old schedule had stated for later is dropped: a rise to $1,300.00 a
       month from June is not a rise to $1,300.00 a paycheck.
 
-    **A first price typed today and put right beside a schedule added is put right in both
-    series** (:func:`_is_corrected_from`, step#5313): it was typed wrong, so the rows from
-    before the schedule read the amount too.  A one-time $162.25 typed today, due yesterday
-    and made to repeat at $200.00, is $200.00 throughout.  Not beside a change of how often
-    it repeats, where the old amount was the old schedule's.
+    **A transfer's first price typed today and put right beside a schedule added is put
+    right in both series** (:func:`_is_corrected_from`, step#5313): it was typed wrong, so
+    the rows from before the schedule read the amount too.  A one-time $162.25 typed today,
+    due yesterday and made to repeat at $200.00, is $200.00 throughout.  Not beside a change
+    of how often it repeats, where the old amount was the old schedule's.  A bill's own
+    amount is judged on the day it was added (``line_start._keeps_its_price``).
 
     Args:
         template: The transaction or transfer template being edited, its rule rewritten.
@@ -654,7 +673,7 @@ def set_amount(template, amount: Decimal, *, effective_on: date) -> None:
     (:func:`state_an_edits_amount`), and a salary
     profile's archive, whose template starts owning its amount at that moment
     (today's paycheck becomes its price).  A series holding nothing yet, which
-    only the archive can meet, takes *amount* as its first price
+    the archive and a one-time bill's first schedule meet, takes *amount* as its first price
     (:func:`open_series`), so its day is not recorded.
 
     What *amount* does to a series, in order:
@@ -778,10 +797,10 @@ def restate_in_effect(
 ) -> None:
     """Correct, IN PLACE, the version of a row's own series that ``on`` reads.
 
-    **A ONE-OFF's price is restated in place, never appended** (rulings
-    **R-BAL21** and **R-BAL29**, plan step ``balance:X-bi-7b``).  A one-off
-    is a rule-less definition whose series holds ONE version, its first price,
-    and the row is priced through amount rule 3 by that series as of its own due
+    **A ONE-TIME TRANSFER's price is restated in place, never appended** (rulings
+    **R-BAL21** and **R-BAL92**).  Its definition
+    holds ONE version, its first price,
+    and the transfer is priced through amount rule 3 by that series as of its own due
     date.  A figure typed for such a row at the grid is a correction of the one
     price the definition states, so the version the row's date READS takes the
     figure and the series stays one version.  :func:`set_amount` cannot say
@@ -805,17 +824,16 @@ def restate_in_effect(
     across modules would need this module's private helpers).
 
     Args:
-        template: The :class:`~app.models.transaction_template.TransactionTemplate`
-            whose series is corrected -- a rule-less definition's at the one
-            door that calls this today.
+        template: The :class:`~app.models.transfer_template.TransferTemplate`
+            whose series is corrected, one with no schedule.
         amount: The corrected figure.
         on: The date whose version is corrected -- the row's own due date,
             AFTER whatever this same edit did to it.
-        series_number: The series the row reads (``Transaction.series_number``).
+        series_number: The series the row reads (``Transfer.series_number``).
 
     Raises:
         ValueError: No version answers *on*: *template* holds no first price.
-            Every door that makes a definition states one
+            Every door that makes a transfer's definition states one
             (:func:`open_series`), so this names a state the app does not
             write rather than handling one.
     """
@@ -917,5 +935,6 @@ __all__ = [
     "series_image",
     "set_amount",
     "state_an_edits_amount",
+    "states_no_price",
     "version_in_effect",
 ]

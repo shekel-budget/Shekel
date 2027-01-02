@@ -230,8 +230,8 @@ class TestAChargeRecorded:
         assert (row.template_id, row.account_id) == (item.id, card.id)
         assert row.pay_period_id == seed_user["bootstrap_period"].id
         assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
-        # The item plans nothing, as Cash back's does, so its row does not.
-        assert row.estimated_amount is None
+        # Nobody plans to be charged, as nobody plans Cash back's: $0.00.
+        assert row.estimated_amount == Decimal("0.00")
         (entry,) = purchases_of(row)
         assert (entry.amount, entry.happened_on) == (Decimal(amount), line.posted_on)
         assert entry.side.bank_day.day == line.posted_on

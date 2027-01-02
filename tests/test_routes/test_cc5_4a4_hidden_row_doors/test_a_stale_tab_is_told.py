@@ -7,8 +7,6 @@ no bill (a Decision there).
 
 from __future__ import annotations
 
-from decimal import Decimal
-
 import pytest
 
 from app import ref_cache
@@ -43,11 +41,10 @@ def _placed_one_off(seed_user, period, *, name, amount, is_envelope):
             account_id=seed_user["account"].id,
             transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
             name=name,
-            amount=Decimal(amount),
             category_id=seed_user["categories"]["Groceries"].id,
             leftover_answer_id=leftover_answer_for(is_envelope=is_envelope),
         ),
-        derived_span(period), row_to_place(),
+        derived_span(period), row_to_place(amount),
         scenario_id=seed_user["scenario"].id,
     )
     db.session.commit()

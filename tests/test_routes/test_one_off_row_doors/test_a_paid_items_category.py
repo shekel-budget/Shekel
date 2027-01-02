@@ -59,7 +59,7 @@ def _another_row_of(row, seed_user, period):
     """A second row of *row*'s item, in *period*, waiting to be paid, committed."""
     placed = place_row_of(
         row.template, derived_span(period),
-        row_to_place(), scenario_id=seed_user["scenario"].id,
+        row_to_place("80.00"), scenario_id=seed_user["scenario"].id,
     )
     db.session.commit()
     return placed

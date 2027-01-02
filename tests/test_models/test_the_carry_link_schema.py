@@ -52,6 +52,7 @@ from sqlalchemy import text
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
+from app.models.amount_ownership import AmountOwnership
 from app.models.scenario import Scenario
 from app.models.transaction import Transaction
 from tests._events import paid
@@ -101,8 +102,9 @@ def _bare_copy(row: Transaction, **overrides) -> Transaction:
     For the targets the app cannot write (a row of another owner's naming this
     definition, a what-if row the engine did not generate), so a refusal is
     the key's and never another rule's: every other column is the engine's
-    row's.  It holds no place and answers no occurrence unless overridden,
-    so it never collides with *row*.
+    row's, but for what only a schedule's row holds.  It holds no place and
+    answers no occurrence unless overridden, so it never collides with *row*,
+    and its amount is its own and names no price list.
     """
     fields = {
         "user_id": row.user_id,
@@ -114,10 +116,9 @@ def _bare_copy(row: Transaction, **overrides) -> Transaction:
         "name": row.name,
         "category_id": row.category_id,
         "transaction_type_id": row.transaction_type_id,
-        "amount_ownership": row.amount_ownership,
+        "amount_ownership": AmountOwnership.own(Decimal("500.00")),
         "stated_due_date": row.stated_due_date,
         "occurs_on": None,
-        "series_number": row.series_number,
     }
     fields.update(overrides)
     return Transaction(**fields)

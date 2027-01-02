@@ -144,9 +144,7 @@ def _reject_generated_due_date_edit(txn, data):
     state, no cadence derives it and no regeneration puts it back, so MOVING it
     is allowed.  One nobody gave a day shows its paycheck's first day, or on a
     card the day it was added once that paycheck has started
-    (**ruling#2965**).  **The price follows the date**: the
-    row is priced by its definition's series AS OF that day (amount rule 3),
-    and a one-off's series holds ONE version (**R-BAL21**), so the move prices nothing
+    (**ruling#2965**).  Its amount is its own, so the move prices nothing
     differently.  CLEARING it takes the day back (step#6885), and the save
     refuses the one row that may not, a bill its card already counts from that
     day (``._field_updates._refuse_the_dates_left``): which rows those are turns
@@ -296,12 +294,11 @@ def _stale_form_conflict(txn, data):
 
     The card pins the ROW's ``version_id`` (commit C-18 / F-010), and since
     plan step ``balance:X-bi-7b`` the card of a one-time item's row pins its DEFINITION's
-    too: a one-off's name, category, flags and PRICE live on the definition
-    and the card edits them there, so a save that touches only those bumps
+    too: a one-off's name, category, flags and answer for money left over live on the
+    definition and the card edits them there, so a save that touches only those bumps
     the definition's counter and not the row's -- and two cards rendered
     before either saved would both have answered 200, the second silently
-    overwriting the first's price, where the row's own counter caught that
-    race while the price lived on the row.  Found by adversarial review.
+    overwriting the first's.  Found by adversarial review.
     Each pin is compared only when the card shipped it (a legacy row's card
     ships none for the definition; a client that omits both falls through to
     the SQLAlchemy-tier check at flush time), and both are POPPED so the

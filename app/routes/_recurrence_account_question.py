@@ -76,7 +76,7 @@ class AskedAccount(NamedTuple):
             (:func:`~app.services.definition_unarchive.books_named`:
             ``Savings's``), or ``None`` when the move is offered.
         carried: The money waiting, where the row is the line money left over waits
-            on beside a bill (step#6530).  Its account is all the page asks of it
+            on (step#6530).  Its account is all the page asks of it
             (:func:`~app.services.use_the_template.takes_its_definitions_price`).
             ``None`` for any other row.
     """

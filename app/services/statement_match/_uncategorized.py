@@ -35,15 +35,13 @@ exists at all:
   (:func:`app.services.one_off.place_one_off`; the grid's two create doors
   call it too, and the envelope minter joins at the family's third leaf).
   The definition carries the
-  name, the type and the figure -- as its first price, which has no date
-  (step#5313) -- and the row is priced by it through amount rule 3;
-  the row states no figure of its own.  It was a link-less row owning its
-  amount until that step, which was a third meaning of ``template_id IS
+  name and the type, and the row the figure (step#6532).  It was a link-less row
+  until that step, which was a third meaning of ``template_id IS
   NULL`` beside the transfer shadow and the CC payback.  The definition's
   category is ``NULL`` where the movement's is, which is why
   ``transaction_templates.category_id`` became nullable (migration
   ``9c1e4b7a2d3f``).  The magnitude is what is stated and the DIRECTION is
-  the transaction type, which is what the definition's ``>= 0`` CHECK
+  the transaction type, which is what the row's ``>= 0`` CHECK
   requires;
 * it is **given no due date**, so it shows its paycheck's start (**R-BAL22**,
   step#6536): the bank stated the day the money POSTED, which is the row's
@@ -216,13 +214,13 @@ def mint_uncategorized(
     # *the app does not know what this money was*, which for that caller is
     # false.  A separate minting function for it would be a second spelling of
     # every other clause here: born Projected and settled through the app's own
-    # verb, the bank's posting day on the ``observed`` basis, priced by its
-    # definition, on the baseline scenario.
+    # verb, the bank's posting day on the ``observed`` basis, at what the bank
+    # moved, on the baseline scenario.
     #
     # **The row is born through the one-off producer** (plan step
     # ``balance:X-bi-7b``): the pass is the ONE statement of whose plan item
     # this is (``pay_calendar:C13-a``), and what the bank observed is what the
-    # definition says.  The producer flushes, so the settle verb below reads a
+    # definition and its row say.  The producer flushes, so the settle verb below reads a
     # row with an id and a type.
     row = place_one_off(
         OneOffToPlace(
@@ -233,7 +231,6 @@ def mint_uncategorized(
                 else TxnTypeEnum.EXPENSE,
             ),
             name=movement.name[:NAME_LIMIT],
-            amount=abs(movement.signed_amount),
             category_id=movement.category_id,
             # One payment and no envelope, whichever way the money moved.
             leftover_answer_id=ref_cache.leftover_answer_id(
@@ -242,6 +239,7 @@ def mint_uncategorized(
         ),
         movement.period,
         RowToPlace(
+            abs(movement.signed_amount),
             NOT_ASKED if movement.signed_amount > 0 else COMES_OUT,
             PlacedDates(
                 movement.posts_on

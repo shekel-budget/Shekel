@@ -348,7 +348,7 @@ class TestThePlaceArmAtTheCreateDoor:
     def test_a_place_creation_places_the_definitions_row_in_the_lines_paycheck(
         self, app, seed_user,
     ):
-        """Given no day, so due on the paycheck's start, and priced by the definition."""
+        """Given no day, so due on the paycheck's start, and budgeting nothing."""
         with app.app_context():
             existing = a_one_off_envelope(seed_user, name="Amazon")
             definition_id = existing.template_id
@@ -372,7 +372,7 @@ class TestThePlaceArmAtTheCreateDoor:
             assert placed.pay_period_id == later.id
             assert placed.due_date == later.start_date
             assert (placed.stated_due_date, placed.occurs_on) == (None, None)
-            assert placed.estimated_amount is None
+            assert placed.estimated_amount == Decimal("0.00")
             assert resolved_amount(placed) == Decimal("0.00")
 
     def test_two_lines_in_one_paycheck_share_the_placed_row(self, app, seed_user):

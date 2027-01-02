@@ -51,14 +51,13 @@ class TestTheNewEnvelopeArm:
             assert envelope.tracks_purchases
             assert envelope.name == "Lowe's"
             # A placed row of a rule-less DEFINITION since leaf 7b-3 of
-            # balance:X-bi-7b (ruling R-BAL24): it states no figure of its
-            # own and is priced by the definition's one version, $0.00 --
-            # nothing budgeted it (``_container._NO_BUDGET``).  It carried
-            # OWN $0.00 as a link-less row until then.
+            # balance:X-bi-7b (ruling R-BAL24), budgeting its own $0.00:
+            # nothing budgeted it (``_container._NO_BUDGET``), and no
+            # one-time item states a price (step#6532).
             assert envelope.is_placed is True
             assert is_an_envelope(envelope.template) is True
             assert envelope.template.recurs is False
-            assert envelope.estimated_amount is None
+            assert envelope.estimated_amount == Decimal("0.00")
             assert resolved_amount(envelope) == Decimal("0.00")
             assert recorded.template_id == envelope.template_id
             assert recorded.envelope_created is True

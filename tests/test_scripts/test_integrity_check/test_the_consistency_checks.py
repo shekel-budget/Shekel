@@ -25,6 +25,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.user import User, UserSettings
 from app.services.auth_service import hash_password
 from app.services import account_service
+from app.services.amount_ownership import state_own_amount
 from app.services.one_off import place_row_of
 from tests._events import paid, paid_in_part, payments_of
 from tests._test_helpers import (
@@ -207,9 +208,9 @@ class TestDataConsistency:
 
         Carry Forward writes one in the paycheck it carries into
         (``_execute._create_target_override_row``): changed by hand, due a day, answering
-        none of its schedule's.  The bill beside it is one a schedule wrote before rows
-        recorded their day.  Both are the engine's rows, the sibling moved in by the move
-        door's two acts.
+        none of its schedule's, and budgeting $0.00 of its own.  The bill beside it is one a
+        schedule wrote before rows recorded their day.  Both are the engine's rows, the
+        sibling moved in by the move door's two acts.
         """
         template, generated = self._template_with_generated_row(
             seed_user, seed_periods,
@@ -217,8 +218,9 @@ class TestDataConsistency:
         generated.place_in_line = None
         generated.occurs_on = None
         override_sibling = generate_row_of(template, seed_periods[1])
-        override_sibling.place_in_line = None
+        override_sibling.place_in_line = override_sibling.series_number = None
         override_sibling.occurs_on = override_sibling.first_due_on = None
+        state_own_amount(override_sibling, Decimal("0.00"))
         moved_by_the_owner(override_sibling, into=seed_periods[0])
 
         results = check_data_consistency(db.session)
@@ -236,7 +238,8 @@ class TestDataConsistency:
             db.session, seed_user, seed_periods[0], "Amazon", "16.00", due_date=due_date,
         )
         place_row_of(
-            first.template, derived_span(seed_periods[0]), row_to_place(due_date=due_date),
+            first.template, derived_span(seed_periods[0]),
+            row_to_place("16.00", due_date=due_date),
             scenario_id=first.scenario_id,
         )
         db.session.flush()

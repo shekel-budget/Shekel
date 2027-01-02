@@ -7,7 +7,6 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import (
-    AmountSourceEnum,
     LedgerAccountClassEnum,
     LedgerAccountKindEnum,
     TxnTypeEnum,
@@ -25,7 +24,6 @@ from tests._events import (
 from tests._ledger_reads import budgeted_nets_by_key, ledger_net
 from tests._review_pass import a_scope
 from tests._test_helpers import a_later_period, last_covered_day, resolved_amount
-from tests._definition_price import newest_price
 
 from ._helpers import _a_deposit, _record
 
@@ -43,12 +41,8 @@ class TestTheRowItWrites:
         assert row.transaction_type_id == ref_cache.txn_type_id(
             TxnTypeEnum.INCOME,
         )
-        # The MAGNITUDE is what the row is worth and the direction is the
-        # type.  Read through the one resolver: the row is priced by the
-        # definition the door mints since plan step balance:X-bi-7b
-        # (R-BAL21), so the column it used to store the figure in is empty.
+        # The MAGNITUDE is what the row is worth and the direction is the type.
         assert resolved_amount(row) == Decimal("0.15")
-        assert newest_price(row.template) == Decimal("0.15")
 
     def test_it_carries_no_category(self, seed_user):
         """R-FN's clause: the app does not know what this money was."""
@@ -71,21 +65,18 @@ class TestTheRowItWrites:
         assert payment_of(row).side.bank_day == BankDay(day, HowKnown.BANK)
         assert row.status.is_settled
 
-    def test_it_is_a_one_off_priced_by_its_rule_less_definition(self, seed_user):
-        """It names a definition with no rule and reads its price from it.
+    def test_it_is_a_one_off_of_a_rule_less_definition(self, seed_user):
+        """It names a definition with no rule, and its amount is its own.
 
-        **It asserted "OWNS its amount, names no template" until plan step
-        balance:X-bi-7b** (rulings R-BAL20 / R-BAL24): every plan item has
-        exactly one definition, so the row a bank line's money requires is
-        born through the one-off producer -- a rule-less definition carrying
-        the name, type and figure (its first price, which has no date)
-        plus this placed row, priced ``derived(TEMPLATE)``.  A link-less row
-        owning its figure was a third meaning of ``template_id IS NULL``.
+        Every plan item has exactly one definition (rulings R-BAL20 / R-BAL24),
+        so the row a bank line's money requires is born through the one-off
+        producer: a rule-less definition carrying the name and type, plus this
+        placed row, which says what it came to (step#6532).
         It names no transfer, which no row can name since plan step
         balance:X-bi-6-5 dropped the column, and repays no card, which no row
         can since step#1034 deleted the payback.
         """
-        line = _a_deposit(seed_user)
+        line = _a_deposit(seed_user, amount="0.15")
 
         recorded = _record(seed_user, line)
 
@@ -93,10 +84,8 @@ class TestTheRowItWrites:
         assert row.template_id is not None
         assert row.recurs is False
         assert row.template.recurrence_rule is None
-        assert row.amount_source_id == ref_cache.amount_source_id(
-            AmountSourceEnum.TEMPLATE,
-        )
-        assert row.estimated_amount is None
+        assert row.estimated_amount == Decimal("0.15")
+        assert (row.amount_source_id, row.series_number) == (None, None)
         # The definition carries what the row used to: no category (R-FN),
         # the deposit's type, the merchant's name.
         assert row.template.category_id is None

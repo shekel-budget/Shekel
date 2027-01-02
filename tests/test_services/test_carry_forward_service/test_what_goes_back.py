@@ -37,7 +37,6 @@ from tests._test_helpers import (
     repriced_by_the_owner,
     resolved_amount,
     row_to_place,
-    state_template_price,
 )
 
 
@@ -185,12 +184,11 @@ class TestItAsksForNoPlaceToLand:
             template = bare_expense_template(
                 db.session, seed_user, name="Trip", is_envelope=True,
             )
-            state_template_price(template, "80.00")
             template.leftover_answer_id = ref_cache.leftover_answer_id(_BACK)
             source, target = (
                 place_row_of(
                     template, period,
-                    row_to_place(), scenario_id=seed_user["scenario"].id,
+                    row_to_place("80.00"), scenario_id=seed_user["scenario"].id,
                 )
                 for period in map(_derived(seed_user), seed_periods_today[:2])
             )

@@ -76,9 +76,9 @@ class TestReferentialIntegrity:
             INSERT INTO budget.transactions
                 (template_id, pay_period_id, user_id, scenario_id, account_id,
                  status_id, name, transaction_type_id, estimated_amount,
-                 due_date, series_number)
+                 due_date)
             VALUES (:tid, 99999, :uid, :sid, :aid, :stid, 'Ghost Txn', :ttid,
-                    50.00, :due, 1)
+                    50.00, :due)
         """), {
             # ``session_replication_role = 'replica'`` suppresses referential
             # TRIGGERS, which is what lets ``pay_period_id`` dangle -- it does

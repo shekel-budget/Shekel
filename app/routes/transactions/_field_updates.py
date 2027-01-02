@@ -12,12 +12,12 @@ posting reconcile between them did until task#3097.
 *Does the row's item repeat?*  The grid popover is a one-time item's whole
 lifecycle (**R-BAL23**): the name, category and flags it posts are the DEFINITION's
 and land there through the one act the template edit form calls
-(:mod:`app.services.definition_edit`, ruling **R-BAL36**), and a typed figure
-corrects the definition's price IN PLACE and never detaches the row
-(**R-BAL29**, **R-BAL37**).  A repeating item has a form of its own for those.
+(:mod:`app.services.definition_edit`, ruling **R-BAL36**).  A repeating item has a
+form of its own for those.
 
-*Did a schedule write the row* (``Transaction.recurs``)?  One it did not is the owner's
-to date: a period move keeps the day somebody gave it, and
+*Did a schedule write the row* (``Transaction.recurs``)?  One it did not is the owner's:
+a figure typed on it is its own, as the one before was, and changes nothing else
+(step#6532); a period move keeps the day somebody gave it, and
 one given none follows its paycheck (step#6536), but on a card by whether the
 bill was bought (**ruling#2976**).  One it did is detached by a typed figure or a period
 move (OWN, ``is_override``), because that is a statement about one
@@ -40,7 +40,6 @@ from app.schemas.validation import (
     PAYCHECK_ANSWER_KEY,
 )
 from app.services import (
-    definition_delete,
     definition_edit,
     status_seam,
     transaction_service,
@@ -53,7 +52,6 @@ from app.services.one_off import (
     another_row_answers,
     dates_after_move,
     holds_a_row_in,
-    restate_price,
     state_dates,
     takes_the_day_back,
 )
@@ -155,9 +153,7 @@ def _re_files_the_row(txn, data) -> bool:
     )
 
 
-def _take_the_item_fields(
-    txn: Transaction, data: dict, *, rejoins: bool,
-) -> dict:
+def _take_the_item_fields(txn: Transaction, data: dict) -> dict:
     """Take a placed row's ITEM fields out of *data*, and return those it states.
 
     Act 0 of :func:`_apply_field_updates`.  **A category posted as the row
@@ -169,21 +165,15 @@ def _take_the_item_fields(
     one item field that can differ so: a rename reaches every row, and the two
     flags are read off the item.
 
-    *rejoins* is the save that prices the row by its item again (act 3 of
-    :func:`_apply_field_updates`).  Act 4 then copies the item's category onto
-    the row, so the item is given the one the row is drawn with, or the row
-    would change category with no word.
-
     Args:
         txn: The placed row being edited, before any write.
         data: The PATCH payload; every :data:`_ITEM_FIELDS` key leaves it.
-        rejoins: Whether act 3 restates the item's price from this row.
 
     Returns:
         The fields to write to the item, empty when the save states none.
     """
     item = {field: data.pop(field) for field in _ITEM_FIELDS if field in data}
-    if not rejoins and item.get("category_id") == txn.category_id:
+    if item.get("category_id") == txn.category_id:
         item.pop("category_id", None)
     return item
 
@@ -408,7 +398,7 @@ def _re_date_a_repeating_row(
 
 
 def _refuse_what_the_purchases_answer(txn: Transaction, data: dict):
-    """Act 7 of :func:`_apply_field_updates`: refuse a figure or an account typed over purchases.
+    """Act 5 of :func:`_apply_field_updates`: refuse a figure or an account typed over purchases.
 
     Args:
         txn: The row, every field written.
@@ -507,23 +497,21 @@ def _apply_field_updates(
     """Write the submitted fields onto *txn*, refusing what may not be written.
 
     The FIELD half of :func:`_apply_regular_update`, extracted so the handler
-    keeps one exit per concern rather than growing a branch per rule.  NINE
-    acts, numbered 0 to 8, and the order is load-bearing.  **This enumeration
+    keeps one exit per concern rather than growing a branch per rule.  SEVEN
+    acts, numbered 0 to 6, and the order is load-bearing.  **This enumeration
     once said "three" and listed three while the body performed four** (found
     by X-au-j's adversarial review, in the one helper whose whole discipline
-    is that its order matters), so every act is numbered below; leaf 7b-2 of
-    ``X-bi-7b`` added the pop in act 0 and acts 2 and 4, and leaf 7b-3 split
-    the figure act in two around act 4 (acts 3 and 5), each marked NEW.
+    is that its order matters), so every act is numbered below.
 
     0. **The reads the later acts need, made BEFORE the loop.**  The item's own
        may lazy-load it, and a load after the
-       loop autoflushes the moved period with the flag still False (act 5);
+       loop autoflushes the moved period with the flag still False (act 4);
        the day the row is due is read while the foreign key still names the
        paycheck it leaves, which a row nobody gave a day takes its day from;
        and whether a card counts this row from its date, by the flag the save
        leaves it with (**ruling#2976**).  **The date the card was drawn with
        is dropped first** (:func:`~app.routes._authored_figure
-       .keep_only_a_typed_due_date`): its box posts on every save.  NEW: for a
+       .keep_only_a_typed_due_date`): its box posts on every save.  For a
        one-time item's row the ITEM fields (:data:`_ITEM_FIELDS`) are taken out of
        ``data`` here (:func:`_take_the_item_fields`), so the row loop never
        writes a definition's field onto the row (nor, until task#3097, did
@@ -546,7 +534,7 @@ def _apply_field_updates(
        lost: the seam is its single door (finding **N-185**).  A placed row's
        ``due_date``
        is excluded too: act 2 writes it.
-    2. **NEW -- a placed row's DATE, through the one writer**
+    2. **A placed row's DATE, through the one writer**
        (``one_off.state_dates``).  The date is the
        owner's typed one, else what the row holds; a period move keeps the
        day somebody gave, and a row with none, or whose box was emptied
@@ -559,38 +547,22 @@ def _apply_field_updates(
        into a paycheck that already holds a row of the definition
        (``one_off.holds_a_row_in``, R-BAL24's one row per paycheck), and a
        day another row of the definition already takes
-       (``one_off.another_row_answers``).  Before act 3 and act 4
-       because both read the
-       row's date -- the restate corrects the version it reads, and the
-       propagation re-declares the row at it.  **Then the item's answer for
+       (``one_off.another_row_answers``).  Before act 3, whose
+       propagation states the row again at its date.  **Then the item's answer for
        money left over** (``leftover_setting_service.save_answer``), here
        because it asks which paychecks the item has rows in, so the row must
-       be where the save leaves it, and before the item's price and fields, so
+       be where the save leaves it, and before the item's fields, so
        the item's counter advances once.  It dates again each row it turns from
        an envelope into a bill or back, this one too unless the save typed its day
        or moved it.  It raises where the answer would make a bill of a row holding
        purchases or carried money, and a move that would is refused beside it
        (``move_refusal``, finding#6570), for a repeating row too.
-    3. **NEW -- a one-time item's typed figure, the ONLY-row half**
-       (rulings **R-BAL21** / **R-BAL29**; the fork is **R-BAL43**'s):
-       ``one_off.restate_price`` corrects the version the row's due date
-       reads, in place, and declares the row priced by it with no flag --
-       which is also what re-attaches a row the interim between leaves 7b-1
-       and 7b-2 left OWN (**R-BAL37**).  BEFORE act 4, and an adversarial
-       review of 7b-2 is why: the propagation there selects rows that are
-       not overridden, so a residue row re-attached here is reached by it in
-       the same request (its category follows); and the definition's amount
-       and fields then flush together, so its optimistic-lock counter bumps
-       once per edit rather than twice -- the same reason the template edit
-       form states the amount BEFORE ``apply_fields``.
-    4. **NEW -- the DEFINITION's fields** (:mod:`app.services.definition_edit`,
+    3. **The DEFINITION's fields** (:mod:`app.services.definition_edit`,
        rulings **R-BAL23** / **R-BAL36**): the item fields taken out at act 0
        are applied to ``txn.template`` -- a changed name reaches every row of
        the definition through the bulk rename -- and the rows it holds are
-       brought into line, the row's own category and TEMPLATE ownership
-       included (their postings were reconciled with them until
-       task#3097).  The flags need no
-       propagation: the row reads them off its definition.  **A changed
+       brought into line, the row's own category included, each keeping its amount.
+       The flags need no propagation: the row reads them off its definition.  **A changed
        category files EVERY row of the definition**, paid, cancelled and
        overridden ones too (step#6229), as a changed name reaches them.
        Changed is asked of THIS row (act 0 drops the one it already has):
@@ -599,7 +571,7 @@ def _apply_field_updates(
        put the whole item under it.  **Here, BEFORE the
        status arm, because the settings govern the settle**: a save that picks
        "Unpaid until paid" beside Status = Paid settles the row on
-       its own figure (act 6's own sentence), which needs the definition's
+       its own figure, which needs the definition's
        answer written first.  A PATCH that REVERTS a finalised placed row and
        re-categorises it in one request -- the "revert and correct" edit
        ``state_machine.edit_is_locked`` admits; the card disabled
@@ -613,40 +585,31 @@ def _apply_field_updates(
        lock-lifting transition before this step (*unlock, edit, lock*,
        ruling **R-BAL58**; it reconciled the ledger after it too until
        task#3097), so the propagation finds the row projected.
-    5. **NEW -- the figure's OTHER half.**  A placed row whose definition
-       holds ANOTHER row (a bank-born envelope's, one per paycheck) takes
-       the figure as its OWN with the flag beside it, one occurrence among
-       many (**R-BAL43**), exactly as a RECURRING row's typed figure makes
-       that row its OWN through ``amount_ownership.state_own_amount``
-       (shipped at X-au-c2b, restated at X-au-k: a hand-priced row OWNS its
-       figure, so storing it RELEASES the relation that priced it, one act
-       over one attribute).  **AFTER act 4**, and an adversarial review of 7b-3 is why: an
-       OWN row is one the propagation skips, so a category typed beside the
-       figure on a sibling's card reached the definition and every other
-       row but not the row it was typed on.  A sibling that was ALREADY the
-       owner's from an earlier figure is skipped by act 4 as any overridden
-       row is -- the engine's rule, and reported at the leaf.
-    6. ``is_override``, which sits with the field writes and ABOVE both the
-       refusal below and the status work: act 7 FLUSHES, so a flag written
+    4. **The figure typed, and ``is_override``.**  The figure is the row's OWN
+       (``amount_ownership.state_own_amount``).  A schedule's bill is released by it from
+       the price it read (X-au-c2b, X-au-k); any other row owned its amount already, and
+       nothing of its item or of another purchase changes (step#6532).  The flag sits
+       with the field writes and ABOVE both the
+       refusal below and the status work: act 5 FLUSHES, so a flag written
        after it is written after the UPDATE it belongs in.
        **The flag says ONE thing
        since plan step X-au-h: this row is the OWNER's, not the rule's** --
-       and since leaf 7b-2 a MOVE makes it ONLY where a schedule wrote the row
+       so a figure or a move makes it ONLY where a schedule wrote the row
        (**R-BAL28**'s stated end): no pass reads any other, and a flag there
-       would only hide the row from the propagation of act 4.  Both
+       would only hide the row from the propagation of act 3.  Both
        acts were presence tests before -- the amount's is finding **N-248**,
        and the period's had the identical shape, because the popover renders
        a period dropdown on every row and posts it whether or not it was
        touched; ``period_changed`` is computed by the caller BEFORE the loop
        rewrites ``pay_period_id``.
-    7. the derived-amount refusal, asked of the row as the save leaves it.  **It reads
+    5. the derived-amount refusal, asked of the row as the save leaves it.  **It reads
        a LAZY relationship and therefore autoflushes**, which is why this
        whole helper is called from inside the caller's exception net rather
        than above it.
-    8. **NEW -- the owner's choice for this paycheck's money left over**
+    6. **The owner's choice for this paycheck's money left over**
        (:func:`~app.services.paycheck_leftover_service.choose_for_the_paycheck`,
        step#6530).  Last, because it asks what the row is in the paycheck the
-       save leaves it in, and its question flushes: the row's flag (act 6) must
+       save leaves it in, and its question flushes: the row's flag (act 4) must
        be written by then.  It raises where that paycheck offers no choice.
 
     **The refusal is ruling R-FF's**, the same sentence the reconcile panel
@@ -681,9 +644,7 @@ def _apply_field_updates(
             companion already removed by the caller.  A placed row's item
             fields are REMOVED from it here (act 0).
         amount_authored: Whether a HUMAN typed the ``estimated_amount`` this
-            payload carries (ruling **R-JR**).  Decides whether the row takes
-            ownership of the figure or its definition is
-            restated (a one-time item's only row).
+            payload carries (ruling **R-JR**), so whether the row takes the figure.
         period_changed: Whether this payload MOVES the row to another period.
             Passed in because the caller computes it before the loop below
             rewrites ``pay_period_id``, at which point it can no longer be
@@ -701,11 +662,7 @@ def _apply_field_updates(
     chosen = take_a_pick(data, PAYCHECK_ANSWER_KEY)
     placed = txn.is_placed
     edits_its_item = not txn.template.recurs
-    only_row = definition_delete.is_last_row_of_its_definition(txn)
-    item = (
-        _take_the_item_fields(txn, data, rejoins=amount_authored and only_row)
-        if edits_its_item else {}
-    )
+    item = _take_the_item_fields(txn, data) if edits_its_item else {}
     answered = (
         _take_the_answer(txn, data, target_period, moves=period_changed)
         if edits_its_item else None
@@ -741,7 +698,14 @@ def _apply_field_updates(
     if refused is not None:
         return refused
 
-    # Act 3.  The value is never ``None`` here: ``estimated_amount`` is not
+    # Act 3.
+    if item:
+        definition_edit.apply_fields(txn.template, item)
+        definition_edit.propagate_to_unruled_rows(
+            txn.template, refiled="category_id" in item,
+        )
+
+    # Act 4.  The value is never ``None`` here: ``estimated_amount`` is not
     # ``allow_none`` on any of the transaction schemas, so
     # ``_normalize_empty_inputs`` DROPS an empty box rather than loading it
     # as an explicit nothing.  **Gated on AUTHORSHIP rather than on the
@@ -750,30 +714,15 @@ def _apply_field_updates(
     # posts every input it renders, so presence was true of a notes-only
     # save -- which took ownership of a figure nobody chose (finding
     # **N-248**).
-    if amount_authored and only_row:
-        restate_price(txn, data["estimated_amount"])
-
-    # Act 4.
-    if item:
-        definition_edit.apply_fields(txn.template, item)
-        definition_edit.propagate_to_unruled_rows(
-            txn.template, refiled="category_id" in item,
-        )
-
-    # Act 5.
-    if amount_authored and not only_row:
+    if amount_authored:
         state_own_amount(txn, data["estimated_amount"])
-        if placed:
-            txn.is_override = True
-
-    # Act 6.
     if not placed and (amount_authored or period_changed):
         txn.is_override = True
 
-    # Act 7.
+    # Act 5.
     refused = _refuse_what_the_purchases_answer(txn, data)
 
-    # Act 8.
+    # Act 6.
     if refused is None and chosen is not None:
         choose_for_the_paycheck(txn, chosen)
     return refused

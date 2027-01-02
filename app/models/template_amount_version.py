@@ -27,6 +27,10 @@ day the bill is due.  A recurring definition therefore prices a bill due
 2026-09-12 at the version in effect on 2026-09-12, even when the paycheck
 funding it runs past a later version's date.
 
+**A one-time bill's item has none** (step#6532): each of its purchases has an amount of
+its own (``ck_transactions_added_row_owns_its_amount``), and its first price is its first
+schedule's.
+
 **The first price has no date, and every dated version is a change somebody
 stated** (step#5313).  The first price is in effect on every day before the
 first change, so a definition is priced on every day: it generates rows into
@@ -41,7 +45,7 @@ task#6205).  A price belongs to one schedule: $1,200.00 a month is not $1,200.00
 paycheck.  A change of how often a bill repeats leaves the old schedule's unpaid bill due
 (**ruling#5684**) and starts the new schedule after it, and the two can fall on
 interleaved dates, so no date says which price a bill has.  ``series_number`` says it, on
-each price here and on each row a definition placed (``Transaction.series_number``,
+each price here and on each row a definition prices (``Transaction.series_number``,
 ``Transfer.series_number``).  The definition's CURRENT series is the highest number among
 its prices, worked out and never stored
 (:func:`app.services.template_amount_service.current_series`).
@@ -62,7 +66,7 @@ X-au-e cut generated rows onto it: such a row stores no figure and is worth
 what its own series here states on its own due date (amount rule 3,
 ``template_amount_service.amount_as_of``).  **Two consequences a reader needs.**
 A definition with NO version here generates rows nothing can price, which is
-why every create door calls ``open_series`` and why
+why every door that makes a repeating one calls ``open_series`` and why
 the cutover migration refuses rather than declaring such a row.  And taking a
 version out of a series re-prices every row it answered, unless the version
 before it states the same amount: the write doors drop those

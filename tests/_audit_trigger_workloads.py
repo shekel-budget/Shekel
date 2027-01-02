@@ -56,7 +56,6 @@ from tests._test_helpers import (
     make_every_period_rule,
     rhythm_of,
     row_to_place,
-    state_template_price,
     leftover_answer_for,
 )
 
@@ -175,7 +174,7 @@ def _repeating_template(owner):
 
 
 def _rule_less_definition(owner, *, name):
-    """Return a flushed, priced definition with NO cadence -- a one-off's.
+    """Return a flushed definition with NO cadence -- a one-off's.
 
     The definition whose rows ``one_off.place_row_of`` places, one per
     paycheck.
@@ -191,7 +190,6 @@ def _rule_less_definition(owner, *, name):
     )
     db.session.add(template)
     db.session.flush()
-    state_template_price(template, Decimal("50.00"))
     return template
 
 
@@ -341,9 +339,8 @@ class Insert(Workload):
     and one flush per row on ``budget.transactions``, the table whose trigger
     the report toggles.  A bare ``Transaction(...)`` was the shape the
     cutover's pricing-link CHECK refuses; the whole one-off producer per row
-    would add a definition and a version INSERT on two tables whose triggers
-    fire in BOTH arms, tripling the denominator against one table's trigger
-    (found by plan step balance:X-bi-7c-5's review); and the engine's bulk
+    would add a definition INSERT on a table whose trigger
+    fires in BOTH arms, doubling the denominator against one table's trigger; and the engine's bulk
     insert is :class:`Generate`.  The definition and the owner's calendar are
     resolved outside the act.
     """
@@ -370,7 +367,7 @@ class Insert(Workload):
         for paycheck in self.paychecks:
             place_row_of(
                 self.definition, paycheck,
-                row_to_place(), scenario_id=self.scenario_id,
+                row_to_place("50.00"), scenario_id=self.scenario_id,
             )
         db.session.flush()
 
@@ -379,10 +376,8 @@ class Update(Workload):
     """Bulk UPDATE of the ``notes`` column, :data:`ROWS_PER_PERIOD` rows per paycheck.
 
     UPDATEs are the most common write in a budgeting app (editing amounts,
-    marking done, changing statuses).  The column written is ``notes`` -- the
-    ROW's own: a placed row carries no figure (its definition does), and
-    ``ck_transactions_amount_ownership`` refuses a stored one on a derived row
-    (plan step balance:X-bi-7c).
+    marking done, changing statuses).  The column written is ``notes``, the
+    row's own whatever wrote it.
 
     **The note ALTERNATES between two values** (**R-BAL150**).  Re-writing the
     value a row already holds is a no-op the trigger answers with no audit
@@ -416,7 +411,7 @@ class Update(Workload):
             for definition in definitions:
                 place_row_of(
                     definition, paycheck,
-                    row_to_place(), scenario_id=self.scenario_id,
+                    row_to_place("50.00"), scenario_id=self.scenario_id,
                 )
         db.session.commit()
         self.note = None
@@ -459,7 +454,7 @@ class Delete(Workload):
         self.batch += 1
         definition = _rule_less_definition(self.owner, name=self._batch_name())
         for paycheck in self.paychecks:
-            place_row_of(definition, paycheck, row_to_place(), scenario_id=self.scenario_id)
+            place_row_of(definition, paycheck, row_to_place("50.00"), scenario_id=self.scenario_id)
         db.session.commit()
 
     def act(self):

@@ -18,13 +18,20 @@ from app.services.deleted_month_return import bring_back, months_to_bring_back
 from app.services.deleted_occurrences import leave_the_line
 from app.services.line_places import dates_of_the_deleted
 from app.services.line_start import begin_the_line
+from app.services.one_off import amounts_planned_last
+from app.services.template_amount_service import amount_versions
 from app.services.transfer_service import undate_transfers_of_a_stopped_repeat
 from app.utils.dates import display_today
 
 from tests._cadences import MONTHLY
 
 from ._rows import generate_row_of
-from ._prices_and_rules import bare_expense_template, make_cadence_rule
+from ._prices_and_rules import (
+    bare_expense_template,
+    make_cadence_rule,
+    resolved_amount,
+    state_template_price,
+)
 from ._templates import make_expense_template
 from ._calendar import rebuild_calendar
 
@@ -204,10 +211,11 @@ def clear_the_schedule(template):
       ``TemplateUpdateSchema.validate_a_cadence_is_chosen``).  A rule-less
       transaction definition is a one-off's, whose row ``one_off.place_one_off``
       writes as one somebody added, due the day it was given and answering no
-      day of a schedule (task#8006).  So the rule goes and every row of the
+      day of a schedule (task#8006), its amount its own (step#6532).  So the
+      rule goes, and its prices with it, and every row of the
       definition is left as that door writes one, whatever its state and in
-      every scenario; and each month deleted from it is known by its date from
-      then on, as a transfer's is.
+      every scenario, costing what it did; and each month deleted from it is
+      known by its date from then on, as a transfer's is.
 
     Args:
         template: A flushed
@@ -236,38 +244,74 @@ def clear_the_schedule(template):
         db.session.flush()
         return template
     leave_the_line(template, dates_of_the_deleted(template, ctx))
+    costs = {
+        row: resolved_amount(row) for row in db.session.query(Transaction).filter(
+            Transaction.template_id == template.id,
+            Transaction.user_id == template.user_id,
+        )
+    }
     template.recurrence_rule = None
-    for row in db.session.query(Transaction).filter(
-        Transaction.template_id == template.id,
-        Transaction.user_id == template.user_id,
-    ):
+    for row, cost in costs.items():
         row.place_in_line = row.occurs_on = row.first_due_on = None
+        row.series_number = None
+        state_own_amount(row, cost)
+    template.amount_versions.clear()
     db.session.flush()
     return template
 
 
-def made_to_repeat(template, cadence, **kwargs):
+def given_another_schedule(template, cadence, **rule):
+    """Give *template* a schedule in place of the one it has, every row it holds its own.
+
+    A repeating item whose rows no schedule names: each is left as :func:`clear_the_schedule`
+    leaves it, and the new schedule writes at the price the old one did.
+
+    Args:
+        template: A flushed :class:`~app.models.transaction_template.TransactionTemplate`
+            that repeats at a price of its own.
+        cadence: As :func:`make_cadence_rule` takes it.
+        **rule: As that takes them.
+
+    Returns:
+        *template*, flushed, with no row the new schedule wrote.
+    """
+    price = amount_versions(template)[-1].amount
+    clear_the_schedule(template)
+    make_cadence_rule(template, cadence, **rule)
+    state_template_price(template, price)
+    db.session.flush()
+    db.session.refresh(template)
+    return template
+
+
+def made_to_repeat(template, cadence, *, amount=None, **kwargs):
     """Give *template*, a one-time item, its first schedule as its edit page does.
 
     The rule and the line it begins are one act of the page
     (``routes._recurrence_form_helpers._author_a_first_cadence``): a row due on a date of the
     schedule's becomes that date's, and any other stays a purchase of its own (task#8006).
-    A rule authored alone leaves the first kind as the second, which no page does.
+    A rule authored alone leaves the first kind as the second, which no page does.  The
+    amount typed beside it is the item's first price (step#6532).
 
     Args:
         template: A flushed :class:`~app.models.transaction_template.TransactionTemplate`
             with no schedule.
         cadence: As :func:`make_cadence_rule` takes it.
+        amount: The schedule's amount (str or Decimal-coercible); what the page's box opens
+            on, the newest purchase's, where left out.
         **kwargs: As that takes them.
 
     Returns:
         *template*, committed.
     """
+    if amount is None:
+        amount = amounts_planned_last([template.id])[template.id]
     make_cadence_rule(template, cadence, **kwargs)
     begin_the_line(
         template, BalanceContext.build(template.user_id), accounts=accounts_of(template),
         typed_place=None, left=None,
     )
+    state_template_price(template, Decimal(str(amount)))
     db.session.commit()
     return template
 

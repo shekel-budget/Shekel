@@ -7,10 +7,10 @@ line used to be a bare ``budget.transactions`` row carrying its own name,
 category, flags and figure, with ``template_id IS NULL`` as how the code told
 it from a generated row.  It is a DEFINITION now -- a
 ``budget.transaction_templates`` row with no recurrence rule -- holding the
-name, category, flags and price, plus the row(s) it PLACES: one for a grid
+name, category and flags, plus the row(s) it PLACES: one for a grid
 one-off, one per paycheck for a bank-born envelope once ``X-f6c`` names the
 definition from a merchant rule (**R-BAL24**).  The row holds what is the
-row's: its paycheck, its status, its due date.
+row's: its paycheck, its status, its due date and its amount.
 
 Four writers made a link-less plan item, and all four call
 :func:`place_one_off` since the family's third leaf: the grid's two create
@@ -25,17 +25,12 @@ placing the row a rule-less envelope's leftover rolls into (**R-BAL44**).
 
 **What the producer states, and the ruling each clause is.**
 
-* **The price lives on the definition, and a one-off's series holds ONE
-  version, its first price, which has no date** (**R-BAL21**, whose clause
-  dating it on the row's due date step#5313's Decision replaced).  The row
-  states no figure: it is priced through amount rule 3
-  (``cash_ledger._amount_source``) by its definition's series as of its own
-  due date, exactly as ``X-au-f`` ruled for the one-time transfer.  With one
-  version the series is flat on every date, so the row's date can move
-  freely and prices nothing differently.  **Dated on the due date, it beat a
-  price stated later**: a $162.25 row due 01-18, made to repeat at $200.00 on
-  12-22, stayed at $162.25, because the first price stood on 01-18 as if the
-  owner had stated a change from that day.
+* **The row keeps its own amount** (step#6532, task#8007): what this purchase was
+  planned to cost, said by nothing else, so an amount typed on one never changes
+  another of its item.  It names no price list (``series_number`` empty), and its
+  definition states no price until it is given a schedule to write rows at it
+  (:func:`~app.services.line_start.begin_the_line`).  The price lived on the definition
+  while a one-time item was one purchase (**R-BAL21**).
 * **A one-off given no day is saved with none, and is due on the first day of the
   paycheck it is in** (step#6536; it stored that day until then, as if somebody had
   given it).  The row shows it through one function
@@ -56,17 +51,6 @@ placing the row a rule-less envelope's leftover rolls into (**R-BAL44**).
   whether the row was bought** (**ruling#2976**): the same function states that too.
   Every door that moves a row takes it: carry-forward's move-whole arm and the popover's
   period move, and ``transfer_service._placed`` for a transfer.
-* **A typed figure on a one-off's ONLY row is RESTATED on the definition,
-  in place** (**R-BAL29**, leaf 7b-2): the version the row's due date reads
-  takes the figure, the series stays one version, and the row stays priced
-  by it (:func:`restate_price`).  A row the interim between the family's
-  first two leaves detached (OWN with ``is_override``) is re-attached by the
-  same act (**R-BAL37**).  **A typed figure on a row whose definition holds
-  ANOTHER row is that row's OWN** (**R-BAL43**, leaf 7b-3): one occurrence
-  among many, exactly as a recurring definition's row re-priced at the
-  card, and the definition's standing price is edited on its own form.  The
-  fork is the PATCH door's (``routes/transactions/_field_updates``), because
-  its two arms sit on either side of the definition's propagation.
 * **Two rows of one definition are never due on one day, and never share a
   paycheck** (**R-BAL24**; :func:`another_row_answers`,
   :func:`holds_a_row_in`): every writer that dates or places a row asks
@@ -79,7 +63,7 @@ placing the row a rule-less envelope's leftover rolls into (**R-BAL44**).
 :func:`place_row_of` is the placing half alone -- a row of an EXISTING
 rule-less definition in a paycheck -- split out because a bank-born envelope
 definition places one row per paycheck it is filed into (**R-BAL24**), and
-because it states the five definition-derived columns through the same
+because it states the definition-derived columns through the same
 :func:`~app.services.recurrence_engine.unruled_row_fields` the maintain twin
 re-declares them with, so a row as born and a row as re-declared cannot
 differ.
@@ -97,19 +81,20 @@ owns the unit of work.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from sqlalchemy.dialects.postgresql import distinct_on
+
 from app import ref_cache
-from app.enums import AmountSourceEnum, StatusEnum
+from app.enums import StatusEnum
 from app.extensions import db
+from app.models.amount_ownership import AmountOwnership
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
-from app.services import template_amount_service
-from app.services.amount_ownership import declare_derived
 from app.services.card_row_dates import RowDates
 from app.services.one_time_answer import OneTimeTerms, columns_of
 from app.services.pay_calendar import DerivedPeriod
@@ -118,19 +103,17 @@ from app.utils.due_days import day_a_row_shows
 
 
 @dataclass(frozen=True)
-class OneOffToPlace:  # pylint: disable=too-many-instance-attributes
+class OneOffToPlace:
     """What a one-off's DEFINITION says, before it exists.
 
-    Pylint: ``too-many-instance-attributes`` (8/7) -- the eight ARE one
-    fact, and there is one per column of ``budget.transaction_templates`` an
+    One field for each column of ``budget.transaction_templates`` an
     owner STATES about a plan item (``archived_on`` and ``sort_order`` take
     their defaults; a one-off is born live and unordered): what the owner (or
-    the bank) said this plan item IS.  What is NOT here is where its row goes -- the paycheck,
-    the scenario, the due date -- which :func:`place_one_off` takes as the
+    the bank) said this plan item IS.  What is NOT here is what its row says -- the paycheck,
+    the scenario, the amount, the due date -- which :func:`place_one_off` takes as the
     same placing arguments :func:`place_row_of` does, because a one-off is a
     definition PLUS a placed row (**R-BAL20**) and the object mirrors that
-    split rather than hiding it.  Decomposing the eight further would split
-    one table's row across two values.
+    split rather than hiding it.
 
     **A parameter object because the producer is PUBLIC and reached from
     three modules** (this project's remedy for a public function over the
@@ -147,10 +130,6 @@ class OneOffToPlace:  # pylint: disable=too-many-instance-attributes
         name: What the plan item is called.  ``budget.transaction_templates
             .name`` is ``String(200)`` and NOT NULL, as the row's is; the
             bank door cuts its merchant string to fit before building this.
-        amount: What it is planned to cost, which becomes the definition's
-            first price, its ONE version (**R-BAL21**).  ``0.00``
-            is legal -- a bank-born envelope budgets nothing, because
-            nothing budgeted it.
         category_id: What the money IS, or ``None`` where nothing can say so
             -- the bank door's row for money it could not categorise
             (**R-FN**), which is why ``transaction_templates.category_id``
@@ -168,7 +147,6 @@ class OneOffToPlace:  # pylint: disable=too-many-instance-attributes
     account_id: int
     transaction_type_id: int
     name: str
-    amount: Decimal
     category_id: "int | None"
     leftover_answer_id: int
     companion_visible: bool = False
@@ -199,6 +177,9 @@ class RowToPlace:
     Beside :class:`OneOffToPlace`, which is what it says of the item.
 
     Attributes:
+        amount: What it is planned to cost, the row's own (step#6532).  ``0.00`` is
+            legal: an envelope the bank's line makes budgets nothing, because nothing
+            budgeted it, and one money is carried into is worth that money alone.
         terms: What the row says of its paycheck's Unplanned money (step#6129), with no
             default, so a door cannot leave it unsaid:
             :mod:`app.services.one_time_answer` says which each door's is.
@@ -209,6 +190,7 @@ class RowToPlace:
             since a line can be weeks old, and no card counts from an envelope's date.
     """
 
+    amount: Decimal
     terms: OneTimeTerms
     dates: PlacedDates = PlacedDates(None, None)
 
@@ -288,8 +270,8 @@ def day_kept_by_a_move(row: RowToMove) -> "date | None":
     row with none follows its paycheck.  Worked: Kayla's Kindle, added with no date to the
     paycheck starting 2026-09-04, carried forward to the 09-18 paycheck and paid 09-20, is
     due 09-18 and two days late.  A typed 09-10, or a typed 09-04, stays and reads overdue
-    honestly.  The balance is identical under either date: a one-off's series is flat
-    (**R-BAL21**) and ``attribution_day`` budgets the row to its paycheck.
+    honestly.  The balance is identical under either date: the row's amount is its own
+    and ``attribution_day`` budgets it to its paycheck.
 
     **On a card the date decides money** (**ruling#2976**).  A bill counts from its date
     and a true-up includes the bills dated on or before it (ruling#2926), so the date says
@@ -434,6 +416,39 @@ def holds_a_row_in(
     return query.first() is not None
 
 
+def amounts_planned_last(item_ids: Collection[int]) -> dict[int, Decimal]:
+    """Return what the newest purchase of each of *item_ids* was planned to cost.
+
+    For the two places that show one amount for a one-time item, which states no price: the
+    Amount box of its edit page, which making it repeat saves as the schedule's first
+    price, and the Archived list.  **One planned at $0.00 is passed over**, since a bank's
+    line or money left over is all that makes one: saved from the box it would be a bill of
+    nothing.  **One deleted is read only where no other is left**, as where an archive put
+    the item's purchases away.
+
+    Worked: purchases of $16.00, then $6.35, then the bank's at $0.00 answer $6.35.
+
+    Args:
+        item_ids: The ids of one owner's items.
+
+    Returns:
+        ``{item id: amount}``, without an item that has no such purchase.
+    """
+    rows = db.session.execute(
+        db.select(Transaction.template_id, Transaction.estimated_amount)
+        .ext(distinct_on(Transaction.template_id))
+        .where(
+            Transaction.template_id.in_(item_ids),
+            Transaction.first_due_on.is_(None),
+            Transaction.estimated_amount > 0,
+        )
+        .order_by(
+            Transaction.template_id, Transaction.is_deleted, Transaction.id.desc(),
+        )
+    )
+    return {item_id: Decimal(str(amount)) for item_id, amount in rows}
+
+
 def state_dates(row: Transaction, dates: PlacedDates) -> None:
     """Write *dates* onto *row*: the day it is due, and the day it came onto its card.
 
@@ -484,50 +499,6 @@ def state_the_days_shown(transfers: Iterable[Transfer]) -> None:
             one.occurs_on = one.stated_due_date
 
 
-def restate_price(row: Transaction, amount: Decimal) -> None:
-    """State *amount* as the price of *row*'s definition, and make *row* read it.
-
-    **A typed figure on a one-off's only row corrects its definition's price
-    in place** (**R-BAL21**, **R-BAL29**): a grid one-off's only occurrence
-    IS the definition, so the figure is a statement about the definition and
-    not about one occurrence among many -- which is why a RECURRING row's
-    typed figure detaches that row (OWN, ``is_override``) and this one never
-    does.  ``template_amount_service.restate_in_effect`` corrects the version
-    the row is priced by (``row.priced_on``, asked AFTER whatever the same edit did to the
-    date), so the series stays one version.  **For a placed row that is its
-    definition's ONLY row** (**R-BAL43**): the PATCH door asks
-    :func:`~app.services.definition_delete.is_last_row_of_its_definition`
-    and sends a row of a MANY-row definition the other way, OWN with the
-    flag, one occurrence among many; called on such a row this would
-    re-price every row of the definition (finding **BAL-499**).
-
-    **Then the row is declared TEMPLATE-priced and unflagged, whatever it
-    was** (**R-BAL37**, developer 2026-09-15).  Between the family's first
-    leaf and this one a typed figure landed OWN on the row with
-    ``is_override`` beside it (R-BAL28's stated interim), leaving the
-    definition at the old price -- rule 14's two homes.  Restating the
-    definition alone would leave such a row on its own stale figure and the
-    typed one invisible; keeping it detached would leave the Recurring page
-    stating a price the grid does not use.  Declaring the ruled shape here
-    -- priced by the definition, carrying no flag, which is what
-    :func:`place_row_of` writes at birth -- is idempotent on a row never
-    detached and heals a detached one on its next TYPED FIGURE (a rename, a
-    flag or a date edit alone leaves it detached).  A residue row nobody
-    re-priced by the cutover was re-attached by its migration
-    (``X-bi-7d-2``, ruling **R-BAL37**; 0 on the 2026-09-18 restore).
-
-    Args:
-        row: A placed :class:`~app.models.transaction.Transaction`, its
-            ``template`` loaded or loadable.
-        amount: The figure the owner typed.
-    """
-    template_amount_service.restate_in_effect(
-        row.template, amount, on=row.priced_on, series_number=row.series_number,
-    )
-    declare_derived(row, AmountSourceEnum.TEMPLATE)
-    row.is_override = False
-
-
 def place_row_of(
     definition: TransactionTemplate,
     period: DerivedPeriod,
@@ -539,11 +510,11 @@ def place_row_of(
 
     The placing half of :func:`place_one_off`, and the whole act for a
     definition that already exists -- a bank-born envelope's row in a later
-    paycheck (**R-BAL24**).  The five definition-derived columns come from
+    paycheck (**R-BAL24**).  The definition-derived columns come from
     :func:`~app.services.recurrence_engine.unruled_row_fields`, the ONE
     statement the maintain twin re-declares them with; what is stated here
     is only what the row IS: whose, which definition's, which paycheck's,
-    which scenario, born
+    which scenario, what it is planned to cost, born
     Projected and the owner's to move without a flag
     (``is_override = False``: no pass reads the row, so none is to be kept off
     it, **R-BAL28**).
@@ -571,12 +542,12 @@ def place_row_of(
                 given, says.dates.on_card_from, None,
                 off_a_card=period.start_date if given is None else given,
             ),
+            AmountOwnership.own(says.amount),
         ).columns(),
         **columns_of(says.terms),
         user_id=definition.user_id,
         template_id=definition.id,
         pay_period_id=period.period_id,
-        series_number=template_amount_service.current_series(definition),
         scenario_id=scenario_id,
         status_id=ref_cache.status_id(StatusEnum.PROJECTED),
         is_override=False,
@@ -596,13 +567,10 @@ def place_one_off(
 ) -> Transaction:
     """Mint a one-off's definition and place its row in *period*.
 
-    Three acts, in this order: the definition is written and flushed (the
-    row's key and the series' key both need its id); its first price is
-    stated, undated (``template_amount_service.open_series``, **R-BAL21**) --
-    the definition's only price, since plan step X-bp dropped the
-    ``default_amount`` copy the constructor had to carry while the column
-    was NOT NULL; and the row is placed by :func:`place_row_of`,
-    with the same placing arguments this function takes.
+    Two acts, in this order: the definition is written and flushed (the
+    row's key needs its id), and the row is placed by :func:`place_row_of`,
+    with the same placing arguments this function takes.  The definition states no
+    price: the amount is the row's (step#6532).
 
     Does NOT commit -- the route or the bank door owns the unit of work, so
     a refusal downstream (an ``IntegrityError`` on a foreign key, a settle
@@ -634,7 +602,6 @@ def place_one_off(
     )
     db.session.add(definition)
     db.session.flush()
-    template_amount_service.open_series(definition, spec.amount)
     return place_row_of(definition, period, says, scenario_id=scenario_id)
 
 
@@ -643,13 +610,13 @@ __all__ = [
     "PlacedDates",
     "RowToMove",
     "RowToPlace",
+    "amounts_planned_last",
     "another_row_answers",
     "dates_after_move",
     "day_kept_by_a_move",
     "holds_a_row_in",
     "place_one_off",
     "place_row_of",
-    "restate_price",
     "state_dates",
     "state_the_days_shown",
 ]

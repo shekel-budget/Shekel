@@ -35,6 +35,40 @@ class DueDatedMixin:
     #: answers for it.  A schedule gives every row it makes one.
     stated_due_date = db.Column("due_date", db.Date, nullable=True)
 
+    #: The day the row came onto the card it is on (**ruling#4836**); a transfer's card is the
+    #: one it pays.  A card counts a row from its date, so a repeating row is due the later of
+    #: this day and the one its rule gives it (``due_days.day_on_a_card``), and each
+    #: regeneration works that date out again from here; the recurrence engine writes it
+    #: (``card_row_dates.RowDating``, which says which day it is).  A one-off nobody gave a day
+    #: is due the later of this day and its paycheck's first (``due_days.day_a_row_shows``,
+    #: step#6536): the door that adds or moves it writes this.
+    #:
+    #: NULL where no card has counted the row from its date.  A repeating row off a card, an
+    #: envelope on one, and a card's own worked-out payment, whose rows its repeat places
+    #: (ruling#2669, ruling#2671), hold none.  A one-off nobody gave a day keeps its own as it
+    #: leaves the card or becomes an envelope, since that may be the day it is due.
+    on_card_from = db.Column(db.Date, nullable=True)
+
+    #: The day the row's repeat gave it on the date it ANSWERS (**ruling#5109**): written with
+    #: the row, and written again only where its schedule moves it to another date (``put_on``,
+    #: ruling#5682, task#6412).  Nothing else changes it: not a move by hand, not an edit that
+    #: leaves it on its date, not a card moving :attr:`due_date` later.  It says which paycheck
+    #: its repeat funded the row from, the one holding this day (``recurrence._row_day.date_row``
+    #: answers the occurrence inside its paycheck, or that paycheck's payday).  An edit
+    #: overwrites the repeat that placed the row, so no later read of the repeat can answer
+    #: that, and an edit must not delete a bill left over from an ended paycheck
+    #: (**ruling#4960**): its pass asks this (``GenerationSchedule.is_left_over``).
+    #:
+    #: A DATE, not a ``pay_periods.id``: a schedule change deletes and re-creates paychecks.
+    #:
+    #: NULL on a row no schedule wrote, took in or kept.  **On a transaction this is WHETHER a
+    #: schedule wrote it** (:attr:`Transaction.recurs`, task#8006), which its item cannot say:
+    #: an item that repeats holds rows somebody added by themselves beside its schedule's.  The
+    #: day given to one of those stands for it until a schedule's line takes the row in as its
+    #: item first repeats (``line_start.begin_the_line``), which saves the day here
+    #: (``ck_transactions_place_has_a_first_day``).
+    first_due_on = db.Column(db.Date, nullable=True)
+
     @declared_attr
     @classmethod
     def __payday_as_loaded(cls) -> MappedSQLExpression[date]:

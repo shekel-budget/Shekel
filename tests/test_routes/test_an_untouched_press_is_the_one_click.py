@@ -227,17 +227,20 @@ class TestOnABill:
 
 
 class TestAnUntouchedCategoryBesideATypedAmount:
-    """The save that prices a row by its item again files the two together."""
+    """An amount typed on a one-time row changes the amount, and files nothing anew."""
 
     def test_the_items_last_row_keeps_the_category_it_shows(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """``$70.00`` typed on the one row left: the row and its item are both Groceries.
+        """``$70.00`` typed on the one row left: it is Groceries still, and its item Rent.
 
-        The other rows are deleted, so the amount is the item's own price again and the row
-        follows its item.  Left at Rent, the item would have moved the row there with no word.
+        The amount is the row's own, its item's last row or not (step#6532), so neither
+        category moves with no word.  The row keeps the mark it took at ``$60.00``, while
+        its item repeated.
         """
-        groceries = seed_user["categories"]["Groceries"].id
+        groceries, rent = (
+            seed_user["categories"][name].id for name in ("Groceries", "Rent")
+        )
         ours = _filed_elsewhere(auth_client, seed_user, seed_periods_today, "Water")
         others = db.session.query(Transaction.id).filter(
             Transaction.template_id == ours.template_id, Transaction.id != ours.id,
@@ -249,8 +252,8 @@ class TestAnUntouchedCategoryBesideATypedAmount:
         _save(auth_client, ours, estimated_amount="70.00")
 
         db.session.expire_all()
-        assert not ours.is_override
-        assert (ours.category_id, ours.template.category_id) == (groceries, groceries)
+        assert (ours.estimated_amount, ours.is_override) == (Decimal("70.00"), True)
+        assert (ours.category_id, ours.template.category_id) == (groceries, rent)
 
 
 class TestOnATransfer:

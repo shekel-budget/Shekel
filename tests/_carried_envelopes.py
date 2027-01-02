@@ -14,9 +14,8 @@ from app.services.leftover_setting_service import AnswerSave, save_answer
 from app.services.row_valuation import settled_figure
 from tests._events import bought
 from tests._test_helpers import (
-    clear_the_schedule,
     generate_row_of,
-    make_cadence_rule,
+    given_another_schedule,
     make_expense_template,
     repriced_by_the_owner,
     resolved_amount,
@@ -53,14 +52,9 @@ def repeats_in_no_seeded_paycheck(template):
     The Father's Day shape: the definition RECURS, so its rows take the
     envelope rollover, and against a schedule that runs January to May the
     engine places nothing in any seed paycheck -- so the CREATE branch of
-    ``_classify_leftover_target`` is the only one reachable.  Cleared as
-    the app leaves a definition with no schedule (``clear_the_schedule``:
-    the rule deleted, no row holding a place), then re-authored, the idiom
-    ``TestACarriedForwardLeftoverRowIsDated`` uses.
+    ``_classify_leftover_target`` is the only one reachable.
     """
-    clear_the_schedule(template)
-    make_cadence_rule(template, ANNUAL, fires_on_day=15, fires_in_month=6)
-    db.session.refresh(template)
+    given_another_schedule(template, ANNUAL, fires_on_day=15, fires_in_month=6)
 
 
 def purchase_on_jan_5(txn, amount, *, description="Test purchase", account=None):
@@ -150,10 +144,11 @@ def assert_rolled_into(target, total, *sources, own=None):
         target: The row the carry landed in.
         total: What it must be worth, carried money included (a string).
         sources: Every row that must be linked into it, and no other may be.
-        own: ``None`` for a topped-up or generated target, which still takes
-            its definition's price: no figure stored, no override flag.  A
-            string for a row the carry CREATED, which holds that figure as its
-            own and carries the flag.
+        own: ``None`` for a topped-up or generated target of a schedule's, which
+            still takes its definition's price: no figure stored, no override
+            flag.  A string for a row no schedule wrote, which holds that figure
+            as its own.  One the carry CREATED beside a repeating item's rows is
+            marked as changed from them; a one-time item's never is (step#6532).
     """
     assert resolved_amount(target) == Decimal(total)
     assert {row.id for row in target.carried_from} == {row.id for row in sources}
@@ -162,7 +157,7 @@ def assert_rolled_into(target, total, *sources, own=None):
         assert target.is_override is False
     else:
         assert target.estimated_amount == Decimal(own)
-        assert target.is_override is True
+        assert target.is_override is target.template.recurs
 
 
 def assert_closed_carrying_nothing(row, spent):

@@ -38,8 +38,8 @@ def add_txn(  # pylint: disable=too-many-arguments,too-many-positional-arguments
 
     The suites' shared builder of a one-off's row in the state a test starts from: open,
     paid, cancelled or hidden.  The row is the producer's (:func:`one_off_row_of`: a
-    rule-less definition priced at *amount* plus its placed row, what the grid writes for a
-    one-off).  Flushes; the caller commits.
+    rule-less definition plus its placed row, planned at *amount*, what the grid writes for
+    a one-off).  Flushes; the caller commits.
 
     **A paid row is paid through the app's door** (:func:`tests._events.paid`, step#6466),
     on the pay period's ``start_date`` unless *settled_on* names a day, or today in a period
@@ -218,9 +218,8 @@ def one_off_row_of(  # pylint: disable=too-many-arguments
     shape a plan item's row can take.  A one-off is a RULE-LESS DEFINITION
     plus its placed row (ruling **R-BAL20**; plan step ``balance:X-bi-7b``),
     and the application has exactly one constructor for it:
-    :func:`app.services.one_off.place_one_off`, which mints the definition,
-    states its first price, the one version of its series
-    (**R-BAL21**), and places the row through
+    :func:`app.services.one_off.place_one_off`, which mints the definition
+    and places the row through
     :func:`~app.services.one_off.place_row_of` -- both grid create doors,
     ``mint_uncategorized`` and bank import's envelope mint call it.  This
     helper does not restate any of that; it CALLS it, with the paycheck
@@ -249,14 +248,9 @@ def one_off_row_of(  # pylint: disable=too-many-arguments
     Two consequences follow from getting the producer's row, each the point
     rather than a cost, exactly as for :func:`generate_row_of`:
 
-    * **It is DERIVED.**  It stores no figure; its definition's one version
-      answers for it on its own due date (amount rule 3), so *amount* here
-      is what that version says.  A reader that asks the raw
-      ``estimated_amount`` column gets ``None``, as it does on production
-      for every row the grid has made since 7b-1.  A fixture wanting the
-      OWNER's figure on the row takes ownership as the re-price door does
-      (:func:`repriced_by_the_owner`); one wanting the definition's price
-      corrected restates it (``one_off.restate_price``).
+    * **It OWNS its amount** (step#6532): *amount* is stored on it, and its
+      definition states no price.  One wanting another figure types it as the
+      card does (``amount_ownership.state_own_amount``).
     * **It states a day only where *due_date* gives one**
       (``stated_due_date``, step#6536).  With none it is
       due on its paycheck's first day (``due_date``), and with one or none it
@@ -311,13 +305,12 @@ def one_off_row_of(  # pylint: disable=too-many-arguments
             account_id=account_id,
             transaction_type_id=transaction_type_id,
             name=name,
-            amount=Decimal(str(amount)),
             category_id=category_id,
             leftover_answer_id=leftover_answer_for(is_envelope=is_envelope),
             companion_visible=companion_visible,
         ),
         placed_in,
-        row_to_place(due_date=due_date, terms=terms_when_added(
+        row_to_place(amount, due_date=due_date, terms=terms_when_added(
             is_income=ref_cache.transaction_type_is_income(transaction_type_id),
             payday=placed_in.start_date, today=display_today(),
         )),
@@ -325,10 +318,11 @@ def one_off_row_of(  # pylint: disable=too-many-arguments
     )
 
 
-def row_to_place(due_date=None, on_card_from=None, terms=COMES_OUT):
+def row_to_place(amount, due_date=None, on_card_from=None, terms=COMES_OUT):
     """Return what a fixture placing a one-time row by hand says of the row.
 
     Args:
+        amount: What it is planned to cost, as anything ``Decimal(str(...))`` reads.
         due_date: The day somebody gave it, or ``None``.
         on_card_from: The day it came onto its card, or ``None``.
         terms: What it says of its paycheck's Unplanned money
@@ -338,7 +332,9 @@ def row_to_place(due_date=None, on_card_from=None, terms=COMES_OUT):
     Returns:
         The :class:`~app.services.one_off.RowToPlace`.
     """
-    return RowToPlace(terms, PlacedDates(due_date, on_card_from))
+    return RowToPlace(
+        Decimal(str(amount)), terms, PlacedDates(due_date, on_card_from),
+    )
 
 
 def generate_transfer_of(template, period):

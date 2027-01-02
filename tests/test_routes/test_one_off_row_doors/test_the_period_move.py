@@ -7,14 +7,11 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
-from app.enums import AmountSourceEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services.one_off import place_row_of
-from app.services.template_amount_service import amount_versions
+from app.services.template_amount_service import states_no_price
 from tests._test_helpers import derived_span, resolved_amount, row_to_place
-from tests._definition_price import newest_price
 from tests.test_routes._row_cards import placed_one_off, submit_row_card
 
 from ._helpers import _one_off, _recurring, _rendered_companion
@@ -61,17 +58,12 @@ class TestTheOverrideFlip:
             assert recurring.pay_period_id == target.id
             assert recurring.is_override is True
 
-    def test_a_typed_figure_restates_the_definition_and_does_not_flip(
+    def test_a_typed_figure_is_the_rows_own_and_does_not_flip(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """The interim's flip ENDS here (R-BAL28's stated end; R-BAL29).
+        """Kayla's Kindle, `$162.25` planned, `$170.00` typed: its own, and no mark (step#6532).
 
-        This case asserted the opposite until leaf 7b-2 -- OWN on the row
-        with the flag beside it, the figure kept safe from the definition's
-        next edit by that flag.  Kayla's Kindle, `$162.25` on the
-        definition, `$170.00` typed: the definition's ONE version now says
-        `$170.00`, the row still reads it, and there is nothing for a flag
-        to protect.
+        Its item never said what it costs, so nothing was changed away from its item.
         """
         with app.app_context():
             row = placed_one_off(seed_user, seed_periods_today[0])
@@ -82,17 +74,11 @@ class TestTheOverrideFlip:
             )
             assert resp.status_code == 200, resp.data
             db.session.refresh(row)
-            assert row.estimated_amount is None
-            assert row.amount_source_id == ref_cache.amount_source_id(
-                AmountSourceEnum.TEMPLATE,
-            )
+            assert row.estimated_amount == Decimal("170.00")
+            assert row.amount_source_id is None
             assert row.is_override is False
             assert resolved_amount(row) == Decimal("170.00")
-            versions = amount_versions(row.template)
-            assert [(v.effective_date, v.amount) for v in versions] == [
-                (None, Decimal("170.00")),
-            ]
-            assert newest_price(row.template) == Decimal("170.00")
+            assert states_no_price(row.template)
 
 
 class TestAPeriodMoveAndTheDate:
@@ -175,7 +161,7 @@ class TestAMoveOntoASiblingsPaycheckOrDayIsRefused:
                 seed_user, seed_periods_today[0], amount="0.00", name="Amazon",
             )
             sibling = place_row_of(
-                row.template, derived_span(seed_periods_today[1]), row_to_place(),
+                row.template, derived_span(seed_periods_today[1]), row_to_place("0.00"),
                 scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()
@@ -201,7 +187,7 @@ class TestAMoveOntoASiblingsPaycheckOrDayIsRefused:
                 seed_user, seed_periods_today[0], amount="0.00", name="Amazon",
             )
             sibling = place_row_of(
-                row.template, derived_span(seed_periods_today[1]), row_to_place(),
+                row.template, derived_span(seed_periods_today[1]), row_to_place("0.00"),
                 scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()
@@ -226,7 +212,7 @@ class TestAMoveOntoASiblingsPaycheckOrDayIsRefused:
                 seed_user, seed_periods_today[0], amount="0.00", name="Amazon",
             )
             place_row_of(
-                row.template, derived_span(seed_periods_today[1]), row_to_place(),
+                row.template, derived_span(seed_periods_today[1]), row_to_place("0.00"),
                 scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()

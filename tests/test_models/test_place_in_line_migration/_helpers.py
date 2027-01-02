@@ -16,8 +16,13 @@ MIGRATION_FILE = "6b51949c2c1b_an_occurrence_is_known_by_its_place.py"
 #: The loaded module, whose frozen walk and backfill the tests drive.
 PLACES = load_migration_module(MIGRATION_FILE)
 
-#: The newest of all, which dropped the date key :data:`PLACES` narrowed (task#8006).
-_WHO_WROTE_IT = load_migration_module("d27c9e41b6f0_a_plan_says_who_wrote_it.py")
+#: The two newest of all, oldest first: the one that dropped the date key :data:`PLACES`
+#: narrowed (task#8006), and the one that holds a plan with no first day to an amount of its own
+#: (task#8007).
+_WHO_WROTE_IT = tuple(load_migration_module(name) for name in (
+    "d27c9e41b6f0_a_plan_says_who_wrote_it.py",
+    "8c3f5a7e19d4_a_plan_no_schedule_wrote_keeps_its_own_amount.py",
+))
 
 #: The later revisions whose statements name a rule's place, oldest first: where its repeat
 #: began, and what its end is held to.  ``b3e7d14a9c52``, above both, moved the place and
@@ -30,7 +35,8 @@ _ABOVE_THE_PLACES = tuple(load_migration_module(name) for name in (
 
 def below_the_places():
     """Step the schema down to before :data:`PLACES`, newest first.  Commits."""
-    run_migration_callable(_WHO_WROTE_IT.downgrade, db.session)
+    for revision in reversed(_WHO_WROTE_IT):
+        run_migration_callable(revision.downgrade, db.session)
     put_the_terms_back_on_the_rule(db.session)
     for revision in (*reversed(_ABOVE_THE_PLACES), PLACES):
         run_migration_callable(revision.downgrade, db.session)
@@ -41,7 +47,8 @@ def back_to_head():
     for revision in (PLACES, *_ABOVE_THE_PLACES):
         run_migration_callable(revision.upgrade, db.session)
     give_the_rules_their_sets_again(db.session)
-    run_migration_callable(_WHO_WROTE_IT.upgrade, db.session)
+    for revision in _WHO_WROTE_IT:
+        run_migration_callable(revision.upgrade, db.session)
 
 
 #: The id every hand-built rule carries, which a refusal names.

@@ -57,10 +57,9 @@ def _place_kindle(seed_user, period, *, due_date=None, amount="162.25"):
             transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
             leftover_answer_id=leftover_answer_for(),
             name="Kayla's Kindle",
-            amount=Decimal(amount),
             category_id=seed_user["categories"]["Groceries"].id,
         ),
-        derived_span(period), row_to_place(due_date=due_date),
+        derived_span(period), row_to_place(amount, due_date=due_date),
         scenario_id=seed_user["scenario"].id,
     )
     db.session.commit()

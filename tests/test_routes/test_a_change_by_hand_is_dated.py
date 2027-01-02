@@ -78,7 +78,7 @@ def _shared(seed_user, seed_periods, deposit):
     calendar = BalanceContext.build(seed_user["user"].id).calendar()
     place_row_of(
         deposit.template, calendar.period_by_id(seed_periods[1].id),
-        row_to_place(terms=NOT_ASKED),
+        row_to_place("25.00", terms=NOT_ASKED),
         scenario_id=seed_user["scenario"].id,
     )
     db.session.commit()

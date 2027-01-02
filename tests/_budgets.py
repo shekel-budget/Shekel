@@ -23,10 +23,9 @@ from tests._cadences import EVERY_PERIOD
 from tests._carried_envelopes import spend_on_payday
 from tests._events import paid
 from tests._test_helpers import (
-    clear_the_schedule,
+    given_another_schedule,
     generate_row_of,
     generate_transfer_of,
-    make_cadence_rule,
     make_expense_template,
 )
 
@@ -88,9 +87,7 @@ def a_budget(
     )
     item.leftover_answer_id = ref_cache.leftover_answer_id(left_over)
     if cadence is not EVERY_PERIOD or said:
-        clear_the_schedule(item)
-        make_cadence_rule(item, cadence, **said)
-        db.session.refresh(item)
+        given_another_schedule(item, cadence, **said)
     db.session.commit()
     return item
 

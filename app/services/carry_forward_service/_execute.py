@@ -21,13 +21,11 @@ from app.models.amount_ownership import AmountOwnership
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services import recurrence_engine, transaction_service, transfer_service
-from app.services.amount_ownership import state_own_amount
 from app.services.cash_ledger import amounts_by_key
 from app.services.one_off import RowToPlace, place_row_of, state_dates
 from app.services.one_time_answer import state_terms
-from app.services.recurrence import compute_due_date, price_series_at
+from app.services.recurrence import compute_due_date
 from app.services.recurrence_engine import PlannedOccurrence
-from app.services.template_amount_service import current_series
 from app.utils.due_days import day_on_a_card
 from app.utils.log_events import BUSINESS, EVT_CARRY_FORWARD, log_event
 
@@ -567,31 +565,23 @@ def _resolve_or_create_target_row(
     # definition's row is PLACED, through the one producer of such a row
     # (ruling **R-BAL44**): given no day, so due on the target paycheck's start,
     # or today for a bill on a card once it has started
-    # (``_context._placed_dates``).  **Its own amount is ``Decimal("0")``, exactly as
-    # the override row's is**, so it is worth the carried money alone
-    # (**R-BAL43**: one occurrence among many): no rule budgets this
-    # definition in the target, so the row exists only to hold what rolled
-    # -- the CREATE arm's "before" the preview already promises.  Left
-    # priced by the definition, it was worth its standing price PLUS what
-    # rolled, `$170.00` where the preview said `$70.00`
-    # (measured by this leaf's own test before this line existed).  The
-    # override flag goes with the figure, the pair every row holding one of
-    # its own carries (``_create_target_override_row`` below, and the edit
-    # door).  CLOSED above refused a target that holds a live row of the
+    # (``_context._placed_dates``).  **It budgets ``Decimal("0")``, exactly as
+    # the override row does**, so it is worth the carried money alone: no rule
+    # budgets this definition in the target, so the row exists only to hold what
+    # rolled -- the CREATE arm's "before" the preview already promises.
+    # CLOSED above refused a target that holds a live row of the
     # definition, and one where a row of it -- the source dated there
     # by its owner, or any sibling -- is due on the target's start.  A
     # RECURRING definition's row is the fresh override row it always was.
     if not source_txn.template.recurs:
-        placed = place_row_of(
+        return place_row_of(
             source_txn.template, target_period,
             RowToPlace(
+                Decimal("0"),
                 _terms_once_carried(source_txn, ctx), _placed_dates(source_txn, ctx),
             ),
             scenario_id=ctx.scenario_id,
         )
-        state_own_amount(placed, Decimal("0"))
-        placed.is_override = True
-        return placed
     return _create_target_override_row(source_txn, ctx)
 
 
@@ -609,8 +599,7 @@ def _leftover_due_date(template, target_period, occurrences) -> date:
     paycheck's payday.  The first arm is
     R-BAL6's rule, "the date the definition's own rule gives for that
     paycheck", kept wherever its premise holds: the leftover is dated exactly
-    as the definition's own row there is, so a hand-back prices it on the
-    same day that row prices.  The second is the date ruling **R-BAL22**
+    as the definition's own row there is.  The second is the date ruling **R-BAL22**
     gives any row answering no occurrence and ruling **R-R95** gives a
     paycheck cadence or one funded from a later paycheck.  A definition that no
     longer recurs (archived: ``recurrence.definition_recurs``) names no
@@ -717,27 +706,6 @@ def _leftover_due_date(template, target_period, occurrences) -> date:
     )
 
 
-def _prices_there(source_txn: Transaction, ctx: _CarryForwardContext) -> int:
-    """Return the price series a leftover row of *source_txn*'s definition reads there.
-
-    **Not the source's, which an older schedule may have written**: the schedule that dates
-    the row (:func:`_leftover_due_date`) prices it too, should its owner hand it back.
-
-    Args:
-        source_txn: The envelope source row.
-        ctx: The batch's context.
-
-    Returns:
-        The series of the occurrence that dates it, or the definition's current one where
-        the rule names none there.
-    """
-    template = source_txn.template
-    occurrences = _occurrences_in_target(template, ctx)
-    if not occurrences:
-        return current_series(template)
-    return price_series_at(template.recurrence_rule, occurrences[0].place_in_line)
-
-
 def _create_target_override_row(
     source_txn: Transaction, ctx: _CarryForwardContext,
 ) -> Transaction:
@@ -759,16 +727,15 @@ def _create_target_override_row(
     beside it (``_occurrence_claims.OccurrenceClaims``).  ``template_id`` is
     copied verbatim, and ``due_date`` is :func:`_undated_rows_day` -- the
     occurrence the definition's rule seats in the target, else that
-    paycheck's payday -- which is what makes the copied link safe to hand back
-    to (:func:`_leftover_due_date` says how).  It was ``None``
+    paycheck's payday (:func:`_leftover_due_date`).  It was ``None``
     until the developer's ruling of 2026-09-06 (**R-BAL6**), and is ruling
     **R-R97**'s since plan step recurrence:R5-a.
 
     **``occurs_on`` and ``due_date`` are different facts and only the second
     moved.**  The occurrence is which firing of the cadence a row answers, and
-    this constructor leaves it unset, as it leaves ``first_due_on``: no schedule
-    wrote this row.  The due date is the day the money
-    is owed, and amount rule 3 resolves the definition's price series on it.
+    this constructor leaves it unset, as it leaves ``first_due_on`` and
+    ``series_number``: no schedule wrote this row, and none prices it.  The due date is
+    the day the money is owed.
 
     No flush: the caller runs inside ``carry_forward_unpaid``'s
     ``no_autoflush`` block.
@@ -787,7 +754,6 @@ def _create_target_override_row(
         user_id=source_txn.user_id,
         account_id=source_txn.account_id,
         template_id=source_txn.template_id,
-        series_number=_prices_there(source_txn, ctx),
         pay_period_id=ctx.target_period.period_id,
         scenario_id=ctx.scenario_id,
         status_id=ref_cache.status_id(StatusEnum.PROJECTED),

@@ -14,6 +14,7 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
+from app.services.amount_ownership import state_own_amount
 from app.utils.log_events import (
     BUSINESS,
     EVT_STATEMENT_DOOR_REFUSED,
@@ -205,8 +206,7 @@ class TestAQuestionOutOfDate:
         bill = a_plan(seed_user, "Dues", "120.00")
         match = shown(bill, Decimal("-120.00"), day_of(seed_user, 3))
         asked = ask_to_undo(auth_client, match)
-        [version] = bill.template.amount_versions
-        version.amount = Decimal("130.00")
+        state_own_amount(bill, Decimal("130.00"))
         db.session.commit()
 
         assert self._refused(auth_client, asked, caplog) == ("danger", _OUT_OF_DATE)

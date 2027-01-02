@@ -372,13 +372,12 @@ class TestTheGridGroupsAOneOffsRowsByName:
             "account_id": seed_user["account"].id,
             "transaction_type_id": ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
             "name": name,
-            "amount": Decimal("4.50"),
             "category_id": seed_user["categories"]["Groceries"].id,
             "leftover_answer_id": leftover_answer_for(),
         }
         fields.update(spec)
         return place_one_off(
-            OneOffToPlace(**fields), derived_span(period), row_to_place(),
+            OneOffToPlace(**fields), derived_span(period), row_to_place("4.50"),
             scenario_id=seed_user["scenario"].id,
         )
 

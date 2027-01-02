@@ -165,7 +165,7 @@ def _a_second_row_of(row, period, day, seed_user):
     """Place another row of *row*'s definition in *period*, dated *day*, committed."""
     sibling = place_row_of(
         row.template, calendar_for(seed_user["user"].id).period_by_id(period.id),
-        row_to_place(due_date=day),
+        row_to_place(row.estimated_amount, due_date=day),
         scenario_id=seed_user["scenario"].id,
     )
     db.session.commit()

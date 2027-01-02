@@ -80,7 +80,6 @@ def _make_transaction(seed_user, seed_periods, **overrides):
         "template_id": definition.id,
         "pay_period_id": period.id,
         "scenario_id": seed_user["scenario"].id,
-        "series_number": 1,
         "account_id": seed_user["account"].id,
         "status_id": ref_cache.status_id(StatusEnum.PROJECTED),
         "name": "Ownership control",
@@ -90,6 +89,9 @@ def _make_transaction(seed_user, seed_periods, **overrides):
         "stated_due_date": period.start_date,
     }
     fields.update(overrides)
+    if fields["amount_ownership"].source_id is not None:
+        # Only a schedule's row is priced by its definition (step#6532).
+        fields = {"first_due_on": period.start_date, "series_number": 1, **fields}
     return Transaction(**fields)
 
 
@@ -149,12 +151,12 @@ def _insert_transaction_row(seed_user, seed_periods, *, figure, source_id,
     is NOT this application: a migration, a ``psql`` session, a trigger.  Core
     is that writer.
 
-    **It names a rule-less definition of the owner's and is dated on the
-    paycheck's start**, for the reason :func:`_make_transaction`'s bare arm
-    does (plan step ``balance:X-bi-7d-1``): the family's cutover makes a
-    link-less row unstorable, and a row that violated TWO constraints would
-    match one only by the order PostgreSQL reports them in -- which is not
-    the control.  A constructor census could not see this writer (it is no
+    **It names a definition of the owner's, is dated on the paycheck's start
+    and is one a schedule wrote, naming a price list** (plan step
+    ``balance:X-bi-7d-1``; step#6532): a link-less row is unstorable, a row no
+    schedule wrote is refused any source, and a row that violated TWO
+    constraints would match one only by the order PostgreSQL reports them in
+    -- which is not the control.  A constructor census could not see this writer (it is no
     ``Transaction(`` call), which is why it is stated here.
 
     Args:
@@ -190,6 +192,7 @@ def _insert_transaction_row(seed_user, seed_periods, *, figure, source_id,
         "estimated_amount": figure,
         "amount_source_id": source_id,
         "series_number": 1,
+        "first_due_on": seed_periods[0].start_date,
         "stated_due_date": seed_periods[0].start_date,
     }
     values.update(overrides)

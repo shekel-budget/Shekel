@@ -29,8 +29,9 @@ from app.services.amount_ownership import (
 )
 from app import ref_cache
 from tests._test_helpers import (
-    add_txn,
+    generate_row_of,
     generate_transfer_of,
+    make_expense_template,
     repriced_by_the_owner,
     transfer_repriced_by_the_owner,
 )
@@ -39,15 +40,15 @@ from tests._test_helpers import (
 def _an_own_row(seed_user, seed_periods):
     """Return a transaction that OWNS `$60.00`, the way the re-price door makes one.
 
-    ``add_txn`` places a ONE-OFF since plan step balance:X-bi-7c -- a rule-less
-    definition's row, TEMPLATE-priced with ``estimated_amount`` already
-    ``None`` -- so a case about the seam's OWN -> DERIVED direction starting
-    from it graded an identity act (found by 7c-1's adversarial review).  The
-    owner's re-price (:func:`repriced_by_the_owner`, the edit door's two acts)
-    is what makes a row own its figure today.
+    A SCHEDULE's row, the one kind its definition can price again
+    (``ck_transactions_added_row_owns_its_amount``, step#6532), so that both acts
+    are legal on it.  The owner's re-price (:func:`repriced_by_the_owner`, the edit
+    door's two acts) is what makes it own its figure.
     """
     return repriced_by_the_owner(
-        add_txn(db.session, seed_user, seed_periods[0], "Gas", "60.00"),
+        generate_row_of(
+            make_expense_template(db.session, seed_user, name="Gas"), seed_periods[0],
+        ),
         "60.00",
     )
 

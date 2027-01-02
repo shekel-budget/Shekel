@@ -1044,7 +1044,8 @@ the behaviour a rule-less definition's row should have -- the twin does NOT have
 Walked on one row: **Kayla's Kindle, `$162.25`, paid 2026-05-13, budgeted in the paycheck starting
 2026-05-07, undated, id 2459.**
 
-**A. Where a one-off's price lives.** RULED (a), `R-BAL21`.
+**A. Where a one-off's price lives.** RULED (a), `R-BAL21`; what holds since step#6532 is 10.10's
+first item.
 
 - *(a) The definition prices it, and a one-off's series holds ONE version* -- recommended, and the
   from-scratch answer: the migration (or the create door) opens the definition's series with one
@@ -1316,10 +1317,12 @@ resyncs, a moved due date changes nothing); B(a)'s balance-neutrality; the leaf 
 
 Every plan item has exactly one definition. A one-off is a rule-less definition plus one row.
 
-1. **Price** (fork A, `R-BAL21`): the definition's series prices the row through amount rule 3, and
-   a one-off's series holds ONE version; a restatement corrects the version the row's due date
-   reads, in place, and never appends. The row states no figure. That version was dated on the row's
-   due date until step#5313, since when no definition's first price holds a date.
+1. **Price** (fork A, `R-BAL21`): a one-time TRANSFER's definition prices it through amount rule 3,
+   and its series holds ONE version; a restatement corrects that version in place, and never
+   appends. The version was dated on the row's due date until step#5313, since when no definition's
+   first price holds a date. **A one-time transaction states its own amount since step#6532**, and
+   its definition states no price until it is given a schedule: one item can hold several purchases,
+   and a figure typed on one is no other's.
 2. **Date** (fork B, `R-BAL22`): a one-off is due on its placed paycheck's start unless the owner
    states a date; the popover keeps the date editable and never clearable; the cutover migration
    writes that date onto every undated link-less row. The developer accepted the cost stated in

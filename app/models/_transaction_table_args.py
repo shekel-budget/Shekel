@@ -138,6 +138,18 @@ transaction_table_args = (
         "series_number >= 1",
         name="ck_transactions_positive_series_number",
     ),
+    # **A row no schedule wrote owns its amount** (task#8007): two purchases of one item
+    # were planned at what each was to cost, and a price of the item's would be one amount
+    # for both.  Any other row its definition prices says which of its prices it reads.
+    db.CheckConstraint(
+        "amount_source_id IS NULL OR series_number IS NOT NULL",
+        name="ck_transactions_priced_row_names_its_series",
+    ),
+    db.CheckConstraint(
+        "first_due_on IS NOT NULL "
+        "OR (amount_source_id IS NULL AND series_number IS NULL)",
+        name="ck_transactions_added_row_owns_its_amount",
+    ),
     db.CheckConstraint(
         "estimated_amount >= 0",
         name="ck_transactions_estimated_amount",

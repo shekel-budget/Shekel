@@ -112,10 +112,10 @@ class TestTheItemIsEditedOnTheDefinition:
                     account_id=seed_user["account"].id,
                     transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
                     leftover_answer_id=leftover_answer_for(),
-                    name="Uncategorised", amount=Decimal("9.99"),
+                    name="Uncategorised",
                     category_id=None,
                 ),
-                derived_span(seed_periods_today[0]), row_to_place(),
+                derived_span(seed_periods_today[0]), row_to_place("9.99"),
                 scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()

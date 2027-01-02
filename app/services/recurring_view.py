@@ -162,6 +162,7 @@ from app.services.definition_price import (
 )
 from app.services.job_pay import years_pay
 from app.services.obligations_aggregator import monthly_or_none, template_rule
+from app.services.one_off import amounts_planned_last
 from app.services.own_day_bills import (
     due_on_their_own_day,
     without_the_ones_done,
@@ -191,6 +192,7 @@ from app.services.recurring_rows import (
     goes_into_a_card,
 )
 from app.services.recurring_transfer_query import endpoints
+from app.services.template_amount_service import states_no_price
 from app.utils.money import round_money
 
 _HUNDRED = Decimal("100")
@@ -771,7 +773,10 @@ def build_archived_rows(
     price is :func:`~app.services.definition_price.todays_price`, the
     one the active list's Amount column reads (ruling#2693, plan step
     X-bp), so a definition shows one figure whichever side of an archive it
-    is on; it converts nothing, so it reads no cadence.  It is the COMPOSED
+    is on; it converts nothing, so it reads no cadence.  **A one-time bill's item states
+    no price** (step#6532), so its row shows what its newest purchase was planned to cost
+    (:func:`~app.services.one_off.amounts_planned_last`), and no amount where it has none.
+    It is the COMPOSED
     description
     (:func:`~app.services.recurring_definition.resolved_definition`, plan step
     R7d-d), through the same door the active list takes.  Until plan step
@@ -804,8 +809,13 @@ def build_archived_rows(
             is read for an owner with no baseline scenario; see
             :func:`_build_section`.
     """
+    planned = amounts_planned_last(
+        [template.id for template in templates if states_no_price(template)],
+    )
     # The drawer's definitions priced in ONE ask (task#4236).
-    prices = todays_price(templates, ctx)
+    prices = todays_price(
+        [template for template in templates if not states_no_price(template)], ctx,
+    )
     rows = []
     for template in templates:
         # The RULE stays the discriminator for "does not repeat"
@@ -815,6 +825,9 @@ def build_archived_rows(
         rows.append(ArchivedRow(
             template=template,
             recurrence=described(rule, resolved_definition(template, ctx)),
-            price=prices[template],
+            amount=(
+                prices[template].amount if template in prices
+                else planned.get(template.id)
+            ),
         ))
     return tuple(rows)

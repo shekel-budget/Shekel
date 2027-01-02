@@ -38,13 +38,13 @@ from tests._events import events_of, purchases_of
 from tests._test_helpers import (
     derived_span,
     generate_row_of,
-    make_cadence_rule,
     moved_by_the_owner,
     populate_in_a_fresh_pass,
     repriced_by_the_owner,
     resolved_amount,
+    state_end,
 )
-from tests._test_helpers import clear_the_schedule
+from tests._test_helpers import clear_the_schedule, given_another_schedule
 from tests.oracles.recurrence_baseline import MONTHLY
 
 
@@ -219,7 +219,7 @@ class TestARowHoldingAnythingStillCloses:
         with app.app_context():
             template = envelope_item(seed_user, amount="0.00")
             priced = generate_row_of(template, seed_periods[0])
-            repeats_in_no_seeded_paycheck(template)
+            state_end(template.recurrence_rule, max_occurrences=1)
             db.session.commit()
             assert resolved_amount(priced) == Decimal("0.00")
             assert priced.estimated_amount is None
@@ -244,7 +244,7 @@ class TestItMovesOnlyWhereARowWouldBeCreated:
             template = envelope_item(seed_user)
             spent = generate_row_of(template, seed_periods[0])
             following = generate_row_of(template, seed_periods[2])
-            repeats_in_no_seeded_paycheck(template)
+            state_end(template.recurrence_rule, max_occurrences=1)
             purchase_on_jan_5(spent, "60.00")
             errant = purchase_on_jan_5(spent, "40.00")
             db.session.commit()
@@ -266,9 +266,7 @@ class TestItMovesOnlyWhereARowWouldBeCreated:
         with app.app_context():
             spent, empty = _spent_then_carried(seed_user, seed_periods)
             template = spent.template
-            clear_the_schedule(template)
-            make_cadence_rule(template, MONTHLY, fires_on_day=15)
-            db.session.refresh(template)
+            given_another_schedule(template, MONTHLY, fires_on_day=15)
             filled = next(
                 period for period in seed_periods[2:]
                 if any(
@@ -400,9 +398,7 @@ class TestTheMovedRowsDates:
         with app.app_context():
             spent, empty = _spent_then_carried(seed_user, seed_periods)
             template = spent.template
-            clear_the_schedule(template)
-            make_cadence_rule(template, MONTHLY, fires_on_day=15)
-            db.session.refresh(template)
+            given_another_schedule(template, MONTHLY, fires_on_day=15)
             target = next(
                 period for period in seed_periods[2:]
                 if any(

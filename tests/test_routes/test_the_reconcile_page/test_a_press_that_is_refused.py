@@ -12,6 +12,7 @@ from sqlalchemy.exc import OperationalError
 
 from app.extensions import db
 from app.routes.accounts import statement_reconcile
+from app.services.amount_ownership import state_own_amount
 from app.services.statement_import import remove_line
 from app.services.statement_match import skip_line
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
@@ -21,7 +22,6 @@ from tests._form_controls import BrowserHoldsThePress
 from tests._ledger_rows import a_purchase
 from tests._made_transfers import a_savings_opening_after
 from tests._plans import a_plan, day_of
-from tests._test_helpers import state_template_price
 from tests._bank_page import BankPage
 from tests.test_routes.test_the_reconcile_page._lines import (
     POSTED,
@@ -122,13 +122,13 @@ class TestAMatchThatDoesNotAddUp:
     def test_one_whose_figures_moved_since_says_which(
         self, auth_client, seed_user, storage,
     ):
-        """He agreed to $0.90, and the bill's price became $76.00 before the press."""
+        """He agreed to $0.90, and the bill was made $76.00 before the press."""
         bill, line = storage
         ticked = BankPage.opened(auth_client, seed_user["account"]).look(line.id).tick(
             "Storage", line.id,
         )
         consent = f"consent-{line.id}"
-        state_template_price(bill.template, Decimal("76.00"), effective_on=day_of(seed_user))
+        state_own_amount(bill, Decimal("76.00"))
         db.session.commit()
 
         answer = ticked.press(

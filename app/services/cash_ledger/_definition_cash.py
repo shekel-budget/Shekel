@@ -487,7 +487,8 @@ def _definition_cash(
 
     **An EMPTY series REFUSES here as it does on the row.**  A definition owning its amount
     with no version was written around the door that states a first price
-    (``template_amount_service.open_series``), and the honest answer for money nobody has
+    (``template_amount_service.open_series``), or is a one-time bill's item, whose purchases
+    it never prices; and the honest answer for money nobody has
     stated is the refusal, not a figure the definition never gave.
 
     **Private since step#4093** (ruling#4162): a caller prices a SET through

@@ -38,6 +38,10 @@ from tests._test_helpers import (
 _MIGRATION = load_migration_module(
     "9d4e6a2b7c31_a_price_names_the_series_it_is_in.py",
 )
+#: The later revision that let a transaction's number be empty (step#6532).
+_LET_IT_BE_EMPTY = load_migration_module(
+    "8c3f5a7e19d4_a_plan_no_schedule_wrote_keeps_its_own_amount.py",
+)
 
 _TABLES = ("template_amount_versions", "transactions", "transfers")
 _TRANSACTION_INDEX = "uq_template_amount_versions_transaction_effective"
@@ -160,28 +164,29 @@ class TestTheSchema:
 
     @pytest.mark.usefixtures("planned")
     def test_the_round_trip(self):
-        """Down leaves the old key and no number; up puts back exactly what head has."""
-        head = _columns(), _keys_and_checks()
-        assert head[0] == {
+        """Down leaves the old key and no number; up puts back exactly what this one had."""
+        run_migration_callable(_LET_IT_BE_EMPTY.downgrade, db.session)
+        here = _columns(), _keys_and_checks()
+        assert here[0] == {
             "template_amount_versions": ("NO", None),
             "transactions": ("NO", None),
             "transfers": ("YES", None),
         }
         # Two indexes, one positive CHECK a table, and the transfer's own rule.
-        assert len(head[1]) == 6
+        assert len(here[1]) == 6
         for index in (_TRANSACTION_INDEX, _TRANSFER_INDEX):
-            assert "_id, series_number, effective_date) NULLS NOT DISTINCT" in head[1][index]
+            assert "_id, series_number, effective_date) NULLS NOT DISTINCT" in here[1][index]
 
         run_migration_callable(_MIGRATION.downgrade, db.session)
 
         assert _keys_and_checks() == {
-            index: head[1][index].replace(" series_number,", "")
+            index: here[1][index].replace(" series_number,", "")
             for index in (_TRANSACTION_INDEX, _TRANSFER_INDEX)
         }
 
         run_migration_callable(_MIGRATION.upgrade, db.session)
 
-        assert (_columns(), _keys_and_checks()) == head
+        assert (_columns(), _keys_and_checks()) == here
 
     @pytest.mark.parametrize("which, index", [
         (0, _TRANSACTION_INDEX), (1, _TRANSFER_INDEX),

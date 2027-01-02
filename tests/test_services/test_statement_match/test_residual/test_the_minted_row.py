@@ -8,7 +8,6 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import (
-    AmountSourceEnum,
     LedgerAccountClassEnum,
     LedgerAccountKindEnum,
     StatusEnum,
@@ -73,16 +72,14 @@ class TestTheDifferenceBecomesARowTheOwnerAccepts:
         assert settled_figure(row) == Decimal("0.05")
         assert row.tracks_purchases is False
         # It is a ONE-OFF since plan step balance:X-bi-7b (R-BAL20 / R-BAL24):
-        # a rule-less DEFINITION carrying the name, type and figure plus this
-        # placed row, priced by it -- where it used to OWN its figure as a
-        # link-less row.  No row can name a transfer since plan step
-        # balance:X-bi-6-5 dropped the column, nor repay a card since
-        # step#1034 deleted the payback.
+        # a rule-less DEFINITION carrying the name and type, plus this placed
+        # row, whose amount is its own (step#6532).  No row can name a transfer
+        # since plan step balance:X-bi-6-5 dropped the column, nor repay a card
+        # since step#1034 deleted the payback.
         assert row.template_id is not None
         assert row.recurs is False
-        assert row.amount_source_id == ref_cache.amount_source_id(
-            AmountSourceEnum.TEMPLATE,
-        )
+        assert row.estimated_amount == Decimal("0.05")
+        assert (row.amount_source_id, row.series_number) == (None, None)
         assert row.template.category_id is None
         assert row.account_id == seed_user["account"].id
 

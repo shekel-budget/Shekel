@@ -202,6 +202,7 @@ class TestEachDefinitionIsAnsweredExactly:
         for row, figure in ((waiting, "0.00"), (added, "1200.00")):
             repriced_by_the_owner(row, Decimal(figure))
             row.occurs_on = row.place_in_line = row.first_due_on = None
+            row.series_number = None
         undated.occurs_on = undated.place_in_line = None
         db.session.flush()
 

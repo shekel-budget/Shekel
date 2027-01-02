@@ -109,7 +109,8 @@ class PreEditTemplateState:
             (:func:`~app.services.template_amount_service.current_series`).  Another one
             afterwards says the save began a schedule, by adding one or changing how
             often it repeats (step#5216's task#6205 and task#6441), which the amount's
-            write door asks: the amount is then the new schedule's.
+            write door asks: the amount is then the new schedule's.  A one-time bill's
+            item has none, and its first schedule's is its first.
         had_recurrence_rule: Whether the template named a recurrence rule
             before the edit.  Distinguishes "the user just cleared the
             recurrence" -- which MUST re-drive the generated instances -- from
@@ -258,9 +259,9 @@ class _EditPass(NamedTuple):
         keep: it costs what its definition does on its due date whichever way it is
         answered, and it stays in the paycheck its owner chose (**ruling#5682**).
 
-        **Nor is the line where money left over waits beside a bill**
-        (:func:`~app.services.use_the_template.takes_its_definitions_price`, step#6530):
-        the money on it is no price of its definition's.
+        **Nor is a purchase no schedule wrote, or the line where money left over waits**
+        (:func:`~app.services.use_the_template.takes_its_definitions_price`, step#6532):
+        its amount is no price of its definition's.
 
         Args:
             template: The edited definition, its rule written and its price stated.

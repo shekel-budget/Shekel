@@ -18,7 +18,7 @@ from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services.card_cash_back import REDEEMED_BY_HAND, Redemption, place_redemption
-from app.services.card_item import card_item_for, held_item
+from app.services.card_item import NO_PRICE, card_item_for, held_item
 from app.services.entry_service import update_entry
 from app.services.one_off import place_row_of
 from app.services.one_time_answer import NOT_ASKED
@@ -100,7 +100,8 @@ def charged_under(
     first_on = charges[0][1]
     period = [one for one in periods if one.start_date <= first_on][-1]
     row = place_row_of(
-        card_item_for(card, kind), derived_span(period), row_to_place(terms=NOT_ASKED),
+        card_item_for(card, kind), derived_span(period),
+        row_to_place(NO_PRICE, terms=NOT_ASKED),
         scenario_id=seed_user["scenario"].id,
     )
     db.session.flush()

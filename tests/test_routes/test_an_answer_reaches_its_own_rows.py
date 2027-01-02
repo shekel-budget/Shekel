@@ -320,7 +320,7 @@ class TestAOneTimeItemOnACard:
     ):
         """An item answers one day once, so Jan 2's and Jan 16's cannot both be due today."""
         earlier = place_row_of(
-            groceries.template, derived_span(seed_periods[0]), row_to_place(),
+            groceries.template, derived_span(seed_periods[0]), row_to_place("80.00"),
             scenario_id=seed_user["scenario"].id,
         )
         db.session.commit()

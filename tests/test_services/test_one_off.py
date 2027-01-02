@@ -8,15 +8,13 @@ it states against the ruling that states it:
 
 * the DEFINITION carries the name, category, type, account, owner and both
   flags, and has no rule (``recurs`` is ``False`` on it and on its row);
-* the PRICE lives on the definition as ONE version, its first price, with no
-  date (**R-BAL21**, step#5313); the row states no figure and resolves through
-  amount rule 3 to the stated amount -- and keeps resolving to it on any date,
-  because a first price answers every day before the next change;
+* the AMOUNT is the row's own and nothing else says it (step#6532), so the
+  definition states no price until a schedule writes rows at one;
 * a row nobody gave a DUE DATE states none, and is due on the first day of the
   paycheck it is in (step#6536's first Decision); one given a day keeps it, a
   payday included, and neither answers a day of a schedule (task#8006);
 * the row is born Projected and unflagged (``is_override`` False,
-  **R-BAL28**), priced ``derived(TEMPLATE)``;
+  **R-BAL28**), naming no price list;
 * a definition may carry NO category (**R-BAL24**, migration
   ``9c1e4b7a2d3f``), which the bank door needs;
 * :func:`place_row_of` places a SECOND row of the same definition in another
@@ -31,34 +29,33 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import AmountSourceEnum, StatusEnum, TxnTypeEnum
+from app.enums import StatusEnum, TxnTypeEnum
 from app.extensions import db
-from app.models.template_amount_version import TemplateAmountVersion
+from app.models.amount_ownership import AmountOwnership
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services.one_off import (
     OneOffToPlace,
     PlacedDates,
     RowToMove,
+    amounts_planned_last,
     another_row_answers,
     dates_after_move,
     place_one_off,
     place_row_of,
-    restate_price,
     state_dates,
 )
 from app.services.pay_calendar import calendar_for
-from app.services.amount_ownership import state_own_amount
 from app.services.card_row_dates import RowDates
 from app.services.recurrence_engine import unruled_row_fields
-from app.services.template_amount_service import amount_as_of, amount_versions
+from app.services.template_amount_service import amount_versions, states_no_price
 from tests._test_helpers import (
     is_an_envelope,
     leftover_answer_for,
     resolved_amount,
     row_to_place,
 )
-from tests._definition_price import newest_price
+from tests._empty import EMPTY_DICT, EMPTY_LIST
 
 
 def _spec(seed_user, *, is_envelope=False, **overrides):
@@ -68,7 +65,6 @@ def _spec(seed_user, *, is_envelope=False, **overrides):
         "account_id": seed_user["account"].id,
         "transaction_type_id": ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
         "name": "Kayla's Kindle",
-        "amount": Decimal("162.25"),
         "category_id": seed_user["categories"]["Groceries"].id,
         "leftover_answer_id": leftover_answer_for(is_envelope=is_envelope),
     }
@@ -101,7 +97,7 @@ class TestWhatTheProducerMints:
             period = _period(seed_user, seed_periods_today, 4)
             row = place_one_off(
                 _spec(seed_user, is_envelope=True, companion_visible=True),
-                period, row_to_place(), scenario_id=seed_user["scenario"].id,
+                period, row_to_place("162.25"), scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()
 
@@ -123,46 +119,36 @@ class TestWhatTheProducerMints:
             assert row.tracks_purchases is True
             assert row.visible_to_companion is True
 
-    def test_the_series_holds_one_version_with_no_date(
+    def test_the_item_states_no_price(
         self, app, seed_user, seed_periods_today,
     ):
-        """R-BAL21: one version, the first price, which names no day (step#5313)."""
+        """Nothing repeats, so there is no price for a later bill to be planned at."""
         with app.app_context():
-            period = _period(seed_user, seed_periods_today, 4)
             row = place_one_off(
-                _spec(seed_user), period,
-                row_to_place(), scenario_id=seed_user["scenario"].id,
+                _spec(seed_user), _period(seed_user, seed_periods_today, 4),
+                row_to_place("162.25"), scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()
 
-            versions = amount_versions(row.template)
-            assert len(versions) == 1
-            assert versions[0].effective_date is None
-            assert Decimal(str(versions[0].amount)) == Decimal("162.25")
-            assert newest_price(row.template) == Decimal("162.25")
+            assert amount_versions(row.template) == EMPTY_LIST
+            assert states_no_price(row.template)
 
-    def test_the_row_states_no_figure_and_resolves_to_the_amount_on_any_date(
+    def test_the_row_owns_its_amount_and_names_no_price_list(
         self, app, seed_user, seed_periods_today,
     ):
-        """Amount rule 3 prices it; a one-version series is flat everywhere."""
+        """What was typed is stored on the row, and read back from it alone."""
         with app.app_context():
-            period = _period(seed_user, seed_periods_today, 4)
             row = place_one_off(
-                _spec(seed_user), period,
-                row_to_place(), scenario_id=seed_user["scenario"].id,
+                _spec(seed_user), _period(seed_user, seed_periods_today, 4),
+                row_to_place("162.25"), scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()
 
-            assert row.estimated_amount is None
-            assert row.amount_source_id == ref_cache.amount_source_id(
-                AmountSourceEnum.TEMPLATE,
-            )
+            db.session.refresh(row)
+            assert row.estimated_amount == Decimal("162.25")
+            assert row.amount_source_id is None
+            assert row.series_number is None
             assert resolved_amount(row) == Decimal("162.25")
-            # Flat on every date, so a moved due date prices nothing differently.
-            for offset in (-400, -1, 0, 1, 400):
-                assert amount_as_of(
-                    row.template, row.due_date + timedelta(days=offset),
-                ) == Decimal("162.25")
 
     def test_a_row_given_no_day_states_none_and_is_due_on_its_paychecks_start(
         self, app, seed_user, seed_periods_today,
@@ -172,7 +158,7 @@ class TestWhatTheProducerMints:
             period = _period(seed_user, seed_periods_today, 4)
             row = place_one_off(
                 _spec(seed_user), period,
-                row_to_place(), scenario_id=seed_user["scenario"].id,
+                row_to_place("162.25"), scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()
 
@@ -192,7 +178,8 @@ class TestWhatTheProducerMints:
             period = _period(seed_user, seed_periods_today, 4)
             row = place_one_off(
                 _spec(seed_user), period,
-                row_to_place(due_date=period.start_date), scenario_id=seed_user["scenario"].id,
+                row_to_place("162.25", due_date=period.start_date),
+                scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()
 
@@ -210,7 +197,7 @@ class TestWhatTheProducerMints:
             added = period.start_date + timedelta(days=3)
             row = place_one_off(
                 _spec(seed_user), period,
-                row_to_place(on_card_from=added), scenario_id=seed_user["scenario"].id,
+                row_to_place("162.25", on_card_from=added), scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()
 
@@ -219,22 +206,21 @@ class TestWhatTheProducerMints:
             assert row.occurs_on is None
             assert row.due_date == added
 
-    def test_a_stated_due_date_is_honoured_and_dates_no_price(
+    def test_a_stated_due_date_is_honoured(
         self, app, seed_user, seed_periods_today,
     ):
-        """The owner's day wins over the paycheck's start, and the price has no day."""
+        """The owner's day wins over the paycheck's start."""
         with app.app_context():
             period = _period(seed_user, seed_periods_today, 4)
             stated = period.start_date + timedelta(days=6)
             row = place_one_off(
-                _spec(seed_user), period, row_to_place(due_date=stated),
+                _spec(seed_user), period, row_to_place("162.25", due_date=stated),
                 scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()
 
             assert row.due_date == stated
             assert row.stated_due_date == stated
-            assert amount_versions(row.template)[0].effective_date is None
 
     def test_the_row_is_born_projected_unflagged_and_the_owners(
         self, app, seed_user, seed_periods_today,
@@ -244,7 +230,7 @@ class TestWhatTheProducerMints:
             period = _period(seed_user, seed_periods_today, 4)
             row = place_one_off(
                 _spec(seed_user), period,
-                row_to_place(), scenario_id=seed_user["scenario"].id,
+                row_to_place("162.25"), scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()
 
@@ -265,7 +251,7 @@ class TestWhatTheProducerMints:
             period = _period(seed_user, seed_periods_today, 4)
             row = place_one_off(
                 _spec(seed_user, category_id=None, name="POS DEBIT 4417"),
-                period, row_to_place(), scenario_id=seed_user["scenario"].id,
+                period, row_to_place("162.25"), scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()
 
@@ -273,20 +259,20 @@ class TestWhatTheProducerMints:
             assert row.category_id is None
             assert resolved_amount(row) == Decimal("162.25")
 
-    def test_a_zero_amount_is_a_legal_price(
+    def test_a_zero_amount_is_legal(
         self, app, seed_user, seed_periods_today,
     ):
         """A bank-born envelope budgets nothing, because nothing budgeted it."""
         with app.app_context():
             period = _period(seed_user, seed_periods_today, 4)
             row = place_one_off(
-                _spec(seed_user, amount=Decimal("0.00")),
-                period, row_to_place(), scenario_id=seed_user["scenario"].id,
+                _spec(seed_user), period, row_to_place("0.00"),
+                scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()
 
+            assert row.estimated_amount == Decimal("0.00")
             assert resolved_amount(row) == Decimal("0.00")
-            assert len(amount_versions(row.template)) == 1
 
     def test_nothing_is_committed_by_the_producer(
         self, app, seed_user, seed_periods_today,
@@ -297,7 +283,7 @@ class TestWhatTheProducerMints:
             period = _period(seed_user, seed_periods_today, 4)
             place_one_off(
                 _spec(seed_user), period,
-                row_to_place(), scenario_id=seed_user["scenario"].id,
+                row_to_place("162.25"), scenario_id=seed_user["scenario"].id,
             )
             db.session.rollback()
 
@@ -318,11 +304,12 @@ class TestPlacingARowOfAnExistingDefinition:
             first = _period(seed_user, seed_periods_today, 4)
             second = _period(seed_user, seed_periods_today, 6)
             row = place_one_off(
-                _spec(seed_user, is_envelope=True, amount=Decimal("0.00")),
-                first, row_to_place(), scenario_id=seed_user["scenario"].id,
+                _spec(seed_user, is_envelope=True),
+                first, row_to_place("0.00"), scenario_id=seed_user["scenario"].id,
             )
             later = place_row_of(
-                row.template, second, row_to_place(), scenario_id=seed_user["scenario"].id,
+                row.template, second, row_to_place("25.00"),
+                scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()
 
@@ -333,9 +320,10 @@ class TestPlacingARowOfAnExistingDefinition:
             assert later.occurs_on is None
             assert later.recurs is False
             assert later.tracks_purchases is True
-            assert resolved_amount(later) == Decimal("0.00")
-            # Still ONE version: placing a row states no new price.
-            assert len(amount_versions(row.template)) == 1
+            # What the second costs is its own, and says nothing of the first.
+            assert resolved_amount(later) == Decimal("25.00")
+            assert resolved_amount(row) == Decimal("0.00")
+            assert states_no_price(row.template)
             assert db.session.query(Transaction).filter_by(
                 template_id=row.template_id,
             ).count() == 2
@@ -343,7 +331,7 @@ class TestPlacingARowOfAnExistingDefinition:
     def test_the_five_derived_columns_are_the_maintain_twins_statement(
         self, app, seed_user, seed_periods_today,
     ):
-        """A row as born equals what ``unruled_row_fields`` says about it.
+        """A row as born equals what ``unruled_row_fields`` says of it, at its own amount.
 
         The structural half of ONE statement: the producer and the maintain
         twin read the same function, so a mutation that spelled the five
@@ -353,12 +341,13 @@ class TestPlacingARowOfAnExistingDefinition:
             period = _period(seed_user, seed_periods_today, 4)
             row = place_one_off(
                 _spec(seed_user, is_envelope=True),
-                period, row_to_place(), scenario_id=seed_user["scenario"].id,
+                period, row_to_place("162.25"), scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()
 
             said = unruled_row_fields(
                 row.template, RowDates(None, None, None, off_a_card=period.start_date),
+                AmountOwnership.own(Decimal("162.25")),
             )
             assert row.account_id == said.account_id
             assert row.name == said.name
@@ -550,7 +539,7 @@ class TestTheOneWriterOfAPlacedRowsDate:
             period = _period(seed_user, seed_periods_today, 4)
             row = place_one_off(
                 _spec(seed_user), period,
-                row_to_place(), scenario_id=seed_user["scenario"].id,
+                row_to_place("162.25"), scenario_id=seed_user["scenario"].id,
             )
             moved_to = period.start_date + timedelta(days=9)
             state_dates(row, PlacedDates(moved_to, None))
@@ -572,7 +561,7 @@ class TestTheOneWriterOfAPlacedRowsDate:
         with app.app_context():
             period = _period(seed_user, seed_periods_today, 4)
             row = place_one_off(
-                _spec(seed_user), period, row_to_place(due_date=period.start_date),
+                _spec(seed_user), period, row_to_place("162.25", due_date=period.start_date),
                 scenario_id=seed_user["scenario"].id,
             )
             came = period.start_date + timedelta(days=3)
@@ -595,7 +584,7 @@ class TestAnItemIsDueOnceADay:
             scenario_id = seed_user["scenario"].id
             row = place_one_off(
                 _spec(seed_user), period,
-                row_to_place(), scenario_id=scenario_id,
+                row_to_place("162.25"), scenario_id=scenario_id,
             )
             db.session.commit()
 
@@ -617,7 +606,7 @@ class TestAnItemIsDueOnceADay:
             given = period.start_date + timedelta(days=5)
             row = place_one_off(
                 _spec(seed_user), period,
-                row_to_place(due_date=given), scenario_id=scenario_id,
+                row_to_place("162.25", due_date=given), scenario_id=scenario_id,
             )
             db.session.commit()
 
@@ -626,98 +615,76 @@ class TestAnItemIsDueOnceADay:
                 row.template_id, scenario_id, period.start_date,
             )
 
-class TestRestatePrice:
-    """``restate_price``: the definition takes the figure, the row reads it (R-BAL29 / R-BAL37)."""
+class TestTheAmountAnItemShows:
+    """``amounts_planned_last``: what the newest purchase of an item was planned to cost."""
 
-    def test_the_definitions_one_version_takes_the_figure_and_the_row_stays_derived(
+    @staticmethod
+    def _bought_at(seed_user, seed_periods_today, *amounts):
+        """One item's purchases at *amounts*, oldest first, each in a paycheck of its own."""
+        scenario_id = seed_user["scenario"].id
+        first, *later = amounts
+        rows = [place_one_off(
+            _spec(seed_user), _period(seed_user, seed_periods_today, 4),
+            row_to_place(first), scenario_id=scenario_id,
+        )]
+        rows += [
+            place_row_of(
+                rows[0].template, _period(seed_user, seed_periods_today, index),
+                row_to_place(amount), scenario_id=scenario_id,
+            )
+            for index, amount in enumerate(later, start=5)
+        ]
+        db.session.commit()
+        return rows
+
+    def test_one_planned_at_nothing_is_passed_over(
         self, app, seed_user, seed_periods_today,
     ):
-        """Kayla's Kindle `$162.25` -> `$170.00`: one version, TEMPLATE-priced, no flag."""
+        """$16.00, then $6.35, then a bank line's $0.00: $6.35."""
         with app.app_context():
-            period = _period(seed_user, seed_periods_today, 4)
-            row = place_one_off(
-                _spec(seed_user), period,
-                row_to_place(), scenario_id=seed_user["scenario"].id,
+            rows = self._bought_at(
+                seed_user, seed_periods_today, "16.00", "6.35", "0.00",
             )
-            restate_price(row, Decimal("170.00"))
-            db.session.commit()
-            db.session.refresh(row)
-            assert [(v.effective_date, v.amount) for v in amount_versions(row.template)] == [
-                (None, Decimal("170.00")),
-            ]
-            assert newest_price(row.template) == Decimal("170.00")
-            assert row.estimated_amount is None
-            assert row.amount_source_id == ref_cache.amount_source_id(
-                AmountSourceEnum.TEMPLATE,
-            )
-            assert row.is_override is False
-            assert resolved_amount(row) == Decimal("170.00")
+            item_id = rows[0].template_id
 
-    def test_a_detached_row_is_re_attached(
+            assert amounts_planned_last([item_id]) == {item_id: Decimal("6.35")}
+
+    def test_an_item_with_no_amount_answers_none(
         self, app, seed_user, seed_periods_today,
     ):
-        """R-BAL37: the interim's OWN + flag row goes back to its definition."""
+        """Its one purchase budgets nothing, so there is no amount to show."""
         with app.app_context():
-            period = _period(seed_user, seed_periods_today, 4)
-            row = place_one_off(
-                _spec(seed_user), period,
-                row_to_place(), scenario_id=seed_user["scenario"].id,
-            )
-            state_own_amount(row, Decimal("170.00"))
-            row.is_override = True
-            db.session.commit()
+            rows = self._bought_at(seed_user, seed_periods_today, "0.00")
 
-            restate_price(row, Decimal("180.00"))
-            db.session.commit()
-            db.session.refresh(row)
-            assert row.estimated_amount is None
-            assert row.is_override is False
-            assert resolved_amount(row) == Decimal("180.00")
-            assert newest_price(row.template) == Decimal("180.00")
+            assert amounts_planned_last([rows[0].template_id]) == EMPTY_DICT
 
-    def test_the_version_the_rows_own_date_reads_is_the_one_corrected(
+    def test_a_deleted_one_is_read_only_where_no_other_is_left(
         self, app, seed_user, seed_periods_today,
     ):
-        """A cleared cadence's several versions: the row's date picks the version."""
+        """$6.35 deleted beside $16.00 answers $16.00; with both put away, $6.35."""
         with app.app_context():
-            period = _period(seed_user, seed_periods_today, 4)
-            row = place_one_off(
-                _spec(seed_user), period,
-                row_to_place(), scenario_id=seed_user["scenario"].id,
+            older, newer = self._bought_at(
+                seed_user, seed_periods_today, "16.00", "6.35",
             )
-            later = row.due_date + timedelta(days=30)
-            row.template.amount_versions.append(TemplateAmountVersion(
-                series_number=1, effective_date=later, amount=Decimal("200.00"),
-            ))
+            item_id = older.template_id
+            newer.is_deleted = True
             db.session.commit()
+            assert amounts_planned_last([item_id]) == {item_id: Decimal("16.00")}
 
-            restate_price(row, Decimal("170.00"))
+            older.is_deleted = True
             db.session.commit()
-            db.session.refresh(row)
-            assert [(v.effective_date, v.amount) for v in amount_versions(row.template)] == [
-                (None, Decimal("170.00")),
-                (later, Decimal("200.00")),
-            ]
-            assert resolved_amount(row) == Decimal("170.00")
+            assert amounts_planned_last([item_id]) == {item_id: Decimal("6.35")}
 
-
-class TestTheSeriesRowIsTheDefinitions:
-    """The version row belongs to the minted definition and goes with it."""
-
-    def test_the_version_names_the_definition(
+    def test_each_item_answers_its_own(
         self, app, seed_user, seed_periods_today,
     ):
-        """One ``template_amount_versions`` row, keyed on the new definition."""
+        """Two items asked of together, and one not asked of is left out."""
         with app.app_context():
-            period = _period(seed_user, seed_periods_today, 4)
-            row = place_one_off(
-                _spec(seed_user), period,
-                row_to_place(), scenario_id=seed_user["scenario"].id,
+            one, other, _unasked = (
+                self._bought_at(seed_user, seed_periods_today, amount)[0].template_id
+                for amount in ("16.00", "6.35", "99.00")
             )
-            db.session.commit()
 
-            stored = db.session.query(TemplateAmountVersion).filter_by(
-                transaction_template_id=row.template_id,
-            ).all()
-            assert len(stored) == 1
-            assert stored[0].effective_date is None
+            assert amounts_planned_last([one, other]) == {
+                one: Decimal("16.00"), other: Decimal("6.35"),
+            }

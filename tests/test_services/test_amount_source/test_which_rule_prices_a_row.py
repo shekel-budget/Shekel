@@ -250,11 +250,11 @@ class TestOneReadingOfATransferDefinition:
 class TestWhichRulePricesARow:
     """The classification, and the order two of its arms depend on."""
 
-    def test_a_one_off_placed_today_is_priced_by_its_definition(self, seed_user, seed_periods):
-        """An ordinary row since ``balance:X-bi-7b``: a rule-less definition prices it."""
+    def test_a_one_off_placed_today_owns_its_amount(self, seed_user, seed_periods):
+        """No schedule wrote it, so its amount is its own and its definition's prices it never."""
         txn = add_txn(db.session, seed_user, seed_periods[0], "Haircut", "35.00")
         assert txn.recurs is False and txn.is_placed is True
-        assert amount_rule(txn) is AmountRule.TEMPLATE
+        assert amount_rule(txn) is AmountRule.OWN
 
     def test_a_template_row_is_priced_by_its_definition(self, seed_user, seed_periods):
         """A generated row's price comes from the template's series."""

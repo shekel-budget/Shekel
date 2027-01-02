@@ -402,9 +402,8 @@ def _create_envelope(
     **Through the ONE producer of a one-off** (``one_off.place_one_off``,
     plan step ``balance:X-bi-7b`` leaf 7b-3, ruling **R-BAL24**): a
     rule-less DEFINITION carrying the answer's name, category and the
-    envelope flag, its first price ``$0.00`` with no date (step#5313), and
-    ONE row placed in the line's period -- dated at that paycheck's start,
-    answering it, priced by the definition.  It wrote a bare link-less
+    envelope flag, and ONE row placed in the line's period, budgeting ``$0.00``
+    and due on that paycheck's start.  It wrote a bare link-less
     ``Transaction`` until this leaf, so the container a merchant answer files
     into had no identity beyond its NAME (finding **N-328**); the definition
     IS that identity now, and the merchant's answer comes to name it
@@ -450,7 +449,6 @@ def _create_envelope(
             account_id=scope.accounts.new_envelope_id,
             transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
             name=creation.new_envelope.name,
-            amount=_NO_BUDGET,
             category_id=category.id,
             # What every envelope but two starts as (ruling#6448).
             leftover_answer_id=ref_cache.leftover_answer_id(
@@ -459,7 +457,7 @@ def _create_envelope(
         ),
         period,
         # Money the bank has already moved, which nobody planned (step#6129).
-        RowToPlace(COMES_OUT),
+        RowToPlace(_NO_BUDGET, COMES_OUT),
         # **The BASELINE scenario, unconditionally.**  A what-if scenario is a
         # hypothesis about money that has not moved, and a bank statement is
         # the opposite of one: this row records something that already
@@ -567,7 +565,8 @@ def _placed_or_held(
         accounts_of(definition).on(period.start_date).account_id, act,
     )
     return place_row_of(
-        definition, period, RowToPlace(COMES_OUT), scenario_id=scenario_id,
+        definition, period, RowToPlace(_NO_BUDGET, COMES_OUT),
+        scenario_id=scenario_id,
     ), True
 
 

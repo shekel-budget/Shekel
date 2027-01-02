@@ -53,6 +53,7 @@ from tests._test_helpers import (
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests.test_routes._notices import LEFT_IN_PLACE
 from tests.test_routes._repeats_on_page import unmodelled_unit_id
+from tests.test_routes._row_cards import submit_row_card
 from tests.test_routes.test_a_change_of_rhythm import _repeats
 from tests.test_routes.test_a_line_re_dated import _pay
 from tests.test_routes.test_an_answer_takes_the_whole_edit import _answered, _type_over
@@ -262,11 +263,12 @@ class TestWhatIsNotAsked:
         ).template
         second = one_off.place_row_of(
             bill, calendar_for(user_id).period_by_id(paydays[_APR_3].id),
-            row_to_place(due_date=_APR_6),
+            row_to_place("120.00", due_date=_APR_6),
             scenario_id=seed_user["scenario"].id,
         )
         db.session.commit()
-        _type_over(auth_client, second, "80.00")
+        typed = submit_row_card(auth_client, second, estimated_amount="80.00")
+        assert typed.status_code == 200, typed.data[:400]
 
         save_edit(auth_client, bill, **_monthly(amount="250.00"))
 
@@ -274,7 +276,13 @@ class TestWhatIsNotAsked:
             *_at("120.00", date(2026, 3, 9)), *_at("80.00", _APR_6),
             *_at("250.00", *_MONTHLY_DATES),
         ])
-        _asks_nothing_more(auth_client, bill)
+
+        save_edit(auth_client, bill, name="Party again")
+        save_edit(auth_client, bill, amount="275.00")
+        assert _owed(bill) == sorted([
+            *_at("120.00", date(2026, 3, 9)), *_at("80.00", _APR_6),
+            *_at("275.00", *_MONTHLY_DATES),
+        ])
 
     def test_one_holding_a_note_is_named_and_keeps_its_price(self, auth_client, paying):
         """Apr 3's note keeps it, at the $100.00 it cost, and the notice says why."""

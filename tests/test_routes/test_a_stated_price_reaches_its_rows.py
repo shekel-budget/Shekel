@@ -64,11 +64,16 @@ def _on_feb_14():
         yield
 
 
+def _noon_on(day):
+    """Noon Eastern on *day*."""
+    return datetime(day.year, day.month, day.day, 17, tzinfo=timezone.utc)
+
+
 def _made_on(template, day):
     """Record *template*'s first price at noon Eastern on *day*, the day it was made."""
     first, = template.amount_versions
     assert first.effective_date is None
-    first.created_at = datetime(day.year, day.month, day.day, 17, tzinfo=timezone.utc)
+    first.created_at = _noon_on(day)
     db.session.commit()
     return template
 
@@ -83,9 +88,16 @@ def _monthly(seed_user, kind, starts_on, price, *, made_on=_FEB_13):
 
 
 def _once(seed_user, kind, period, price, *, made_on=_FEB_13):
-    """A one-time *kind* due on *period*'s payday, made on *made_on*."""
+    """A one-time *kind* due on *period*'s payday, made on *made_on*.
+
+    A transfer's price is its definition's; a bill's amount is its own, so the day it was
+    typed is the day the bill was added (step#6532).
+    """
     if kind == "bill":
-        return _made_on(placed_one_off(seed_user, period, amount=price).template, made_on)
+        row = placed_one_off(seed_user, period, amount=price)
+        row.created_at = _noon_on(made_on)
+        db.session.commit()
+        return row.template
     transfer = place_one_time_transfer(
         OneTimeTransferToPlace(
             user_id=seed_user["user"].id,

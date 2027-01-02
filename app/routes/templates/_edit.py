@@ -86,6 +86,12 @@ TXN_TEMPLATE_KIND = RecurrenceConflictKind(
 )
 
 
+#: Why a one-time item made to repeat is refused with no amount (step#6532): each of its
+#: purchases has one of its own, and the schedule would write bills at none.
+_REPEATS_AT_NO_AMOUNT = (
+    "Type an amount for '{name}'. Once it repeats, each new bill is planned at it."
+)
+
 #: Why the definition's own doors refuse one of a card's own items (step#1038,
 #: ruling#5568; step#1247).  Formatted with the item's name, which the owner
 #: may have changed, and its kind's words (``CARD_ITEM_WORDS``).  The item is
@@ -153,6 +159,21 @@ def _refused(template_id: int, why: str) -> Response:
     return redirect(url_for("templates.edit_template", template_id=template_id))
 
 
+def _refusal_of_no_amount(template: TransactionTemplate) -> str | None:
+    """Return why *template* may not repeat as the save leaves it, or ``None``.
+
+    The form's Amount box is required, so this is a page sent some other way: written, the
+    schedule's bills would be ones no price answers, and every screen that adds them up
+    would refuse.
+    """
+    if (
+        template.recurs and not template.amount_versions
+        and template_amount_service.owns_its_amount(template)
+    ):
+        return _REPEATS_AT_NO_AMOUNT.format(name=template.name)
+    return None
+
+
 def _write_the_fields(
     template: TransactionTemplate, data: dict, pass_ctx: BalanceContext,
     before: PreEditTemplateState,
@@ -203,7 +224,8 @@ def _write_the_fields(
     definition_edit.apply_fields(template, data)
     # Asked of the item as the whole save leaves it, its schedule written before this.
     cannot_be = (
-        unplanned_expense.refusal_of(template)
+        _refusal_of_no_amount(template)
+        or unplanned_expense.refusal_of(template)
         or tax_return_items.refusal_of(template, pass_ctx)
     )
     return takes_effect if cannot_be is None else _refused(template_id, cannot_be)

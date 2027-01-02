@@ -76,7 +76,8 @@ class Round:
 
     Attributes:
         day: The day it was due, which its price is read on.
-        series_number: Which of its item's price series priced it.
+        series_number: Which of its item's price series priced it, or ``None`` for one
+            whose amount was its own.
         last_paycheck_id: The saved paycheck its last row is in: it is over when that one is.
         spent: What was spent on it, refunds taken off.
         saved: What it saved, below zero where it spent what an earlier one had (module
@@ -86,7 +87,7 @@ class Round:
     """
 
     day: date
-    series_number: int
+    series_number: int | None
     last_paycheck_id: int
     spent: Decimal
     saved: Decimal

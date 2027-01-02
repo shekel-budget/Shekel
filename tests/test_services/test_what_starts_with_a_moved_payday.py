@@ -47,6 +47,7 @@ from tests._events import paid, transferred
 from tests._goal_splits import a_named_goal, a_split
 from tests._moved_paydays import put_payday_on
 from tests._recurring_items import (
+    empty_savings,
     fund_from,
     monthly_item,
     on_another_account,
@@ -57,8 +58,8 @@ from tests._recurring_items import (
 from tests._salary_profiles import job_and_its_paycheck
 from tests._test_helpers import (
     add_test_pay_stub,
-    add_txn,
     bare_expense_template,
+    create_transfer,
     freeze_today,
     make_cadence_rule,
     rhythm_of,
@@ -247,11 +248,18 @@ class TestANewPrice:
         assert _typed_at(item) <= typed
 
     @pytest.mark.parametrize("due, starts", [(None, _jan(29)), (_jan(30), _jan(30))])
-    def test_of_a_one_time_item_by_whether_it_has_a_day(
+    def test_of_a_transfer_with_no_schedule_by_whether_it_has_a_day(
         self, seed_user, seed_periods, put, due, starts,
     ):
-        """One nobody gave a day is due on its payday; one due Jan 30 is due Jan 30."""
-        row = add_txn(db.session, seed_user, seed_periods[2], "Shoes", "100.00", due_date=due)
+        """One nobody gave a day is due on its payday; one due Jan 30 is due Jan 30.
+
+        A transfer alone: a one-time purchase keeps its own amount, so its item has no
+        price to start from a day (step#6532).
+        """
+        row = create_transfer(
+            seed_user, seed_user["account"], empty_savings(seed_user), seed_periods[2],
+            due_date=due,
+        )
         item = _dearer(row.template)
 
         put(_jan(30), _jan(29))

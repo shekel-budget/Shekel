@@ -7,7 +7,7 @@ and whether a row sits on other accounts than its definition
 (:func:`sits_off_its_definitions_accounts`), which every reader of the account half of an
 edit asks (**ruling#3230**), with the ones a definition that does not repeat keeps for their
 owner (:func:`changed_by_hand`); and whether it takes its definition's price at all
-(:func:`takes_its_definitions_price`), which the price half asks (step#6530).
+(:func:`takes_its_definitions_price`), which the price half asks (step#6532).
 
 **None of them is hidden** (step#5217): a month its owner deleted has no row and comes back
 from its item's page alone (:mod:`app.services.deleted_month_return`), and which rows an
@@ -30,7 +30,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services._line_dates import LineDates
-from app.services._occurrence_claims import answer_key, occurrence_keys, plans_nothing
+from app.services._occurrence_claims import answer_key, occurrence_keys
 from app.services._template_rows import row_selector_for
 from app.services.balance_at import BalanceContext
 from app.services.card_today import date_left_by_a_move
@@ -245,22 +245,17 @@ def changed_by_hand(
 
 
 def takes_its_definitions_price(row: Transaction | Transfer) -> bool:
-    """Whether *row* is one its definition could price.
+    """Whether *row* is one its definition could price: one its schedule wrote.
 
-    ``False`` for one kind: the line where money left over waits beside a bill (two
-    Decisions on step#6530).  It answers no day of the schedule and states no amount
-    (:func:`~app.services._occurrence_claims.plans_nothing`), so a new price is no
-    question to ask of it, and given that price it would be a second bill with the
-    carried money added to it.  In a paycheck where its item is an envelope the same row
-    is that paycheck's envelope, which takes the budget with the carried money on top
-    (ruling#3978).
+    Every other keeps an amount of its own (step#6532), so a new price is no question to
+    ask of it.  Given that price, the line where money left over waits would be a second
+    bill or a second envelope, with the carried money on top: $600.00 of Groceries closed
+    and $25.00 waiting beside it would budget that paycheck $1,225.00.
 
     Args:
         row: A row of the definition.
     """
-    if isinstance(row, Transfer):
-        return True
-    return row.tracks_purchases or not plans_nothing(row)
+    return isinstance(row, Transfer) or row.recurs
 
 
 __all__ = [

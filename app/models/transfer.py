@@ -21,8 +21,11 @@ from app.models.amount_ownership import from_columns
 from app.models.columns import (
     CreatedAt,
     DeletedFlag,
+    OccursOn,
     OverrideFlag,
     OwnerId,
+    PlaceInLine,
+    PriceSeriesNumber,
     ScenarioId,
     StatusId,
     UpdatedAt,
@@ -420,50 +423,18 @@ class Transfer(DueDatedMixin, OptimisticLockMixin, db.Model):
     # follow it with a posting reconcile, until task#3075 deleted
     # the stored ledger's transfer doors.)
     _definition_key = "transfer_template_id"
-    # WHICH OCCURRENCE this transfer is.  A GENERATED transfer's is the date
-    # its template's cadence named when the transfer recurrence engine wrote
-    # it: the parallel of ``Transaction.occurs_on``, which carries the full
-    # statement; both engines write it from the same
-    # ``PlannedOccurrence.occurrence`` and the shared skip predicate reads it
-    # identically, so a divergence here would be the drift
-    # ``_recurrence_common`` exists to prevent (plan step **R17**).  A transfer
-    # the one-time transfer's producer (``one_time_transfer``) PLACES answers the
-    # due date somebody gave it, and none where nobody did (step#6536): it
-    # writes the two equal at birth, and ``transfer_service`` writes
-    # ``occurs_on`` beside a placed transfer's due date whenever that date
-    # moves (ruling **R-BAL94**).  One placed shape differs until its date
-    # first moves: a cleared cadence's survivor keeps the occurrence its
-    # cadence named (``transfer_service/_update.py``'s due-date arm).  An
-    # ad-hoc transfer answers no occurrence (NULL).
-    #
-    # **It was never mirrored onto the two shadow transactions** plan step
-    # ``balance:X-bi-6-4d-2`` deleted: a shadow was not the rule's own row
-    # (``transfer_service`` created it from the parent, never the recurrence
-    # engine from an occurrence), and no generate pass asked a shadow whether
-    # an occurrence had been written.
-    occurs_on = db.Column(db.Date, nullable=True)
-    # WHICH PLACE IN ITS SCHEDULE'S LINE this transfer answers (step#5216,
-    # ruling#5682): the parallel of ``Transaction.place_in_line``, which
-    # carries the full statement, and the unique key of a transfer that has one
-    # (``idx_transfers_template_scenario_place``).  NULL where it answers no
-    # place: an undated transfer, every transfer of a definition with no
-    # schedule (the one-time branch's, and a cleared cadence's survivor), an
-    # ad-hoc transfer, and one off its definition's schedule.
-    place_in_line = db.Column(db.Integer, nullable=True)
-    # Which of its definition's price series prices this transfer (step#5216's
-    # task#6205): the parallel of ``Transaction.series_number``, which carries the
-    # argument.  NULL on an ad-hoc transfer, which owns its figure and names no
-    # definition (``ck_transfers_template_row_names_its_series``).
-    series_number = db.Column(db.Integer, nullable=True)
-    # The day a repeating transfer came onto the CARD it pays, the parallel of
-    # ``Transaction.on_card_from``, which carries the full statement
-    # (**ruling#4836**).  NULL into any other account, and on a card's own worked-out
-    # payment, whose rows its repeat places (ruling#2669, ruling#2671).
-    on_card_from = db.Column(db.Date, nullable=True)
-    # The day the transfer's repeat gave it on the date it answers, the parallel of
-    # ``Transaction.first_due_on``, which carries the full statement
-    # (**ruling#5109**).  NULL on a transfer no repeat wrote, took in or kept.
-    first_due_on = db.Column(db.Date, nullable=True)
+    # NULL on an ad-hoc transfer, and on a one-time one nobody gave a day (step#6536).  A
+    # one-time transfer given a day answers that day (``one_time_transfer``): the two are
+    # written equal at birth, and ``transfer_service`` writes this beside the due date
+    # whenever that moves (ruling **R-BAL94**).  One placed shape differs until its date
+    # first moves: a cleared cadence's survivor keeps the occurrence its cadence named
+    # (``transfer_service/_update.py``'s due-date arm).
+    occurs_on: Mapped[OccursOn]
+    # NULL also on every transfer of a definition with no schedule.
+    place_in_line: Mapped[PlaceInLine]
+    # NULL on an ad-hoc transfer alone, which owns its figure and names no definition
+    # (``ck_transfers_template_row_names_its_series``).
+    series_number: Mapped[PriceSeriesNumber]
     # The last balance typed for the card that this payment is NOT in
     # (task#5093), while the payment is unpaid: he can say so before it is Paid, when no
     # side exists to hold it.  Paid moves it onto the side (``EventSide.after_balance_id``,
@@ -581,8 +552,8 @@ class Transfer(DueDatedMixin, OptimisticLockMixin, db.Model):
         """True when this transfer's definition has a recurrence rule.
 
         **The ONE accessor for "is there a cadence to derive this transfer
-        from"** (plan step ``balance:X-ci-1``, the twin of
-        :attr:`Transaction.recurs` under ruling **R-BAL20**): it delegates to
+        from"** (plan step ``balance:X-ci-1``).  It is asked of the definition, where
+        :attr:`Transaction.recurs` is asked of its row (task#8006): it delegates to
         :attr:`TransferTemplate.recurs` and is what every site that used to
         read ``transfer_template_id`` as *generated* reads instead -- the
         override flip on a typed figure or a period move
@@ -619,7 +590,7 @@ class Transfer(DueDatedMixin, OptimisticLockMixin, db.Model):
         """True when this transfer was PLACED by a rule-less definition.
 
         **The ONE accessor for "is this a one-time transfer"** (plan step
-        ``balance:X-ci-1``, the twin of :attr:`Transaction.is_placed`): a
+        ``balance:X-ci-1``), asked of its definition as :attr:`recurs` is: a
         definition with no recurrence rule PLACES its one transfer
         (``one_time_transfer.place_one_time_transfer``, in the paycheck its
         caller chose, holding the day the caller gives or none) where a definition

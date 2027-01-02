@@ -16,10 +16,10 @@ function of it where tables share the key (:func:`owner_key`, :func:`amount_sour
 :mod:`app.models._definition_owner`), and its model's own where one table has it.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, func, text
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String, func, text
 from sqlalchemy.orm import MappedColumn, mapped_column
 
 from app.utils.bearer_tokens import TOKEN_HASH_LENGTH
@@ -84,6 +84,48 @@ OverrideFlag = Annotated[bool, mapped_column(
 DeletedFlag = Annotated[bool, mapped_column(
     Boolean, nullable=False, default=False, server_default=text("false"),
 )]
+
+#: WHICH OCCURRENCE of its definition's schedule a row of the plan is: the date the schedule named
+#: when the recurrence engine wrote it (plan step **R17**).  Since step#5216 it is a row's
+#: identity only while it holds no place in a schedule's line (:data:`PlaceInLine`, ruling#5682):
+#: a placed row's is its DATE, which a change of its schedule's dates moves.  This and the two
+#: types below are part of what the row IS, and deliberately not in
+#: ``recurrence_engine._amounts.DerivedRowFields``, what the definition DERIVES for a period: a
+#: maintain pass writes those onto every row it keeps.  It rewrites this one for one reason alone:
+#: the row's place has a new date, today or later (ruling#5204, ``app/services/_line_dates.py``).
+#:
+#: **It is what makes a MOVED row durable**, which is finding **D57**.  The generate pass used to
+#: ask "does this PAY PERIOD hold a row", so a row the owner moved to a neighbouring paycheck
+#: emptied the period its occurrence named and the next whole-schedule pass wrote a second one:
+#: measured on a production clone 2026-08-27 at **8 rows from ONE pass**, seven of them already
+#: Paid.  ``pay_period_id`` is the FUNDING and the owner may move it; this column is the cadence.
+#:
+#: NULL where the row answers no occurrence; each model says which of its rows do not.
+OccursOn = Annotated[date | None, mapped_column(Date, nullable=True)]
+
+#: WHICH PLACE IN ITS SCHEDULE'S LINE a row of the plan answers (step#5216, ruling#5682): the 1st,
+#: 2nd, 3rd... occurrence of its definition's schedule, numbered as the walk numbers it
+#: (``recurrence._occurrence._numbered``, from the ``from_place`` of its terms).  A change of when
+#: the bills fall due re-dates the line, so the date an occurrence falls due on can move while its
+#: place does not, and what the owner did to it (paid it, deleted it, gave it its own price) stays
+#: with it.  It is the unique key of a row that has one
+#: (``idx_transactions_template_scenario_place``, ``idx_transfers_template_scenario_place``).
+#:
+#: **NULL where the row answers no place**, which ``occurs_on`` alone decided when the migration
+#: gave each existing row its place (``6b51949c2c1b``, whose docstring lists every kind): a row no
+#: schedule wrote, and a dated row OFF its definition's schedule.  **That last NULL is the stored
+#: fact**, and no later save works it out again from the row's date: which row answers each date
+#: is settled once, when a line begins (:mod:`app.services.line_start`, task#6406).
+PlaceInLine = Annotated[int | None, mapped_column(Integer, nullable=True)]
+
+#: WHICH OF ITS DEFINITION'S PRICE SERIES prices a row of the plan, if one does
+#: (``TemplateAmountVersion.series_number``, whose module says why there can be several;
+#: step#5216's task#6205).  A row keeps the number it was written with, so a bill left due by an
+#: old schedule goes on reading that schedule's price; one a new schedule's line takes in is the
+#: one exception (``line_start.begin_the_line``).
+#:
+#: NULL where none does; each model says which of its rows those are, and the CHECK that holds it.
+PriceSeriesNumber = Annotated[int | None, mapped_column(Integer, nullable=True)]
 
 #: When the row was written: the instant its transaction BEGAN, by the database's clock.  Of two
 #: transactions the later to begin can be the first to commit, so it puts no two rows in order.  A

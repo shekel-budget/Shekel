@@ -240,9 +240,9 @@ class TransactionCreateSchema(LeftoverAnswerFieldsMixin, OneTimeAnswerSchema):
 
     A one-off is a rule-less DEFINITION plus its placed row since plan step
     ``balance:X-bi-7b`` (ruling **R-BAL20**), so this schema validates the
-    inputs to BOTH: what the definition says (``name``, the figure, the
+    inputs to BOTH: what the definition says (``name``, the
     category, the type, what happens to money left over, whether a companion
-    sees it) and where its row goes (the account, the paycheck, the scenario,
+    sees it) and what its row says (the figure, the account, the paycheck, the scenario,
     an optional due date and note).  The route hands the first set to
     ``one_off.OneOffToPlace`` and the second to the producer's placing
     arguments.

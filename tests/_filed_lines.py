@@ -7,7 +7,6 @@ something else sends what a page drawn now would (:func:`answered`).
 """
 
 from dataclasses import replace
-from decimal import Decimal
 
 from app import ref_cache
 from app.enums import TxnTypeEnum
@@ -155,11 +154,10 @@ def a_one_off_envelope(
             account_id=(account or seed_user["account"]).id,
             transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
             name=name,
-            amount=Decimal("0.00"),
             category_id=category.id,
             leftover_answer_id=leftover_answer_for(is_envelope=True),
         ),
-        period, row_to_place(due_date=due_date),
+        period, row_to_place("0.00", due_date=due_date),
         scenario_id=seed_user["scenario"].id,
     )
     db.session.commit()

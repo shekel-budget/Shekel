@@ -56,7 +56,9 @@ was there.
 (:func:`~app.services.template_amount_service.open_next_series`, task#6205 and task#6441), a
 copy of the ones before it until an amount is stated.  So an amount set beside the schedule is
 the new schedule's, and a row it has nothing for keeps the price it had: a $100.00 transfer due
-Apr 3, stopped and then made $250.00 a month on the 25th, still costs $100.00 on Apr 3.
+Apr 3, stopped and then made $250.00 a month on the 25th, still costs $100.00 on Apr 3.  **A
+one-time bill's item has none before it** (step#6532): each of its purchases has an amount of its
+own, and the schedule's first price is the one typed beside it.
 
 **The edit page's list asks the same question before the save** (:func:`once_it_begins`), so it
 shows the row each date will have.
@@ -71,6 +73,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import NamedTuple
 
+from app.enums import AmountSourceEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
@@ -78,6 +81,7 @@ from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import recurrence_engine, transfer_recurrence, transfer_service
 from app.services._line_dates import endless
+from app.services.amount_ownership import declare_derived
 from app.services.balance_at import BalanceContext
 from app.services.definition_accounts import MoneyAccounts
 from app.services.deleted_occurrences import (
@@ -99,6 +103,7 @@ from app.services.recurrence import (
 from app.services.recurring_definition import UnsavedDefinition
 from app.services.template_amount_service import current_series, open_next_series
 from app.utils.by_day import ByDay
+from app.utils.dates import to_display_date
 
 
 class _TakenRow(NamedTuple):
@@ -334,8 +339,8 @@ def begin_the_line(
     is what a later date typed carries with it, so a paid row takes one too, and so does a
     month deleted (:func:`~app.services.deleted_occurrences.take_into_the_line`).
 
-    **A row already due keeps the price it had** (task#6205, **ruling#4960**: an old
-    bill costs what it did), and one due today or later reads the new schedule's: rent made
+    **A row already due keeps the price it had** (:func:`_keeps_its_price`), and one due
+    today or later reads the new schedule's: rent made
     $2,400.00 every two months on Dec 10 has Jan 1's at the new amount, whatever day it
     starts.  It is judged on the day the row is due before the save, which is when it became
     an old bill, though the save may move it onto a card or into a later paycheck.
@@ -377,9 +382,25 @@ def begin_the_line(
     for row, place in taken:
         _take_in(
             row, place,
-            row.series_number if row.due_date < ctx.as_of else series_number,
+            row.series_number if _keeps_its_price(row, ctx.as_of) else series_number,
         )
     return frozenset(row.id for row, _place in taken)
+
+
+def _keeps_its_price(row: Transaction | Transfer, today: date) -> bool:
+    """Whether *row* was due before its item's new schedule, and so costs what it did.
+
+    Task#6205, **ruling#4960**: an old bill costs what it did.  **But for a purchase added
+    today**: a figure typed today and put right today was typed wrong (step#5313).  A
+    one-time $162.25 added today, due yesterday and made to repeat at $200.00, is $200.00.
+
+    Args:
+        row: A row the new schedule takes in, before any write.
+        today: The day of the save.
+    """
+    if row.due_date >= today:
+        return False
+    return row.series_number is not None or to_display_date(row.created_at) != today
 
 
 def price_those_taken_from(
@@ -410,9 +431,13 @@ def price_those_taken_from(
 
 
 def _take_in(
-    row: Transaction | Transfer, place_in_line: int, series_number: int,
+    row: Transaction | Transfer, place_in_line: int, series_number: int | None,
 ) -> None:
     """Write *place_in_line* onto *row*, with the price series it reads there.
+
+    **A purchase that reads one is priced by its item from then on**, its own amount gone
+    (step#6532).  A row that read one already keeps whichever it had, an amount its owner
+    typed over it among them.
 
     A row no repeat wrote takes the day it is due as its first
     (``ck_transactions_place_has_a_first_day`` and its transfer twin), which has stood for it
@@ -423,12 +448,15 @@ def _take_in(
     Args:
         row: A row in any state.  A transfer is written by the transfer service.
         place_in_line: Its place.
-        series_number: Which of its definition's price series prices it.
+        series_number: Which of its definition's price series prices it; ``None`` for a
+            purchase that keeps an amount of its own.
     """
     if isinstance(row, Transfer):
         transfer_service.take_into_the_line(row, place_in_line, series_number)
         return
     row.place_in_line = place_in_line
+    if row.series_number is None and series_number is not None:
+        declare_derived(row, AmountSourceEnum.TEMPLATE)
     row.series_number = series_number
     if row.first_due_on is None:
         day = row.due_date

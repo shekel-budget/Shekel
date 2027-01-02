@@ -495,7 +495,13 @@ class TestTheKeysAndChecks:
                 "ck_transactions_place_is_a_dated_occurrence",
             ),
             (
-                "transactions", {"first_due_on": None},
+                # An amount of its own and no price list, as a plan with no first day has, so
+                # that the day it answers is all that is wrong with it.
+                "transactions",
+                {
+                    "first_due_on": None, "estimated_amount": Decimal("100.00"),
+                    "amount_source_id": None, "series_number": None,
+                },
                 "ck_transactions_occurrence_is_a_schedules",
             ),
             ("transfers", {"place_in_line": 0}, "ck_transfers_positive_place_in_line"),

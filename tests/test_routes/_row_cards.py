@@ -2,8 +2,6 @@
 browser posts it, with the row or the transfer each opens on.
 """
 
-from decimal import Decimal
-
 from werkzeug.datastructures import MultiDict
 
 from app import ref_cache
@@ -16,13 +14,14 @@ from tests._statement_forms import form_fields
 from tests._test_helpers import derived_span, leftover_answer_for, row_to_place
 
 
-def placed_one_off(seed_user, period, *, due_date=None, is_envelope=False, **item):
+def placed_one_off(
+        seed_user, period, *, amount="162.25", due_date=None, is_envelope=False, **item,
+):
     """Place a one-off in *period* through the one producer (leaf 7b-1).
 
     Kayla's Kindle, a $162.25 bill on checking filed under Groceries, but for
     what *item* says of it, as ``OneOffToPlace`` names each part.
     """
-    stated = {"name": "Kayla's Kindle", "amount": "162.25", **item}
     row = place_one_off(
         OneOffToPlace(
             user_id=seed_user["user"].id,
@@ -30,9 +29,9 @@ def placed_one_off(seed_user, period, *, due_date=None, is_envelope=False, **ite
             transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
             category_id=seed_user["categories"]["Groceries"].id,
             leftover_answer_id=leftover_answer_for(is_envelope=is_envelope),
-            **{**stated, "amount": Decimal(stated["amount"])},
+            **{"name": "Kayla's Kindle", **item},
         ),
-        derived_span(period), row_to_place(due_date=due_date),
+        derived_span(period), row_to_place(amount, due_date=due_date),
         scenario_id=seed_user["scenario"].id,
     )
     db.session.commit()

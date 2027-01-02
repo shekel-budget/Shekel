@@ -359,6 +359,9 @@ def _fields_of_kept_rows(acts: MaintainActs, template, schedule, named, work) ->
       holds one was written by its salary profile's deactivation: one an owner typed is
       changed by hand, so it is held back before this
       (``GenerationSchedule.is_an_edit`` says which passes state a price).
+    * **And every pass leaves the amount of a row that names no price list**: a purchase
+      already due when its item was given a schedule costs what it did
+      (``line_start.begin_the_line``, **ruling#4960**).
 
     Args:
         acts: The engine's own acts; ``derive_for`` states the fields.
@@ -380,7 +383,9 @@ def _fields_of_kept_rows(acts: MaintainActs, template, schedule, named, work) ->
                 name: getattr(row, name) for name in fields._fields
                 if name not in _WHERE_A_ROW_IS
             })
-        elif owns_its_amount(row) and not schedule.is_an_edit:
+        elif owns_its_amount(row) and (
+            row.series_number is None or not schedule.is_an_edit
+        ):
             fields = fields._replace(amount_ownership=row.amount_ownership)
         kept[row.id] = fields
     return kept

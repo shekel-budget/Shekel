@@ -12,7 +12,7 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
-from tests._card_files import feb, jan, visa_with_files
+from tests._card_files import answered, feb, jan, visa_with_files
 from tests._card_payments import (
     cancel_payment_due, payday_payoff, payment_due, settle_payment,
 )
@@ -330,20 +330,71 @@ def test_a_balance_typed_since_stands_until_its_own_day_is_closed(
     """$80.00 typed on Jan 24, the file's last day: the card owes it, as it did, from that day.
 
     So the payment asks what it did, and checking holds what it did.  Jan 24's correction was
-    -35.00, off a ledger of $45.00, and is -5.00 off one of $75.00.
+    -35.00, off a ledger of $45.00, and is -5.00 off one of $75.00: the history says $35.00 and
+    $5.00 more owed.  Beside the bank, which has no balance for Jan 24, only what Jan 20 put right
+    is counted, and it is 30.00 no more.
     """
     visa.types_0_and_30_posts_that_evening()
     visa.types("80.00", _TODAY)
     card = visa.card.id
+    bank, page = f"bank/{card}", f"page/accounts/{card}"
+    of_none = dict.fromkeys(("bank_lines", "residue", "bank_balance", "gap", "off_by"), "None")
+    before = "0.00, 0.00, 0.00"
 
     assert _said(tmp_path, {
         **read,
         f"cash/{card}/each-day/{jan(23)}": "-45.00", f"cash/{card}/each-day/{_TODAY}": "-80.00",
         f"cash/{seed_user['account'].id}/each-day/{jan(30)}": "920.00",
         **_put_right(card, "-35.00", "35.00", on=_TODAY),
+        **_beside_the_bank(card, jan(20), bank_lines="-30.00", recorded="-30.00", asserted="30.00",
+                           bank_balance="-30.00", gap="30.00", off_by="30.00"),
+        **_beside_the_bank(card, _TODAY, asserted="-35.00", app_balance="-80.00",
+                           waiting_through="-12.00", **of_none),
+        **{f"{bank}/in-all/{total}": "30.00"
+           for total in ("asserted_total", "asserted_gross", "standing_gap")},
+        f"{page}/balance-history": amounts("80.00, 45.00, 35.00, 0.00, 30.00, -30.00", before),
+        f"{page}/statements/agreement": amounts(
+            "30.00, 30.00, 30.00", "-30.00, -30.00, 30.00, -30.00, 0.00, 30.00",
+            "0.00, -35.00, -80.00",
+        ),
     }) == {
         f"cash/{card}/each-day/{jan(23)}": "-75.00", **_put_right(card, _GONE, _GONE),
         **_put_right(card, "-5.00", "5.00", on=_TODAY),
+        f"{bank}/{jan(20)}/app_balance": "-30.00",
+        **{f"{bank}/{jan(20)}/{of}": "0.00" for of in ("asserted", "gap", "off_by")},
+        f"{bank}/{_TODAY}/asserted": "-5.00",
+        **{f"{bank}/in-all/{total}": "0.00" for total in (
+            "asserted_total", "asserted_gross", "standing_gap", "constant_offset")},
+        f"{page}/balance-history": amounts(
+            "80.00, 75.00, 5.00, 0.00, 30.00, 30.00, 0.00", before,
+        ),
+        f"{page}/statements/agreement": amounts(
+            "0.00, 0.00, 0.00", "-30.00, -30.00, -30.00, -30.00, 0.00", "0.00, -5.00, -80.00",
+        ),
+    }
+
+
+def test_money_back_that_evening_explains_the_next_balance(visa, read, tmp_path):
+    """$30.00 typed on Jan 20 and given back that evening, and $0.00 typed on Jan 24.
+
+    The version before had $30.00 owed on the 24th, $30.00 more than was typed, and nothing to
+    explain it.  By the bank the card owes nothing from Jan 20, so there is nothing to explain.
+    """
+    [refund] = visa.buys(("-30.00", jan(20)))
+    visa.types("30.00", jan(20))
+    [line] = visa.file("0.00", (jan(20), "30.00"), through=_TODAY)
+    answered(line, refund)
+    visa.types("0.00", _TODAY)
+    card = visa.card.id
+    of = f"card/{card}/unexplained"
+    said = {f"{of}/by": "30.00", f"{of}/on": str(_TODAY), f"{of}/asks/{jan(30)}": "30.00"}
+
+    assert _said(tmp_path, {
+        **read, f"bank/{card}/{jan(20)}/bank_balance": "0.00",
+        **_put_right(card, "-60.00", "60.00"), **_put_right(card, "30.00", on=_TODAY), **said,
+    }) == {
+        **_put_right(card, "-30.00", "30.00"), **_put_right(card, _GONE, _GONE, on=_TODAY),
+        **dict.fromkeys(said, _GONE), of: "None",
     }
 
 
@@ -377,7 +428,7 @@ def test_the_cards_pages_say_the_banks_figure(visa, read, tmp_path):
     of, bank = f"page/accounts/{card}", f"bank/{card}"
     # The one typed before it, and what the card's books opened with, stay as they are.
     before = "0.00, 0.00, 0.00, 9.00"
-    box, history = "0.00, 0.00, 30.00, 30.00", amounts("0.00, 30.00, 30.00", before)
+    box, history = "0.00, 0.00, 30.00, 30.00", amounts("0.00, 30.00, -30.00", before)
     told = amounts("0.00, 30.00, 30.00, 0.00", before)
 
     said = _said(tmp_path, {

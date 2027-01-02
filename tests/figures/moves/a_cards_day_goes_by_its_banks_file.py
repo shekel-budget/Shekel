@@ -18,10 +18,10 @@ have read five days more.  What moves is what the two are apart, and nothing by 
 
 Not stated here, so a run on a dump holding one fails: money a typed balance holds that its bank
 took later, or took by then that the balance does not hold; two balances typed for one day; a
-payment smaller than what it changes by, or one of nothing by a card in credit; one that no longer
-stands where it did among its day's items; a card its payment does not pay in full; a balance
-sheet whose page gains or loses the card's line; and a page to the dollar where two amounts that
-round alike no longer do.
+payment still to pay that was due before the last balance typed; one smaller than what it changes
+by, or one of nothing by a card in credit; one that no longer stands where it did among its day's
+items; a card its payment does not pay in full; a balance sheet whose page gains or loses the
+card's line; and a page to the dollar where two amounts that round alike no longer do.
 """
 
 import calendar
@@ -188,6 +188,7 @@ class _Moved:
         self._beside_the_bank()
         self._books()
         self._paychecks()
+        self._unexplained()
         self._what_is_owed()
         for payment in payments:
             self._asked(payment)
@@ -319,10 +320,13 @@ class _Moved:
         asserted = [
             Decimal(said) for day in days
             if (said := self.now[f"{of}/{day}/asserted"]) != "None"
+            and self.was[f"{of}/{day}/bank_balance"] != "None"
         ]
         self.now[f"{of}/in-all/asserted_total"] = figure_text(sum(asserted))
         self.now[f"{of}/in-all/asserted_gross"] = figure_text(sum(map(abs, asserted)))
-        self.put(f"{of}/in-all/standing_gap", self.more(self.card, days[-1]))
+        priced = [day for day in days if self.was[f"{of}/{day}/off_by"] != "None"]
+        if priced:
+            self.put(f"{of}/in-all/standing_gap", self.more(self.card, priced[-1]))
         apart = {self.now[f"{of}/{day}/off_by"] for day in days} - {"None"}
         self.now[f"{of}/in-all/constant_offset"] = apart.pop() if len(apart) == 1 else "None"
 
@@ -378,6 +382,17 @@ class _Moved:
                 self.put(f"{of}/balance", ends)
                 self.put(f"{of}/period_timing", ends - before - net - corrected)
                 before = ends
+
+    def _unexplained(self) -> None:
+        """How much less the last balance typed has owed than the records explain, if it has."""
+        of = f"card/{self.card}/unexplained"
+        if f"{of}/by" not in self.was:
+            return
+        self.put(f"{of}/by", self.corrects.get(date.fromisoformat(self.was[f"{of}/on"]), _ZERO))
+        if self.now[f"{of}/by"] == _NOTHING:
+            self.now = {name: said for name, said in self.now.items()
+                        if not name.startswith(f"{of}/")}
+            self.now[of] = "None"
 
     def _what_is_owed(self) -> None:
         """What the card's page leads with: what is owed at its day, and by its statement's."""
@@ -857,7 +872,7 @@ class _Cards(_Pages):
         for one in reversed(self.moved.typed):
             corrected = self._corrected(one.day)
             rows += [said[at], *([figure_text(abs(one.sets))] if one.by_the_bank else [])]
-            rows += [figure_text(abs(one.sets - corrected)), figure_text(abs(corrected))]
+            rows += [figure_text(abs(one.sets - corrected)), figure_text(-corrected)]
             at += 3
         return BETWEEN.join([*rows, *said[at:]])
 
@@ -910,13 +925,18 @@ class _Cards(_Pages):
         self.now[page] = BETWEEN.join([head.text(), *now])
 
     def _row_beside_the_bank(self, reading: "dict[str, str]", day: date) -> "Iterator[str]":
-        """What one day of the comparison says: some figures always, some where they are not 0."""
+        """What one day of the comparison says: some figures always, some where they are not 0.
+
+        What the bank has yet to post by then is said only of a day it has a balance for.
+        """
+        of = f"bank/{self.moved.card}/{day}"
+        priced = reading[f"{of}/bank_balance"] != "None"
         for figure, always in (
             ("bank_lines", True), ("recorded", True), ("waiting", False), ("early", False),
             ("caught_up", False), ("residue", False), ("asserted", False), ("bank_balance", True),
-            ("app_balance", True), ("gap", True), ("waiting_through", False),
+            ("app_balance", True), ("gap", True), *[("waiting_through", False)] * priced,
         ):
-            amount = reading[f"bank/{self.moved.card}/{day}/{figure}"]
+            amount = reading[f"{of}/{figure}"]
             if amount != "None" and (always or Decimal(amount)):
                 yield amount
 

@@ -11,7 +11,6 @@ that paycheck's payday, and a companion sees them.
 
 import re
 from dataclasses import dataclass
-from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -27,7 +26,6 @@ from tests._another_paycheck import (
 from tests._cards import add_card, add_savings
 from tests._empty import EMPTY_LIST
 from tests._events import bought, paid, paid_in_part
-from tests._purchase_list import list_url
 from tests._reconcile_ticks import panel_typed_for
 from tests._test_helpers import (
     create_transfer,
@@ -518,21 +516,3 @@ class TestOneItemDrawnAlone:
         recorded_money_counts_one_paycheck_on(monkeypatch, world.owner_id)
 
         assert says(world.now) == says(world.after) == ("$60.00 left of $100.00", True)
-
-
-def test_a_purchase_is_marked_by_the_paycheck_its_envelope_was_planned_for(
-    monkeypatch, auth_client, world,
-):
-    """A purchase made the day before the payday is marked outside, wherever the envelope is.
-
-    The mark asks whether a purchase was made in the paycheck its envelope was planned for, a
-    typing slip it warns of, so moving the envelope marks nothing and unmarks nothing.
-    """
-    early = world.groceries.pay_period.start_date - timedelta(days=1)
-    bought(world.groceries, Decimal("5.00"), early)
-    db.session.commit()
-    before = _html(auth_client, list_url(world.groceries))
-
-    everything_is_one_paycheck_on(monkeypatch, world.owner_id)
-
-    assert _html(auth_client, list_url(world.groceries)) == before

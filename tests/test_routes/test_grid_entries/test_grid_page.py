@@ -20,66 +20,36 @@ from tests.test_routes._drawn_parts import still_unpaid
 from ._helpers import _lists, _create_tracked_txn, _add_entry
 
 
-class TestGridPageEntrySums:
-    """Integration test: entry_sums flows through the grid page render."""
+def test_grid_page_shows_progress(app, auth_client, seed_user, seed_periods_today):
+    """GET /grid renders progress format for tracked txns with entries, in both its sizes.
 
-    def test_grid_page_shows_progress(self, app, auth_client,
-                                       seed_user, seed_periods_today):
-        """GET /grid renders progress format for tracked txns with entries, in both its sizes.
+    Creates the transaction in the current period so it appears in
+    the default grid view.
+    """
+    with app.app_context():
+        # Find the current period so the txn is visible in the grid.
+        current = current_pay_period(
+            seed_user["user"].id,
+        )
+        # Find which seed_periods_today index matches the current period.
+        period_idx = next(
+            (i for i, p in enumerate(seed_periods_today) if p.id == current.id),
+            0,
+        )
 
-        Creates the transaction in the current period so it appears in
-        the default grid view.
-        """
-        with app.app_context():
-            # Find the current period so the txn is visible in the grid.
-            current = current_pay_period(
-                seed_user["user"].id,
-            )
-            # Find which seed_periods_today index matches the current period.
-            period_idx = next(
-                (i for i, p in enumerate(seed_periods_today) if p.id == current.id),
-                0,
-            )
+        txn, _ = _create_tracked_txn(
+            seed_user, seed_periods_today, period_index=period_idx,
+        )
+        payday = seed_periods_today[period_idx].start_date
+        _add_entry(txn, Decimal("180.00"), purchased_on=payday)
+        _add_entry(txn, Decimal("70.00"), purchased_on=payday)
+        db.session.commit()
 
-            txn, _ = _create_tracked_txn(
-                seed_user, seed_periods_today, period_index=period_idx,
-            )
-            payday = seed_periods_today[period_idx].start_date
-            _add_entry(txn, Decimal("180.00"), purchased_on=payday)
-            _add_entry(txn, Decimal("70.00"), purchased_on=payday)
-            db.session.commit()
+        resp = auth_client.get("/grid")
 
-            resp = auth_client.get("/grid")
-
-            assert resp.status_code == 200
-            # The table's cell and the phone's row: 180 + 70 = 250 spent of 500.
-            assert resp.data.count(b"$250 / $500") == 2
-
-    def test_a_companions_page_marks_a_purchase_bought_outside_the_paycheck(
-        self, app, companion_client, seed_user, seed_periods_today,
-    ):
-        """One of two purchases, the one made the day before the payday.
-
-        The page works out each paycheck's days by a construction of its own, where
-        the unit tests of ``test_entry_dicts.py`` hand them in, so the mark is
-        measured on the page itself.
-        """
-        with app.app_context():
-            current = current_pay_period(seed_user["user"].id)
-            index = [one.id for one in seed_periods_today].index(current.id)
-            txn, template = _create_tracked_txn(
-                seed_user, seed_periods_today, period_index=index,
-            )
-            template.companion_visible = True
-            payday = current.start_date
-            _add_entry(txn, Decimal("180.00"), purchased_on=payday)
-            _add_entry(txn, Decimal("70.00"), purchased_on=payday - timedelta(days=1))
-            db.session.commit()
-
-            resp = companion_client.get("/companion/")
-
-            assert resp.status_code == 200
-            assert resp.data.count(b"Date outside pay period range") == 1
+        assert resp.status_code == 200
+        # The table's cell and the phone's row: 180 + 70 = 250 spent of 500.
+        assert resp.data.count(b"$250 / $500") == 2
 
 
 class TestTheEntryListContextHasOneProducer:

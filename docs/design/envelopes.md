@@ -486,7 +486,8 @@ planned, the plan's own in bold:
 | reader | what it asks |
 |---|---|
 | the grid, a phone's cards, the companion's pages | `plan_parts` |
-| an item's own page, its purchase list among it | the whole plan |
+| an item's own page | the whole plan |
+| the headings of an envelope's purchase list | where the money counts |
 | the paycheck totals | the two rules, one amount at a time (`balance_at/_item_cash.py`) |
 | the ledger's lines, the link to a payment already counted | where the money counts |
 | what is still due, on the dashboard | where the unpaid item is |
@@ -505,8 +506,6 @@ whether another cell shows the item too, so each cell hands that on with its pre
   paycheck it was planned for when it has none.
 - **Matching a bank line** looks for an unpaid plan near the days of the paycheck it was planned
   for, until step#6539 decides it (`statement_match/_subjects.py`).
-- **The mark on a purchase made outside its paycheck** compares it with the paycheck the envelope
-  was planned for.
 
 ## 10. What it replaces, and the changeover
 

@@ -16,7 +16,7 @@ from app.enums import CardItemKindEnum
 from app.extensions import db
 from app.services import item_acts
 from app.services.card_item import CARD_ITEM_WORDS
-from app.services.entry_service import PurchaseList
+from app.services.entry_service import BoughtInPaycheck, PurchaseList
 from app.services.item_acts import (
     ActKey,
     ActPlace,
@@ -54,9 +54,15 @@ def _money(planned="120.00", spent="0.00", taken="0.00"):
 
 
 def _purchases(row, *lines, closed=None, card_item=None):
-    """An envelope's purchase list holding *lines*: one that holds any closes on what was used."""
+    """An envelope's purchase list holding *lines*: one that holds any closes on what was used.
+
+    No act asks which paycheck they were bought in, so none is said.
+    """
     return PurchaseList(
-        lines=list(lines), money=_money(), closes_on_what_was_used=bool(lines),
+        paychecks=[
+            BoughtInPaycheck(paycheck=None, spent=_money().spent, lines=list(lines)),
+        ] if lines else [],
+        money=_money(), closes_on_what_was_used=bool(lines),
         accounts=(row.account,),
         tick_cards=(), closed=closed, card_item=card_item,
     )

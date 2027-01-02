@@ -131,14 +131,14 @@ def _add_entry(
         amount: The purchase amount.
         description: The store name / note.
         purchased_on: The day the purchase was made.  **Pass one wherever the
-            test asserts anything about the OUT-OF-PERIOD warning**, and pass
+            test asserts anything about the PAYCHECK it counts in**, and pass
             it relative to the row's own payday rather than as a literal: the
             default below is a fixed 2026-04-12 while ``seed_periods_today``
-            builds its periods around the CLOCK, so whether that date falls
-            inside the row's paycheck is a property of the day the suite runs
+            builds its periods around the CLOCK, so which paycheck holds that
+            date is a property of the day the suite runs
             (the weekly clock sweep moves it, ``docs/test-suite-clocks.md``).
-            A test that leaves it defaulted may assert the sums but must not
-            assert the warning.
+            A test that leaves it defaulted may assert the sums of the whole
+            row but never what one paycheck holds of it.
         account: The account the purchase's money moved on, the row's
             when ``None``; a card puts it ON the card.
         bank_day: The day the bank took it; ``None`` where that is not known yet.

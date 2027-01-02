@@ -41,3 +41,23 @@ def list_url(row: Transaction, opened: int | None = None) -> str:
     """
     editing = "" if opened is None else f"&editing={opened}"
     return f"/transactions/{row.id}/entries?host=tp{editing}"
+
+
+#: What draws a heading of a list or one purchase in it, in the owner's window and on a card.
+_LINES = frozenset({
+    "item-window__heading", "item-window__purchase", "fw-semibold", "purchase",
+})
+
+
+def list_lines(element: Element) -> list[str]:
+    """What each heading and each purchase of the list inside *element* says, in page order.
+
+    The box an amount is typed in is as bold as a card's heading and says nothing: it is left out.
+    """
+    said = []
+    for child in element.children:
+        if not _LINES & child.classes:
+            said.extend(list_lines(child))
+        elif child.text():
+            said.append(child.text())
+    return said

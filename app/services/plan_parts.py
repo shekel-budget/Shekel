@@ -106,7 +106,7 @@ class PlanPart:
     @property
     def spent(self) -> Decimal:
         """What was recorded here, in the plan's own direction: ``0`` where nothing was."""
-        return _spent(self.recorded)
+        return spent_of(self.recorded)
 
     @property
     def settled(self) -> Decimal | None:
@@ -129,12 +129,27 @@ class PlanPart:
                 (:func:`~app.services.cash_ledger.money_by_key`).
         """
         return divided(
-            plan, [_spent(recorded) for recorded in self.in_each], self.own_at,
+            plan, [spent_of(recorded) for recorded in self.in_each], self.own_at,
         )[self.at]
 
 
-def _spent(recorded: Iterable[Share]) -> Decimal:
-    """Return what *recorded* comes to in the plan's own direction."""
+def by_paycheck(
+    recorded: Iterable[Share], calendar: PayCalendar,
+) -> dict[DerivedPeriod, list[Share]]:
+    """Return *recorded* by the paycheck each counts in, in the order given.
+
+    Args:
+        recorded: What was recorded for one plan.
+        calendar: Its owner's pay calendar.
+    """
+    held: dict[DerivedPeriod, list[Share]] = {}
+    for share in recorded:
+        held.setdefault(share.counted_in(calendar), []).append(share)
+    return held
+
+
+def spent_of(recorded: Iterable[Share]) -> Decimal:
+    """Return what *recorded*, all of one plan, comes to in the plan's own direction."""
     return sum(
         (movement_figure_for(share.plan, share.amount) for share in recorded), _NOTHING,
     )
@@ -165,9 +180,7 @@ def plan_parts(items: Iterable[PlanItem], ctx: BalanceContext) -> list[PlanPart]
     drawn = list(items)
     parts: list[PlanPart] = []
     for item, recorded in zip(drawn, recorded_for_each(drawn), strict=True):
-        held: dict[DerivedPeriod, list[Share]] = {}
-        for share in recorded:
-            held.setdefault(share.counted_in(calendar), []).append(share)
+        held = by_paycheck(recorded, calendar)
         waiting = held_unpaid.of(item)
         own = (
             _own_when_not_waiting(item, held, calendar) if waiting is None
@@ -265,4 +278,12 @@ def planned_by_part(
     return {part.key: part.against(money[cell_key(part.item)]).planned for part in parts}
 
 
-__all__ = ["PartKey", "PlanPart", "Standing", "plan_parts", "planned_by_part"]
+__all__ = [
+    "PartKey",
+    "PlanPart",
+    "Standing",
+    "by_paycheck",
+    "plan_parts",
+    "planned_by_part",
+    "spent_of",
+]

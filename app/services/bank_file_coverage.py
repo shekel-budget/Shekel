@@ -13,7 +13,7 @@ across it to a figure the bank never stated.
 **ONE reading of an import's coverage** (:func:`coverage_by_import`), for both
 readers of the one window merge (:func:`merged_runs`): the runs the bank's
 balance is walked over (:func:`covered_runs`), and the stretch each placed
-balance was worked out over (:func:`~app.services.statement_import._balance
+balance was worked out over (:func:`~app.services.statement_import._placements
 .placements_of`); and for whether a file has covered a day since a balance was typed
 for it (:func:`answered_through`), and whether everything spent in a stretch of days has been
 shown (:func:`spending_shown`).  A reader taking the declared window instead would be a
@@ -117,8 +117,9 @@ def coverage_by_import(account_id: int) -> "list[ImportCoverage]":
     Returns:
         One :class:`ImportCoverage` per import, ordered by
         :meth:`~app.models.statement_import.StatementImport.act_order`, oldest
-        first: the order :func:`~._balance.placements_of` reads the record as
-        it stood at each placement in.  Empty for an account with no import.
+        first: the order
+        :func:`~app.services.statement_import._placements.placements_of` reads
+        the record as it stood at each placement in.  Empty for an account with no import.
 
     ONE statement: the imports, each joined to the days it stopped covering.
     """
@@ -269,11 +270,22 @@ def covered_runs(account_id: int) -> "list[tuple[date, date]]":
     it), the window stands on what the survivor said, which is what a
     declared window means.
     """
-    return merged_runs(
-        piece
-        for coverage in coverage_by_import(account_id)
-        for piece in coverage.pieces
-    )
+    return runs_of(coverage_by_import(account_id))
+
+
+def runs_of(files: "Iterable[ImportCoverage]") -> "list[tuple[date, date]]":
+    """Return the days *files* cover together, as :func:`covered_runs` merges them.
+
+    For a reader that has asked what each file covers already, and would read it twice
+    (:func:`~app.services.bank_record.bank_record`).
+
+    Args:
+        files: What each import covers (:func:`coverage_by_import`).
+
+    Returns:
+        The runs, ascending and disjoint.
+    """
+    return merged_runs(piece for file in files for piece in file.pieces)
 
 
 def merged_runs(
@@ -283,7 +295,7 @@ def merged_runs(
 
     THE merge rule, for the two readers that differ in WHICH imports they
     hold: :func:`covered_runs`, every import's as the record stands, and
-    :func:`~app.services.statement_import._balance.placements_of`, those that
+    :func:`~app.services.statement_import._placements.placements_of`, those that
     stood when one figure was placed.  Both hand it what each import covers
     now (:func:`coverage_by_import`), never its declared window.
 
@@ -427,6 +439,7 @@ __all__ = [
     "coverage_by_import",
     "covered_runs",
     "merged_runs",
+    "runs_of",
     "spending_shown",
     "withdraw_coverage",
 ]

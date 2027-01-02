@@ -23,7 +23,7 @@ from app.routes.accounts.payment_questions import (
 from app.routes.card._bp import card_bp
 from app.routes.card._helpers import load_card_or_404
 from app.services import cash_anchor_service
-from app.services.balance_at import BalanceContext
+from app.services.balance_at import BalanceContext, set_by_the_bank
 from app.services.cash_anchor_service import Told
 from app.services.cash_ledger import governing_anchor
 from app.services.liability_sign import worded_balance
@@ -55,13 +55,19 @@ def question_on_the_band(
 
     Returns:
         The questions' own context, with ``typed``, the balance in the page's words;
+        ``by_the_bank``, the same by the bank's file where its day goes by that
+        (step#7917), else ``None``;
         ``balance_id``; and ``counted``, each payment counted already beside the address of
         its paycheck on the grid.
     """
     last = governing_anchor(card.id)
+    by_the_bank = set_by_the_bank(card, ctx, last.observed_on)
     return {
         **questions_context(asked, told, refused, _ON_THE_BAND),
         "typed": worded_balance(card.account_type, last.balance),
+        "by_the_bank": None if by_the_bank is None else (
+            worded_balance(card.account_type, by_the_bank)
+        ),
         "balance_id": last.anchor_id,
         "counted": with_their_paychecks(asked.counted, ctx),
     }

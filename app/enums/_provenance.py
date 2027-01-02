@@ -175,7 +175,7 @@ class StatementBalanceEvidenceEnum(enum.Enum):
                           value, which is what a FIRST import is.
 
     **It is worked out from the balances that stand, each time it is asked**
-    (**ruling#5086**), by :mod:`app.services.statement_import._evidence`, which
+    (**ruling#5086**), by :mod:`app.services.bank_record`, which
     holds the rule and its reasons.  So it changes with them in both
     directions: a first import becomes corroborated when a second statement
     agrees with it, and stops being so when that one is deleted.
@@ -212,7 +212,7 @@ class StatementBalanceEvidenceEnum(enum.Enum):
         **Declared once, here, because the ORDER is the meaning.**  A caller
         that compared members by writing its own mapping would be a second
         statement of the ladder, and the two would drift.  Its reader is
-        :func:`app.services.statement_import._balance.walk_rank`, which picks the
+        :func:`app.services.bank_record.walk_rank`, which picks the
         balance a run of recorded days is walked from.
         """
         return _EVIDENCE_STRENGTH[self]

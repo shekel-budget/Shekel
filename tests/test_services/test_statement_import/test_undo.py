@@ -43,11 +43,11 @@ from app.models.statement_import import (
 from app.models.merchant import Merchant
 from app.models.merchant_rule import MerchantRule
 from app.services import statement_match
+from app.services.bank_record import bank_levels
 from app.services.statement_import import (
     StatementLineConflict,
     delete_import,
     record_statement,
-    bank_levels,
 )
 
 from tests import _csv_builder as build

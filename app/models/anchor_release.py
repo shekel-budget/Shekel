@@ -10,7 +10,7 @@ A RELEASE withdraws one bank level from the level relation without editing it
 ``statement_import_id``) whose file does not state its day is a conclusion
 solved from the lines recorded over the unbroken stretch of days leading up to
 its own that were imported when it was worked out
-(``statement_import._balance.Placement``).  Recording a line
+(``statement_import._placements.Placement``).  Recording a line
 inside that stretch means the level was solved without it; deleting an import,
 or removing one line on its own (step#1241), means lines it was solved against
 are gone.  Each event withdraws the conclusion -- the import package calls it
@@ -36,7 +36,7 @@ for good.
 
 **A level STANDS when no release names it.**  ``uq_anchor_releases_anchor``
 makes "withdrawn at most once" structural, and the readers that need standing
-levels ask one LEFT JOIN (``statement_import._balance.bank_levels``).
+levels ask one LEFT JOIN (``bank_record.bank_levels``).
 
 **The cause is recorded, and the record survives the cause.**
 :attr:`released_by_import_id` names the import whose fresh lines undercut the

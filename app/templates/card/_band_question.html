@@ -24,7 +24,7 @@
   {% if asking.questions %}
   <p class="mb-2">
     <i class="bi bi-exclamation-circle" aria-hidden="true"></i>
-    {{ lower_than_records(asking.typed, asking.read_on, asking.lower_by, asking.carried) }}
+    {{ lower_than_records(asking.typed, asking.read_on, asking.lower_by, asking.carried, asking.by_the_bank) }}
   </p>
   {% endif %}
   {% with questions=asking.questions, questions_error=asking.questions_error,

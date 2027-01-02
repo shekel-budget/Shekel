@@ -4,13 +4,15 @@
    Usage:
      {% from "card/_card_macros.html" import already_counted, lower_than_records, true_up_drop %}
 
-   lower_than_records(stated, on, by, carried): what a card's last balance is
+   lower_than_records(stated, on, by, carried, by_the_bank): what a card's last balance is
    lower than the records by, as every place that asks about a payment outside
    the window leads with (step#7183, ruling#7208): the band's question
    (card/_band_question.html) and the payment's own, in its popup and on the
    paying account's list (_balance_question.html).  stated is the balance as
    the card's page words it, on its day, and carried whether balances typed
-   before it are part of by.
+   before it are part of by.  by_the_bank is the same by the bank's file, worded
+   so too, where the day goes by the file (step#7917), which by is then measured
+   from; else none.
 
    already_counted(counted): each payment the card's balances hold already, said
    before he answers about another or records one: what they are lower by can be
@@ -36,9 +38,13 @@
 </p>
 {% endfor %}
 {% endmacro %}
-{% macro lower_than_records(stated, on, by, carried) -%}
+{% macro lower_than_records(stated, on, by, carried, by_the_bank) -%}
 You typed <strong>{{ worded(stated) }}</strong> for
 <strong>{{ on.strftime('%b %-d') }}</strong>.
+{% if by_the_bank is not none -%}
+By your bank file, which shows that whole day, it is
+<strong>{{ worded(by_the_bank) }}</strong>.
+{%- endif %}
 {% if carried -%}
 Counting the balances you typed before it, the card has come down
 <strong class="font-mono">{{ money(by) }}</strong> more than your records

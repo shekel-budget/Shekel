@@ -292,11 +292,14 @@ account's balance on a day -- stored in unrelated places with no rule about whic
 
 **They become one append-only relation:** `(account, day, amount, source, evidence)`,
 evidence-ranked. The rank is `app.enums.StatementBalanceEvidenceEnum`, and it is not a column: how
-firmly a statement's balance is held turns on which others stand, so `statement_import/_evidence.py`
+firmly a statement's balance is held turns on which others stand, so `bank_record/_evidence.py`
 works it out from them each time it is read (ruling#5086, Josh 2026-12-21).
 
 **A level observation never moves a balance.** It produces `discrepancy = observed - computed`. Zero
-is the healthy state; non-zero is a reconciliation exception with named remedies (Section 3.3).
+is the healthy state; non-zero is a reconciliation exception with named remedies (Section 3.3). *A
+credit card is the exception. A balance typed for it sets what it owes on that day, and since
+step#7917 (2027-01) the bank's own balance of the day stands in for it once a file has shown the day
+whole and every line of it is answered (`balance_at/_closed_days.py`).*
 
 This dissolves `N-314` rather than ruling it: there is no "which authority wins" branch to write,
 because there is one relation with a declared rank. It also removes the need for `bank_import:X-gh`

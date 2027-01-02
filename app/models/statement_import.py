@@ -243,7 +243,7 @@ class StatementImport(db.Model):
     # ``fk_statement_line_sightings_import_account``, and a line they were the
     # last to hold goes by ``budget.remove_line_left_unsighted``
     # (:mod:`app.sighting_infrastructure`) -- and the readers that want a
-    # level join for it (``statement_import._balance.bank_levels``).
+    # level join for it (``bank_record.bank_levels``).
 
     #: The columns that tell two acts on one account apart, oldest first: the
     #: instant the import ran, then its id.  The id is load-bearing rather
@@ -259,7 +259,7 @@ class StatementImport(db.Model):
     #: (:meth:`StatementLineSighting.first_import_of_each_line`) and which
     #: sighted it LATEST (:attr:`BankStatementLine.current`), and a placed
     #: balance reads it to say which imports stood when it was worked out
-    #: (``statement_import._balance.placements_of``).  A second
+    #: (``statement_import._placements.placements_of``).  A second
     #: spelling of one order is how two surfaces come to call different
     #: imports the newest.  Stated as names so :meth:`act_order` (a query)
     #: and :attr:`act_key` (a loaded row) read the one list.

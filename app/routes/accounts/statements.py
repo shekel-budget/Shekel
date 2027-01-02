@@ -91,12 +91,12 @@ from app.schemas.validation.statements import (
     StatementImportDeleteSchema,
     StatementUploadSchema,
 )
+from app.services.account_projection import is_revolving
 from app.services.statement_import import (
     ImportRemoval,
     StatementImportError,
     StatementLineInTheWay,
     available_sources,
-    bank_record,
     delete_import,
     import_history,
     last_import_page,
@@ -105,6 +105,7 @@ from app.services.statement_import import (
     recorded_span,
 )
 from app.services.balance_at import BalanceContext
+from app.services.bank_record import bank_record
 from app.services.pay_calendar import PayCalendarError
 from app.services.statement_match import (
     RECEIPT_LIMIT,
@@ -198,6 +199,7 @@ def statements(account_id):
     return render_template(
         "accounts/statements.html",
         account=account,
+        on_a_card=is_revolving(account),
         sources=available_sources(account),
         span=recorded_span(account_id, record),
         imports=imports,
@@ -239,7 +241,9 @@ def import_statement(account_id):
 
     **This door MOVES MONEY since plan step ``bank_import:X-ge``** (ruling
     **R-GH**), and it is the only one in the app that does so without an act
-    in the same request.  Recording a statement still moves no figure; what
+    in the same request.  Recording a statement still moves no figure, but on a card,
+    whose typed day goes by a file that shows it whole
+    (:func:`~app.services.balance_at.set_by_the_bank`, step#7917); what else
     moves one is :func:`~app.services.statement_match.file_new_swipes`, which
     makes the matches it is sure of (step#7760, ruling#7756), and then
     turns the NEW swipe lines the owner has already stated a rule for into

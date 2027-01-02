@@ -39,8 +39,8 @@ The public surface, and what each piece is for:
   out by :func:`resolve_anchor`.
 * :func:`record_statement` -- the one write door, performing that plan and
   returning :class:`ImportOutcome`.  A placed figure is a LEVEL row naming the import
-  (plan step ``balance:X-bj-1``), and :func:`bank_levels` is the one read of
-  which levels stand and which a release has withdrawn.
+  (plan step ``balance:X-bj-1``), which :mod:`app.services.bank_record` reads: what
+  the bank held on a day stands apart from the import, below the balance seam.
 * :class:`StatementImportError` and its subclasses -- every refusal the
   import door can raise, each refusing the whole file; a route catches the
   base and renders its message.  They stood in :mod:`app.exceptions` until
@@ -85,16 +85,6 @@ from ._anchor import (
     resolve_anchor,
     solve_effective_day,
     window_opening,
-)
-from ._balance import (
-    BankAnchor,
-    BankBalances,
-    Checkpoint,
-    RecordedRun,
-    bank_balance_on,
-    bank_levels,
-    bank_record,
-    fold_bank_balances,
 )
 from ._errors import (
     StatementAccountKindMismatch,
@@ -145,9 +135,6 @@ from ._record import ImportOutcome, record_statement
 from ._undo import ImportRemoval, delete_import
 
 __all__ = [
-    "BankAnchor",
-    "BankBalances",
-    "Checkpoint",
     "CoverageGap",
     "DayFinding",
     "Disagreement",
@@ -161,7 +148,6 @@ __all__ = [
     "KeyedLine",
     "LineRemoval",
     "RecordedLine",
-    "RecordedRun",
     "RecordedSpan",
     "SourceOption",
     "StatementAccountKindMismatch",
@@ -177,12 +163,8 @@ __all__ = [
     "StatementParseError",
     "StatementPlan",
     "available_sources",
-    "bank_balance_on",
-    "bank_levels",
-    "bank_record",
     "carries_running_balance",
     "delete_import",
-    "fold_bank_balances",
     "fresh_ordinals",
     "group_indexes",
     "group_key",

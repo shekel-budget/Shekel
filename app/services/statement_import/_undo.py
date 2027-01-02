@@ -131,7 +131,7 @@ class ImportRemoval:  # pylint: disable=too-many-instance-attributes
             says the act moved money at all.
         anchors_released: OTHER imports' balance anchors this delete withdrew
             by removing a line from a day they were worked out over
-            (:class:`~._balance.Placement`) -- this import's own level,
+            (:class:`~._placements.Placement`) -- this import's own level,
             if it placed one, cascades with it and is not counted.  Reported
             rather than silent because an account that had a checked bank
             balance and now has none is a change the owner should see stated,

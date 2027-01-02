@@ -338,6 +338,17 @@ class TestWhichRowsTakeOne:
 
         assert self._named(seed_user, "amazon", whole=True) == ["Amazon", "Amazon"]
 
+    def test_money_out_is_listed_before_money_in(self, plan, seed_user):
+        """A deposit called Yard Sale, and the row of what was bought at one, made after it."""
+        came_in = plan("Yard Sale", "5.00", is_income=True).template
+        went_out = plan("Yard Sale", "20.00").template
+
+        for whole in (True, False):
+            listed = rows_he_has(
+                seed_user["user"].id, {seed_user["account"].id}, "yard sale", whole=whole,
+            )
+            assert listed == [went_out, came_in]
+
     def test_an_archived_one_is_listed(self, plan, seed_user):
         """What is added under its name goes in its row (ruling#6571)."""
         plan("Camp", "10.00").template.archived_on = display_today()

@@ -193,6 +193,9 @@ def rows_he_has(
     An archived one is among them, since what is added under its name goes in its row
     (ruling#6571), and one Shekel runs itself is not, since nothing is added to it by hand.
 
+    Of two of one name, the one money goes out of is before the one it comes in by (a Decision on
+    step#6532), since the first is where the keyboard is put when he has to say which.
+
     Args:
         user_id: Their owner.
         account_ids: The accounts the page shows, which its window adds to.
@@ -216,7 +219,8 @@ def rows_he_has(
     return sorted(
         (item for item in found if item.id not in it_runs),
         key=lambda item: (
-            not name_key(item.name).startswith(typed), name_key(item.name), item.id,
+            not name_key(item.name).startswith(typed), name_key(item.name), item.is_income,
+            item.id,
         ),
     )
 
